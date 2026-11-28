@@ -221,7 +221,7 @@ test('a discussion on a deletion attaches to the patch, not identical surviving 
 
 test('review comments are stashed locally and publish the latest text at their draft position', async () => {
   const pkg = fs.readFileSync('web/js/features/zz-change-packages.js', 'utf8')
-  const session = { files: new Map([['d1', { content: 'Header\nbefore revised text after' }]]) }
+  const session = { files: new Map([['d1', { content: 'Header\nbefore revised text after' }]]), draftComments: [] }
   let stashed = 0
   const c = vm.createContext({ user: 'author', crypto: { randomUUID: () => 'test' },
     api: () => assert.fail('an unsent comment must not call the live comment API'),
@@ -231,7 +231,7 @@ test('review comments are stashed locally and publish the latest text at their d
   assert.equal(stashed, 1)
   const payload = c.sessionDraftComments(session)[0]
   assert.deepEqual({ ...payload }, { client_id: 'draft-comment-test', doc_id: 'd1', anchor: 2, quote: 'before original text',
-    anchor_quote: 'before revised text', text: 'Note', parent_id: undefined, replaces_id: undefined, deleted: false, resolved: false })
+    anchor_quote: 'before revised text', text: 'Note', parent_id: undefined })
 })
 
 test('proposal comment edits, deletions and replies overlay live threads without changing them', () => {
@@ -431,7 +431,7 @@ test('a comment card quotes the text its mark covers now, not the text it was wr
   const c = vm.createContext({ window: {}, docId: 'd', openN: 1, docRole: 'owner', openedTrashed: false, user: 'u', el: card, icoBtn: tag => card('button', tag), ICO_CHECK: '', ICO_UNDO: '', ICO_EDIT: '', ICO_TRASH: '', ICO_SEND: '',
     t: key => key, ago: () => '', colOf: () => '', paintAvatar() {}, wireMentions() {}, popDrafts: new Map(), richText: text => card('p', 'tx', text),
     threadEditorRange: th => ({ from: th.a, to: th.b }), cm: { state: { doc: { sliceString: (a, b) => 'Dies e Zele wird'.slice(a, b) } } } })
-  vm.runInContext(source.slice(source.indexOf('function saveCommentChange'), source.indexOf('function invalidateCommentCache')), c)
+  vm.runInContext(source.slice(source.indexOf('function commentProposal'), source.indexOf('function invalidateCommentCache')), c)
   const walk = node => [node, ...(node.children || []).flatMap(walk)]
   const quote = th => walk(c.threadCard({ id: 'c', username: 'u', created_at: '', replies: [], text: 'note', ...th })).find(n => n.className === 'qt').textContent
   assert.equal(quote({ quote: 'Diese Zeile wird', a: 0, b: 16 }), '"Dies e Zele wird"')
@@ -443,8 +443,8 @@ test('a proposed resolve flips the shown state only when it differs from the liv
   vm.runInContext(source.slice(source.indexOf('function proposalComments'), source.indexOf('function commentPackage')), c)
   const live = [{ id: 'open', text: 'a', resolved: 0, replies: [] }, { id: 'done', text: 'b', resolved: 1, replies: [] }]
   const [open, done] = c.proposalComments(live, [
-    { id: 'p1', replaces_id: 'open', text: '', resolved: true, username: 'bob' },
-    { id: 'p2', replaces_id: 'done', text: '', resolved: true },
+    { id: 'p1', replaces_id: 'open', text: '', resolve: 1, username: 'bob' },
+    { id: 'p2', replaces_id: 'done', text: '', resolve: 1 },
   ])
   assert.deepEqual([open.resolved, open._proposedResolve, open._changeId, open._changeUser], [1, true, 'p1', 'bob'])
   assert.deepEqual([done.resolved, done._proposedResolve], [1, undefined])
@@ -456,4 +456,27 @@ test('replies to an unsent draft thread stay on that thread', () => {
   vm.runInContext(source.slice(source.indexOf('function proposalComments'), source.indexOf('function commentPackage')), c)
   const [draft] = c.proposalComments([], [{ id: 'd1', text: 'note' }, { id: 'd2', parent_id: 'd1', text: 'reply' }])
   assert.equal(JSON.stringify([draft.id, draft.replies.map(r => r.text)]), JSON.stringify(['d1', ['reply']]))
+})
+
+test('an unsent proposal keeps one change per comment: text and done state combine, the live state withdraws', async () => {
+  const c = vm.createContext({ user: 'u', crypto: { randomUUID: () => 'x' }, sessionStash() {}, paintSuggestionControls() {} })
+  vm.runInContext(source.slice(source.indexOf('function proposeCommentChange'), source.indexOf('function saveCommentChange')), c)
+  const s = { draftComments: [] }, live = { id: 'c', text: 'old', resolved: 0 }
+  const change = () => JSON.stringify(s.draftComments.map(x => [x.replaces_id, x.text, x.resolve, x.deleted, x.base]))
+  await c.proposeCommentChange(s, 'd', live, { text: 'new' })
+  await c.proposeCommentChange(s, 'd', live, { resolved: true })
+  assert.equal(change(), JSON.stringify([['c', 'new', true, false, 'old']]))
+  await c.proposeCommentChange(s, 'd', live, { resolved: false })
+  assert.equal(change(), JSON.stringify([['c', 'new', null, false, 'old']]))
+  await c.proposeCommentChange(s, 'd', live, { text: 'old' })
+  assert.equal(change(), '[]')
+  await c.proposeCommentChange(s, 'd', live, { deleted: true })
+  assert.equal(change(), JSON.stringify([['c', '', null, true, 'old']]))
+})
+
+test('a proposal shows an edit and a done state of the same comment together', () => {
+  const c = vm.createContext({})
+  vm.runInContext(source.slice(source.indexOf('function proposalComments'), source.indexOf('function commentPackage')), c)
+  const [th] = c.proposalComments([{ id: 'c', text: 'old', resolved: 0, replies: [] }], [{ id: 'p', replaces_id: 'c', text: 'new', resolve: 1, username: 'u' }])
+  assert.equal(JSON.stringify([th.text, th.resolved, th._proposedEdit, th._proposedResolve, th._live.text]), JSON.stringify(['new', 1, true, true, 'old']))
 })

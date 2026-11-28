@@ -63,7 +63,8 @@ async function goInbox(it) {
     if (it.doc_id !== docId) { await openDoc(it.doc_id); if (docId !== it.doc_id) return }
     if (activeFile && !await switchTab('')) return
     if (pkg && window.changeSession?.package?.id !== pkg) {
-      const proposal = await api('GET', `/api/projects/${it.project_id}/proposals/${pkg}`)
+      const proposal = await api('GET', `/api/projects/${it.project_id}/proposals/${pkg}`).catch(e => { if (e.status === 404) return null; throw e })
+      if (!proposal) { toast(t('inbox.gone')); return }
       if (it.doc_id !== docId || !await startChangeSession(proposal)) return
     }
     if (pkg && window.changeSession?.original) {

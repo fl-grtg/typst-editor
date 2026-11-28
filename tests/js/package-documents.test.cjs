@@ -103,7 +103,7 @@ test('inline add and rename acceptance uses file actions instead of missing text
 test('leaving an added document tab restores source without requesting a nonexistent file', async () => {
   const c = context()
   let text
-  Object.assign(c, { sessionStashTimer: 0, clearTimeout: () => {}, packageDraft: async () => {}, sessionStashKey: () => 'draft',
+  Object.assign(c, { closePop() {}, sessionStashTimer: 0, clearTimeout: () => {}, packageDraft: async () => {}, sessionStashKey: () => 'draft',
     localStorage: { removeItem: () => {} }, fileCache: new Map(), shadow: 'Source document', setT: value => { text = value },
     cm: { dispatch: () => {} }, editableComp: { reconfigure: () => {} }, editMode: () => {}, tabCanEdit: () => true,
     paintTabs: () => {}, paintFileExtras: () => {}, paintOutline: () => {}, reanchor: () => {}, gutter: () => {}, refreshHl: () => {}, queueRender: () => {},
@@ -223,7 +223,7 @@ test('ending acceptance preserves main and module views instead of restoring old
   for (const key of ['', '@scrolling.typ']) {
     let restored, switched
     const c = context()
-    Object.assign(c, { activeFile: key, isTplKey: value => value.startsWith('@'), sessionStashTimer: 0,
+    Object.assign(c, { closePop() {}, activeFile: key, isTplKey: value => value.startsWith('@'), sessionStashTimer: 0,
       clearTimeout() {}, packageDraft: async () => {}, sessionStashKey: () => 'draft',
       localStorage: { removeItem() {} }, fileCache: new Map(), shadow: 'Accepted source',
       setT: (...args) => { restored = args }, cm: { dispatch() {} }, editableComp: { reconfigure() {} }, editMode() {}, tabCanEdit: () => true,

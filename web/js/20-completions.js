@@ -309,7 +309,7 @@ function commentHover(view, pos) { // full comment view + command docs below, cl
       const nm = document.createElement('b'); nm.textContent = th.author || th.username; nm.style.color = colOf(th.username)
       h.appendChild(nm); h.appendChild(document.createTextNode(' · ' + ago(th.created_at)))
       if (th.suggestion_status === 'pending') {
-        const span = diffSpan(th.suggestion_old, th.replacement)
+        const span = tokenSafeSpan(th.suggestion_old, diffSpan(th.suggestion_old, th.replacement))
         const old = th.suggestion_old.slice(span.a, th.suggestion_old.length - span.b)
         const next = th.replacement.slice(span.a, th.replacement.length - span.b)
         const d = document.createElement('div'); d.className = 'hvSug'
@@ -335,7 +335,7 @@ function commentHover(view, pos) { // full comment view + command docs below, cl
       s.style.borderTop = '1px solid var(--line)'; s.style.marginTop = '6px'; s.style.paddingTop = '6px'; s.style.color = 'var(--sub)'
       s.textContent = d; div.appendChild(s)
     }
-    div.style.cursor = 'pointer'; div.onclick = () => openPop(view.state.doc.lineAt(a).number, false)
+    div.style.cursor = 'pointer'; div.onclick = () => openThreadCard(view.state.doc.lineAt(a).number, list[0])
     return { dom: div } } }
 }
 let errTipEl = null // full-line error tooltip: manual div (no aim needed, works on empty line area too)

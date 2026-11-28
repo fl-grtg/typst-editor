@@ -422,7 +422,7 @@ function openPop(anchor, fresh, suggestion = null, focusId = null) {
   movePop()
 }
 function closePop(force) { if (!force && $('pop').classList.contains('errs') && $('pop').style.display !== 'none') return // error list: only its x closes it
-  if ($('pop').contains(document.activeElement)) try { cm.focus() } catch (e) {}; popAnchor = null; popThreadId = null; popDrafts.clear(); window.suggestionPopup = null; cm.contentDOM.style.paddingTop = ''; $('pop').style.display = 'none'; const c = $('cNew'); if (c) c.setAttribute('aria-expanded', 'false'); const eb = $('eBadge'); if (eb) eb.setAttribute('aria-expanded', 'false'); paintCardView() }
+  if ($('pop').contains(document.activeElement)) try { cm.focus() } catch (e) {}; popAnchor = null; popThreadId = popHomeId = popUp = null; popDrafts.clear(); window.suggestionPopup = null; cm.contentDOM.style.paddingTop = ''; $('pop').style.display = 'none'; const c = $('cNew'); if (c) c.setAttribute('aria-expanded', 'false'); const eb = $('eBadge'); if (eb) eb.setAttribute('aria-expanded', 'false'); paintCardView() }
 const popTriggers = id => document.querySelectorAll(`[aria-controls="${id}"]`)
 function closeHeaderPops(inside = null) { // inside: keep the popover holding this element (a row menu opened from it)
   for (const p of ['sharePop', 'tplPop', 'histPop', 'symPop', 'setPop', 'inboxPop', 'exportPop']) { const b = $(p); if (b && b.style.display !== 'none' && !(inside && b.contains(inside))) { b.style.display = 'none'; popTriggers(p).forEach(t => t.setAttribute('aria-expanded', 'false')); const btn = $(POP_BTN[p]); if (btn && b.contains(document.activeElement)) try { btn.focus() } catch (e) {} } }
@@ -565,7 +565,7 @@ function renderPop() {
     const r = threadEditorRange(th)
     return r.to > r.from ? (r.from < line.to && r.to > line.from) : (r.from >= line.from && r.from <= line.to)
   })
-  const roC = openedTrashed
+  const roC = commentsReadOnly()
   if ((popFresh || !list.length) && !roC) {
     barActs.appendChild(x)
     pop.appendChild(newBox())
@@ -635,26 +635,57 @@ function newBox() {
   row.append(inp, ok); box.append(row)
   return box
 }
-function saveCommentChange(doc, item, text) {
-  const s = window.changeSession && !window.changeSession.original ? window.changeSession : null
+function commentProposal() { // the session that collects comment changes: a draft, or the author's own open proposal
+  const s = window.changeSession
+  return s && !s.original && (!s.package || s.package.author === user && s.package.open) ? s : null
+}
+function commentsReadOnly() { // a completed proposal is a record
+  const s = window.changeSession
+  return openedTrashed || !!s?.package && !s.original && !s.package.open
+}
+function syncPackageMeta(s, meta) {
+  if (!meta || !s.package) return
+  if (meta.revision === s.package.revision + 1) s.package.revision = meta.revision // only our own bump: anything else needs a reopen
+  s.package.comment_changes = meta.comment_changes; s.package.open = meta.open
+  sessionStash(); paintSuggestionControls()
+}
+function proposeCommentChange(s, doc, item, change) { // change: { text } | { resolved } | { deleted: true }; one change per comment, like the server
+  if (s.package) {
+    return api('POST', `/api/docs/${doc}/comments`, { anchor: 1, text: change.text || '', resolved: change.resolved, deleted: !!change.deleted, replaces_id: item.id, package_id: s.package.id })
+      .then(res => syncPackageMeta(s, res.package))
+  }
+  const live = item._live || { text: item.text, resolved: !!item.resolved }
+  const prev = s.draftComments.find(c => c.replaces_id === item.id)
+  const next = { text: '', resolve: null, deleted: !!change.deleted, base: prev?.base ?? live.text }
+  if (!next.deleted) {
+    next.text = change.text?.trim() || prev?.text || ''
+    next.resolve = change.resolved === undefined ? prev?.resolve ?? null : change.resolved === live.resolved ? null : change.resolved
+    if (next.text === next.base) next.text = ''
+  }
+  s.draftComments = s.draftComments.filter(c => c !== prev)
+  if (next.deleted || next.text || next.resolve != null) {
+    s.draftComments.push({ ...next, id: 'draft-comment-' + crypto.randomUUID(), package_id: 'draft', replaces_id: item.id, doc_id: doc, username: user, created_at: new Date().toISOString(), replies: [] })
+  }
+  sessionStash(); paintSuggestionControls()
+  return Promise.resolve()
+}
+function saveCommentChange(s, doc, item, text) {
   if (item.package_id === 'draft') {
-    if (text == null) s.draftComments = s.draftComments.filter(x => x.id !== item.id && x.parent_id !== item.id)
-    else s.draftComments.find(x => x.id === item.id).text = text.trim()
-    s.commentRanges.delete(item.id)
+    if (!s) return Promise.resolve()
+    if (text == null) { s.draftComments = s.draftComments.filter(x => x.id !== item.id && x.parent_id !== item.id); s.commentRanges.delete(item.id) }
+    else { const draft = s.draftComments.find(x => x.id === item.id); if (draft) draft.text = text.trim() }
     sessionStash(); paintSuggestionControls()
     return Promise.resolve()
   }
-  if (s && !item.package_id) return postReviewComment(s, doc, { anchor: item.anchor || 1, text: text || '', deleted: text == null, replaces_id: item.id })
+  if (s && !item.package_id) return proposeCommentChange(s, doc, item, text == null ? { deleted: true } : { text })
   return text == null ? api('DELETE', `/api/docs/${doc}/comments/${item.id}`) : api('POST', `/api/docs/${doc}/comments/${item.id}/edit`, { text })
 }
-function saveCommentResolve(doc, th) {
-  const s = window.changeSession && !window.changeSession.original ? window.changeSession : null
+function saveCommentResolve(s, doc, th) {
   if (!s || th.package_id) return api('POST', `/api/docs/${doc}/comments/${th.id}/resolve`, { resolved: !th.resolved })
-  if (!th._proposedResolve) return postReviewComment(s, doc, { anchor: th.anchor || 1, text: '', resolved: !th.resolved, replaces_id: th.id })
-  return withdrawCommentChange(s, doc, th._changeId) // toggling back withdraws the proposal
+  return proposeCommentChange(s, doc, th, { resolved: !th.resolved }) // back to the live state withdraws that part
 }
 function withdrawCommentChange(s, doc, id) {
-  if (s.package) return api('DELETE', `/api/docs/${doc}/comments/${id}`)
+  if (s.package) return api('DELETE', `/api/docs/${doc}/comments/${id}`).then(res => syncPackageMeta(s, res.package))
   s.draftComments = s.draftComments.filter(c => c.id !== id)
   sessionStash(); paintSuggestionControls()
   return Promise.resolve()
@@ -667,7 +698,9 @@ function keepButton(session, doc, item, done) {
 function threadCard(th) {
   const doc = docId, epoch = openN
   const session = window.changeSession && !window.changeSession.original ? window.changeSession : null
+  const proposal = commentProposal() // null: actions on live comments apply live
   const fresh = () => { if (doc === docId && epoch === openN) return refresh(''); return Promise.resolve() }
+  const current = () => doc === docId && epoch === openN && proposal === commentProposal()
   const d = el('div', 'th')
   const hd = el('div', 'hd')
   const author = th.author || th.username || '?'
@@ -678,32 +711,34 @@ function threadCard(th) {
   meta.append(nm, el('span', 'tm', ago(th.created_at)))
   const acts = el('span', 'acts')
   hd.append(av, meta, acts)
-  const roC = openedTrashed
+  const roC = commentsReadOnly()
   const mayWithdraw = item => !!session && (docRole === 'owner' || item._changeUser === user) // a proposed change belongs to whoever proposed it
-  if (!roC && th.package_id !== 'draft' && !th.suggestion_status && !th._proposedDelete && (th._proposedResolve ? mayWithdraw(th) : docRole === 'owner' || th.username === user)) {
+  const proposed = item => item._proposedEdit || item._proposedDelete || item._proposedResolve
+  const mayAct = item => !roC && item.package_id !== 'draft' && !(proposed(item) && !proposal) // a reviewer acts live, never on a proposal's overlay
+  if (mayAct(th) && !th.suggestion_status && !th._proposedDelete && (th._proposedResolve ? mayWithdraw(th) : docRole === 'owner' || th.username === user)) {
     const fin = icoBtn('ib', th.resolved ? ICO_UNDO : ICO_CHECK); fin.title = th.resolved ? t('comments.reopen') : t('comments.done'); fin.setAttribute('aria-label', fin.title)
-    fin.onclick = () => saveCommentResolve(doc, th).then(fresh).catch(e => toast(e.message))
+    fin.onclick = () => current() && saveCommentResolve(proposal, doc, th).then(fresh).catch(e => toast(e.message))
     acts.appendChild(fin)
   }
-  if (th.username === user && !openedTrashed && !th._proposedDelete) { // only author edits (owner deletes)
+  if (th.username === user && (mayAct(th) || th.package_id === 'draft' && !roC) && !th._proposedDelete) { // only author edits (owner deletes)
     const ed = icoBtn('ib', ICO_EDIT); ed.title = t('comments.edit'); ed.setAttribute('aria-label', ed.title)
     ed.onclick = async () => {
       const v = await ask(t('comments.editHead'), { value: th.text, maxLen: 2000 })
-      if (doc !== docId || epoch !== openN || v === null || !v.trim()) return
-      saveCommentChange(doc, th, v).then(fresh).catch(e => toast(e.message))
+      if (!current() || v === null || !v.trim()) return
+      saveCommentChange(proposal, doc, th, v).then(fresh).catch(e => toast(e.message))
     }
     acts.appendChild(ed)
   }
   if (!roC && th._proposedEdit && mayWithdraw(th)) acts.appendChild(keepButton(session, doc, th, fresh))
   const pendingSug = th.suggestion_status === 'pending'
   const canDecide = pendingSug && ['owner', 'editor'].includes(docRole)
-  const canDel = !roC && (pendingSug ? canDecide : (docRole === 'owner' || th.username === user))
+  const canDel = (mayAct(th) || th.package_id === 'draft' && !roC) && (pendingSug ? canDecide : (docRole === 'owner' || th.username === user))
   if (!roC && th._proposedDelete && mayWithdraw(th)) acts.appendChild(keepButton(session, doc, th, fresh))
   else if (canDel && !th._proposedDelete) {
     const del = icoBtn('ib', ICO_TRASH); del.classList.add('danger'); del.title = t('comments.delThread'); del.setAttribute('aria-label', del.title)
-    del.onclick = () => pendingSug ? decideSuggestion(th, 'reject', doc, epoch) : saveCommentChange(doc, th, null).then(() => fresh().then(() => {
-      if (doc === docId && epoch === openN && !window.suggestionPopup && !threads.some(x => String(x.id) === String(th.id))) closePop() // a change card stays open without its discussion
-    })).catch(e => toast(e.message))
+    del.onclick = () => pendingSug ? decideSuggestion(th, 'reject', doc, epoch) : current() && saveCommentChange(proposal, doc, th, null).then(fresh).then(() => {
+      if (doc === docId && epoch === openN && !window.suggestionPopup && !$('pop').querySelector('.th')) closePop() // last thread gone; a change card stays open
+    }).catch(e => toast(e.message))
     acts.appendChild(del)
   }
   d.appendChild(hd)
@@ -713,7 +748,7 @@ function threadCard(th) {
     const tag = el('span', 'thTag', t(proposed || (th.resolved ? 'comments.done' : 'comments.newAria')))
     if (th.resolved || proposed) tag.classList.add('resolvedTag')
     meta.appendChild(tag)
-    const range = th.a != null && th.b > th.a ? threadEditorRange(th) : null
+    const range = th.quote && th.a != null && th.b > th.a ? threadEditorRange(th) : null // quoteless: anchored to a line, nothing to quote
     const quote = range && range.to > range.from ? cm.state.doc.sliceString(range.from, range.to) : th.quote
     if (quote) { // quoted passage first so comment + replies read as one continuous thread
       const q = el('button', 'qt', '"' + (quote.length > 80 ? quote.slice(0, 80) + '…' : quote) + '"')
@@ -723,8 +758,11 @@ function threadCard(th) {
       d.appendChild(q)
       if (th.a == null) d.appendChild(el('small', 'commentAnchorNote', t('comments.detached')))
     }
-    if (th.text) d.appendChild(richText(th.text))
-    if (th._proposedDelete) d.lastChild.classList.add('commentRemoved')
+    if (th.text) {
+      const body = richText(th.text)
+      if (th._proposedDelete) body.classList.add('commentRemoved')
+      d.appendChild(body)
+    }
   }
   th.replies.forEach(r => {
     const rd = el('div', 'rp'), rh = el('div', 'hd')
@@ -736,19 +774,19 @@ function threadCard(th) {
     rMeta.append(rn, el('span', 'tm', ago(r.created_at)))
     const rActs = el('span', 'acts')
     if (r._proposedDelete || r._proposedEdit) rMeta.appendChild(el('span', 'thTag resolvedTag', t(r._proposedDelete ? 'comments.proposedDelete' : 'comments.proposedEdit')))
-    if (!roC && r.username === user && !r._proposedDelete) {
+    if ((mayAct(r) || r.package_id === 'draft' && !roC) && r.username === user && !r._proposedDelete) {
       const red = icoBtn('ib', ICO_EDIT); red.title = t('comments.edit'); red.setAttribute('aria-label', red.title)
       red.onclick = async () => {
         const v = await ask(t('comments.editHead'), { value: r.text, maxLen: 2000 })
-        if (doc === docId && epoch === openN && v !== null && v.trim()) saveCommentChange(doc, r, v).then(fresh).catch(e => toast(e.message))
+        if (current() && v !== null && v.trim()) saveCommentChange(proposal, doc, r, v).then(fresh).catch(e => toast(e.message))
       }
       rActs.appendChild(red)
     }
     if (!roC && r._proposedEdit && mayWithdraw(r)) rActs.appendChild(keepButton(session, doc, r, fresh))
     if (!roC && r._proposedDelete && mayWithdraw(r)) rActs.appendChild(keepButton(session, doc, r, fresh))
-    else if (!roC && !r._proposedDelete && (docRole === 'owner' || r.username === user)) {
+    else if ((mayAct(r) || r.package_id === 'draft' && !roC) && !r._proposedDelete && (docRole === 'owner' || r.username === user)) {
       const rdel = icoBtn('ib', ICO_TRASH); rdel.classList.add('danger'); rdel.title = t('common.delete'); rdel.setAttribute('aria-label', rdel.title)
-      rdel.onclick = () => saveCommentChange(doc, r, null).then(fresh).catch(e => toast(e.message))
+      rdel.onclick = () => current() && saveCommentChange(proposal, doc, r, null).then(fresh).catch(e => toast(e.message))
       rActs.appendChild(rdel)
     }
     rh.append(rav, rMeta, rActs)
@@ -782,9 +820,10 @@ function proposalComments(live, items) {
   const byId = new Map(tops.flatMap(th => [[th.id, th], ...th.replies.map(r => [r.id, r])]))
   for (const item of items) if (item.replaces_id && byId.has(item.replaces_id)) {
     const target = byId.get(item.replaces_id)
-    if (item.deleted) Object.assign(target, { _proposedDelete: true, _changeId: item.id, _changeUser: item.username })
-    else if (item.text) Object.assign(target, { text: item.text, _proposedEdit: true, _changeId: item.id, _changeUser: item.username })
-    else if (!!item.resolved !== !!target.resolved) Object.assign(target, { resolved: item.resolved ? 1 : 0, _proposedResolve: true, _changeId: item.id, _changeUser: item.username })
+    Object.assign(target, { _live: { text: target.text, resolved: !!target.resolved }, _changeId: item.id, _changeUser: item.username })
+    if (item.deleted) target._proposedDelete = true
+    if (item.text) Object.assign(target, { text: item.text, _proposedEdit: true })
+    if (item.resolve != null && !!item.resolve !== !!target.resolved) Object.assign(target, { resolved: item.resolve ? 1 : 0, _proposedResolve: true })
   }
   const fresh = items.filter(item => !item.parent_id && !item.replaces_id).map(item => ({ ...item, replies: [...(item.replies || [])] }))
   for (const th of fresh) byId.set(th.id, th)
@@ -902,8 +941,13 @@ async function jumpThread(t) {
   cm.dispatch({ selection: { anchor: a, head: b },
     effects: EditorView.scrollIntoView(b, { y: 'center' }) })
   cm.focus()
-  openPop(cm.state.doc.lineAt(a).number, false, null, t.id)
+  openThreadCard(cm.state.doc.lineAt(a).number, t)
   $('pop').focus({ preventScroll: true })
+}
+function openThreadCard(line, th) { // a proposal session shows a line's changes and threads in one card
+  const s = window.changeSession
+  if (s && !s.original && th.a != null) openSessionLine(line, 't:' + th.id)
+  else openPop(line, false, null, th.id)
 }
 async function refresh(focusId) {
   const doc = docId, epoch = openN

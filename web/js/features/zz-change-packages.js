@@ -125,7 +125,6 @@ function sessionMainText() {
 async function postReviewComment(s, doc, body, target = null) {
   if (s.package) return api('POST', `/api/docs/${doc}/comments`, { ...body, package_id: s.package.id })
   const id = 'draft-comment-' + crypto.randomUUID()
-  s.draftComments = (s.draftComments || []).filter(item => !body.replaces_id || item.replaces_id !== body.replaces_id)
   s.draftComments.push({
     ...body, text: (body.text || '').trim(), package_id: 'draft', id, doc_id: doc, username: user,
     created_at: new Date().toISOString(), replies: [], ...(target ? { a: target.from, b: target.to } : {}),
@@ -136,12 +135,13 @@ async function postReviewComment(s, doc, body, target = null) {
 
 function sessionDraftComments(s) {
   return (s.draftComments || []).map(th => {
-    const base = { client_id: th.id, doc_id: th.doc_id, quote: th.quote || '', text: th.text || '', parent_id: th.parent_id, replaces_id: th.replaces_id, deleted: !!th.deleted, resolved: !!th.resolved }
-    if (th.parent_id || th.replaces_id) return { ...base, anchor: Math.max(1, th.anchor || 1), anchor_quote: '' }
+    const base = { client_id: th.id, doc_id: th.doc_id, quote: th.quote || '', text: th.text || '', parent_id: th.parent_id }
+    if (th.replaces_id) return { ...base, quote: '', replaces_id: th.replaces_id, deleted: !!th.deleted, resolved: th.resolve ?? null, base: th.base, anchor: 1, anchor_quote: '' }
+    if (th.parent_id) return { ...base, anchor: Math.max(1, th.anchor || 1), anchor_quote: '' }
     const file = s.files.get(sessionKey({ kind: 'document', doc_id: th.doc_id, path: '' }))
-    const content = file?.content ?? file?.base
-    const anchor = content == null ? th.anchor : content.slice(0, th.a).split('\n').length
-    const anchor_quote = content != null && th.b > th.a ? content.slice(th.a, th.b).slice(0, 500) : th.anchor_quote
+    const content = file?.content ?? file?.base, mapped = content != null && th.a != null
+    const anchor = mapped ? content.slice(0, th.a).split('\n').length : Math.max(1, th.anchor || 1)
+    const anchor_quote = mapped && th.b > th.a ? content.slice(th.a, th.b).slice(0, 500) : th.anchor_quote || ''
     return { ...base, anchor, anchor_quote }
   })
 }
@@ -274,6 +274,7 @@ async function startChangeSession(proposal = null) {
       } catch (e) {}
     }
     if (project !== docProject || docId !== current || openN !== epoch || window.changeSession || window.suggestionDraft) return
+    closePop(true)
     window.changeSession = s
     await sessionActivate()
     paintOwn(); paintShared(lastShared); paintTabs()
@@ -294,7 +295,7 @@ async function saveSessionCorrections() {
     if (window.changeSession !== s) return false
     s.package = result; s.dirty = false; sessionStash(); return true
   } catch (e) { toast(e.message); return false }
-  finally { s.busy = false; if (window.changeSession === s) { sessionStash(); const item = s.files.get(sessionKey(sessionCurrent())); cm.dispatch({ effects: editableComp.reconfigure(editMode(!s.original && !item?.binary && item?.action !== 'delete' && (s.package.author === user || ['owner', 'editor'].includes(docRole)))) }); paintFileExtras(); paintSuggestionControls() } }
+  finally { s.busy = false; if (window.changeSession === s) { sessionStash(); const item = s.files.get(sessionKey(sessionCurrent())); cm.dispatch({ effects: editableComp.reconfigure(editMode(!s.original && s.package.files.length !== 0 && !item?.binary && item?.action !== 'delete' && (s.package.author === user || ['owner', 'editor'].includes(docRole)))) }); paintFileExtras(); paintSuggestionControls() } }
 }
 async function submitChangeSession() {
   const s = window.changeSession
@@ -322,6 +323,7 @@ async function endChangeSession(discard = false, preserveView = false, mainText 
     if (choice === 0) return submitChangeSession()
   }
   const addedTab = [...s.files.values()].some(f => f.action === 'add' && sessionKey(f) === sessionKey(sessionCurrent()))
+  closePop(true)
   window.changeSession = null
   clearTimeout(sessionStashTimer)
   packageDraft('delete', sessionStashKey(s)).catch(() => {})
@@ -485,6 +487,7 @@ class PackageDeletion extends WidgetType {
     node.contentEditable = 'false'; node.dataset.packageChange = this.index
     node.tabIndex = 0; node.setAttribute('role', 'button'); node.setAttribute('aria-label', t('comments.suggestMode'))
     node.onmousedown = e => { e.preventDefault(); e.stopPropagation(); openSessionChange(this.index) }
+    node.onclick = e => e.stopPropagation() // mousedown already opened it: the editor's click handler must not reopen
     node.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openSessionChange(this.index) } }
     return node
   }
@@ -673,7 +676,7 @@ function sessionCard(box) {
         try {
           const anchor = cm.state.doc.lineAt(Math.min(range.a, cm.state.doc.length)).number
           const quote = (range.next || range.old || '').slice(0, 500)
-          const res = await postReviewComment(s, doc, { anchor, text, quote, anchor_quote: range.next.slice(0, 500), package_id: pkgId }, { from: range.a, to: range.b })
+          const res = await postReviewComment(s, doc, { anchor, text, quote, anchor_quote: range.next.trim() ? range.next.slice(0, 500) : '', package_id: pkgId }, { from: range.a, to: range.b })
           if (doc === docId && epoch === openN && window.changeSession === s) {
             s.commentRanges.set(res.id, { doc, from: range.a, to: range.b })
             await loadComments(true)
@@ -685,7 +688,8 @@ function sessionCard(box) {
     }
     return card
   }
-  popThreadId ||= box.focus || 's:' + box.index
+  const owner = indexes.find(i => talk(i).some(th => 't:' + th.id === box.focus)) // a thread written on a change opens that change's card
+  popThreadId ||= owner !== undefined ? 's:' + owner : box.focus || 's:' + box.index
   paintPopItems([
     ...indexes.map(i => ({ id: 's:' + i, render: () => renderMain(i) })),
     ...lineThreads.filter(th => !attached.has(th)).map(th => ({ id: 't:' + th.id, render: () => threadCard(th) })),
