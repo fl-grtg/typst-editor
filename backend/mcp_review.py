@@ -303,7 +303,7 @@ def _unread(ctx: Ctx, since: str) -> list[dict]:
     try:
         rows = con.execute("SELECT n.id,n.type,n.doc_id,n.text,n.project_id,n.ref,n.actor,n.created_at FROM notifications n "
                            "LEFT JOIN comments c ON c.id=n.ref WHERE n.recipient=? AND n.is_read=0 AND n.created_at>? "
-                           "AND COALESCE(c.package_id,'')='' ORDER BY n.created_at LIMIT ?",
+                           "AND (n.type<>'mention' OR c.package_id='') ORDER BY n.created_at LIMIT ?",
                            (ctx.user, since, INBOX_MAX * 4)).fetchall()
         out = []
         for r in rows:

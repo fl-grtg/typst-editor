@@ -406,7 +406,10 @@ def test_a_completed_proposal_is_read_only(c):
     assert c.post(url, json={"anchor": 1, "text": "late reply", "parent_id": talk["id"]}).status_code == 409
     assert c.post(url, json={"anchor": 1, "package_id": pkg, "replaces_id": live, "text": "", "resolved": True}).status_code == 409
     assert c.post(f"{url}/{talk['id']}/edit", json={"text": "changed"}).status_code == 409
+    assert c.post(f"{url}/{talk['id']}/anchor", json={"anchor": 2}).status_code == 409
     assert c.delete(f"{url}/{talk['id']}").status_code == 409
+    revision = c.get(f"{proposals}/{pkg}").json()["revision"]
+    assert c.patch(f"{proposals}/{pkg}", json={"title": "Reopened", "revision": revision, "files": []}).status_code == 409
 
 
 def test_change_rows_and_proposal_replies_never_mutate_live_threads_directly(c):
@@ -478,3 +481,33 @@ def test_a_draft_cannot_carry_two_changes_for_one_comment(c):
     ]}).status_code == 400
     assert c.post(proposals, json={"title": "Noop", "files": [], "comments": [
         {"doc_id": did, "anchor": 1, "replaces_id": cid, "text": "live"}]}).status_code == 400
+
+
+def test_a_stale_card_does_not_overwrite_a_newer_live_edit(c):
+    did, proposals = _proposal_with_member(c)
+    url = f"/api/docs/{did}/comments"
+    cid = c.post(url, json={"anchor": 1, "text": "seen"}).json()["id"]
+    pkg = c.post(proposals, json={"title": "Talk", "files": [], "comments": [{"doc_id": did, "anchor": 1, "text": "hi"}]}).json()["id"]
+    assert c.post(f"{url}/{cid}/edit", json={"text": "newer"}).status_code == 200  # another tab
+    staged = c.post(url, json={"anchor": 1, "package_id": pkg, "replaces_id": cid, "text": "proposed", "resolved": True, "base": "seen"}).json()
+    assert c.post(f"{proposals}/{pkg}/accept", json={"revision": staged["package"]["revision"]}).status_code == 200
+    assert [(t["text"], t["resolved"]) for t in c.get(url).json()["comments"]] == [("newer", 1)]
+
+
+def test_a_mention_in_a_comment_deleted_before_fan_out_reaches_nobody(c):
+    from backend.services import notifications
+    did, _ = _proposal_with_member(c)
+    notifications._notify_mentions(did, "alice", "@bob look", "c_gone")
+    with db.tx() as con:
+        assert con.execute("SELECT COUNT(*) FROM notifications WHERE recipient='bob'").fetchone()[0] == 0
+
+
+def test_v39_moves_a_proposed_done_state_next_to_the_proposed_text(c):
+    did, _ = _proposal_with_member(c)
+    with db.tx() as con:
+        for cid, text, resolved, deleted in [("done", "", 1, 0), ("reopen", "", 0, 0), ("edit", "new", 0, 0), ("gone", "", 0, 1)]:
+            con.execute("INSERT INTO comments (id,doc_id,username,text,package_id,replaces_id,resolved,deleted,created_at) "
+                        "VALUES (?,?,'alice',?,'sp_x','live',?,?,'')", (cid, did, text, resolved, deleted))
+        db._migrate_v39(con)
+        rows = {r["id"]: (r["resolve"], r["resolved"]) for r in con.execute("SELECT id,resolve,resolved FROM comments WHERE package_id='sp_x'")}
+    assert rows == {"done": (1, 0), "reopen": (0, 0), "edit": (None, 0), "gone": (None, 0)}

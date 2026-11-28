@@ -179,7 +179,9 @@ def _notify_mentions(doc_id: str, author: str, text: str, ref: str, before: str 
     try:
         d = con.execute("SELECT project_id FROM docs WHERE id=?", (doc_id,)).fetchone()
         thread = con.execute("SELECT package_id FROM comments WHERE id=? AND doc_id=?", (ref, doc_id)).fetchone()
-        if d and thread and thread["package_id"]:
+        if not thread:
+            return  # deleted meanwhile: without it the audience is unknown
+        if d and thread["package_id"]:
             audience = [r[0] for r in con.execute(
                 "SELECT owner FROM projects WHERE id=? UNION SELECT username FROM project_members WHERE project_id=?",
                 (d["project_id"], d["project_id"]),

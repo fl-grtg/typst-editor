@@ -197,10 +197,11 @@ def stage_comment_change(con, user: str, role: str | None, package: str, doc_id:
     return cid
 
 
-def delete_live_comment(con, cid: str) -> None:
-    """A live thread or reply goes with its package replies and every pending change to it."""
-    con.execute("DELETE FROM comments WHERE replaces_id IN (SELECT id FROM comments WHERE id=? OR parent_id=?)", (cid, cid))
+def delete_live_comment(con, cid: str) -> int:
+    """A live thread or reply goes with its package replies and every pending change to it; returns the changes dropped."""
+    dropped = con.execute("DELETE FROM comments WHERE replaces_id IN (SELECT id FROM comments WHERE id=? OR parent_id=?)", (cid, cid)).rowcount
     con.execute("DELETE FROM comments WHERE id=? OR parent_id=?", (cid, cid))
+    return dropped
 
 
 def apply_comment_changes(con, package: str, doc_ids: set[str]) -> None:
@@ -236,6 +237,8 @@ def save(user: str, project: str, title: str, files: list[dict], package: str = 
                 raise HTTPException(403, "Only the author or an editor may correct a proposal")
             if previous and previous["revision"] != revision:
                 raise HTTPException(409, "Proposal changed; reopen the current version")
+            if previous and not previous["open"]:
+                raise HTTPException(409, "This proposal is completed")
             identities = set()
             file_ids = set()
             for file in files:
@@ -299,6 +302,9 @@ def save(user: str, project: str, title: str, files: list[dict], package: str = 
             if previous and previous["author"] != user and role not in ("owner", "editor"):
                 raise HTTPException(403, "Only the author or an editor may correct a proposal")
             quota.check_quota(owner, deny, con2)
+            current = con2.execute("SELECT revision FROM suggestion_packages WHERE id=?", (package,)).fetchone() if previous else None
+            if previous and (not current or current[0] != revision):
+                raise HTTPException(409, "Proposal changed; reopen the current version")
             now = db.now_iso()
             if previous:
                 con2.execute(

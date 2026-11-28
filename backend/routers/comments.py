@@ -145,9 +145,10 @@ def add_comment(doc_id: str, b: CommentNew, req: Request, user: str = Depends(de
             row = _need_package(con, doc_id, pkg, user, write=True)
             if not row or row["author"] != user:
                 raise HTTPException(403, "Only the proposal's author proposes comment changes")
-            change = packages.stage_comment_change(con, user, role, pkg, doc_id, b.replaces_id, text, b.resolved, b.deleted)
+            change = packages.stage_comment_change(con, user, role, pkg, doc_id, b.replaces_id, text, b.resolved, b.deleted, b.base)
             package = packages.meta(con, pkg)
-        emit_doc(doc_id, "comment", exclude=user)
+        projects.notify(row["project_id"])
+        emit_doc(doc_id, "comment", exclude=user, guests=False)
         return {"id": change, "package": package}
     with db.tx() as con:
         if b.parent_id:
@@ -174,7 +175,7 @@ def add_comment(doc_id: str, b: CommentNew, req: Request, user: str = Depends(de
              b.anchor_quote, None if pkg or b.parent_id else b.anchor_range, db.now_iso()),
         )
     notifications.notify_mentions(doc_id, user, text, ref)
-    emit_doc(doc_id, "comment", exclude=user)
+    emit_doc(doc_id, "comment", exclude=user, guests=not pkg)
     return {"id": cid}
 
 
@@ -183,8 +184,8 @@ def delete_comment(doc_id: str, cid: str, req: Request, user: str = Depends(deps
     deps.check_doc_id(doc_id)
     deps.limited(req, "comments")
     role = deps.need_access(user, doc_id)
-    con = db.connect()
-    try:
+    changed = False  # the proposals' pending comment changes moved
+    with db.tx() as con:
         t = con.execute("SELECT username, parent_id, suggestion_status, package_id, replaces_id FROM comments WHERE id=? AND doc_id=?",
                         (cid, doc_id)).fetchone()
         if not t:
@@ -198,17 +199,18 @@ def delete_comment(doc_id: str, cid: str, req: Request, user: str = Depends(deps
             raise HTTPException(400, "Use accept/reject for suggestions")
         out: dict = {"ok": True}
         if not t["package_id"]:
-            packages.delete_live_comment(con, cid)
+            changed = packages.delete_live_comment(con, cid) > 0
         elif t["replaces_id"]:  # withdraw a proposed comment change
             con.execute("DELETE FROM comments WHERE id=?", (cid,))
             out["package"] = packages.meta(con, t["package_id"])
+            changed = True
         else:
             con.execute("DELETE FROM comments WHERE id=? OR parent_id=?", (cid, cid))
-        con.commit()
-        emit_doc(doc_id, "comment", exclude=user)
-        return out
-    finally:
-        con.close()
+        project = con.execute("SELECT project_id FROM docs WHERE id=?", (doc_id,)).fetchone()
+    if changed and project and project[0]:
+        projects.notify(project[0])
+    emit_doc(doc_id, "comment", exclude=user, guests=not t["package_id"])
+    return out
 
 
 @router.post("/api/docs/{doc_id}/comments/{cid}/anchor")
@@ -218,13 +220,12 @@ def move_comment(doc_id: str, cid: str, b: AnchorSet, req: Request, user: str = 
     role = deps.need_access(user, doc_id)
     if b.anchor < 0:
         raise HTTPException(400, "Anchor < 0")
-    con = db.connect()
-    try:
+    with db.tx() as con:
         r = con.execute("SELECT username, suggestion_status, package_id FROM comments WHERE id=? AND doc_id=? AND parent_id IS NULL",
                         (cid, doc_id)).fetchone()
         if not r:
             raise HTTPException(404, "Comment gone")
-        _need_package(con, doc_id, r["package_id"], user)
+        _need_package(con, doc_id, r["package_id"], user, write=True)
         if r["username"] != user and not (b.anchor_range and not r["package_id"] and role in ("owner", "editor")):
             raise HTTPException(403, "Only author")
         if r["suggestion_status"] == "pending":
@@ -234,10 +235,7 @@ def move_comment(doc_id: str, cid: str, b: AnchorSet, req: Request, user: str = 
                         (max(1, b.anchor), b.anchor_range, cid, b.previous_range))
         else:
             con.execute("UPDATE comments SET anchor=? WHERE id=?", (max(1, b.anchor), cid))
-        con.commit()
-        return {"ok": True}
-    finally:
-        con.close()
+    return {"ok": True}
 
 
 @router.post("/api/docs/{doc_id}/comments/{cid}/edit")
@@ -247,8 +245,7 @@ def edit_comment(doc_id: str, cid: str, b: CommentEdit, req: Request, user: str 
     deps.need_access(user, doc_id)
     if not b.text.strip() or len(b.text.strip()) > 2000:
         raise HTTPException(400, "Comment: 1-2000 chars")
-    con = db.connect()
-    try:
+    with db.tx() as con:
         r = con.execute("SELECT username, package_id, replaces_id FROM comments WHERE id=? AND doc_id=?",
                         (cid, doc_id)).fetchone()
         if not r or r["replaces_id"]:
@@ -258,11 +255,8 @@ def edit_comment(doc_id: str, cid: str, b: CommentEdit, req: Request, user: str 
             raise HTTPException(403, "Only author")
         before = con.execute("SELECT text FROM comments WHERE id=?", (cid,)).fetchone()["text"]
         con.execute("UPDATE comments SET text=? WHERE id=?", (b.text.strip(), cid))
-        con.commit()
-    finally:
-        con.close()
     notifications.notify_mentions(doc_id, user, b.text, cid, before)
-    emit_doc(doc_id, "comment", exclude=user)
+    emit_doc(doc_id, "comment", exclude=user, guests=not r["package_id"])
     return {"ok": True}
 
 
@@ -271,8 +265,7 @@ def resolve_comment(doc_id: str, cid: str, b: ResolveSet, req: Request, user: st
     deps.check_doc_id(doc_id)
     deps.limited(req, "comments")
     role = deps.need_access(user, doc_id)
-    con = db.connect()
-    try:
+    with db.tx() as con:
         r = con.execute("SELECT username, parent_id, package_id, replaces_id FROM comments WHERE id=? AND doc_id=?",
                         (cid, doc_id)).fetchone()
         if not r or r["replaces_id"]:
@@ -287,8 +280,5 @@ def resolve_comment(doc_id: str, cid: str, b: ResolveSet, req: Request, user: st
         if a and a["suggestion_status"]:
             raise HTTPException(400, "Use accept/reject for suggestions")
         con.execute("UPDATE comments SET resolved=? WHERE id=?", (1 if b.resolved else 0, top))
-        con.commit()
-        emit_doc(doc_id, "comment", exclude=user)
-        return {"ok": True}
-    finally:
-        con.close()
+    emit_doc(doc_id, "comment", exclude=user, guests=not r["package_id"])
+    return {"ok": True}

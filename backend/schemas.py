@@ -67,6 +67,7 @@ class CommentNew(BaseModel):
     replaces_id: str | None = Field(default=None, max_length=100)
     deleted: bool = False
     resolved: bool | None = None  # with replaces_id: proposed thread state, None = unchanged
+    base: str | None = Field(default=None, max_length=2000)  # with replaces_id: the live text the author saw
 
 
 class AnchorSet(BaseModel):
