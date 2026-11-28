@@ -109,3 +109,59 @@ def test_a_reply_alone_is_sent_as_a_discussion_and_closed_as_done(page):
     page.locator('#sugSend').click()
     expect(page.locator('#sugBar')).to_be_hidden()
     assert page.request.get(f'/api/projects/{project}/proposals').json()['packages'] == []
+
+
+def test_a_card_stays_put_while_its_thread_changes_in_a_proposal(page):
+    register(page, 'proposal_card_stays')
+    create_doc(page, 'Card stays')
+    put_source(page, 'first line\nsecond line with text')
+    did = next(d for d in page.request.get('/api/docs').json()['own'] if d['title'] == 'Card stays')['id']
+    _wait_for_content(page, did, 'first line\nsecond line with text')
+    note = page.request.post(f'/api/docs/{did}/comments', data={'anchor': 2, 'quote': 'text', 'anchor_quote': 'text', 'text': 'Note'}).json()['id']
+    page.reload()
+    page.locator('#own .doc .t').filter(has_text='Card stays').click()
+    page.locator('#suggestionToggle').click()
+    page.locator(f'[data-comment-id="{note}"]').click()
+    card = page.locator('#pop')
+    left = card.bounding_box()['x']
+    card.locator('button[title="Edit"]').click()
+    page.fill('#mInp', 'Better note')
+    page.click('#mYes')
+    expect(card.locator('.thTag')).to_have_text('Edited in proposal')
+    card.locator('button[title="Done"]').click()  # repaints the mark as resolved
+    expect(card.locator('.thTag')).to_have_text('Edited in proposal · Done in proposal')
+    assert card.bounding_box()['x'] == left
+    card.locator('button[title="Withdraw change"]').click()
+    expect(card.locator('.thTag')).to_have_text('Done in proposal')  # only the edit went back
+    expect(card).to_contain_text('Note')
+    assert card.bounding_box()['x'] == left
+
+
+def test_an_open_review_turns_read_only_when_it_is_accepted_elsewhere(browser, base_url):
+    ctxs = [browser.new_context(base_url=base_url, locale='en-US') for _ in range(2)]
+    try:
+        owner, author = (c.new_page() for c in ctxs)
+        register(owner, 'review_owner')
+        register(author, 'review_author')
+        did = owner.request.post('/api/docs/create', data={'title': 'Accepted elsewhere', 'content': 'one line'}).json()['id']
+        project = owner.request.get(f'/api/docs/{did}').json()['project_id']
+        assert owner.request.post(f'/api/projects/{project}/members', data={'username': 'review_author', 'role': 'editor'}).ok
+        url = f'/api/docs/{did}/comments'
+        note = author.request.post(url, data={'anchor': 1, 'quote': 'line', 'anchor_quote': 'line', 'text': 'Mine'}).json()['id']
+        package = author.request.post(f'/api/projects/{project}/proposals', data={'title': 'Done it', 'files': [], 'comments': [
+            {'doc_id': did, 'anchor': 1, 'replaces_id': note, 'text': '', 'resolved': True},
+            {'doc_id': did, 'anchor': 1, 'parent_id': note, 'text': 'Why'}]}).json()
+        author.reload()
+        author.locator('.doc .t').filter(has_text='Accepted elsewhere').first.click()
+        author.evaluate('a => window.openTopPackage({ project: a[0], id: a[1] })', [project, package['id']])
+        author.locator(f'[data-comment-id="{note}"]').click()
+        card = author.locator('#pop')
+        expect(card.locator('.thTag')).to_have_text('Done in proposal')
+        expect(card.locator('.rr input')).to_have_count(1)
+        assert owner.request.post(f'/api/projects/{project}/proposals/{package["id"]}/accept', data={'revision': package['revision']}).ok
+        expect(card.locator('.rr input')).to_have_count(0)  # the project event turns the open card into a record
+        expect(card.locator('.th > .hd .acts button')).to_have_count(0)
+        expect(author.locator('#sugSend')).to_be_hidden()
+    finally:
+        for c in ctxs:
+            c.close()

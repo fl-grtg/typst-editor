@@ -243,6 +243,11 @@ async function sessionActivate(preserveView = false) {
 }
 async function startChangeSession(proposal = null) {
   if (!docProject || openedTrashed || window.changeSession || sessionStarting) return
+  if (!synced) { // a document opened a moment ago (topbar chip, inbox) syncs first
+    const doc = docId
+    for (let i = 0; !synced && i < 50; i++) await new Promise(resolve => setTimeout(resolve, 100))
+    if (doc !== docId || window.changeSession || sessionStarting) return
+  }
   if (!synced) { toast(t('docs.offlineRetry')); return }
   const current = docId, epoch = openN, editable = cm.state.facet(EditorView.editable)
   sessionStarting = true
@@ -284,6 +289,14 @@ async function startChangeSession(proposal = null) {
     if (!window.changeSession && docId === current && openN === epoch) cm.dispatch({ effects: editableComp.reconfigure(editMode(editable)) })
     paintSuggestionControls()
   }
+}
+async function refreshSessionPackage() { // accepted or discarded elsewhere: an open review turns into a record without a reopen
+  const s = window.changeSession
+  if (!s?.package || s.busy || !s.package.open) return
+  const fresh = await api('GET', sessionUrl(s)).catch(e => { if (e.status === 404) return { ...s.package, open: false }; throw e })
+  if (window.changeSession !== s || fresh.open) return
+  Object.assign(s.package, { open: false, comment_changes: fresh.comment_changes, accepted: fresh.accepted })
+  sessionStash(); paintSuggestionControls(); invalidateCommentCache(); await loadComments(true)
 }
 async function saveSessionCorrections() {
   const s = window.changeSession
@@ -363,7 +376,8 @@ async function choosePackage() {
     }
     const selected = packageList[choice - 1]
     if (!selected) return
-    if (previous?.package?.id === selected.id) { closePop(true); previous.original = false; await sessionActivate(); return }
+    const stale = previous?.package?.id === selected.id && !previous.dirty && (selected.revision !== previous.package.revision || selected.open !== previous.package.open)
+    if (previous?.package?.id === selected.id && !stale) { closePop(true); previous.original = false; await sessionActivate(); return } // changed elsewhere and nothing unsaved here: reopen the current version
     if (previous && !await endChangeSession()) return
     const proposal = await api('GET', '/api/projects/' + project + '/proposals/' + selected.id)
     if (project === docProject) await startChangeSession(proposal)
@@ -791,7 +805,7 @@ function sessionFileName(raw) { // backend-safe path: sanitize each segment, kee
 }
 async function sessionAddFile(file) {
   const s = window.changeSession
-  if (!s || s.original || s.busy) return ''
+  if (!s || s.original || s.busy || s.package && !s.package.open) return ''
   if (file.size > (TEXT_EXT.test(file.name) ? 200 * 1024 : 10 * 1024 * 1024)) throw Error(t('docs.maxKb'))
   const name = sessionFileName(file.name)
   const identity = { kind: 'file', doc_id: '', path: name }
@@ -803,7 +817,7 @@ async function sessionAddFile(file) {
 }
 async function sessionReplaceFile(name, file) { // swap an existing file's content inside the package (backend file modify: base + content, changes [])
   const s = window.changeSession
-  if (!s || s.original || s.busy) return ''
+  if (!s || s.original || s.busy || s.package && !s.package.open) return ''
   if (file.size > 10 * 1024 * 1024) throw Error(t('docs.maxKb'))
   const identity = { kind: 'file', doc_id: '', path: name }, key = sessionKey(identity)
   if (!s.files.has(key) && !lastFiles.some(x => x.path === name)) throw Error(t('packages.fileAbsent'))

@@ -5,15 +5,15 @@ const vm = require('node:vm')
 const { pathToFileURL } = require('node:url')
 const path = require('node:path')
 const source = fs.readFileSync('web/js/70-comments-popovers.js', 'utf8')
-function placement(top, bottom, height = 200, popUp = null) {
-  const pop = { style: {}, scrollHeight: height, offsetWidth: 320, classList: { contains: () => false } }
+function placement(top, bottom, height = 200, popUp = null, popup = null, dom = { querySelector: () => null }, left = undefined) {
+  const pop = { style: { left }, scrollHeight: height, offsetWidth: 320, classList: { contains: () => false } }
   const bounds = { top: 0, bottom: 700, left: 0, width: 800 }
   const cm = { state: { selection: { main: { empty: true } } }, contentDOM: { style: {} }, scrollDOM: { getBoundingClientRect: () => bounds },
-    coordsAtPos: pos => pos === 10 ? { top, bottom: top + 20, left: 100 } : { top: bottom - 20, bottom, left: 300 }, dispatch: () => {} }
-  const c = vm.createContext({ window: {}, popAnchor: 1, popFresh: false, popLayoutTries: 0, popThreadId: 'c', popHomeId: 'c', popUp, getT: () => 'x'.repeat(100),
+    coordsAtPos: pos => pos === 10 ? { top, bottom: top + 20, left: 100 } : { top: bottom - 20, bottom, left: 300 }, dispatch: () => {}, dom }
+  const c = vm.createContext({ window: { suggestionPopup: popup }, CSS: { escape: v => v }, popAnchor: 1, popFresh: false, popLayoutTries: 0, popThreadId: 'c', popHomeId: 'c', popUp, getT: () => 'x'.repeat(100),
     threads: [{ id: 'c', a: 10, b: 50 }], threadEditorRange: th => ({ from: th.a, to: th.b }),
     cm, $: id => id === 'pop' ? pop : { getBoundingClientRect: () => bounds }, requestAnimationFrame: () => {}, EditorView: { scrollIntoView: () => ({}) } })
-  vm.runInContext(source.slice(source.indexOf('function movePop()'), source.indexOf('function renderPop()')), c)
+  vm.runInContext(source.slice(source.indexOf('function connectedNode'), source.indexOf('function renderPop()')), c)
   c.movePop()
   return { pop, cm }
 }
@@ -28,6 +28,13 @@ test('comment box goes below the end of the mark when above is too small', () =>
 test('a card keeps its side while paging to a taller thread', () => {
   assert.ok(parseFloat(placement(200, 450, 330).pop.style.top) > 450) // a fresh card picks the roomier side
   assert.ok(parseFloat(placement(200, 450, 330, true).pop.style.top) < 200) // an open card stays above
+})
+test('a card opened at a mark stays there when a repaint swaps or drops the mark', () => {
+  const stale = { isConnected: false, hasAttribute: key => key === 'data-comment-id', getAttribute: () => 'c' }
+  const fresh = { isConnected: true, getBoundingClientRect: () => ({ top: 300, bottom: 320, left: 240 }) }
+  const popup = { nodes: [stale], from: 10, to: 50 }
+  assert.equal(placement(300, 320, 200, null, popup, { querySelector: sel => sel === '[data-comment-id="c"]' ? fresh : null }).pop.style.left, '240px') // marked done: same mark, new node
+  assert.equal(placement(300, 320, 200, null, popup, { querySelector: () => null }, '240px').pop.style.left, '240px') // no line-start jump
 })
 test('a full-height mark reserves space instead of covering the source', () => {
   const { pop, cm } = placement(10, 690)
@@ -472,6 +479,32 @@ test('an unsent proposal keeps one change per comment: text and done state combi
   assert.equal(change(), '[]')
   await c.proposeCommentChange(s, 'd', live, { deleted: true })
   assert.equal(change(), JSON.stringify([['c', '', null, true, 'old']]))
+  s.draftComments = []
+  await c.proposeCommentChange(s, 'd', live, { text: 'new' })
+  await c.proposeCommentChange(s, 'd', live, { resolved: true })
+  await c.proposeCommentChange(s, 'd', live, { text: live.text }) // withdrawing the edit keeps the done state
+  assert.equal(change(), JSON.stringify([['c', '', true, false, 'old']]))
+})
+
+test('a reviewer acts on the live comment under a proposal overlay', () => {
+  const card = (tag, cls, text) => ({ tag, className: cls, textContent: text, children: [], dataset: {}, style: {}, classList: { add() {} },
+    append(...items) { this.children.push(...items) }, appendChild(item) { this.children.push(item) }, setAttribute() {} })
+  const calls = []
+  const c = vm.createContext({ docId: 'd', openN: 1, docRole: 'owner', openedTrashed: false, user: 'alice', el: card, icoBtn: (cls, icon) => ({ ...card('button', cls), icon }),
+    ICO_CHECK: 'check', ICO_UNDO: 'undo', ICO_RESET: 'reset', ICO_EDIT: 'edit', ICO_TRASH: 'trash', ICO_SEND: '',
+    window: { changeSession: { original: false, package: { id: 'p', author: 'bob', open: true } } },
+    t: key => key, ago: () => '', colOf: () => '', paintAvatar() {}, wireMentions() {}, popDrafts: new Map(), richText: text => card('p', 'tx', text),
+    api: (method, url, body) => { calls.push([method, url, body]); return Promise.resolve({}) }, refresh: () => Promise.resolve(), toast() {} })
+  vm.runInContext(source.slice(source.indexOf('function commentProposal'), source.indexOf('function invalidateCommentCache')), c)
+  const th = { id: 'c', username: 'alice', created_at: '', replies: [], text: 'proposed', resolved: 1, _live: { text: 'live', resolved: false },
+    _proposedEdit: true, _proposedResolve: true, _changeId: 'x', _changeUser: 'bob' }
+  const buttons = c.threadCard(th).children[0].children[2].children
+  assert.deepEqual(buttons.map(b => b.title), ['comments.done', 'comments.edit', 'comments.withdraw', 'comments.delThread'])
+  assert.equal(buttons[2].icon, 'reset') // withdraw never looks like reopen
+  buttons[0].onclick()
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ['POST', '/api/docs/d/comments/c/resolve', { resolved: true }]) // live, from the live state
+  c.window.changeSession.package.open = false
+  assert.deepEqual(c.threadCard(th).children[0].children[2].children, []) // a completed proposal is a record
 })
 
 test('a proposal shows an edit and a done state of the same comment together', () => {

@@ -21,7 +21,7 @@ function suggestionCard(th, fresh, doc, epoch) {
   }
   if (th.text) card.append(richText(th.text))
   if (th.suggestion_status === 'pending' && (th.a == null || th.conflict)) card.append(el('p', 'sugConflict', t('comments.suggestionConflict')))
-  if (th.suggestion_status === 'pending' && !openedTrashed && ['owner', 'editor'].includes(docRole)) {
+  if (th.suggestion_status === 'pending' && !commentsReadOnly() && ['owner', 'editor'].includes(docRole)) {
     const actions = el('div', 'sugActs')
     const button = el('button', 'sugAccept', t('comments.accept'))
     button.disabled = th.a == null || !!th.conflict
