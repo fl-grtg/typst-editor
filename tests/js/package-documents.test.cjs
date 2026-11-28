@@ -307,6 +307,12 @@ test('proposal picker displays the key name with an account-name fallback', asyn
     toast: message => { throw Error(message) } })
   vm.runInContext(packages.slice(packages.indexOf('function packageSummary'), packages.indexOf('// topbar chip opener')), c)
   await c.choosePackage()
-  assert.match(items[1][1], /^Review Bot · comments\.draftCountMany:2 · /)
-  assert.match(items[2][1], /^bob · .* · comments\.completedPackage$/)
+  assert.match(items[0][1], /^Review Bot · comments\.draftCountMany:2 · /) // already on the original: no entry for it
+  assert.match(items[1][1], /^bob · .* · comments\.completedPackage$/)
+  c.window.changeSession = { original: false, package: { id: 'x' } }
+  await c.choosePackage()
+  assert.equal(items[0][0], 'packages.original')
+  c.window.changeSession.original = true
+  await c.choosePackage()
+  assert.equal(items.length, 2)
 })

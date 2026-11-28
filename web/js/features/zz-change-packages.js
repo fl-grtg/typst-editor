@@ -366,15 +366,16 @@ async function choosePackage() {
     const response = await api('GET', '/api/projects/' + project + '/proposals?include_closed=true')
     if (project !== docProject || epoch !== packageLoad) return
     packageList = response.packages
-    const choice = await pickPop(t('packages.choose'), [[t('packages.original'), ''], ...packageList.map(p => [p.title,
+    const original = !!previous && !previous.original // already looking at the original: no entry for it
+    const choice = await pickPop(t('packages.choose'), [...original ? [[t('packages.original'), '']] : [], ...packageList.map(p => [p.title,
       packageSummary(p)])], reviewButton)
     if (choice == null || project !== docProject || window.changeSession !== previous) return
-    if (choice === 0) {
+    if (original && choice === 0) {
       if (previous?.package) { closePop(true); previous.original = true; await sessionActivate() }
-      else if (previous) await endChangeSession()
+      else await endChangeSession()
       return
     }
-    const selected = packageList[choice - 1]
+    const selected = packageList[choice - +original]
     if (!selected) return
     const stale = previous?.package?.id === selected.id && !previous.dirty && (selected.revision !== previous.package.revision || selected.open !== previous.package.open)
     if (previous?.package?.id === selected.id && !stale) { closePop(true); previous.original = false; await sessionActivate(); return } // changed elsewhere and nothing unsaved here: reopen the current version

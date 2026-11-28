@@ -129,7 +129,7 @@ def test_a_card_stays_put_while_its_thread_changes_in_a_proposal(page):
     page.click('#mYes')
     expect(card.locator('.thTag')).to_have_text('Edited in proposal')
     card.locator('button[title="Done"]').click()  # repaints the mark as resolved
-    expect(card.locator('.thTag')).to_have_text('Edited in proposal · Done in proposal')
+    expect(card.locator('.thTag')).to_have_text('Edited and done in proposal')
     assert card.bounding_box()['x'] == left
     card.locator('button[title="Withdraw change"]').click()
     expect(card.locator('.thTag')).to_have_text('Done in proposal')  # only the edit went back

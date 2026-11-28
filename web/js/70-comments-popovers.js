@@ -755,10 +755,12 @@ function threadCard(th) {
   d.appendChild(hd)
   if (th.suggestion_status) d.appendChild(suggestionCard(th, fresh, doc, epoch))
   else {
-    const proposed = th._proposedDelete ? ['comments.proposedDelete'] // an edit and a done state of one comment show together
-      : [th._proposedEdit && 'comments.proposedEdit', th._proposedResolve && (th.resolved ? 'comments.proposedDone' : 'comments.proposedReopen')].filter(Boolean)
-    const tag = el('span', 'thTag', proposed.length ? proposed.map(key => t(key)).join(' · ') : t(th.resolved ? 'comments.done' : 'comments.newAria'))
-    if (th.resolved || proposed.length) tag.classList.add('resolvedTag')
+    const done = th._proposedResolve && !!th.resolved, reopen = th._proposedResolve && !th.resolved // an edit and a done state of one comment share one tag
+    const proposed = th._proposedDelete ? 'comments.proposedDelete'
+      : th._proposedEdit ? (done ? 'comments.proposedEditAndDone' : reopen ? 'comments.proposedEditAndReopen' : 'comments.proposedEdit')
+        : done ? 'comments.proposedDone' : reopen && 'comments.proposedReopen'
+    const tag = el('span', 'thTag', t(proposed || (th.resolved ? 'comments.done' : 'comments.newAria')))
+    if (th.resolved || proposed) tag.classList.add('resolvedTag')
     meta.appendChild(tag)
     const range = th.quote && th.a != null && th.b > th.a ? threadEditorRange(th) : null // quoteless: anchored to a line, nothing to quote
     const quote = range && range.to > range.from ? cm.state.doc.sliceString(range.from, range.to) : th.quote
