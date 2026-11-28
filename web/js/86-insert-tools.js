@@ -49,7 +49,19 @@ async function loadMembers() {
 }
 function wireMentions(inp) {
   let box = null
-  const close = () => { if (box) { box.remove(); box = null } }
+  const place = () => { // page-level, above the input: the comment card's scroll area must not clip it
+    if (!box) return
+    const r = inp.getBoundingClientRect(), h = box.offsetHeight, w = box.offsetWidth
+    const above = r.top - h - 6
+    box.style.top = (above >= 8 ? above : Math.min(r.bottom + 6, innerHeight - h - 8)) + 'px'
+    box.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px'
+  }
+  const close = () => {
+    if (!box) return
+    document.removeEventListener('scroll', place, true)
+    window.removeEventListener('resize', place)
+    box.remove(); box = null
+  }
   inp.addEventListener('input', () => {
     close()
     const m = inp.value.slice(0, inp.selectionStart).match(/@([\w-]*)$/)
@@ -68,8 +80,10 @@ function wireMentions(inp) {
       }
       box.appendChild(b)
     })
-    inp.parentNode.style.position = 'relative'
-    inp.parentNode.appendChild(box)
+    document.body.appendChild(box)
+    place()
+    document.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
   })
   inp.addEventListener('blur', () => setTimeout(close, 200))
   inp.addEventListener('keydown', e => { if (e.key === 'Escape') close() })
