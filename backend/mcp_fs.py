@@ -27,6 +27,7 @@ from fastapi import HTTPException, Request
 from backend import db, deps, search, sync
 from backend.constants import MAX_TXT, TITLE_MAX
 from backend.services import apikeys, project_files, projects, quota, resources, trash
+from backend.services import change_packages as packages
 from backend.services import snapshots as snapsvc
 
 TEXT = deps.TEXT_SUFFIX
@@ -369,7 +370,7 @@ def _entries(con, ctx: Ctx, node: dict) -> list[dict]:
             for f in project_files.listing(con, pid) if allowed is None or f["path"] in allowed]
     if not guest:
         out += [{"path": r[0], "kind": "folder"} for r in con.execute("SELECT path FROM project_folders WHERE project_id=?", (pid,))]
-        n = con.execute("SELECT COUNT(*) FROM suggestion_packages WHERE project_id=? AND json_array_length(files)>0", (pid,)).fetchone()[0]
+        n = con.execute(f"SELECT COUNT(*) FROM suggestion_packages s WHERE project_id=? AND {packages.OPEN_SQL}", (pid,)).fetchone()[0]
         out.append({"path": PROP, "kind": "proposals", "count": n})
     return out
 

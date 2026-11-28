@@ -302,7 +302,7 @@ def test_proposed_resolve_through_the_comment_api(c):
     assert c.post(url, json={"anchor": 1, "package_id": pkg, "replaces_id": reply, "text": "", "resolved": True}).status_code == 400
     assert c.post(url, json={"anchor": 1, "package_id": pkg, "replaces_id": cid, "text": "", "resolved": True}).status_code == 200
     change, = c.get(url, params={"package_id": pkg}).json()["changes"]
-    assert (change["replaces_id"], change["text"], change["resolved"], change["deleted"]) == (cid, "", 1, False)
+    assert (change["replaces_id"], change["text"], change["resolve"], change["deleted"]) == (cid, "", 1, False)
     assert c.get(url).json()["comments"][0]["resolved"] == 0
 
 
@@ -335,7 +335,7 @@ def test_comment_change_rows_reject_no_ops_and_replies(c):
     assert c.post(proposals, json={"title": "Noop", "files": [], "comments": [
         {"doc_id": did, "anchor": 1, "replaces_id": cid, "resolved": False}]}).status_code == 400
     pkg = c.post(proposals, json={"title": "Talk", "files": [], "comments": [{"doc_id": did, "anchor": 1, "text": "hi"}]}).json()["id"]
-    assert c.post(url, json={"anchor": 1, "package_id": pkg, "replaces_id": cid, "text": "", "resolved": False}).status_code == 400
+    assert c.post(url, json={"anchor": 1, "package_id": pkg, "replaces_id": cid, "text": "", "resolved": False}).json()["id"] is None
     change = c.post(url, json={"anchor": 1, "package_id": pkg, "replaces_id": cid, "text": "", "resolved": True}).json()["id"]
     assert c.post(url, json={"anchor": 1, "package_id": pkg, "parent_id": change, "text": "reply"}).status_code == 400
 
@@ -370,3 +370,111 @@ def test_accepting_a_discussion_tells_its_author(c):
     assert c.post(f"/api/projects/{project}/proposals/{package['id']}/accept", json={"revision": package["revision"]}).json()["open"] is False
     login(c, "bob")
     wait_for(lambda: any(n["type"] == "reviewed" and n["text"] == "accepted: Talk" for n in c.get("/api/notifications").json()["items"]))
+
+
+def _proposal_with_member(c, content="alpha beta"):
+    from conftest import project_of
+    register_user(c, "alice")
+    register_user(c, "bob")
+    login(c, "alice")
+    did = make_doc(c, content=content)
+    project = project_of(c, did)
+    assert c.post(f"/api/projects/{project}/members", json={"username": "bob", "role": "editor"}).status_code == 200
+    return did, f"/api/projects/{project}/proposals"
+
+
+def test_only_the_proposal_author_proposes_comment_changes(c):
+    did, proposals = _proposal_with_member(c)
+    url = f"/api/docs/{did}/comments"
+    cid = c.post(url, json={"anchor": 1, "text": "alice's note"}).json()["id"]
+    login(c, "bob")
+    pkg = c.post(proposals, json={"title": "Talk", "files": [], "comments": [{"doc_id": did, "anchor": 1, "text": "hi"}]}).json()["id"]
+    login(c, "alice")
+    assert c.post(url, json={"anchor": 1, "package_id": pkg, "replaces_id": cid, "text": "", "resolved": True}).status_code == 403
+    assert c.get(url, params={"package_id": pkg}).json()["changes"] == []
+
+
+def test_a_completed_proposal_is_read_only(c):
+    did, proposals = _proposal_with_member(c)
+    url = f"/api/docs/{did}/comments"
+    live = c.post(url, json={"anchor": 1, "text": "live"}).json()["id"]
+    package = c.post(proposals, json={"title": "Talk", "files": [], "comments": [{"doc_id": did, "anchor": 1, "text": "hi"}]}).json()
+    talk, = c.get(url, params={"package_id": package["id"]}).json()["comments"]
+    assert c.post(f"{proposals}/{package['id']}/accept", json={"revision": package["revision"]}).json()["open"] is False
+    pkg = package["id"]
+    assert c.post(url, json={"anchor": 1, "text": "late", "package_id": pkg}).status_code == 409
+    assert c.post(url, json={"anchor": 1, "text": "late reply", "parent_id": talk["id"]}).status_code == 409
+    assert c.post(url, json={"anchor": 1, "package_id": pkg, "replaces_id": live, "text": "", "resolved": True}).status_code == 409
+    assert c.post(f"{url}/{talk['id']}/edit", json={"text": "changed"}).status_code == 409
+    assert c.delete(f"{url}/{talk['id']}").status_code == 409
+
+
+def test_change_rows_and_proposal_replies_never_mutate_live_threads_directly(c):
+    did, proposals = _proposal_with_member(c)
+    url = f"/api/docs/{did}/comments"
+    alice = c.post(url, json={"anchor": 1, "text": "alice's note"}).json()["id"]
+    pkg = c.post(proposals, json={"title": "Talk", "files": [], "comments": [{"doc_id": did, "anchor": 1, "text": "hi"}]}).json()["id"]
+    change = c.post(url, json={"anchor": 1, "package_id": pkg, "replaces_id": alice, "text": "", "resolved": True}).json()["id"]
+    assert c.post(f"{url}/{change}/edit", json={"text": "sneaky edit"}).status_code == 404
+    assert c.post(f"{url}/{change}/resolve", json={"resolved": False}).status_code == 404
+    reply = c.post(url, json={"anchor": 1, "parent_id": alice, "text": "in the proposal", "package_id": pkg}).json()["id"]
+    assert c.post(f"{url}/{reply}/resolve", json={"resolved": True}).status_code == 400
+    assert c.get(url).json()["comments"][0]["resolved"] == 0
+
+
+def test_an_edit_and_a_resolve_of_one_comment_land_together(c):
+    did, proposals = _proposal_with_member(c)
+    url = f"/api/docs/{did}/comments"
+    cid = c.post(url, json={"anchor": 1, "text": "old"}).json()["id"]
+    package = c.post(proposals, json={"title": "Both", "files": [], "comments": [{"doc_id": did, "anchor": 1, "text": "hi"}]}).json()
+    pkg = package["id"]
+    first = c.post(url, json={"anchor": 1, "package_id": pkg, "replaces_id": cid, "text": "new"}).json()
+    second = c.post(url, json={"anchor": 1, "package_id": pkg, "replaces_id": cid, "text": "", "resolved": True}).json()
+    assert first["id"] == second["id"]
+    assert (first["package"]["revision"], second["package"]["revision"]) == (package["revision"] + 1, package["revision"] + 2)
+    change, = c.get(url, params={"package_id": pkg}).json()["changes"]
+    assert (change["text"], change["resolve"]) == ("new", 1)
+    assert c.post(f"{proposals}/{pkg}/accept", json={"revision": package["revision"]}).status_code == 409  # not seen yet
+    assert c.post(f"{proposals}/{pkg}/accept", json={"revision": second["package"]["revision"]}).status_code == 200
+    assert [(t["text"], t["resolved"]) for t in c.get(url).json()["comments"]] == [("new", 1)]
+
+
+def test_a_comment_changed_since_the_draft_keeps_its_live_version(c):
+    did, proposals = _proposal_with_member(c)
+    url = f"/api/docs/{did}/comments"
+    edited = c.post(url, json={"anchor": 1, "text": "edited live"}).json()["id"]
+    removed = c.post(url, json={"anchor": 1, "text": "also edited live"}).json()["id"]
+    package = c.post(proposals, json={"title": "Late", "files": [], "comments": [
+        {"doc_id": did, "anchor": 1, "replaces_id": edited, "text": "proposed", "base": "drafted against this"},
+        {"doc_id": did, "anchor": 1, "replaces_id": removed, "deleted": True, "base": "drafted against this"},
+    ]}).json()
+    assert c.post(f"{proposals}/{package['id']}/accept", json={"revision": package["revision"]}).status_code == 200
+    assert [t["text"] for t in c.get(url).json()["comments"]] == ["edited live", "also edited live"]
+
+
+def test_deleting_a_live_thread_drops_what_proposals_had_on_it(c):
+    did, proposals = _proposal_with_member(c)
+    url = f"/api/docs/{did}/comments"
+    cid = c.post(url, json={"anchor": 1, "text": "live"}).json()["id"]
+    reply = c.post(url, json={"anchor": 1, "parent_id": cid, "text": "live reply"}).json()["id"]
+    package = c.post(proposals, json={"title": "Changes", "files": [], "comments": [
+        {"doc_id": did, "anchor": 1, "replaces_id": cid, "text": "new"},
+        {"doc_id": did, "anchor": 1, "replaces_id": reply, "deleted": True},
+        {"doc_id": did, "anchor": 1, "parent_id": cid, "text": "proposal reply"},
+    ]}).json()
+    assert package["comment_changes"] == 2
+    assert c.delete(f"{url}/{cid}").status_code == 200
+    scoped = c.get(url, params={"package_id": package["id"]}).json()
+    assert (scoped["comments"], scoped["changes"]) == ([], [])
+    assert c.get(f"{proposals}/{package['id']}").json()["comment_changes"] == 0
+
+
+def test_a_draft_cannot_carry_two_changes_for_one_comment(c):
+    did, proposals = _proposal_with_member(c)
+    cid = c.post(f"/api/docs/{did}/comments", json={"anchor": 1, "text": "live"}).json()["id"]
+    assert c.post(proposals, json={"title": "Twice", "files": [], "comments": [
+        {"doc_id": did, "anchor": 1, "replaces_id": cid, "text": "one"},
+        {"doc_id": did, "anchor": 1, "replaces_id": cid, "deleted": True},
+    ]}).status_code == 400
+    assert c.post(proposals, json={"title": "Noop", "files": [], "comments": [
+        {"doc_id": did, "anchor": 1, "replaces_id": cid, "text": "live"}]}).status_code == 400

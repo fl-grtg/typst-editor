@@ -51,7 +51,8 @@ class DraftComment(BaseModel):
     parent_id: str | None = Field(default=None, max_length=100)
     replaces_id: str | None = Field(default=None, max_length=100)
     deleted: bool = False
-    resolved: bool = False
+    resolved: bool | None = None
+    base: str | None = Field(default=None, max_length=2000)  # live text when the change was drafted
 
 
 class PackageSave(BaseModel):
