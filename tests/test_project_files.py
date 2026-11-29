@@ -112,6 +112,22 @@ def test_guest_sees_only_what_their_document_reaches(c):
     assert _put(c, pid, "x.txt", b"x").status_code == 404
 
 
+def test_guest_export_holds_only_what_their_document_reaches(c):
+    register_user(c, "alice")
+    pid, did = _project(c, content='#include "a.typ"')
+    _put(c, pid, "a.typ", b"a")
+    _put(c, pid, "secret.txt", b"s")
+    register_user(c, "bob")
+    login(c, "alice")
+    assert c.post(f"/api/docs/{did}/share", json={"username": "bob", "role": "reviewer"}).status_code == 200
+    login(c, "bob")
+    r = c.post(f"/api/docs/{did}/export", params={"format": "zip"})
+    assert r.status_code == 200, r.text
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        assert "secret.txt" not in z.namelist() and "a.typ" in z.namelist()
+    assert "secret.txt" not in dict(render._collect_export_source(did, "bob")[1])
+
+
 def test_compile_root_is_folder_relative(c):
     register_user(c, "alice")
     pid, did = _project(c, content='#include "part.typ"')
@@ -119,14 +135,14 @@ def test_compile_root_is_folder_relative(c):
     sub = next(d["id"] for d in c.get(f"/api/projects/{pid}").json()["documents"] if d["title"] == "Sub")
     _put(c, pid, "Chapters/part.typ", b"part")
     _put(c, pid, "data.txt", b"data")
-    main, files, skipped = render._collect_export_source(sub)
+    main, files, skipped = render._collect_export_source(sub, "alice")
     assert files[0] == ("Chapters/__doc__.typ", main.encode())
     assert dict(files)["Chapters/part.typ"] == b"part" and skipped == []
     payload, _mime, name = render.build_export_payload("Sub", main, files, "zip")
     with zipfile.ZipFile(io.BytesIO(payload)) as z:
         assert sorted(z.namelist()) == ["Chapters/Sub.typ", "Chapters/part.typ", "data.txt"]
     assert name == "Sub.zip"
-    assert render._entry(render._collect_export_source(did)[1]) == "__doc__.typ"
+    assert render._entry(render._collect_export_source(did, "alice")[1]) == "__doc__.typ"
 
 
 @pytest.mark.skipif(not shutil.which("typst"), reason="typst CLI missing")

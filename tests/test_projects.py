@@ -114,7 +114,7 @@ def test_project_export_and_duplicate_use_the_project_tree(c):
 
     pid, did = setup_project(c)
     c.post("/api/templates", json={"name": "layout.typ", "content": "Private changed"})
-    _, files, _ = _collect_export_source(did)
+    _, files, _ = _collect_export_source(did, "alice")
     assert dict(files)["layout.typ"] == b"Owner layout"
     duplicate = c.post(f"/api/docs/{did}/duplicate")
     assert duplicate.status_code == 200, duplicate.text
