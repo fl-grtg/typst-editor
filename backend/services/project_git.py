@@ -80,13 +80,12 @@ def _internal(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     return ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip.is_reserved
 
 
-def check_remote(url: str) -> str:
-    """An https URL without credentials whose host resolves to routable addresses (private networks are fine, loopback and link-local such as cloud metadata are not)."""
-    url = url.strip()
-    if not url:
-        return ""
+def _address(url: str) -> str:
+    """The address Git may connect to for an https URL without credentials whose host resolves to routable
+    addresses (private networks are fine, loopback and link-local such as cloud metadata are not)."""
     parts = urlsplit(url)
-    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+    # No whitespace, quotes or backslashes: the URL goes verbatim into an exported .git/config.
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or re.search(r'[\x00-\x20\x7f"\\]', url):
         raise HTTPException(400, "Remote must be an https:// URL without credentials")
     try:
         infos = socket.getaddrinfo(parts.hostname, parts.port or 443, type=socket.SOCK_STREAM)
@@ -94,7 +93,23 @@ def check_remote(url: str) -> str:
         raise HTTPException(400, "Remote host not found") from e
     if any(_internal(ipaddress.ip_address(str(info[4][0]).split("%")[0])) for info in infos):
         raise HTTPException(400, "Remote host must not be a loopback or link-local address")
+    return str(infos[0][4][0]).split("%")[0]
+
+
+def check_remote(url: str) -> str:
+    url = url.strip()
+    if url:
+        _address(url)
     return url
+
+
+def _pin(url: str) -> list[str]:
+    """Resolve again (the host may point elsewhere since it was saved) and make Git connect to exactly that
+    address, without following a redirect elsewhere."""
+    address = ipaddress.ip_address(_address(url))
+    parts = urlsplit(url)
+    pin = f"{parts.hostname}:{parts.port or 443}:{f'[{address}]' if address.version == 6 else address}"
+    return ["-c", f"http.curloptResolve={pin}", "-c", "http.followRedirects=false"]
 
 
 def check_branch(name: str) -> str:
@@ -194,8 +209,7 @@ def _push(repo: Path, s: dict, rev: str = "HEAD") -> str:
         env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"http.{parts.scheme}://{parts.netloc}/.extraHeader",
                "GIT_CONFIG_VALUE_0": f"Authorization: Basic {auth}"}
     try:
-        check_remote(s["remote"])  # resolve again: the host may point elsewhere since it was saved
-        _git(repo, "push", "-q", "--porcelain", s["remote"], f"{rev}:refs/heads/{s['branch']}", env=env, timeout=120)
+        _git(repo, *_pin(s["remote"]), "push", "-q", "--porcelain", s["remote"], f"{rev}:refs/heads/{s['branch']}", env=env, timeout=120)
     except HTTPException as e:
         return str(e.detail)
     except subprocess.TimeoutExpired:
@@ -418,11 +432,11 @@ def remote_of(git: dict[str, bytes]) -> tuple[str, str]:
 def adopt(project_id: str, git: dict[str, bytes]) -> None:
     """Take over an imported .git: its history (objects and refs only, never config, hooks or alternates, which
     could run commands or reach other repositories on the server) and its remote and branch. Git stays on, push off."""
-    remote, branch = remote_of(git)
     try:
+        remote, branch = remote_of(git)
         remote = check_remote(remote) if remote else ""
-    except HTTPException:
-        remote = ""
+    except (HTTPException, ValueError):  # optional metadata: the project is already committed
+        remote, branch = "", "main"
     history = False
     if available():
         repo = repo_dir(project_id)

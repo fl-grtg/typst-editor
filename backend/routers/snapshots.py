@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -340,7 +341,10 @@ def set_versioning(project_id: str, b: VersionSettings, req: Request, user: str 
     remote = b.remote.strip() if b.remote.strip() == old["remote"] else project_git.check_remote(b.remote)  # resolving runs outside the tx
     with db.tx() as con:
         projects.require(con, project_id, user, owner=True)
-        token = old["token"] if b.token is None else project_git.seal(b.token.strip())
+        old = project_history.settings(con, project_id)
+        # A token is for its host: a new host never gets the previous one.
+        kept = old["token"] if urlsplit(remote).netloc == urlsplit(old["remote"]).netloc else ""
+        token = kept if b.token is None else project_git.seal(b.token.strip())
         con.execute("INSERT INTO project_versioning (project_id,auto,auto_minutes,auto_keep,git,remote,branch,token,push) VALUES (?,?,?,?,?,?,?,?,?) "
                     "ON CONFLICT(project_id) DO UPDATE SET auto=excluded.auto,auto_minutes=excluded.auto_minutes,auto_keep=excluded.auto_keep,git=excluded.git,"
                     "remote=excluded.remote,branch=excluded.branch,token=excluded.token,push=excluded.push",
