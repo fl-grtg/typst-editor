@@ -110,24 +110,31 @@ def test_member_removal_and_downgrade_revoke_links(c):
         assert c.post("/api/join", json={"token": tok}).status_code == 404
 
 
-def test_invite_link_admits_registration_when_invite_only(c, monkeypatch):
+def test_invite_link_admits_registration_only_when_enabled(c, monkeypatch):
     register_user(c, "alice")
-    pid, _ = _project(c)
+    pid, did = _project(c)
     tok = _invite(c, pid, "reviewer")
     c.post("/api/logout")
     monkeypatch.setenv("REGISTRATION", "invite-only")
     monkeypatch.setenv("REGISTRATION_INVITE_TOKEN", "")
+    assert c.post("/api/register", json={"username": "carol", "password": "pass1234", "invite": tok}).status_code == 403
+    monkeypatch.setenv("REGISTRATION_INVITE_LINKS", "true")
     assert c.post("/api/register", json={"username": "eve", "password": "pass1234", "invite": "nope"}).status_code == 403
     r = c.post("/api/register", json={"username": "carol", "password": "pass1234", "invite": tok})
     assert r.status_code == 200, r.text
-    assert c.post("/api/join", json={"token": tok}).json()["project"] == pid
+    assert r.json() == {"user": "carol", "id": did, "project": pid}  # signed up and joined in one step
+    assert c.get(f"/api/projects/{pid}").json()["role"] == "reviewer"
     _age(tok)
     c.post("/api/logout")
     assert c.post("/api/register", json={"username": "dave", "password": "pass1234", "invite": tok}).status_code == 403
-    monkeypatch.setenv("REGISTRATION", "closed")
     login(c, "alice")
     fresh = _invite(c, pid)
+    assert c.delete(f"/api/projects/{pid}").status_code == 200
     c.post("/api/logout")
+    assert c.post("/api/register", json={"username": "gina", "password": "pass1234", "invite": fresh}).status_code == 403
+    with db.tx() as con:  # a link that fails to redeem creates no account
+        assert not con.execute("SELECT 1 FROM users WHERE name IN ('dave','gina','eve')").fetchone()
+    monkeypatch.setenv("REGISTRATION", "closed")
     assert c.post("/api/register", json={"username": "frank", "password": "pass1234", "invite": fresh}).status_code == 403
 
 

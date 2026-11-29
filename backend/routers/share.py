@@ -1,7 +1,6 @@
 """Sharing, members and invite routes."""
 from __future__ import annotations
 
-import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -12,8 +11,6 @@ from backend.constants import INVITE_SECONDS
 from backend.schemas import InviteNew, JoinBody, Share
 from backend.services import notifications, projects
 from backend.services.sidebar import notify_sidebar
-
-log = logging.getLogger("typst.main")
 
 router = APIRouter()
 
@@ -102,7 +99,7 @@ def make_invite(doc_id: str, b: InviteNew, req: Request, user: str = Depends(dep
                     (auth.sha(tok), doc_id, b.role, hint, db.now_iso()))
         con.commit()
         # Link invites are intentionally multi-use: redeeming does NOT delete
-        # the invite (see _redeem_invite); owners revoke via DELETE invites.
+        # the invite (see redeem); owners revoke via DELETE invites.
         return {"token": tok}
     finally:
         con.close()
@@ -185,44 +182,53 @@ def _invite_cut() -> str:
     return (datetime.now(UTC) - timedelta(seconds=INVITE_SECONDS)).isoformat()
 
 
-def link_invite_valid(token: str) -> bool:
-    """A live doc or project invite link: lets its holder register on an invite-only server."""
-    if not token:
-        return False
-    con = db.connect()
-    try:
-        h, cut = auth.sha(token), _invite_cut()
-        return bool(con.execute("SELECT 1 FROM invites WHERE token=? AND created_at>? UNION ALL "
-                                "SELECT 1 FROM project_invites i JOIN projects p ON p.id=i.project_id "
-                                "WHERE i.token=? AND i.created_at>? AND p.archived=0", (h, cut, h, cut)).fetchone())
-    finally:
-        con.close()
+def redeem(con, token: str, user: str) -> dict:
+    """Grant a live doc or project invite link inside the caller's transaction; call joined() after commit.
 
-
-def _redeem_project_invite(token: str, user: str) -> dict | None:
-    with db.tx() as con:
-        inv = con.execute("SELECT project_id, role, created_at FROM project_invites WHERE token=?",
-                          (auth.sha(token),)).fetchone()
-        if not inv:
-            return None
-        if inv["created_at"] < _invite_cut():
-            con.execute("DELETE FROM project_invites WHERE token=?", (auth.sha(token),))
+    Link invites are intentionally multi-use (no delete after redeem): anyone with the
+    link joins; only expiry, trash or owner revoke invalidates.
+    """
+    h, cut = auth.sha(token), _invite_cut()
+    inv = con.execute("SELECT project_id, role, created_at FROM project_invites WHERE token=?", (h,)).fetchone()
+    if inv:
+        if inv["created_at"] < cut:
             raise HTTPException(404, "Invite invalid")
         pid = inv["project_id"]
         p = con.execute("SELECT owner, archived FROM projects WHERE id=?", (pid,)).fetchone()
         if p["archived"]:
             raise HTTPException(410, "In trash - restore first")
         # Never an upgrade: an existing member keeps their role (like doc invites).
-        joined = p["owner"] != user and con.execute(
+        added = p["owner"] != user and con.execute(
             "INSERT INTO project_members (project_id, username, role) VALUES (?,?,?) "
             "ON CONFLICT (project_id, username) DO NOTHING", (pid, user, inv["role"])).rowcount == 1
         first = con.execute("SELECT id FROM docs WHERE project_id=? AND trashed=0 ORDER BY folder, title LIMIT 1",
                             (pid,)).fetchone()
-    if joined:
-        sync.drop_role_cache(user)
-        notifications.notify_share(p["owner"], user, project_id=pid, role=inv["role"], joined=True)
-        projects.notify(pid)
-    return {"id": first["id"] if first else None, "project": pid}
+        return {"id": first["id"] if first else None, "project": pid,
+                "_notify": (p["owner"], inv["role"]) if added else None}
+    inv = con.execute("SELECT doc_id, role, created_at FROM invites WHERE token=?", (h,)).fetchone()
+    if not inv or (inv["created_at"] or "") < cut:
+        raise HTTPException(404, "Invite invalid")
+    d = con.execute("SELECT owner, trashed FROM docs WHERE id=?", (inv["doc_id"],)).fetchone()
+    if not d:
+        raise HTTPException(404, "Doc gone")
+    if d["trashed"]:
+        raise HTTPException(410, "In trash - restore first")
+    if d["owner"] != user:
+        con.execute("INSERT INTO shares (doc_id, username, role) VALUES (?,?,?) "
+                    "ON CONFLICT (doc_id, username) DO NOTHING", (inv["doc_id"], user, inv["role"]))
+    return {"id": inv["doc_id"]}
+
+
+def joined(res: dict, user: str) -> dict:
+    """Side effects of a committed redeem(); returns the client payload."""
+    note = res.pop("_notify", None)
+    sync.drop_role_cache(user)
+    if "project" not in res:
+        notify_sidebar(user)  # joiner's shared list changed
+    elif note:
+        notifications.notify_share(note[0], user, project_id=res["project"], role=note[1], joined=True)
+        projects.notify(res["project"])
+    return res
 
 
 @router.post("/api/join/{token}")
@@ -233,51 +239,9 @@ def join_doc(token: str, req: Request, user: str = Depends(deps.me)) -> dict:
 @router.post("/api/join")
 def join_doc_body(b: JoinBody, req: Request, user: str = Depends(deps.me)) -> dict:
     deps.limited(req, "join")
-    return _redeem_invite(b.token.strip(), user)
-
-
-def _redeem_invite(token: str, user: str) -> dict:
-    # Link invites are intentionally multi-use (no delete after redeem):
-    # anyone with the link joins; only expiry or owner revoke invalidates.
-    joined = _redeem_project_invite(token, user)
-    if joined:
-        return joined
-    con = db.connect()
-    try:
-        inv = con.execute("SELECT doc_id, role, created_at FROM invites WHERE token=?",
-                          (auth.sha(token),)).fetchone()
-        if not inv:
-            inv = con.execute("SELECT doc_id, role, created_at FROM invites WHERE token=?",
-                              (token,)).fetchone()
-            if inv:
-                log.warning("legacy plaintext invite migrated")
-                try:
-                    con.execute("UPDATE invites SET token=? WHERE token=?", (auth.sha(token), token))
-                    con.commit()
-                except Exception as e:
-                    log.warning("invite migrate failed: %s", e)
-        if not inv:
-            raise HTTPException(404, "Invite invalid")
-        cut = (datetime.now(UTC) - timedelta(seconds=INVITE_SECONDS)).isoformat()
-        if (inv["created_at"] or "") < cut:
-            con.execute("DELETE FROM invites WHERE token=? OR token=?",
-                        (auth.sha(token), token))
-            con.commit()
-            raise HTTPException(404, "Invite invalid")
-        d = con.execute("SELECT owner, trashed FROM docs WHERE id=?", (inv["doc_id"],)).fetchone()
-        if not d:
-            raise HTTPException(404, "Doc gone")
-        if d["trashed"]:
-            raise HTTPException(410, "In trash - restore first")
-        if d["owner"] != user:
-            con.execute("INSERT INTO shares (doc_id, username, role) VALUES (?,?,?) "
-                        "ON CONFLICT (doc_id, username) DO NOTHING",
-                        (inv["doc_id"], user, inv["role"]))
-            con.commit()
-            notify_sidebar(user)  # joiner's shared list changed
-        return {"id": inv["doc_id"]}
-    finally:
-        con.close()
+    with db.tx() as con:
+        res = redeem(con, b.token.strip(), user)
+    return joined(res, user)
 
 
 @router.get("/api/docs/{doc_id}/members")
