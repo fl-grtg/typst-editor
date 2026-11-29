@@ -849,7 +849,7 @@ function paintConn() { // one status: Live / Offline (browser) / Getrennt (WS do
   dot.style.background = live ? '#30d158' : '#8e8e93'; dot.title = t(key)
   wt.textContent = t(key) // #wsTxt has role=status: announced once, not per keystroke
   dot.classList.toggle('is-off', !live); wt.classList.toggle('is-off', !live)
-  if (sv && live && (!sv.textContent || sv.textContent === t('docs.offlineRetry'))) sv.textContent = t('docs.saved') // back from offline: Yjs already converged, drop the stale retry note quietly
+  if (sv && live && !fileLive?.dirty && (!sv.textContent || sv.textContent === t('docs.offlineRetry'))) sv.textContent = t('docs.saved') // back from offline: Yjs already converged, drop the stale retry note quietly
 }
 function updConn() { // calm: live/offline paint at once, getrennt after 1200ms grace (reconnect inside cancels it)
   paintSuggestionControls()
@@ -1013,7 +1013,7 @@ async function saveNow(force, auto) {
   const saveErr = e => navigator.onLine === false ? t('docs.offlineRetry') : t('docs.saveError', { msg: e.message })
   if (tplName) { await flushTpl(); return } // explicit save: flushTpl carries status + conflict toasts
   if (activeFile && docId) { // file/template tab: save that text, not main
-    if (await flushTab()) { $('save').textContent = t('docs.saved'); queueRender() }
+    if (await flushTab() && !fileLive?.dirty) { $('save').textContent = t('docs.saved'); queueRender() }
     return
   }
   if (!docId || docRole === 'reviewer' || !ytext) return

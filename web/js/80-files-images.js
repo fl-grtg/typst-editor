@@ -1,7 +1,7 @@
 // --- Project files: one tree per project, every document compiles against it; #image() at cursor ---
 let mediaOpen = false, lastMedia = '', lastFiles = [] // lastFiles: [{path, size, version}] of the open document's project
 let activeFile = '', fileT = 0, bibKeys = [] // '' = the document text (Yjs sync), else the project path of the open file
-let fileLive = null // live room of the open text file tab: { path, project, doc, ydoc, ytext, prov, shadow, synced } (features/file-live.js)
+let fileLive = null // live room of the open text file tab: { path, project, doc, ydoc, ytext, prov, shadow, synced, dirty } (features/file-live.js)
 let mainThreads = null // the document's comments while a live module tab shows its own: threads = comments of the text in the editor
 let docFolder = '' // the open document compiles as <folder>/__doc__.typ: its relative paths start in its folder
 const docMain = () => '/' + (docFolder ? docFolder + '/' : '') + '__doc__.typ'
@@ -369,7 +369,10 @@ function offerFileStash(dk, name) { // unsent pagehide copy vs fresh server text
   }
   if (o.c === getT()) return
   toast(t('presentation.fileStashFound'), () => {
-    if (activeFile === name && docId === dk && !window.changeSession && !window.suggestionDraft) { setT(o.c); tabDirty = true; queueFileSave(); queueRender() } // a proposal shows this path now: the stash must not land in it
+    if (activeFile !== name || docId !== dk || window.changeSession || window.suggestionDraft) return
+    const cur = getT(), { a, b } = diffSpan(cur, o.c)
+    cm.dispatch({ changes: { from: a, to: cur.length - b, insert: o.c.slice(a, o.c.length - b) } }) // a normal edit: a live room gets it through its Y.Doc, a plain file through the versioned save
+    if (!liveTab(name)) tabDirty = true // a read-only tab keeps it as its local draft
   }, t('docs.restore'), 15000)
 }
 async function flushTab(allowStash = false) {

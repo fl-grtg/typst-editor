@@ -290,7 +290,7 @@ setInterval(() => {
   }
 }, POLL_MS)
 const unsafeState = () => { // edits that may not have reached the server yet
-  if (window.changeSession?.dirty || window.suggestionDraft?.changed || tplDirty || tabDirty) return true
+  if (window.changeSession?.dirty || window.suggestionDraft?.changed || tplDirty || tabDirty || fileLive?.dirty) return true
   const s = $('save').textContent || ''
   if (!docId && !tplName) return false
   if (openedTrashed || docRole === 'reviewer') return false
@@ -301,10 +301,11 @@ const unsafeState = () => { // edits that may not have reached the server yet
 addEventListener('beforeunload', e => { if (unsafeState()) { e.preventDefault(); e.returnValue = '' } }) // offline/failed save: browser asks before closing
 addEventListener('pagehide', () => { // stash latest edits, 2s save may still be pending
   const live = !!(prov && prov.wsconnected), unsent = (prov?.ws?.bufferedAmount || 0) > 0 // typed but still in the socket's buffer: dies with the tab
-  if (!tplDirty && !tabDirty && !unsent && $('save').textContent.startsWith(t('docs.saved'))) return // nothing new to stash; an existing copy is cleared by the recovery offer on open (matching text, restore or expiry), never here
+  if (!tplDirty && !tabDirty && !fileLive?.dirty && !unsent && $('save').textContent.startsWith(t('docs.saved'))) return // nothing new to stash; an existing copy is cleared by the recovery offer on open (matching text, restore or expiry), never here
   try { if (docId && ytext && docRole !== 'reviewer' && !openedTrashed && (!live || !synced || unsent)) { const c = ytext.toString(); if (c || unsent) lsSet('typst-pending-' + docId, JSON.stringify({ t: Date.now(), c })) } } catch (e) {} // live-but-unsynced too: WS bytes in flight die with the tab, keepalive below only runs when synced (openDoc offers restore, drops silently if converged)
   try { // file/template tab with unsaved edits: stash a copy (keepalive below may fail, switchTab offers restore)
     if (docId && activeFile && tabDirty && typeof fileStashKey === 'function') lsSet(fileStashKey(docId, activeFile), JSON.stringify({ t: Date.now(), c: getT() }))
+    stashFileLive(fileLive)
   } catch (e) {}
   const head = { 'Content-Type': 'application/json' }
   if (tplName && tplDirty) {

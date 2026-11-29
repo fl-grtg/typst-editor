@@ -176,3 +176,57 @@ test('closing a connected tab stashes text the socket has not sent yet', () => {
   handlers.pagehide()
   assert.deepEqual(stash, { 'typst-pending-d1': 'last words' })
 })
+
+const live = read('web/js/features/file-live.js')
+const liveCtx = extra => {
+  const stash = {}, handlers = {}, save = { textContent: '' }
+  const prov = { wsconnected: true, on: (ev, fn) => { handlers[ev] = fn }, awareness: { on() {} }, destroy() {} }
+  const c = vm.createContext({ stash, handlers, save, TEXT_EXT: /\.typ$/, docProject: 'p', docId: 'd', activeFile: 'a.typ', window: {}, fileLive: null, mainThreads: null,
+    location: { protocol: 'http:', host: 'h' }, setTimeout: () => 0, clearTimeout() {}, t: k => k, $: () => save, text: 'abc',
+    Y: { Doc: class { getText() { return { observe() {}, toString: () => c.text } } destroy() {} } }, WebsocketProvider: function () { return prov },
+    yPush() {}, getT: () => c.text, renderPeers() {}, closePop() {}, loadComments: async () => {}, lsSet: (k, v) => { stash[k] = JSON.parse(v).c },
+    fileStashKey: (d, k) => d + '/' + k, ...extra })
+  vm.runInContext(live, c)
+  return { c, prov, handlers, save, stash }
+}
+
+test('typing in a live module while its room is down marks it unsaved and stashes it before the room is dropped', async () => {
+  const { c, prov, handlers, save, stash } = liveCtx()
+  const opened = c.openFileLive('a.typ')
+  handlers.synced(true)
+  assert.equal(await opened, 'abc')
+  prov.wsconnected = false
+  c.text = 'abc offline'
+  c.fileLocal(null, 3)
+  assert.equal(c.fileLive.dirty, true)
+  assert.equal(save.textContent, 'docs.offlineRetry')
+  c.closeFileLive() // tab switch while offline
+  assert.deepEqual({ ...stash }, { 'd/a.typ': 'abc offline' })
+})
+
+test('a live module that resyncs after offline typing is clean again and not stashed', async () => {
+  const { c, prov, handlers, save, stash } = liveCtx()
+  const opened = c.openFileLive('a.typ'); handlers.synced(true); await opened
+  prov.wsconnected = false; c.fileLocal(null, 3)
+  handlers.synced(false); prov.wsconnected = true; handlers.synced(true)
+  assert.equal(c.fileLive.dirty, false)
+  assert.equal(save.textContent, 'docs.saved')
+  c.closeFileLive()
+  assert.deepEqual({ ...stash }, {})
+})
+
+test('restoring a module stash is a normal editor edit (the live room gets it), never a REST save around the room', () => {
+  const dispatched = [], toasts = []
+  const c = vm.createContext({ activeFile: 'a.typ', docId: 'd', window: {}, tabDirty: false, text: 'server', Date,
+    localStorage: { getItem: () => JSON.stringify({ t: Date.now(), c: 'server plus' }), removeItem() {} },
+    getT: () => c.text, liveTab: () => true, toast: (m, fn) => toasts.push(fn), t: k => k, fileStashKey: (d, k) => d + k,
+    cm: { dispatch: tr => dispatched.push(tr) }, queueFileSave: () => { throw new Error('no REST save for a live tab') } })
+  vm.runInContext(read('web/js/40-editor-sync.js').split('const deltaMap')[0] + fn(files, 'function offerFileStash('), c)
+  c.offerFileStash('d', 'a.typ')
+  toasts[0]()
+  assert.deepEqual(JSON.parse(JSON.stringify(dispatched)), [{ changes: { from: 6, to: 6, insert: ' plus' } }])
+  assert.equal(c.tabDirty, false)
+  c.window.changeSession = {} // a proposal shows this path now: the stash must not land in it
+  toasts[0]()
+  assert.equal(dispatched.length, 1)
+})

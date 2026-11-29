@@ -7,10 +7,12 @@ function closeFileLive() {
   const f = fileLive
   if (!f) return
   fileLive = null
+  stashFileLive(f)
   leaveFileComments()
   f.prov.destroy(); f.ydoc.destroy()
   renderPeers()
 }
+function stashFileLive(f) { if (f?.dirty) lsSet(fileStashKey(f.doc, f.path), JSON.stringify({ t: Date.now(), c: f.ytext.toString() })) } // typed while the room was down: the room dies with the tab, the copy waits for the restore offer
 function fileCommentsOk() { const p = typeof projects !== 'undefined' && projects.find(x => x.id === docProject); return !!p && p.role !== 'guest' } // module comments are for project members
 function enterFileComments() { // the module's comments take over the editor; the document's wait in mainThreads
   if (mainThreads === null) mainThreads = threads
@@ -45,7 +47,10 @@ function openFileLive(path) { // resolves with the live text once the server sta
       resolve(ok && fileLive === f ? yt.toString() : null)
     }
     const timer = setTimeout(() => done(false), FILE_LIVE_WAIT)
-    pp.on('synced', s => { if (s === true && !f.synced) { f.synced = true; f.shadow = yt.toString(); done(true) } })
+    pp.on('synced', s => {
+      if (s === true && !f.synced) { f.synced = true; f.shadow = yt.toString(); done(true) }
+      else if (s === true && f.dirty) { f.dirty = false; if (liveTab(f.path) && docId === f.doc) $('save').textContent = t('docs.saved') } // back online: the offline edits went out with the resync
+    })
     pp.on('connection-close', e => { if (!f.synced && e?.code === 4403) done(false) })
   })
 }
@@ -53,6 +58,7 @@ function fileLocal(changes, oldLen) { // own typing in the live tab -> its room
   const f = fileLive
   yPush(f.ydoc, f.ytext, f.shadow, changes, oldLen)
   f.shadow = getT()
+  if (!f.prov.wsconnected) { f.dirty = true; $('save').textContent = t('docs.offlineRetry') } // only in this tab's Y.Doc until the room is back
 }
 function fileRemote(f, ev) { // a co-author's typing -> the editor (only while this tab shows that file)
   const v = f.ytext.toString()

@@ -5618,7 +5618,7 @@ function paintConn() { // one status: Live / Offline (browser) / Getrennt (WS do
   dot.style.background = live ? '#30d158' : '#8e8e93'; dot.title = t(key)
   wt.textContent = t(key) // #wsTxt has role=status: announced once, not per keystroke
   dot.classList.toggle('is-off', !live); wt.classList.toggle('is-off', !live)
-  if (sv && live && (!sv.textContent || sv.textContent === t('docs.offlineRetry'))) sv.textContent = t('docs.saved') // back from offline: Yjs already converged, drop the stale retry note quietly
+  if (sv && live && !fileLive?.dirty && (!sv.textContent || sv.textContent === t('docs.offlineRetry'))) sv.textContent = t('docs.saved') // back from offline: Yjs already converged, drop the stale retry note quietly
 }
 function updConn() { // calm: live/offline paint at once, getrennt after 1200ms grace (reconnect inside cancels it)
   paintSuggestionControls()
@@ -5782,7 +5782,7 @@ async function saveNow(force, auto) {
   const saveErr = e => navigator.onLine === false ? t('docs.offlineRetry') : t('docs.saveError', { msg: e.message })
   if (tplName) { await flushTpl(); return } // explicit save: flushTpl carries status + conflict toasts
   if (activeFile && docId) { // file/template tab: save that text, not main
-    if (await flushTab()) { $('save').textContent = t('docs.saved'); queueRender() }
+    if (await flushTab() && !fileLive?.dirty) { $('save').textContent = t('docs.saved'); queueRender() }
     return
   }
   if (!docId || docRole === 'reviewer' || !ytext) return
@@ -6875,7 +6875,7 @@ new ResizeObserver(() => { popLayoutTries = 0; if (popAnchor != null) requestAni
 // --- Project files: one tree per project, every document compiles against it; #image() at cursor ---
 let mediaOpen = false, lastMedia = '', lastFiles = [] // lastFiles: [{path, size, version}] of the open document's project
 let activeFile = '', fileT = 0, bibKeys = [] // '' = the document text (Yjs sync), else the project path of the open file
-let fileLive = null // live room of the open text file tab: { path, project, doc, ydoc, ytext, prov, shadow, synced } (features/file-live.js)
+let fileLive = null // live room of the open text file tab: { path, project, doc, ydoc, ytext, prov, shadow, synced, dirty } (features/file-live.js)
 let mainThreads = null // the document's comments while a live module tab shows its own: threads = comments of the text in the editor
 let docFolder = '' // the open document compiles as <folder>/__doc__.typ: its relative paths start in its folder
 const docMain = () => '/' + (docFolder ? docFolder + '/' : '') + '__doc__.typ'
@@ -7243,7 +7243,10 @@ function offerFileStash(dk, name) { // unsent pagehide copy vs fresh server text
   }
   if (o.c === getT()) return
   toast(t('presentation.fileStashFound'), () => {
-    if (activeFile === name && docId === dk && !window.changeSession && !window.suggestionDraft) { setT(o.c); tabDirty = true; queueFileSave(); queueRender() } // a proposal shows this path now: the stash must not land in it
+    if (activeFile !== name || docId !== dk || window.changeSession || window.suggestionDraft) return
+    const cur = getT(), { a, b } = diffSpan(cur, o.c)
+    cm.dispatch({ changes: { from: a, to: cur.length - b, insert: o.c.slice(a, o.c.length - b) } }) // a normal edit: a live room gets it through its Y.Doc, a plain file through the versioned save
+    if (!liveTab(name)) tabDirty = true // a read-only tab keeps it as its local draft
   }, t('docs.restore'), 15000)
 }
 async function flushTab(allowStash = false) {
@@ -11886,7 +11889,7 @@ setInterval(() => {
   }
 }, POLL_MS)
 const unsafeState = () => { // edits that may not have reached the server yet
-  if (window.changeSession?.dirty || window.suggestionDraft?.changed || tplDirty || tabDirty) return true
+  if (window.changeSession?.dirty || window.suggestionDraft?.changed || tplDirty || tabDirty || fileLive?.dirty) return true
   const s = $('save').textContent || ''
   if (!docId && !tplName) return false
   if (openedTrashed || docRole === 'reviewer') return false
@@ -11897,10 +11900,11 @@ const unsafeState = () => { // edits that may not have reached the server yet
 addEventListener('beforeunload', e => { if (unsafeState()) { e.preventDefault(); e.returnValue = '' } }) // offline/failed save: browser asks before closing
 addEventListener('pagehide', () => { // stash latest edits, 2s save may still be pending
   const live = !!(prov && prov.wsconnected), unsent = (prov?.ws?.bufferedAmount || 0) > 0 // typed but still in the socket's buffer: dies with the tab
-  if (!tplDirty && !tabDirty && !unsent && $('save').textContent.startsWith(t('docs.saved'))) return // nothing new to stash; an existing copy is cleared by the recovery offer on open (matching text, restore or expiry), never here
+  if (!tplDirty && !tabDirty && !fileLive?.dirty && !unsent && $('save').textContent.startsWith(t('docs.saved'))) return // nothing new to stash; an existing copy is cleared by the recovery offer on open (matching text, restore or expiry), never here
   try { if (docId && ytext && docRole !== 'reviewer' && !openedTrashed && (!live || !synced || unsent)) { const c = ytext.toString(); if (c || unsent) lsSet('typst-pending-' + docId, JSON.stringify({ t: Date.now(), c })) } } catch (e) {} // live-but-unsynced too: WS bytes in flight die with the tab, keepalive below only runs when synced (openDoc offers restore, drops silently if converged)
   try { // file/template tab with unsaved edits: stash a copy (keepalive below may fail, switchTab offers restore)
     if (docId && activeFile && tabDirty && typeof fileStashKey === 'function') lsSet(fileStashKey(docId, activeFile), JSON.stringify({ t: Date.now(), c: getT() }))
+    stashFileLive(fileLive)
   } catch (e) {}
   const head = { 'Content-Type': 'application/json' }
   if (tplName && tplDirty) {
@@ -13393,10 +13397,12 @@ function closeFileLive() {
   const f = fileLive
   if (!f) return
   fileLive = null
+  stashFileLive(f)
   leaveFileComments()
   f.prov.destroy(); f.ydoc.destroy()
   renderPeers()
 }
+function stashFileLive(f) { if (f?.dirty) lsSet(fileStashKey(f.doc, f.path), JSON.stringify({ t: Date.now(), c: f.ytext.toString() })) } // typed while the room was down: the room dies with the tab, the copy waits for the restore offer
 function fileCommentsOk() { const p = typeof projects !== 'undefined' && projects.find(x => x.id === docProject); return !!p && p.role !== 'guest' } // module comments are for project members
 function enterFileComments() { // the module's comments take over the editor; the document's wait in mainThreads
   if (mainThreads === null) mainThreads = threads
@@ -13431,7 +13437,10 @@ function openFileLive(path) { // resolves with the live text once the server sta
       resolve(ok && fileLive === f ? yt.toString() : null)
     }
     const timer = setTimeout(() => done(false), FILE_LIVE_WAIT)
-    pp.on('synced', s => { if (s === true && !f.synced) { f.synced = true; f.shadow = yt.toString(); done(true) } })
+    pp.on('synced', s => {
+      if (s === true && !f.synced) { f.synced = true; f.shadow = yt.toString(); done(true) }
+      else if (s === true && f.dirty) { f.dirty = false; if (liveTab(f.path) && docId === f.doc) $('save').textContent = t('docs.saved') } // back online: the offline edits went out with the resync
+    })
     pp.on('connection-close', e => { if (!f.synced && e?.code === 4403) done(false) })
   })
 }
@@ -13439,6 +13448,7 @@ function fileLocal(changes, oldLen) { // own typing in the live tab -> its room
   const f = fileLive
   yPush(f.ydoc, f.ytext, f.shadow, changes, oldLen)
   f.shadow = getT()
+  if (!f.prov.wsconnected) { f.dirty = true; $('save').textContent = t('docs.offlineRetry') } // only in this tab's Y.Doc until the room is back
 }
 function fileRemote(f, ev) { // a co-author's typing -> the editor (only while this tab shows that file)
   const v = f.ytext.toString()
