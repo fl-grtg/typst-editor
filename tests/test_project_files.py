@@ -5,6 +5,7 @@ import shutil
 import zipfile
 
 import pytest
+from fastapi import HTTPException
 from conftest import login, register_user
 
 from backend import db, render
@@ -318,3 +319,21 @@ def test_document_move_preview_and_move_only(c):
     r = c.post(f"/api/projects/{pid}/docs/{did}/folder", json={"folder": "sub", "fix_refs": False})
     assert r.json() == {"folder": "sub", "updated_references": 0}
     assert c.get(f"/api/docs/{did}").json()["content"] == '#include "a.typ"'
+
+
+def test_failed_move_below_itself_keeps_the_file_and_a_file_can_replace_its_folder(c, monkeypatch):
+    register_user(c, "alice")
+    pid, _ = _project(c)
+    _put(c, pid, "img/a.png", b"png")
+
+    def full(*args, **kwargs):
+        raise HTTPException(413, "Storage quota exceeded")
+
+    with monkeypatch.context() as m:
+        m.setattr(project_files.quota, "check_quota", full)
+        r = c.post(f"/api/projects/{pid}/files-move", json={"path": "img/a.png", "target": "img/a.png/b.png", "version": project_files.version(b"png")})
+    assert r.status_code == 413
+    assert c.get(f"/api/projects/{pid}/files/img/a.png").content == b"png"
+    r = c.post(f"/api/projects/{pid}/files-move", json={"path": "img/a.png", "target": "img", "version": project_files.version(b"png")})
+    assert r.status_code == 200, r.text
+    assert c.get(f"/api/projects/{pid}/files/img").content == b"png"

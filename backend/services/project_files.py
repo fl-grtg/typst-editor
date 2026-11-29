@@ -156,7 +156,8 @@ def remove(con: sqlite3.Connection, project_id: str, path: str, backups: Backups
 
 
 def undo(backups: Backups) -> None:
-    for (project_id, path), data in backups.items():
+    # New files first: one may sit in a folder where an original file has to come back.
+    for (project_id, path), data in sorted(backups.items(), key=lambda b: b[1] is not None):
         try:
             if data is None:
                 store.delete(project_id, path)
