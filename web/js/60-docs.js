@@ -1019,10 +1019,10 @@ async function saveNow(force, auto) {
   if (auto) { if (!window.suggestionDraft) $('save').textContent = t('docs.saved'); paintConn(); return } // reconnect won the race: Yjs has it, no REST; draft must not claim 'saved'
   try { await api('POST', `/api/docs/${docId}/save`, { content: ytext.toString(), ...(force ? { force: true } : {}) }); $('save').textContent = t('docs.saved') }
   catch (e) {
-    if (e.status === 409 && !force && prov && prov.wsconnected && synced) return saveNow(true, auto) // live: Y state already merges everyone's edits, safe to overwrite
     $('save').textContent = saveErr(e)
     if (auto && (navigator.onLine === false || !wsLive())) return // quiet: status line already says it, no toast spam
-    if (e.status === 409 && !force) toast(t('docs.saveConflict'), () => saveNow(true), t('docs.forceSave'))
-    else toast(t('docs.saveFail', { msg: e.message }), () => saveNow(force), t('common.retry'))
+    const doc = docId, p = prov, retry = f => () => { if (docId === doc && prov === p && !activeFile && !tplName) saveNow(f) } // the retry belongs to this document and room only
+    if (e.status === 409 && !force) toast(t('docs.saveConflict'), retry(true), t('docs.forceSave'))
+    else toast(t('docs.saveFail', { msg: e.message }), retry(force), t('common.retry'))
   }
 }

@@ -311,10 +311,7 @@ addEventListener('pagehide', () => { // stash latest edits, 2s save may still be
       body: JSON.stringify({ name: tplName, content: getT(), ...(tplVer ? { version: tplVer } : {}) }), keepalive: true })
   } else if (docId && activeFile && tabDirty && tabCanEdit(activeFile)) {
     fetch(tabReq(activeFile), { method: 'PUT', body: getT(), keepalive: true })
-  }
-  else if (docId && ytext && synced && docRole !== 'reviewer' && live)
-    fetch(`/api/docs/${docId}/save`, { method: 'POST', headers: head,
-      body: JSON.stringify({ content: ytext.toString(), force: live }), keepalive: true }) // live only: offline text lives in Yjs + stash, REST would fork it (double on reconnect)
+  } // the live document text: Yjs persists it; a forced REST save of this tab's snapshot could overwrite a peer's newer edit
 })
 
 function oidcErrMsg(code) {
