@@ -3734,7 +3734,7 @@ async function pvFilesOnce() { // file list + bytes + bib keys (no compiler mapp
       const bytes = new Uint8Array(await rr.arrayBuffer())
       if (myDoc !== docId || epoch !== openN) return
       const now = fileCache.get(f.path)
-      if (now && now !== c || f.path === activeFile && (tabDirty || liveTab(f.path))) return // server bytes must not replace the live draft, nor bytes written while this fetch ran
+      if (now && now !== c || f.path === activeFile && (tabDirty || (c && liveTab(f.path)))) return // server bytes must not replace the live draft, nor bytes written while this fetch ran
       fileCache.set(f.path, { version: f.version, bytes })
       // All current inputs must survive until compilation; prune removed files below.
     }
@@ -7216,7 +7216,7 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
   }
   if (my !== tabSeq || dk !== docId || epoch !== openN || tabDirty) { if (fileLive?.path === name && activeFile !== name) closeFileLive(); return false }
   activeFile = name; tabDirty = false; setT(text, preserveView)
-  if (liveTab(name) && fileCommentsOk()) enterFileComments()
+  if (liveTab(name)) { tabLive(); if (fileCommentsOk()) enterFileComments() } // the compiler reads the live text from here on
   cm.dispatch({ effects: editableComp.reconfigure(editMode(tabCanEdit(name))) })
   $('cNew').style.display = mainThreads !== null ? '' : 'none'
   $('save').textContent = tabCanEdit(name) ? t('docs.saved') : ''

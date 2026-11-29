@@ -342,7 +342,7 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
   }
   if (my !== tabSeq || dk !== docId || epoch !== openN || tabDirty) { if (fileLive?.path === name && activeFile !== name) closeFileLive(); return false }
   activeFile = name; tabDirty = false; setT(text, preserveView)
-  if (liveTab(name) && fileCommentsOk()) enterFileComments()
+  if (liveTab(name)) { tabLive(); if (fileCommentsOk()) enterFileComments() } // the compiler reads the live text from here on
   cm.dispatch({ effects: editableComp.reconfigure(editMode(tabCanEdit(name))) })
   $('cNew').style.display = mainThreads !== null ? '' : 'none'
   $('save').textContent = tabCanEdit(name) ? t('docs.saved') : ''

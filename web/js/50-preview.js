@@ -450,7 +450,7 @@ async function pvFilesOnce() { // file list + bytes + bib keys (no compiler mapp
       const bytes = new Uint8Array(await rr.arrayBuffer())
       if (myDoc !== docId || epoch !== openN) return
       const now = fileCache.get(f.path)
-      if (now && now !== c || f.path === activeFile && (tabDirty || liveTab(f.path))) return // server bytes must not replace the live draft, nor bytes written while this fetch ran
+      if (now && now !== c || f.path === activeFile && (tabDirty || (c && liveTab(f.path)))) return // server bytes must not replace the live draft, nor bytes written while this fetch ran
       fileCache.set(f.path, { version: f.version, bytes })
       // All current inputs must survive until compilation; prune removed files below.
     }
