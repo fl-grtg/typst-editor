@@ -21,8 +21,8 @@ def _fwd_entries(allow: str) -> list[str]:
 
 
 def _proxy_peer_allowed(peer: str, allow: str) -> bool:
-    # C10: is the TCP peer (req.client.host, already de-spoofed by uvicorn's
-    # --forwarded-allow-ips at the edge) inside FORWARDED_ALLOW_IPS?
+    # C10: is the TCP peer (req.client.host; uvicorn runs with --no-proxy-headers)
+    # inside FORWARDED_ALLOW_IPS?
     # Entries are IPs or CIDRs, comma/space separated. "*" matches (startup
     # refuses it together with TRUST_PROXY=true); invalid entries are
     # ignored fail-closed (never widen trust).
@@ -86,8 +86,15 @@ def client_ip(req: Request) -> str:
             fwd = req.headers.get("x-forwarded-for", "")
             if len(fwd) > 1000:
                 log.warning("suspicious X-Forwarded-For length (%d)", len(fwd))
-            if fwd.strip():
-                return fwd.split(",")[0].strip()[:45] or "?"
+            # Proxies append: the rightmost hop that is not a trusted proxy is the client,
+            # anything left of it is whatever the client sent.
+            allow = config.load().FORWARDED_ALLOW_IPS
+            hops = [h.strip() for h in fwd.split(",") if h.strip()]
+            for h in reversed(hops):
+                if not _proxy_peer_allowed(h, allow):
+                    return h[:45]
+            if hops:
+                return hops[0][:45]
     except Exception:
         pass
     return req.client.host if req.client else "?"

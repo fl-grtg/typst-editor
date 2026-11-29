@@ -84,7 +84,10 @@ def test_client_ip_ignores_spoofed_xff_by_default(c):
 
 def test_client_ip_trusted_peer_uses_xff(monkeypatch):
     monkeypatch.setenv("TRUST_PROXY", "true")
-    assert main.client_ip(_stub_req(peer="127.0.0.1", xff="9.9.9.9, 10.0.0.1")) == "9.9.9.9"
+    assert main.client_ip(_stub_req(peer="127.0.0.1", xff="9.9.9.9")) == "9.9.9.9"
+    # the client can prepend anything; the hop the trusted proxy appended wins
+    assert main.client_ip(_stub_req(peer="127.0.0.1", xff="1.2.3.4, 9.9.9.9")) == "9.9.9.9"
+    assert main.client_ip(_stub_req(peer="127.0.0.1", xff="1.2.3.4, 9.9.9.9, 127.0.0.1")) == "9.9.9.9"
 
 
 def test_client_ip_untrusted_peer_ignores_xff(monkeypatch):
