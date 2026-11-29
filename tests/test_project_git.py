@@ -359,3 +359,14 @@ def test_bad_imported_remote_does_not_fail_the_committed_import(c):
     r = c.post("/api/docs/import-zip", files={"f": ("x.zip", _zip(files))}, data={"name": "x.zip", "documents": json.dumps(["Main.typ"])})
     assert r.status_code == 200, r.text
     project_git.drain()
+
+
+@needs_git
+def test_a_full_git_mirror_stops_committing(c, monkeypatch):
+    pid, _did = _project(c)
+    assert c.put(f"/api/projects/{pid}/versioning", json=_settings(git=True)).status_code == 200
+    project_git.drain()
+    monkeypatch.setattr(project_git, "GIT_MAX_BYTES", 0)
+    assert c.post(f"/api/projects/{pid}/snapshots", json={"label": "Big"}).status_code == 200
+    project_git.drain()
+    assert _git(pid, "log", "--format=%s").splitlines() == ["Automatic version"]

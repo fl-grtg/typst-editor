@@ -32,6 +32,7 @@ log = logging.getLogger("typst.main")
 
 COMMITTER = ("Typst Editor", "noreply@typst-editor.invalid")
 PROTOCOLS = "https"  # GIT_ALLOW_PROTOCOL: never file://, ssh or ext:: from a user-supplied remote
+GIT_MAX_BYTES = 256 * 1024 * 1024  # per mirror: Git keeps every generation of every file, outside the storage quota
 BRANCH_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
 _pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="git")
 _queued: set[str] = set()
@@ -177,6 +178,10 @@ def _head(repo: Path) -> str:
         return ""  # no commit yet
 
 
+def _full(repo: Path) -> bool:
+    return sum(p.stat().st_size for p in (repo / ".git" / "objects").rglob("*") if p.is_file()) > GIT_MAX_BYTES
+
+
 def _commit(con: sqlite3.Connection, repo: Path, row: sqlite3.Row, owner: str) -> str:
     """Commit a version as the project owner; everyone else who wrote is a co-author. Returns the commit holding it."""
     from backend.services import project_history
@@ -274,6 +279,9 @@ def sync(project_id: str) -> None:
         if not s["git_head"]:
             rows = rows[-1:]  # Git was just turned on: start from the newest version, not the whole history
         for row in rows:
+            if _full(repo):
+                log.warning("Git mirror of %s is full; versions are no longer committed", project_id)
+                break
             _record(con, row["id"], _commit(con, repo, row, owner))
             con.execute("UPDATE project_versioning SET git_head=? WHERE project_id=?", (row["created_at"], project_id))
             con.commit()
@@ -299,6 +307,8 @@ def commit_version(project_id: str, sid: str) -> str:
         if s["git_head"] and row["created_at"] > s["git_head"]:  # still queued: commit the backlog in order instead
             sync(project_id)
             return ""
+        if _full(repo):
+            return "The Git history of this project is full"
         _record(con, sid, _commit(con, repo, row, owner))
         if s["remote"] and s["push"]:
             return _pushed(con, project_id, repo, s, owner)
@@ -438,7 +448,7 @@ def adopt(project_id: str, git: dict[str, bytes]) -> None:
     except (HTTPException, ValueError):  # optional metadata: the project is already committed
         remote, branch = "", "main"
     history = False
-    if available():
+    if available() and sum(map(len, git.values())) <= GIT_MAX_BYTES:
         repo = repo_dir(project_id)
         try:
             shutil.rmtree(repo, ignore_errors=True)
