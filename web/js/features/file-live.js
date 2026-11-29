@@ -16,7 +16,7 @@ function enterFileComments() { // the module's comments take over the editor; th
   if (mainThreads === null) mainThreads = threads
   threads = []; lastC = ''
   closePop(true); gutter(); refreshHl(); paintBadge()
-  loadComments(true).catch(e => console.warn('module comments failed', e))
+  loadComments(true).catch(e => console.warn('comments failed', e))
 }
 function leaveFileComments() {
   if (mainThreads === null) return
