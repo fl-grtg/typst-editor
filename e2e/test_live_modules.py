@@ -63,6 +63,21 @@ def test_invite_link_then_live_module(browser, base_url):
         _type_at_end(bob, " and Bob")
         _wait_source(alice, "Chapter one from Alice and Bob")
         expect(alice.locator("#cm .peerName", has_text="live_bob")).to_be_visible()
+
+        # a comment on the module reaches the other person's tab
+        alice.click("#cm .cm-content")
+        alice.keyboard.press("ControlOrMeta+Home")
+        alice.keyboard.press("Shift+End")
+        alice.click("#cNew")
+        alice.fill("#popNew", "Is this chapter done?")
+        alice.keyboard.press("Enter")
+        expect(alice.locator("#cBadge")).to_be_visible()
+        expect(bob.locator("#cBadge")).to_be_visible(timeout=20_000)
+        bob.click("#cBadge")
+        expect(bob.locator("#commentsPop")).to_contain_text("Is this chapter done?")
+        bob.locator("#commentsPop").evaluate("p => p.style.display = 'none'")
+        bob.locator("#tabs button.tab").first.click()  # back to the document text: its own (empty) comment list
+        expect(bob.locator("#cBadge")).to_be_hidden()
         for _ in range(50):
             if api.get(f"/api/projects/{pid}/files/chapter.typ").text() == "Chapter one from Alice and Bob":
                 break

@@ -639,7 +639,7 @@ function newBox() {
     ok.disabled = true
     try {
       if (draft) { target.doc = doc; draft.commentRanges.set(target, target) }
-      const body = { anchor, text: inp.value, quote, anchor_quote: anchorQuote.trim() ? anchorQuote : '', anchor_range: anchorRange, package_id: pkg }
+      const body = { anchor, text: inp.value, quote, anchor_quote: anchorQuote.trim() ? anchorQuote : '', anchor_range: anchorRange, package_id: pkg, path: mainThreads !== null ? activeFile : '' }
       const result = draft ? await postReviewComment(draft, doc, body, target) : await api('POST', `/api/docs/${doc}/comments`, body)
       if (draft) { draft.commentRanges.delete(target); draft.commentRanges.set(result.id, target) }
       if (doc === docId && epoch === openN && pkg === commentPackage()) {
@@ -835,7 +835,7 @@ function threadCard(th) {
 }
 function invalidateCommentCache() { lastC = '' } // clears the poll dedupe key: the next loadComments re-derives ranges even though the comment list itself is unchanged (e.g. after a package accept)
 function repaintCommentRanges() { // self-healing: threads beat the first sync text and the list never changes again - without this pass the marks stay missing while the badge counts them
-  if (activeFile || !synced || !ytext || !threads.length || !threads.some(x => x.a == null)) return
+  if ((activeFile && mainThreads === null) || !synced || !ytext || !threads.length || !threads.some(x => x.a == null)) return
   initRanges(); reanchor(); gutter(); refreshHl() // same pass as the fresh-list branch below; dedupe only skips rendering, never the range derivation
 }
 function proposalComments(live, items) {
@@ -864,14 +864,14 @@ async function loadComments(force) {
   const session = window.changeSession, pkg = commentPackage()
   const scoped = threads.filter(th => !th.package_id || th.package_id === pkg)
   if (scoped.length !== threads.length) { threads = scoped; paintBadge() }
-  const url = `/api/docs/${doc}/comments`
-  const liveRequest = api('GET', url)
+  const url = `/api/docs/${doc}/comments`, scope = mainThreads !== null ? activeFile : ''
+  const liveRequest = api('GET', scope ? url + '?path=' + encodeURIComponent(scope) : url)
   const [live, proposed] = await Promise.all([
     pkg === 'draft' ? liveRequest.catch(() => ({ comments: scoped.filter(th => !th.package_id) })) : liveRequest,
     pkg === 'draft' ? (session.draftComments || []).filter(th => th.doc_id === doc)
       : pkg ? api('GET', `${url}?package_id=${encodeURIComponent(pkg)}`).then(data => [...data.comments, ...(data.changes || [])]) : [],
   ])
-  if (doc !== docId || epoch !== openN || session !== window.changeSession || pkg !== commentPackage()) return
+  if (doc !== docId || epoch !== openN || session !== window.changeSession || pkg !== commentPackage() || scope !== (mainThreads !== null ? activeFile : '')) return
   const paintPop = () => {
     const draft = [...$('pop').querySelectorAll('input,textarea')].some(i => i.value.trim())
     if (popAnchor != null && !draft && (force || !$('pop').contains(document.activeElement))) renderPop()
@@ -884,7 +884,7 @@ async function loadComments(force) {
   const prevById = new Map(threads.map(th => [th.id, th]))
   lastC = s; threads = combined
   for (const th of threads) {
-    const docLen = (!th.package_id && (activeFile || window.suggestionDraft || session) ? shadow : getT()).length
+    const docLen = (!th.package_id && ((activeFile && !scope) || window.suggestionDraft || session) ? shadow : getT()).length
     th.anchor = Math.max(1, +th.anchor || 1) // heal legacy anchor 0 -> 1
     const prev = prevById.get(th.id)
     if (prev && !th.suggestion_status && th.quote === prev.quote && th.anchor_quote === prev.anchor_quote) {
@@ -892,7 +892,7 @@ async function loadComments(force) {
       else if (prev.a != null && prev.b != null && prev.b >= prev.a && prev.b <= docLen) { th.a = prev.a; th.b = prev.b }
     }
   }
-  if (!activeFile) { initRanges(); reanchor(); gutter(); refreshHl() } // file tab: do not touch main anchors
+  if (!activeFile || scope) { initRanges(); reanchor(); gutter(); refreshHl() } // file tab: do not touch main anchors
   paintBadge()
   paintPop()
 }
@@ -981,7 +981,7 @@ $('cBadge').onclick = e => {
 $('eBadge').onclick = showErrList
 function reanchor() { // keep live ranges on edits; suggestions track exact unique match; deleted quotes never resurrect onto unrelated text
   const t = getT()
-  if (!docId || !ytext || activeFile || window.suggestionDraft || window.changeSession) return // file tab: anchors belong to main
+  if (!docId || !ytext || (activeFile && mainThreads === null) || window.suggestionDraft || window.changeSession) return // file tab: anchors belong to main
   let moved = !!initRanges() // capture whether first sync just derived ranges so highlights always paint after reload
   for (const th of threads) {
     const before = th.a + '|' + th.b
@@ -1032,8 +1032,9 @@ function reanchor() { // keep live ranges on edits; suggestions track exact uniq
 }
 async function jumpThread(t) {
   const id = docId, epoch = openN
-  if (activeFile) await switchTab('') // jump lives in main, not in file tab
-  if (id !== docId || epoch !== openN || activeFile) return
+  const where = t.path || ''
+  if (activeFile !== where) await switchTab(where) // jump lives in main, not in file tab (a module comment: in its file)
+  if (id !== docId || epoch !== openN || activeFile !== where) return
   const doc = getT()
   let { from: a, to: b } = threadEditorRange(t)
   if (b < a) b = a
@@ -1061,7 +1062,7 @@ function updCNewTip() {
   $('cNew').title = tip; $('cNew').setAttribute('aria-label', tip)
 }
 $('cNew').onclick = () => {
-  if (!docId || activeFile || commentsReadOnly()) return
+  if (!docId || (activeFile && mainThreads === null) || commentsReadOnly()) return
   const m = cm.state.selection.main // anchor at selection start so multi-line comments sit on their opening line
   openPop(lineOf(m.from), true)
 }

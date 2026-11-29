@@ -2,6 +2,7 @@
 let mediaOpen = false, lastMedia = '', lastFiles = [] // lastFiles: [{path, size, version}] of the open document's project
 let activeFile = '', fileT = 0, bibKeys = [] // '' = the document text (Yjs sync), else the project path of the open file
 let fileLive = null // live room of the open text file tab: { path, project, doc, ydoc, ytext, prov, shadow, synced } (features/file-live.js)
+let mainThreads = null // the document's comments while a live module tab shows its own: threads = comments of the text in the editor
 let docFolder = '' // the open document compiles as <folder>/__doc__.typ: its relative paths start in its folder
 const docMain = () => '/' + (docFolder ? docFolder + '/' : '') + '__doc__.typ'
 const fileUrl = (path, project = docProject) => `/api/projects/${project}/files/` + path.split('/').map(encodeURIComponent).join('/')
@@ -341,8 +342,9 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
   }
   if (my !== tabSeq || dk !== docId || epoch !== openN || tabDirty) { if (fileLive?.path === name && activeFile !== name) closeFileLive(); return false }
   activeFile = name; tabDirty = false; setT(text, preserveView)
+  if (liveTab(name) && fileCommentsOk()) enterFileComments()
   cm.dispatch({ effects: editableComp.reconfigure(editMode(tabCanEdit(name))) })
-  $('cNew').style.display = 'none'
+  $('cNew').style.display = mainThreads !== null ? '' : 'none'
   $('save').textContent = tabCanEdit(name) ? t('docs.saved') : ''
   $('save').title = tabCanEdit(name) ? '' : t('shell.readOnly')
   tabSig = ''; paintTabs(); paintOwn(); paintShared(lastShared); gutter(); closePop(); paintOutline()

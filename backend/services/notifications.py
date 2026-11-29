@@ -178,10 +178,10 @@ def _notify_mentions(doc_id: str, author: str, text: str, ref: str, before: str 
     con = db.connect()
     try:
         d = con.execute("SELECT project_id FROM docs WHERE id=?", (doc_id,)).fetchone()
-        thread = con.execute("SELECT package_id FROM comments WHERE id=? AND doc_id=?", (ref, doc_id)).fetchone()
+        thread = con.execute("SELECT package_id, path FROM comments WHERE id=? AND doc_id=?", (ref, doc_id)).fetchone()
         if not thread:
             return set()  # deleted meanwhile: without it the audience is unknown
-        if d and thread["package_id"]:
+        if d and (thread["package_id"] or thread["path"]):  # proposals and module files: the project's members
             audience = [r[0] for r in con.execute(
                 "SELECT owner FROM projects WHERE id=? UNION SELECT username FROM project_members WHERE project_id=?",
                 (d["project_id"], d["project_id"]),
@@ -220,12 +220,12 @@ def _notify_comment(doc_id: str, author: str, text: str, ref: str, parent_id: st
     try:
         root_id = parent_id or ref
         d = con.execute("SELECT owner, project_id FROM docs WHERE id=?", (doc_id,)).fetchone()
-        thread = con.execute("SELECT username, package_id FROM comments WHERE id=? AND doc_id=?", (root_id, doc_id)).fetchone()
+        thread = con.execute("SELECT username, package_id, path FROM comments WHERE id=? AND doc_id=?", (root_id, doc_id)).fetchone()
         written = con.execute("SELECT package_id FROM comments WHERE id=? AND doc_id=?", (ref, doc_id)).fetchone()
         if not d or not thread or not written:
             return
         project_id = d["project_id"] or ""
-        if written["package_id"]:  # the new comment decides who may read it: a proposal's reply to a live thread stays with members
+        if written["package_id"] or thread["path"]:  # the new comment decides who may read it: a proposal's reply to a live thread stays with members
             audience = {r[0] for r in con.execute(
                 "SELECT owner FROM projects WHERE id=? UNION SELECT username FROM project_members WHERE project_id=?",
                 (project_id, project_id),

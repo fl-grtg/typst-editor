@@ -145,3 +145,72 @@ def test_member_removed_loses_room(c):
     assert file_rooms.doc_role("bob", file_rooms.key(pid, "chapters/intro.typ")) == "editor"
     c.delete(f"/api/projects/{pid}/members/bob")
     assert file_rooms.doc_role("bob", file_rooms.key(pid, "chapters/intro.typ")) is None
+
+
+def _file_comment(c, did, path="chapters/intro.typ", **kw):
+    r = c.post(f"/api/docs/{did}/comments", json={"anchor": 2, "text": "Check this", "quote": "Hello", "anchor_quote": "Hello", "path": path, **kw})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def test_module_comments_are_shared_across_the_projects_documents(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    main = c.get(f"/api/projects/{pid}").json()["documents"][0]["id"]
+    other = c.post(f"/api/projects/{pid}/docs", json={"title": "Appendix"}).json()["id"]
+    cid = _file_comment(c, main)
+    q = {"path": "chapters/intro.typ"}
+    assert [x["id"] for x in c.get(f"/api/docs/{other}/comments", params=q).json()["comments"]] == [cid]
+    assert c.get(f"/api/docs/{main}/comments").json()["comments"] == []  # not on the document text
+    # reply, edit and resolve from the other document reach the thread
+    assert c.post(f"/api/docs/{other}/comments", json={"text": "Done", "parent_id": cid}).status_code == 200
+    assert c.post(f"/api/docs/{other}/comments/{cid}/edit", json={"text": "Check this again"}).status_code == 200
+    assert c.post(f"/api/docs/{other}/comments/{cid}/resolve", json={"resolved": True}).status_code == 200
+    th = c.get(f"/api/docs/{main}/comments", params=q).json()["comments"][0]
+    assert th["resolved"] == 1 and th["text"] == "Check this again" and [r["text"] for r in th["replies"]] == ["Done"]
+    assert th["replies"][0]["path"] == "chapters/intro.typ"
+    # a renamed file keeps its comments
+    v = project_files.version(b"= Intro\nHello\n")
+    assert c.post(f"/api/projects/{pid}/files-move", json={"path": "chapters/intro.typ", "target": "chapters/start.typ", "version": v}).status_code == 200
+    assert len(c.get(f"/api/docs/{main}/comments", params={"path": "chapters/start.typ"}).json()["comments"]) == 1
+    # deleting the document they were written from keeps them in the project
+    c.delete(f"/api/docs/{main}")
+    c.delete(f"/api/docs/{main}")
+    assert len(c.get(f"/api/docs/{other}/comments", params={"path": "chapters/start.typ"}).json()["comments"]) == 1
+    assert c.delete(f"/api/docs/{other}/comments/{cid}").status_code == 200
+
+
+def test_module_comments_need_project_membership(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    did = c.get(f"/api/projects/{pid}").json()["documents"][0]["id"]
+    cid = _file_comment(c, did)
+    assert c.post(f"/api/docs/{did}/comments", json={"text": "x", "path": "missing.typ"}).status_code == 404
+    assert c.post(f"/api/docs/{did}/comments", json={"text": "x", "path": "chapters/intro.typ", "package_id": "p"}).status_code == 400
+    register_user(c, "guest")
+    login(c, "alice")
+    c.post(f"/api/docs/{did}/share", json={"username": "guest", "role": "reviewer"})
+    login(c, "guest")
+    assert c.get(f"/api/docs/{did}/comments", params={"path": "chapters/intro.typ"}).status_code == 404
+    assert c.post(f"/api/docs/{did}/comments", json={"text": "x", "parent_id": cid}).status_code == 404
+    assert c.delete(f"/api/docs/{did}/comments/{cid}").status_code == 404
+    # another project's document cannot reach the thread
+    pid2 = c.post("/api/projects", json={"title": "Mine"}).json()["id"]
+    mine = c.post(f"/api/projects/{pid2}/docs", json={"title": "X"}).json()["id"]
+    assert c.post(f"/api/docs/{mine}/comments/{cid}/edit", json={"text": "hijack"}).status_code == 404
+
+
+def test_module_mentions_reach_members_only(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    did = c.get(f"/api/projects/{pid}").json()["documents"][0]["id"]
+    register_user(c, "bob")
+    register_user(c, "guest")
+    login(c, "alice")
+    c.post(f"/api/projects/{pid}/members", json={"username": "bob", "role": "reviewer"})
+    cid = _file_comment(c, did, text="@bob @guest look")
+    login(c, "bob")
+    items = [i for i in c.get("/api/notifications").json()["items"] if i["type"] == "mention"]
+    assert [(i["ref"], i["path"]) for i in items] == [(cid, "chapters/intro.typ")]
+    login(c, "guest")
+    assert [i for i in c.get("/api/notifications").json()["items"] if i["type"] == "mention"] == []

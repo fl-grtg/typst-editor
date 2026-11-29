@@ -80,7 +80,7 @@ async function goInbox(it) {
     const s = window.changeSession, pkg = it.package_id || ''
     if (s && s.package?.id !== pkg && !await inboxLeaveSession()) return
     if (it.doc_id !== docId) { await openDoc(it.doc_id); if (docId !== it.doc_id) return }
-    if (activeFile && !await switchTab('')) return
+    if (activeFile !== (it.path || '') && !await switchTab(it.path || '')) return // a module comment opens its file
     if (pkg && window.changeSession?.package?.id !== pkg) {
       const proposal = await api('GET', `/api/projects/${it.project_id}/proposals/${pkg}`).catch(e => { if (e.status === 404) return null; throw e })
       if (!proposal) { toast(t('inbox.gone')); return }

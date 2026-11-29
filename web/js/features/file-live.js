@@ -7,8 +7,28 @@ function closeFileLive() {
   const f = fileLive
   if (!f) return
   fileLive = null
+  leaveFileComments()
   f.prov.destroy(); f.ydoc.destroy()
   renderPeers()
+}
+function fileCommentsOk() { const p = typeof projects !== 'undefined' && projects.find(x => x.id === docProject); return !!p && p.role !== 'guest' } // module comments are for project members
+function enterFileComments() { // the module's comments take over the editor; the document's wait in mainThreads
+  if (mainThreads === null) mainThreads = threads
+  threads = []; lastC = ''
+  closePop(true); gutter(); refreshHl(); paintBadge()
+  loadComments(true).catch(e => console.warn('module comments failed', e))
+}
+function leaveFileComments() {
+  if (mainThreads === null) return
+  threads = mainThreads; mainThreads = null; lastC = ''
+  closePop(true)
+  loadComments().catch(() => {}) // the document's comments may have moved on meanwhile
+}
+function withMainThreads(fn) { // run fn on the document's comments while a module tab holds its own
+  if (mainThreads === null) return fn()
+  const file = threads
+  threads = mainThreads; mainThreads = null
+  try { return fn() } finally { mainThreads = threads; threads = file }
 }
 function openFileLive(path) { // resolves with the live text once the server state is in, null when the room is not reachable
   closeFileLive()
@@ -41,5 +61,9 @@ function fileRemote(f, ev) { // a co-author's typing -> the editor (only while t
   f.shadow = v
   if (fileLive !== f || activeFile !== f.path || docId !== f.doc || window.changeSession || window.suggestionDraft) return
   editorTake(v, old, ev && ev.delta)
+  if (mainThreads !== null && threads.length) { // relative positions in the room follow the peer's edit
+    for (const th of threads) if (th.anchor_range) th.a = th.b = null
+    reanchor(); refreshHl()
+  }
   tabLive(); gutter(); paintOutline()
 }

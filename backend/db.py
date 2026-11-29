@@ -756,6 +756,10 @@ def _migrate_v45(con: sqlite3.Connection) -> None:
     con.execute("CREATE TABLE IF NOT EXISTS file_rooms ("
                 "project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, path TEXT NOT NULL, "
                 "yjs BLOB NOT NULL, version TEXT NOT NULL DEFAULT '', PRIMARY KEY(project_id, path))")
+    # Comments on a module file: path = the project file, doc_id = the document they were written from.
+    if "path" not in _cols(con, "comments"):
+        con.execute("ALTER TABLE comments ADD COLUMN path TEXT NOT NULL DEFAULT ''")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_comments_path ON comments(path) WHERE path<>''")
 
 
 _MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (

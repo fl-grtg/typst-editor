@@ -67,6 +67,8 @@ def transfer(source: str, target: str, kind: str, doc_id: str, name: str,
                         raise HTTPException(400, 'Too many docs')
                     now = db.now_iso()
                     if move:
+                        if source != target:
+                            projects.keep_file_comments(con, doc_id)
                         con.execute('UPDATE docs SET project_id=?,owner=?,title=?,folder=?,content=?,yjs=?,updated_at=? WHERE id=?', (target, target_owner, title, dest_folder, text, yjs, now, doc_id))
                         if source != target:
                             con.execute('DELETE FROM invites WHERE doc_id=?', (doc_id,))

@@ -291,7 +291,7 @@ function refreshDocRole(d) {
   for (const id of ['imgBtn', 'mediaBtn', 'tplBtn', 'symBtn']) $(id).style.display = openedTrashed ? 'none' : '' // reviewer keeps the media manager (read-only, copy chips only)
   if (openedTrashed) $('mediaBtn').style.display = 'none'
   $('histBtn').style.display = openedTrashed ? 'none' : ''
-  $('cNew').style.display = !activeFile && !openedTrashed ? '' : 'none'
+  $('cNew').style.display = (!activeFile || mainThreads !== null) && !openedTrashed ? '' : 'none'
   $('colWrap').hidden = ro
   updCNewTip(); hidePops(); refreshHl()
   tabSig = ''; queueTabs(); renderMediaChips(lastFiles)
