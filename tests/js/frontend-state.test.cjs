@@ -34,3 +34,38 @@ test('an explicit save never escalates a 409 to force on its own; the retry stay
   toasts[0]()
   assert.equal(posts.length, 1) // another document is open now: the stale retry does nothing
 })
+
+const preview = read('web/js/50-preview.js')
+const pvCtx = (files, fetch) => {
+  const c = vm.createContext({ docId: 'doc', docProject: 'p', openN: 1, docMain: () => '/__doc__.typ', fileUrl: p => p, renderMediaChips() {}, queueTabs() {},
+    updateProjectFontMeta() {}, lastMedia: '', docResReadonly: false, tabSig: '', console: { warn() {} }, filesDirty: false, filesAt: Date.now(), FILES_TTL: 15000,
+    lastFiles: files, fileCache: new Map(), activeFile: '', tabDirty: false, fetch, api: async () => ({ files }), pvFileSig: n => n, pvBibSig: '', bibKeys: [],
+    TextDecoder, Uint8Array, liveTab: () => false, t: (_k, a) => a.name, setTimeout: f => f() })
+  vm.runInContext(between(preview, 'async function pvFiles()', 'async function shadowAll('), c)
+  return c
+}
+
+test('a preview fetch never overwrites bytes written while it was in flight', async () => {
+  let answer
+  const c = pvCtx([{ path: 'm.typ', version: 'v1' }], () => new Promise(r => { answer = r }))
+  const run = c.pvFiles()
+  await new Promise(r => setImmediate(r))
+  const live = { version: 'v1', bytes: new Uint8Array([9]) }
+  c.fileCache.set('m.typ', live) // the live module text arrived meanwhile
+  answer({ ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer })
+  await run
+  assert.equal(c.fileCache.get('m.typ'), live)
+})
+
+test('a late 404 from a reopened document does not evict a file from the current list', async () => {
+  let answer
+  const files = [{ path: 'x.typ', version: 'v1' }]
+  const c = pvCtx(files, () => answer ? Promise.resolve({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) }) : new Promise(r => { answer = r }))
+  const run = c.pvFiles()
+  await new Promise(r => setImmediate(r))
+  c.openN = 2 // navigation while the request ran
+  c.api = async () => { throw new Error('offline') } // the list refresh cannot heal it
+  answer({ ok: false, status: 404 })
+  await run
+  assert.deepEqual(c.lastFiles.map(f => f.path), ['x.typ'])
+})
