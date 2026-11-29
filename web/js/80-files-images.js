@@ -310,7 +310,7 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
     if (docId !== entry.document || docProject !== p) return false
     return switchTab(entry.name, nosave, preserveView)
   }
-  if (name === activeFile || !docId) return true
+  if (name === activeFile || !docId) { tabSeq++; return true } // a click back on the shown tab cancels a pending switch
   const my = ++tabSeq, dk = docId, epoch = openN
   if (!nosave && !await flushTab(true)) return false // save failed: stay on the dirty tab, nothing discarded
   if (my !== tabSeq || dk !== docId) return false // superseded meanwhile
@@ -321,18 +321,16 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
   if (name && TEXT_EXT.test(name) || name && !lastFiles.some(f => f.path === name)) { try { await loadProjectFiles(true) } catch (e) {} } // fresh list: a new upload must not be dropped as 'deleted', a text tab starts from the current version
   if (my !== tabSeq || dk !== docId) return false
   if (!name) { closeFileLive(); activeFile = ''; setT(shadow); cm.dispatch({ effects: editableComp.reconfigure(editMode(tabCanEdit(''))) }); $('cNew').style.display = openedTrashed ? 'none' : ''; $('save').title = ''; paintTabs(); paintOwn(); paintShared(lastShared); gutter(); closePop(); paintOutline(); reanchor(); refreshHl(); tabRestoreState(''); scrollApplyEditor(); paintErr(); queueRender(); pushPresence(); renderPeers(); return true }
-  let text
+  let text, room = null // the old tab keeps its room until this switch commits
   const file = lastFiles.find(f => f.path === name)
-  if (!canFileLive(name)) closeFileLive() // a binary file, or a text shown by a proposal: no live room behind it
   if (!TEXT_EXT.test(name)) {
     const kb = Math.round((file?.size || 0) / 1024)
     text = FONT_EXT.test(name)
       ? t('files.fontInfo', { name, kb, family: projectFontByPath.get(name)?.join(', ') || t('files.fontUnknown'), usage: mediaInsert(name) })
       : t('files.binaryInfo', { name, kb })
   } else {
-    const live = canFileLive(name) ? await openFileLive(name) : null // null: offline or no room, the plain file with versioned saves
-    if (live !== null) text = live
-    else {
+    room = canFileLive(name) ? await openFileLive(name) : null // null: offline or no room, the plain file with versioned saves
+    if (!room) {
       let version
       try { ({ text, version } = await fileRead(name)) }
       catch (e) { if (my === tabSeq && dk === docId) toast(e.message); return false }
@@ -340,7 +338,9 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
       tabVersions.set(name, version) // from the read itself: a file list refresh racing the open may still miss a new file
     }
   }
-  if (my !== tabSeq || dk !== docId || epoch !== openN || tabDirty) { if (fileLive?.path === name && activeFile !== name) closeFileLive(); return false }
+  if (my !== tabSeq || dk !== docId || epoch !== openN || tabDirty) { if (room) dropFileLive(room); return false }
+  closeFileLive(); fileLive = room
+  if (room) text = room.shadow = room.ytext.toString() // peers may have typed since the sync
   activeFile = name; tabDirty = false; setT(text, preserveView)
   if (liveTab(name)) { tabLive(); if (fileCommentsOk()) enterFileComments() } // the compiler reads the live text from here on
   cm.dispatch({ effects: editableComp.reconfigure(editMode(tabCanEdit(name))) })

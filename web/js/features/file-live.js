@@ -9,9 +9,10 @@ function closeFileLive() {
   fileLive = null
   stashFileLive(f)
   leaveFileComments()
-  f.prov.destroy(); f.ydoc.destroy()
+  dropFileLive(f)
   renderPeers()
 }
+function dropFileLive(f) { f.prov.destroy(); f.ydoc.destroy() }
 function stashFileLive(f) { if (f?.dirty) lsSet(fileStashKey(f.doc, f.path), JSON.stringify({ t: Date.now(), c: f.ytext.toString() })) } // typed while the room was down: the room dies with the tab, the copy waits for the restore offer
 function fileCommentsOk() { const p = typeof projects !== 'undefined' && projects.find(x => x.id === docProject); return !!p && p.role !== 'guest' } // module comments are for project members
 function enterFileComments() { // the module's comments take over the editor; the document's wait in mainThreads
@@ -32,19 +33,17 @@ function withMainThreads(fn) { // run fn on the document's comments while a modu
   threads = mainThreads; mainThreads = null
   try { return fn() } finally { mainThreads = threads; threads = file }
 }
-function openFileLive(path) { // resolves with the live text once the server state is in, null when the room is not reachable
-  closeFileLive()
+function openFileLive(path) { // resolves with the synced room, null when it is not reachable; the switch that asked commits it as fileLive or drops it
   const yd = new Y.Doc(), yt = yd.getText('typst')
   const pp = new WebsocketProvider(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`, fileRoomName(docProject, path), yd, {})
   const f = { path, project: docProject, doc: docId, ydoc: yd, ytext: yt, prov: pp, shadow: '', synced: false }
-  fileLive = f
   yt.observe((e, tx) => { if (tx.origin !== 'local') fileRemote(f, e) })
   pp.awareness.on('change', () => { if (fileLive === f) renderPeers() })
   return new Promise(resolve => {
     const done = ok => {
       clearTimeout(timer)
-      if (!ok && fileLive === f) closeFileLive()
-      resolve(ok && fileLive === f ? yt.toString() : null)
+      if (!ok) dropFileLive(f)
+      resolve(ok ? f : null)
     }
     const timer = setTimeout(() => done(false), FILE_LIVE_WAIT)
     pp.on('synced', s => {

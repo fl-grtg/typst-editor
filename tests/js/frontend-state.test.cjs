@@ -194,7 +194,8 @@ test('typing in a live module while its room is down marks it unsaved and stashe
   const { c, prov, handlers, save, stash } = liveCtx()
   const opened = c.openFileLive('a.typ')
   handlers.synced(true)
-  assert.equal(await opened, 'abc')
+  c.fileLive = await opened
+  assert.equal(c.fileLive.ytext.toString(), 'abc')
   prov.wsconnected = false
   c.text = 'abc offline'
   c.fileLocal(null, 3)
@@ -206,7 +207,7 @@ test('typing in a live module while its room is down marks it unsaved and stashe
 
 test('a live module that resyncs after offline typing is clean again and not stashed', async () => {
   const { c, prov, handlers, save, stash } = liveCtx()
-  const opened = c.openFileLive('a.typ'); handlers.synced(true); await opened
+  const opened = c.openFileLive('a.typ'); handlers.synced(true); c.fileLive = await opened
   prov.wsconnected = false; c.fileLocal(null, 3)
   handlers.synced(false); prov.wsconnected = true; handlers.synced(true)
   assert.equal(c.fileLive.dirty, false)
@@ -229,4 +230,26 @@ test('restoring a module stash is a normal editor edit (the live room gets it), 
   c.window.changeSession = {} // a proposal shows this path now: the stash must not land in it
   toasts[0]()
   assert.equal(dispatched.length, 1)
+})
+
+const sync = read('web/js/40-editor-sync.js')
+
+test('a tab switch keeps the old room until it commits, and a click back on the shown tab cancels it', async () => {
+  const src = fn(files, 'async function switchTab(')
+  const order = []
+  let release
+  const room = { path: 'b.typ', ytext: { toString: () => 'B live' }, shadow: '' }
+  const c = vm.createContext({ window: {}, docId: 'd', openN: 1, tabSeq: 0, activeFile: 'a.typ', tabDirty: false, fileT: 0, lastFiles: [{ path: 'b.typ' }],
+    TEXT_EXT: /\.typ$/, fileLive: { path: 'a.typ' }, clearTimeout() {}, flushTab: async () => true, tabSaveState() {}, saveDocScroll() {},
+    loadProjectFiles: async () => {}, canFileLive: () => true, openFileLive: () => new Promise(r => { release = () => r(room) }),
+    closeFileLive: () => order.push('close'), dropFileLive: r => order.push('drop ' + r.path), setT() { order.push('setT') } })
+  vm.runInContext(src, c)
+  const pending = c.switchTab('b.typ')
+  await new Promise(r => setTimeout(r))
+  assert.equal(c.fileLive.path, 'a.typ') // a stays live while b loads
+  assert.equal(await c.switchTab('a.typ'), true)
+  release()
+  assert.equal(await pending, false)
+  assert.deepEqual(order, ['drop b.typ']) // only the canceled request's own room goes; a's room is untouched
+  assert.equal(c.activeFile, 'a.typ')
 })
