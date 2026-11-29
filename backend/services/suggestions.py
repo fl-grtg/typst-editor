@@ -114,19 +114,21 @@ def accept(user: str, doc_id: str, cid: str) -> tuple[dict, bytes]:
             # re-anchoring.
             con.execute("UPDATE comments SET suggestion_status='accepted',resolved=1,quote=? WHERE id=?",
                         (new[:500], cid))
-        # Snapshot of the pre-accept state: after the commit so a failed
-        # accept leaves no stray snapshot; failures only warn.
-        try:
-            from backend.services import snapshots as snapsvc
-            snapsvc.auto_snap(doc_id, current, label="suggestion-accept")
-        except (HTTPException, sqlite3.Error, OSError) as e:
-            log.warning("suggestion accept snap: %s", e)
         live.apply_update(update)
         room["text_len"] = len(content.encode("utf-8"))
         room["dirty"] = False
         sync._mark_quota_blocked(room, False)
         room["dirty_since"] = 0.0
         room["saved"] = time.monotonic()
+    # Snapshot of the pre-accept state: after the commit so a failed
+    # accept leaves no stray snapshot; failures only warn. Outside the room
+    # lock: the project checkpoint takes the files lock, which package
+    # acceptance holds while it waits for this room.
+    try:
+        from backend.services import snapshots as snapsvc
+        snapsvc.auto_snap(doc_id, current, label="suggestion-accept")
+    except (HTTPException, sqlite3.Error, OSError) as e:
+        log.warning("suggestion accept snap: %s", e)
     quota.invalidate_quota_cache(row["owner"])
     return room, update
 
