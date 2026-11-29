@@ -73,9 +73,31 @@ test('a late 404 from a reopened document does not evict a file from the current
 
 test('a finished upload only inserts where it was started', () => {
   const c = vm.createContext({ docId: 'A', openN: 1, activeFile: '', window: {} })
-  const same = vm.runInContext(files.split('\n').find(l => l.startsWith('const uploadHere')) + ';uploadHere', c)()
+  const same = vm.runInContext(files.split('\n').find(l => l.startsWith('const uploadHere')) + '\nuploadHere', c)()
   assert.equal(same(), true)
   c.activeFile = 'm.typ'; assert.equal(same(), false)
   c.activeFile = ''; c.docId = 'B'; c.openN = 2; assert.equal(same(), false)
   c.docId = 'A'; c.window.changeSession = {}; assert.equal(same(), false)
+})
+
+const inbox = read('web/js/features/inbox.js')
+const inboxCtx = extra => {
+  const posts = []
+  const c = vm.createContext({ posts, window: {}, docId: 'cur', docProject: 'p0', activeFile: '', hidePops() {}, loadInbox() {}, toast() {}, t: k => k,
+    lastOwn: [{ id: 'd1', project_id: 'p1' }], lastShared: [], api: async (m, u) => { if (m === 'POST') posts.push(u); return { base: 's', snapshots: [] } },
+    openChanges: async () => {}, ...extra })
+  vm.runInContext(fn(inbox, 'async function inboxLeaveSession(') + fn(inbox, 'async function goInbox(') + fn(inbox, 'async function openProjectChanges('), c)
+  return c
+}
+
+test('an inbox click marks the notification read only when its destination opened', async () => {
+  const stay = inboxCtx({ openDoc: async () => {} }) // a draft prompt answered with Stay: nothing opens
+  await stay.goInbox({ id: 'n1', type: 'mention', doc_id: 'd1', project_id: 'p1', ref: 'c1' })
+  assert.deepEqual(stay.posts, [])
+  const session = inboxCtx({ window: { changeSession: {} }, endChangeSession: async () => false, openDoc: async () => { throw new Error('must not open') } })
+  await session.goInbox({ id: 'n2', type: 'changes', project_id: 'p1' })
+  assert.deepEqual(session.posts, []) // declined leaving the session: no dialog, no read, no seen
+  const ok = inboxCtx({ openDoc: async id => { ok.docId = id; ok.docProject = 'p1' } })
+  await ok.goInbox({ id: 'n3', type: 'share', doc_id: 'd1', project_id: 'p1' })
+  assert.deepEqual(ok.posts, ['/api/notifications/n3/read'])
 })
