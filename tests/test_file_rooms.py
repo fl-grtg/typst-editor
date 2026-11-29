@@ -1,0 +1,147 @@
+import asyncio
+
+import pytest
+from conftest import login, put_file, register_user
+from fastapi.websockets import WebSocketDisconnect
+from pycrdt import Doc, Text
+from ws_helpers import _parse, _step1
+
+from backend import sync
+from backend.services import file_rooms, project_files
+
+
+def _project(c):
+    pid = c.post("/api/projects", json={"title": "Thesis"}).json()["id"]
+    c.post(f"/api/projects/{pid}/docs", json={"title": "Main"})
+    assert put_file(c, pid, "chapters/intro.typ", b"= Intro\nHello\n").status_code == 200
+    return pid
+
+
+def _join(ws):
+    """Client side of the handshake: returns a Doc holding the server text."""
+    assert _parse(ws.receive_bytes())[:2] == (sync.MSG_SYNC, sync.STEP1)
+    ws.send_bytes(_step1())
+    t, st, payload = _parse(ws.receive_bytes())
+    assert (t, st) == (sync.MSG_SYNC, sync.STEP2)
+    doc = Doc()
+    doc.apply_update(payload)
+    return doc
+
+
+def _send_insert(ws, doc, pos, s):
+    before = doc.get_state()
+    text = doc.get("typst", type=Text)
+    text.insert(pos, s)
+    upd = doc.get_update(before)
+    ws.send_bytes(sync.blob(sync.write_var(sync.MSG_SYNC), sync.write_var(sync.UPDATE), sync.write_var(len(upd)), upd))
+
+
+def _wait_text(key, want):
+    for _ in range(100):
+        if sync.room_text(key) == want:
+            return
+        asyncio.run(asyncio.sleep(0.02))
+    raise AssertionError(sync.room_text(key))
+
+
+def test_editor_edits_file_live_and_it_saves(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    key = file_rooms.key(pid, "chapters/intro.typ")
+    with c.websocket_connect(f"/ws/file/{pid}/chapters/intro.typ") as ws:
+        doc = _join(ws)
+        assert str(doc.get("typst", type=Text)) == "= Intro\nHello\n"
+        _send_insert(ws, doc, len("= Intro\n"), "Live ")
+        _wait_text(key, "= Intro\nLive Hello\n")
+        # a reader of the file sees the live text before the write-behind save
+        assert c.get(f"/api/projects/{pid}/files/chapters/intro.typ").text == "= Intro\nLive Hello\n"
+    sync.flush_all()
+    assert project_files.store.get(pid, "chapters/intro.typ") == b"= Intro\nLive Hello\n"
+    listed = {f["path"]: f["version"] for f in c.get(f"/api/projects/{pid}/files").json()["files"]}
+    assert listed["chapters/intro.typ"] == project_files.version(b"= Intro\nLive Hello\n")
+
+
+def test_reviewer_reads_but_cannot_write(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    register_user(c, "bob")
+    login(c, "alice")
+    c.post(f"/api/projects/{pid}/members", json={"username": "bob", "role": "reviewer"})
+    login(c, "bob")
+    key = file_rooms.key(pid, "chapters/intro.typ")
+    with c.websocket_connect(f"/ws/file/{pid}/chapters/intro.typ") as ws:
+        doc = _join(ws)
+        _send_insert(ws, doc, 0, "nope ")
+        ws.send_bytes(_step1())  # round trip: the update above was handled before this answer
+        _parse(ws.receive_bytes())
+        assert sync.room_text(key) == "= Intro\nHello\n"
+
+
+@pytest.mark.parametrize("path", ["chapters/intro.typ", "missing.typ", "logo.png"])
+def test_outsider_missing_or_binary_4403(c, path):
+    register_user(c, "alice")
+    pid = _project(c)
+    put_file(c, pid, "logo.png", b"\x89PNG")
+    if path == "chapters/intro.typ":
+        register_user(c, "mallory")
+    with c.websocket_connect(f"/ws/file/{pid}/{path}") as ws:
+        with pytest.raises(WebSocketDisconnect) as e:
+            ws.receive_bytes()
+    assert e.value.code == 4403
+
+
+def test_merge3_keeps_both_sides():
+    base = "a\nb\nc\n"
+    assert sync.merge3(base, "a\nB\nc\n", "a\nb\nC\n") == "a\nB\nC\n"
+    assert sync.merge3(base, "x\na\nb\nc\n", "a\nb\nc\nz\n") == "x\na\nb\nc\nz\n"
+    assert sync.merge3(base, "a\nB\nc\n", "a\nX\nc\n") == "a\nB\nc\n"  # same line: live text wins
+    assert sync.merge3(base, base, "new\n") == "new\n"
+
+
+def test_outside_write_merges_into_live_room(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    key = file_rooms.key(pid, "chapters/intro.typ")
+    sync.edit_text(key, lambda s: s.replace("Hello", "Hello live"))
+    put_file(c, pid, "chapters/intro.typ", b"= Intro!\nHello\n", force="true")  # e.g. an accepted proposal
+    asyncio.run(sync.sync_file_rooms())
+    assert sync.room_text(key) == "= Intro!\nHello live\n"
+    assert sync.persist(key)
+    assert project_files.store.get(pid, "chapters/intro.typ") == b"= Intro!\nHello live\n"
+
+
+def test_reload_catches_up_without_doubling(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    key = file_rooms.key(pid, "chapters/intro.typ")
+    sync.edit_text(key, lambda s: s + "More\n")
+    assert sync.persist(key)
+    client = Doc()
+    client.apply_update(sync.room_snapshot(key)[0])  # a browser keeps this state across a reconnect
+    sync.rooms.clear()
+    put_file(c, pid, "chapters/intro.typ", b"= Intro\nHello\nMore\nAgain\n", force="true")
+    r = sync.room(key)
+    assert sync.room_text(key) == "= Intro\nHello\nMore\nAgain\n"
+    r["doc"].apply_update(client.get_update())
+    assert sync.room_text(key) == "= Intro\nHello\nMore\nAgain\n"
+
+
+def test_deleted_file_closes_room(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    key = file_rooms.key(pid, "chapters/intro.typ")
+    sync.room(key)
+    assert c.delete(f"/api/projects/{pid}/files/chapters/intro.typ", params={"version": project_files.version(b"= Intro\nHello\n")}).status_code == 200
+    asyncio.run(sync.sync_file_rooms())
+    assert key not in sync.rooms
+
+
+def test_member_removed_loses_room(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    register_user(c, "bob")
+    login(c, "alice")
+    c.post(f"/api/projects/{pid}/members", json={"username": "bob", "role": "editor"})
+    assert file_rooms.doc_role("bob", file_rooms.key(pid, "chapters/intro.typ")) == "editor"
+    c.delete(f"/api/projects/{pid}/members/bob")
+    assert file_rooms.doc_role("bob", file_rooms.key(pid, "chapters/intro.typ")) is None

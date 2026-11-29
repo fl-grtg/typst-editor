@@ -36,6 +36,7 @@ function paintAvatar(node, n, c) { // initials on the color blob; once the image
   })
 }
 let regMode = false
+const joinToken = () => new URLSearchParams(location.search).get('join') || '' // an invite link also admits its holder on an invite-only server
 $('showPw').onclick = () => {
   const on = $('p').type === 'password'
   $('p').type = on ? 'text' : 'password'
@@ -49,15 +50,15 @@ $('mode').onclick = e => {
   e.preventDefault(); regMode = !regMode
   $('go').textContent = regMode ? t('login.signUp') : t('login.signIn')
   $('mode').innerHTML = regMode ? t('login.haveAccount') : t('login.noAccount')
-  $('inv').style.display = regMode ? '' : 'none'
-  $('regHint').style.display = regMode ? '' : 'none'
+  $('inv').style.display = regMode && !joinToken() ? '' : 'none'
+  $('regHint').style.display = regMode && !joinToken() ? '' : 'none'
   $('err').textContent = ''
 }
 async function login(u, p) {
   const go = $('go'), mode = $('mode'), old = go.textContent
   go.disabled = true; mode.disabled = true; go.textContent = regMode ? t('login.signingUp') : t('login.signingIn')
   try {
-    const body = regMode ? { username: u, password: p, invite: $('inv').value.trim() || undefined } : { username: u, password: p }
+    const body = regMode ? { username: u, password: p, invite: $('inv').value.trim() || joinToken() || undefined } : { username: u, password: p }
     const d = await api('POST', regMode ? '/api/register' : '/api/login', body)
     user = d.user // session via cookie only (HttpOnly)
     $('p').value = ''; $('inv').value = ''
@@ -376,6 +377,7 @@ const readTok = new URLSearchParams(location.search).get('read')
 if (readTok) {
   openReadView(readTok)
 } else {
+  $('joinNote').hidden = !joinToken()
   checkInvite() // ?invite=CODE: registration view + prefilled code (join handled separately by checkJoin)
   let tokenInvalid = false
   function bootSession() { // #token= stays in the URL: exchange it for a cookie, then use the normal session path

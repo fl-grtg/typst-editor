@@ -233,6 +233,7 @@ function onEdit(mapPos, changes, oldLen) {
   if (tplName) { queueTplSave(); return } // template: save directly, no sync/render
   if (docRole === 'reviewer' || !ytext) return
   paintOutline()
+  if (activeFile && liveTab(activeFile)) { fileLocal(changes, oldLen); tabLive(); return } // live module file: its own room carries the text
   if (activeFile) { queueFileSave(); tabLive(); return } // file/template tab: only that text + preview, no Yjs
   pushLocal(changes, oldLen); queueRender(); queueSave()
   if (mapPos) mapThreads(mapPos, true, oldLen, changes && (fn => changes.iterChangedRanges(fn)))

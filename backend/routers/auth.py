@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from backend import auth, config, db, deps, sync
 from backend.constants import MAX_PW, MIN_PW, NAME_RE
+from backend.routers.share import link_invite_valid
 from backend.schemas import (
     AvatarSet,
     GitEmail,
@@ -132,7 +133,7 @@ def register(b: Register, res: Response, req: Request) -> dict:
                 if cfg.REGISTRATION == "closed":
                     log.warning("register blocked (closed)%s", ctx)
                     raise HTTPException(403, "Registration disabled")
-                elif cfg.REGISTRATION == "invite-only" and not _invite_ok(b.invite, cfg.REGISTRATION_INVITE_TOKEN):
+                elif cfg.REGISTRATION == "invite-only" and not _invite_ok(b.invite, cfg.REGISTRATION_INVITE_TOKEN)                         and not link_invite_valid(b.invite.strip()):
                     if not cfg.REGISTRATION_INVITE_TOKEN:
                         log.warning("register blocked (invite-only, no token configured)%s", ctx)
                         raise HTTPException(403, "Registration disabled: no invite token configured")

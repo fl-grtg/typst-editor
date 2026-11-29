@@ -55,9 +55,9 @@
 #sharePop > .row > select { flex: 0 0 auto; }
 #sharePop .readCreateRow, #sharePop .readLinkBox { display: grid; grid-template-columns: minmax(0, 1fr) 116px; align-items: center; gap: 6px; margin-top: 6px; }
 #sharePop .readCreateRow select, #sharePop .readCreateRow button, #sharePop .readLinkBox button { width: 100%; }
-#sharePop #shares, #sharePop #readList { margin-top: 8px; display: flex; flex-direction: column; gap: 2px; }
-#sharePop #shares > div, #sharePop #readList > div { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: var(--r-sm); }
-#sharePop #readList > div:hover { background: var(--hover); }
+#sharePop #shares, #sharePop #readList, #sharePop #invList { margin-top: 8px; display: flex; flex-direction: column; gap: 2px; }
+#sharePop #shares > div, #sharePop #readList > div, #sharePop #invList > div { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: var(--r-sm); }
+#sharePop #readList > div:hover, #sharePop #invList > div:hover { background: var(--hover); }
 #sharePop #shares .who, #sharePop #readList .who { flex: 1; min-width: 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sharePop #readList .who { color: var(--sub); }
 #sharePop .readRowIco { display: inline-flex; color: var(--faint); flex: none; }

@@ -19,7 +19,7 @@ from backend.services.sidebar import emit
 
 log = logging.getLogger("typst.notifications")
 
-NOTIF_TYPES = ("comment", "file", "member", "share", "system", "mention", "proposal", "changes", "reviewed")
+NOTIF_TYPES = ("comment", "file", "member", "share", "system", "mention", "proposal", "changes", "reviewed", "joined")
 LEVELS = ("mentions", "proposals", "all")
 DEFAULT_LEVEL = "proposals"
 MENTION = re.compile(r"(?<![\w@])@([\w-]{1,64})")
@@ -247,9 +247,12 @@ def _notify_comment(doc_id: str, author: str, text: str, ref: str, parent_id: st
         _safely("comment", create_notification, user, "comment", doc_id, text.strip()[:140], project_id, ref, author)
 
 
-def _notify_share(recipient: str, actor: str, project_id: str = "", doc_id: str = "", role: str = "") -> None:
+def _notify_share(recipient: str, actor: str, project_id: str = "", doc_id: str = "", role: str = "",
+                  joined: bool = False) -> None:
+    """joined: the actor redeemed the recipient's invite link (recipient = owner)."""
     if recipient and recipient != actor:
-        create_notification(recipient, "share", doc_id, role, project_id, doc_id or project_id, actor, True)
+        create_notification(recipient, "joined" if joined else "share", doc_id, role, project_id,
+                            doc_id or project_id, actor, not joined)
 
 
 def _notify_proposal(project_id: str, author: str, package_id: str, title: str) -> None:

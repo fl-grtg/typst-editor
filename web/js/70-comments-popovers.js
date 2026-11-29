@@ -1,26 +1,34 @@
 // --- Inline comments: select -> card at line ---
 const cols = ['#c2410c', '#059669', '#7c3aed', '#0369a1', '#be123c', '#a16207', '#0f766e', '#4338ca', '#b91c1c', '#15803d', '#9333ea', '#0e7490'] // AA on white + dark
 const colOf = n => cols[[...n].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % cols.length]
-const relPos = p => Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(ytext, p)) // sticks to text, not to an index
-function absPos(j) { // peer pos -> index (legacy clients send plain numbers)
+const relPos = (p, yt = ytext) => Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(yt, p)) // sticks to text, not to an index
+function absPos(j, yd = ydoc) { // peer pos -> index (legacy clients send plain numbers)
   if (typeof j === 'number') return j
-  if (!j || !ydoc) return null
-  try { const a = Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(j), ydoc); return a ? a.index : null } catch (e) { return null }
+  if (!j || !yd) return null
+  try { const a = Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(j), yd); return a ? a.index : null } catch (e) { return null }
+}
+function presRoom() { // whose carets the editor shows: the document's room, a live file tab's room, or none (other buffers)
+  if (tplName || window.suggestionDraft || window.changeSession) return null
+  if (!activeFile) return prov && ytext ? { prov, ytext, ydoc } : null
+  return liveTab(activeFile) ? fileLive : null
 }
 let lastPres = ''
 function pushPresence() { // u/sel always (online dot), active only on editor focus (cursor bar)
   if (!prov || !prov.awareness || !ytext) return
-  const m = cm.state.selection.main
-  const inMain = !activeFile && !tplName && !window.suggestionDraft && !window.changeSession // file tab: positions would point into the document text
-  const active = inMain && cm.hasFocus && document.hasFocus()
-  const st = { u: { name: user, color: colOf(user || '?') }, sel: inMain ? { a: relPos(m.anchor), h: relPos(m.head) } : null, active: !!active }
-  const key = JSON.stringify(st)
+  const m = cm.state.selection.main, room = presRoom()
+  const active = !!room && cm.hasFocus && document.hasFocus()
+  const st = r => ({ u: { name: user, color: colOf(user || '?') }, sel: room === r ? { a: relPos(m.anchor, r.ytext), h: relPos(m.head, r.ytext) } : null, active: room === r && active }) // other buffers: positions would point into another text
+  const main = { prov, ytext, ydoc }, rooms = fileLive?.synced ? [main, fileLive] : [main]
+  if (room && room !== fileLive) rooms[0] = room
+  const states = rooms.map(st)
+  const key = JSON.stringify(states) + (fileLive?.path || '')
   if (key === lastPres) return // no duplicate broadcasts per keystroke
   lastPres = key
-  prov.awareness.setLocalState({ ...(prov.awareness.getLocalState() || {}), ...st }) // one update, not three
+  rooms.forEach((r, i) => r.prov.awareness.setLocalState({ ...(r.prov.awareness.getLocalState() || {}), ...states[i] })) // one update, not three
 }
 function renderPeers() { // bar only when editor active, dot for all online in doc (hover = name)
   if (!prov || !prov.awareness) return
+  const room = presRoom(), aw = (room || { prov }).prov.awareness // a live file tab lists who is in that file (people from other documents too)
   const rs = [], dots = $('peers')
   dots.replaceChildren()
   const mkDot = (n, c, me) => {
@@ -32,14 +40,14 @@ function renderPeers() { // bar only when editor active, dot for all online in d
     return s
   }
   dots.appendChild(mkDot(user || '?', colOf(user || '?'), true)) // own blob first
-  for (const [id, st] of prov.awareness.getStates()) {
-    if (id === prov.awareness.clientID) continue
+  for (const [id, st] of aw.getStates()) {
+    if (id === aw.clientID) continue
     const c = (st.u && st.u.color) || '#ff5f57', n = (st.u && st.u.name) || '?'
     dots.appendChild(mkDot(n, c, false))
-    if (!st.active || !st.sel || activeFile || tplName || window.suggestionDraft || window.changeSession) continue // file tab shows other text: no ghost carets
-    const len = cm.state.doc.length, h = absPos(st.sel.h)
+    if (!st.active || !st.sel || !room) continue // other text in the editor: no ghost carets
+    const len = cm.state.doc.length, h = absPos(st.sel.h, room.ydoc)
     if (h == null) continue
-    const p = Math.max(0, Math.min(len, h)), an = absPos(st.sel.a)
+    const p = Math.max(0, Math.min(len, h)), an = absPos(st.sel.a, room.ydoc)
     if (an != null && an !== h) { // peer selection: tinted range in their color
       const from = Math.max(0, Math.min(len, Math.min(an, h))), to = Math.max(0, Math.min(len, Math.max(an, h)))
       if (to > from) rs.push(Decoration.mark({ class: 'peerSel', attributes: { style: 'background-color:' + c + '2e' } }).range(from, to))
@@ -79,12 +87,13 @@ function renderPeerEdges() {
   const boxes = { top: $('peerTop'), bottom: $('peerBottom') }
   const active = document.activeElement && document.activeElement.closest ? document.activeElement.closest('#peerTop button[data-peer], #peerBottom button[data-peer]') : null
   const keepFocus = active && active.dataset.peer
-  if (!prov || !prov.awareness || !ytext || !docId || tplName || activeFile || openedTrashed || window.suggestionDraft || window.changeSession || $('cmWrap').hidden) { clearPeerEdges(); return }
+  const room = presRoom()
+  if (!room || !docId || openedTrashed || $('cmWrap').hidden) { clearPeerEdges(); return }
   const len = cm.state.doc.length, lists = { top: [], bottom: [] }
   const rect = cm.scrollDOM.getBoundingClientRect() // one layout read per frame, not one per peer
-  for (const [id, st] of prov.awareness.getStates()) {
-    if (id === prov.awareness.clientID || !st.active || !st.sel) continue // same gate as the caret/label
-    const h = absPos(st.sel.h)
+  for (const [id, st] of room.prov.awareness.getStates()) {
+    if (id === room.prov.awareness.clientID || !st.active || !st.sel) continue // same gate as the caret/label
+    const h = absPos(st.sel.h, room.ydoc)
     if (h == null) continue
     const p = Math.max(0, Math.min(len, h)), side = edgeSide(p, rect)
     if (!side) continue
@@ -118,7 +127,7 @@ function renderPeerEdges() {
   if (keepFocus) focusEdgeChip(keepFocus) // position updates must never drop keyboard focus
 }
 function jumpPeer(id) { // edge chip: centre that peer, own selection stays put
-  const st = prov && prov.awareness.getStates().get(id), h = st && st.sel && absPos(st.sel.h)
+  const room = presRoom(), st = room && room.prov.awareness.getStates().get(id), h = st && st.sel && absPos(st.sel.h, room.ydoc)
   if (h == null) return
   const p = Math.max(0, Math.min(cm.state.doc.length, h))
   cm.dispatch({ effects: EditorView.scrollIntoView(p, { y: 'center' }) })

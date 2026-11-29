@@ -1,0 +1,45 @@
+// --- Live module files: a text file tab joins that file's own Yjs room, so everybody in the project types into the same module at once ---
+const FILE_LIVE_WAIT = 5000 // ms until a tab falls back to the plain file (offline, no access)
+function fileRoomName(project, path) { return 'file/' + project + '/' + path.split('/').map(encodeURIComponent).join('/') }
+function canFileLive(path) { return TEXT_EXT.test(path) && !!docProject && !openedTrashed && !window.changeSession && !path.startsWith('@') }
+function liveTab(path) { return !!fileLive && fileLive.synced && fileLive.path === path && activeFile === path && !window.changeSession }
+function closeFileLive() {
+  const f = fileLive
+  if (!f) return
+  fileLive = null
+  f.prov.destroy(); f.ydoc.destroy()
+  renderPeers()
+}
+function openFileLive(path) { // resolves with the live text once the server state is in, null when the room is not reachable
+  closeFileLive()
+  const yd = new Y.Doc(), yt = yd.getText('typst')
+  const pp = new WebsocketProvider(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`, fileRoomName(docProject, path), yd, {})
+  const f = { path, project: docProject, doc: docId, ydoc: yd, ytext: yt, prov: pp, shadow: '', synced: false }
+  fileLive = f
+  yt.observe((e, tx) => { if (tx.origin !== 'local') fileRemote(f, e) })
+  pp.awareness.on('change', () => { if (fileLive === f) renderPeers() })
+  return new Promise(resolve => {
+    const done = ok => {
+      clearTimeout(timer)
+      if (!ok && fileLive === f) closeFileLive()
+      resolve(ok && fileLive === f ? yt.toString() : null)
+    }
+    const timer = setTimeout(() => done(false), FILE_LIVE_WAIT)
+    pp.on('synced', s => { if (s === true && !f.synced) { f.synced = true; f.shadow = yt.toString(); done(true) } })
+    pp.on('connection-close', e => { if (!f.synced && e?.code === 4403) done(false) })
+  })
+}
+function fileLocal(changes, oldLen) { // own typing in the live tab -> its room
+  const f = fileLive
+  yPush(f.ydoc, f.ytext, f.shadow, changes, oldLen)
+  f.shadow = getT()
+}
+function fileRemote(f, ev) { // a co-author's typing -> the editor (only while this tab shows that file)
+  const v = f.ytext.toString()
+  if (!f.synced || v === f.shadow) return
+  const old = f.shadow
+  f.shadow = v
+  if (fileLive !== f || activeFile !== f.path || docId !== f.doc || window.changeSession || window.suggestionDraft) return
+  editorTake(v, old, ev && ev.delta)
+  tabLive(); gutter(); paintOutline()
+}

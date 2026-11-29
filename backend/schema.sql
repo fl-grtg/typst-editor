@@ -193,6 +193,16 @@ CREATE TABLE IF NOT EXISTS projects (
  title TEXT NOT NULL, created_at TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0,
  UNIQUE(owner, title) -- legacy constraint; migration v19 adds idx_projects_owner_title_nocase
 );
+-- project_invites: link invites into a whole project (token hash -> project + role), multi-use until expiry/revoke.
+CREATE TABLE IF NOT EXISTS project_invites (
+ token TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+ role TEXT NOT NULL DEFAULT 'reviewer', hint TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+);
+-- file_rooms: live Yjs state of a project text file, valid for the file version it was saved with.
+CREATE TABLE IF NOT EXISTS file_rooms (
+ project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, path TEXT NOT NULL,
+ yjs BLOB NOT NULL, version TEXT NOT NULL DEFAULT '', PRIMARY KEY(project_id, path)
+);
 CREATE TABLE IF NOT EXISTS project_members (
  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
  username TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,

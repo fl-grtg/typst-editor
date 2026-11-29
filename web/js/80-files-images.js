@@ -1,6 +1,7 @@
 // --- Project files: one tree per project, every document compiles against it; #image() at cursor ---
 let mediaOpen = false, lastMedia = '', lastFiles = [] // lastFiles: [{path, size, version}] of the open document's project
 let activeFile = '', fileT = 0, bibKeys = [] // '' = the document text (Yjs sync), else the project path of the open file
+let fileLive = null // live room of the open text file tab: { path, project, doc, ydoc, ytext, prov, shadow, synced } (features/file-live.js)
 let docFolder = '' // the open document compiles as <folder>/__doc__.typ: its relative paths start in its folder
 const docMain = () => '/' + (docFolder ? docFolder + '/' : '') + '__doc__.typ'
 const fileUrl = (path, project = docProject) => `/api/projects/${project}/files/` + path.split('/').map(encodeURIComponent).join('/')
@@ -226,7 +227,7 @@ function paintTabs() {
   if (!docId || tplName || openedTrashed) { bar.style.display = 'none'; tabSig = ''; return }
   tabEnsureOpen()
   let items = tabItems()
-  if (activeFile && !items.includes(activeFile)) { activeFile = ''; tabDirty = false; setT(shadow); gutter(); refreshHl(); paintOutline(); tabEnsureOpen(); items = tabItems() } // deleted/removed: back to main, editor must show main again (else file text leaks into main)
+  if (activeFile && !items.includes(activeFile)) { closeFileLive(); activeFile = ''; tabDirty = false; setT(shadow); gutter(); refreshHl(); paintOutline(); tabEnsureOpen(); items = tabItems() } // deleted/removed: back to main, editor must show main again (else file text leaks into main)
   const canEdit = docRole !== 'reviewer'
   const labels = typeof projects !== 'undefined' ? projects.find(p => p.id === docProject)?.documents?.map(d => d.id + ':' + d.title).join('|') : ''
   const proposalState = [...(window.changeSession?.files.values() || [])].map(f => [f.kind, f.doc_id, f.path, f.action, f.target].join(':')).join('|')
@@ -318,22 +319,27 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
   if (!activeFile) saveDocScroll() // leaving the document text: keep its spot before the file buffer replaces it
   if (name && TEXT_EXT.test(name) || name && !lastFiles.some(f => f.path === name)) { try { await loadProjectFiles(true) } catch (e) {} } // fresh list: a new upload must not be dropped as 'deleted', a text tab starts from the current version
   if (my !== tabSeq || dk !== docId) return false
-  if (!name) { activeFile = ''; setT(shadow); cm.dispatch({ effects: editableComp.reconfigure(editMode(tabCanEdit(''))) }); $('cNew').style.display = openedTrashed ? 'none' : ''; $('save').title = ''; paintTabs(); paintOwn(); paintShared(lastShared); gutter(); closePop(); paintOutline(); reanchor(); refreshHl(); tabRestoreState(''); scrollApplyEditor(); paintErr(); queueRender(); return true }
+  if (!name) { closeFileLive(); activeFile = ''; setT(shadow); cm.dispatch({ effects: editableComp.reconfigure(editMode(tabCanEdit(''))) }); $('cNew').style.display = openedTrashed ? 'none' : ''; $('save').title = ''; paintTabs(); paintOwn(); paintShared(lastShared); gutter(); closePop(); paintOutline(); reanchor(); refreshHl(); tabRestoreState(''); scrollApplyEditor(); paintErr(); queueRender(); pushPresence(); renderPeers(); return true }
   let text
   const file = lastFiles.find(f => f.path === name)
+  if (!canFileLive(name)) closeFileLive() // a binary file, or a text shown by a proposal: no live room behind it
   if (!TEXT_EXT.test(name)) {
     const kb = Math.round((file?.size || 0) / 1024)
     text = FONT_EXT.test(name)
       ? t('files.fontInfo', { name, kb, family: projectFontByPath.get(name)?.join(', ') || t('files.fontUnknown'), usage: mediaInsert(name) })
       : t('files.binaryInfo', { name, kb })
   } else {
-    let version
-    try { ({ text, version } = await fileRead(name)) }
-    catch (e) { if (my === tabSeq && dk === docId) toast(e.message); return false }
-    if (my !== tabSeq || dk !== docId) return false // late response: must not write into the newer tab
-    tabVersions.set(name, version) // from the read itself: a file list refresh racing the open may still miss a new file
+    const live = canFileLive(name) ? await openFileLive(name) : null // null: offline or no room, the plain file with versioned saves
+    if (live !== null) text = live
+    else {
+      let version
+      try { ({ text, version } = await fileRead(name)) }
+      catch (e) { if (my === tabSeq && dk === docId) toast(e.message); return false }
+      if (my !== tabSeq || dk !== docId) return false // late response: must not write into the newer tab
+      tabVersions.set(name, version) // from the read itself: a file list refresh racing the open may still miss a new file
+    }
   }
-  if (my !== tabSeq || dk !== docId || epoch !== openN || tabDirty) return false
+  if (my !== tabSeq || dk !== docId || epoch !== openN || tabDirty) { if (fileLive?.path === name && activeFile !== name) closeFileLive(); return false }
   activeFile = name; tabDirty = false; setT(text, preserveView)
   cm.dispatch({ effects: editableComp.reconfigure(editMode(tabCanEdit(name))) })
   $('cNew').style.display = 'none'
@@ -345,6 +351,7 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
   if (TEXT_EXT.test(name)) offerFileStash(dk, name) // pagehide stash differs from server: opt-in restore, never silent
   paintErr()
   queueRender()
+  pushPresence(); renderPeers()
   return true
 }
 function offerFileStash(dk, name) { // unsent pagehide copy vs fresh server text: user decides (mirror of the the document text stash flow)
