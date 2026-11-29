@@ -7,6 +7,7 @@ const read = f => fs.readFileSync(f, 'utf8')
 const between = (src, a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); return src.slice(i, j < 0 ? src.length : j) }
 const login = read('web/js/96-login-actions.js')
 const docs = read('web/js/60-docs.js')
+const files = read('web/js/80-files-images.js')
 const fn = (src, head) => { const i = src.indexOf(head); assert.ok(i >= 0, head); return src.slice(i, src.indexOf('\n}', i) + 2) } // a top-level function up to its closing brace
 
 test('closing a live tab never force-saves its Yjs snapshot over the room', () => {
@@ -68,4 +69,13 @@ test('a late 404 from a reopened document does not evict a file from the current
   answer({ ok: false, status: 404 })
   await run
   assert.deepEqual(c.lastFiles.map(f => f.path), ['x.typ'])
+})
+
+test('a finished upload only inserts where it was started', () => {
+  const c = vm.createContext({ docId: 'A', openN: 1, activeFile: '', window: {} })
+  const same = vm.runInContext(files.split('\n').find(l => l.startsWith('const uploadHere')) + ';uploadHere', c)()
+  assert.equal(same(), true)
+  c.activeFile = 'm.typ'; assert.equal(same(), false)
+  c.activeFile = ''; c.docId = 'B'; c.openN = 2; assert.equal(same(), false)
+  c.docId = 'A'; c.window.changeSession = {}; assert.equal(same(), false)
 })
