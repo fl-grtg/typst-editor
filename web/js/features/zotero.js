@@ -82,18 +82,13 @@ function zoteroBuildCollectionTree(collections) {
 }
 
 function zoteroHelp() {
-  const box = el('span', 'zoteroHelp'), btn = icoBtn('zoteroHelpBtn', svgI('<circle cx="8" cy="8" r="6.2"/><path d="M6.3 6.3a1.75 1.75 0 1 1 2.5 1.6c-.5.3-.8.6-.8 1.2v.3"/><path d="M8 11.3v.1"/>')), card = el('span', 'zoteroHelpCard')
-  btn.type = 'button'; btn.classList.add('ibtn'); btn.setAttribute('aria-label', t('zotero.about'))
-  card.id = 'zoteroHelpCard'; card.setAttribute('role', 'tooltip'); btn.setAttribute('aria-describedby', card.id)
   const home = el('a', null, t('zotero.homeLink'))
   home.href = 'https://www.zotero.org/'; home.target = '_blank'; home.rel = 'noopener noreferrer'
-  card.append(el('span', null, t('zotero.aboutText')), el('span', null, t('zotero.unofficial')), home)
-  box.append(btn, card)
-  return box
+  return settingHelp('zoteroHelpCard', t('zotero.about'), t('zotero.aboutText'), t('zotero.unofficial'), home)
 }
 
 function zoteroSettingsView() {
-  const wrap = el('div', 'grp'), head = el('h4', 'zoteroHead', t('zotero.title'))
+  const wrap = el('div', 'grp'), head = el('h4', 'setHead', t('zotero.title'))
   head.appendChild(zoteroHelp())
   wrap.appendChild(head)
   const sec = el('div', 'sec')
@@ -140,7 +135,7 @@ function zoteroSettingsView() {
     return wrap
   }
 
-  const form = el('div', 'zoteroKeyForm'), row = el('div', 'zoteroKeyRow')
+  const form = el('div', 'zoteroKeyForm'), row = el('div', 'setKeyRow')
   const label = el('label', 'zoteroKeyLabel', t('zotero.apiKeyLabel'))
   const link = el('a', 'ibtn zoteroKeyLink')
   link.innerHTML = svgI('<path d="M9.5 2.5h4v4M13.5 2.5l-6 6"/><path d="M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/>')

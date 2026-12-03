@@ -2,10 +2,11 @@
 document.body.appendChild($('setPop'))
 $('userMain').onclick = e => {
   e.stopPropagation()
-  if (showPop('setPop')) { apiKeys = null; sessList = null; window.zoteroResetSettings?.(); renderSettings() }
+  if (showPop('setPop')) { apiKeys = null; sessList = null; gitTokenForget = false; keyCreateRole = 'editor'; keyCreateMode = 'auto'; keyCreateExpiry = ''; window.zoteroResetSettings?.(); renderSettings() }
 }
 kb($('userMain'), () => $('userMain').click())
-let apiKeys = null, apiKeysLoading = false, lastKeySecret = ''
+let apiKeys = null, apiKeysLoading = false, lastKeySecret = '', gitEmailSaved = '', gitEmailSaving = false, gitHasToken = false, gitTokenForget = false
+let keyCreateRole = 'editor', keyCreateMode = 'auto', keyCreateExpiry = ''
 let settingsCategory = 'account'
 const SETTINGS_CATS = [
   ['account', 'settings.navAccount'], ['editor', 'settings.navEditor'], ['shortcuts', 'settings.navShortcuts'],
@@ -181,6 +182,15 @@ function settingRange(labelKey, id, min, max, def, step, get, unit, set) { // sl
   paint(); box.append(input, val, reset); row.append(label, box)
   return row
 }
+const ICO_HELP = svgI('<circle cx="8" cy="8" r="6.2"/><path d="M6.3 6.3a1.75 1.75 0 1 1 2.5 1.6c-.5.3-.8.6-.8 1.2v.3"/><path d="M8 11.3v.1"/>')
+function settingHelp(id, label, ...items) {
+  const box = el('span', 'setHelp'), btn = icoBtn('setHelpBtn', ICO_HELP), card = el('span', 'setHelpCard')
+  btn.type = 'button'; btn.classList.add('ibtn'); btn.setAttribute('aria-label', label)
+  card.id = id; card.setAttribute('role', 'tooltip'); btn.setAttribute('aria-describedby', card.id)
+  items.forEach(item => card.appendChild(typeof item === 'string' ? el('span', null, item) : item))
+  box.append(btn, card)
+  return box
+}
 function renderSettings() {
   const p = $('setPop')
   const fieldValues = new Map([...p.querySelectorAll('[data-setting-field]')].map(input => [input.dataset.settingField, input.value]))
@@ -189,7 +199,11 @@ function renderSettings() {
   const keepScroll = prevContent && prevCat === settingsCategory ? prevContent.scrollTop : 0 // changes re-render: stay at the same spot
   p.replaceChildren()
   const sec = (...kids) => { const d = el('div', 'sec'); kids.forEach(k => d.appendChild(k)); return d }
-  const grp = (title, ...secs) => { const w = el('div', 'grp'); w.appendChild(el('h4', null, title)); secs.forEach(s => w.appendChild(s)); return w }
+  const grp = (title, ...secs) => {
+    const w = el('div', 'grp'), h = el('h4', null, title)
+    if (secs[0]?.classList?.contains('setHelp')) { h.className = 'setHead'; h.appendChild(secs.shift()) }
+    w.appendChild(h); secs.forEach(s => w.appendChild(s)); return w
+  }
   const keepField = (input, key) => {
     input.dataset.settingField = key
     if (fieldValues.has(key)) input.value = fieldValues.get(key)
@@ -216,6 +230,48 @@ function renderSettings() {
   })
   rail.appendChild(nav); layout.append(rail, content); p.appendChild(layout)
   put('shortcuts', typeof shortcutSettingsView === 'function' ? shortcutSettingsView() : el('div')) // feature file: never break settings if it is not loaded
+  const gitHelp = settingHelp('gitHelpCard', t('settings.gitAbout'), t('settings.gitAboutText'), t('settings.gitAboutEmail'), t('settings.gitAboutToken'))
+  const gr = el('div', 'gitForm')
+  const ge = keepField(el('input'), 'gitEmail'); ge.type = 'text'; ge.inputMode = 'email'; ge.name = 'git-email'; ge.autocomplete = 'email'; ge.maxLength = 254; ge.placeholder = t('settings.gitEmailPh'); ge.setAttribute('aria-label', t('settings.gitEmail'))
+  const saveGitEmail = () => {
+    const val = ge.value.trim()
+    if (gitEmailSaving || val === gitEmailSaved) return
+    gitEmailSaving = true
+    api('POST', '/api/me/git-email', { git_email: val })
+      .then(d => { gitEmailSaved = d.git_email; ge.value = d.git_email; toast(t('settings.gitEmailSaved')) })
+      .catch(e => settingsError(e.message)).finally(() => { gitEmailSaving = false })
+  }
+  ge.onblur = saveGitEmail
+  ge.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); saveGitEmail() } }
+  const gitField = el('label', 'accountField'); gitField.append(el('span', null, t('settings.gitEmail')), ge)
+  const gitTokField = el('div', 'accountField')
+  const gitTokLb = el('label', null, t('settings.gitToken'))
+  const gitTokRow = el('div', 'setKeyRow')
+  const gitTokWrap = el('div', 'vsSecret'), gitTokTools = el('span', 'vsTools')
+  const gt = keepField(el('input'), 'gitToken'); gt.type = 'password'; gt.autocomplete = 'off'; gt.maxLength = 500; gt.id = gitTokLb.htmlFor = 'gitToken'; gt.setAttribute('aria-label', t('settings.gitToken'))
+  const gEye = icoBtn('vsEye', ICO_EYE), gClear = icoBtn('vsClear', ICO_X); gEye.type = gClear.type = 'button'
+  gClear.title = t('history.tokenClear'); gClear.setAttribute('aria-label', gClear.title)
+  const gok = el('button', null, t('common.save')); gok.type = 'button'
+  const showGitTok = on => { gt.type = on ? 'text' : 'password'; gEye.innerHTML = on ? ICO_EYE_OFF : ICO_EYE; gEye.title = t(on ? 'history.tokenHide' : 'history.tokenShow'); gEye.setAttribute('aria-label', gEye.title); gEye.setAttribute('aria-pressed', String(on)) }
+  const paintGitTok = () => { const saved = gitHasToken && !gitTokenForget; gEye.hidden = !gt.value; gClear.hidden = !gt.value && !saved; gt.placeholder = saved ? t('history.setTokenKept') : ''; gok.disabled = !gt.value.trim() && !gitTokenForget }
+  gt._paint = paintGitTok
+  gEye.onclick = e => { e.stopPropagation(); showGitTok(gt.type === 'password'); gt.focus() }
+  gClear.onclick = e => { e.stopPropagation(); if (gitHasToken) gitTokenForget = true; gt.value = ''; showGitTok(false); paintGitTok(); gt.focus() }
+  gt.oninput = paintGitTok
+  gok.onclick = () => {
+    if (gok.disabled) return
+    const val = gt.value.trim()
+    if (!val && !gitTokenForget) return
+    gok.disabled = true
+    api('POST', '/api/me/git-token', { git_token: val })
+      .then(d => { gitHasToken = !!d.has_git_token; gitTokenForget = false; gt.value = ''; showGitTok(false); paintGitTok(); toast(t(gitHasToken ? 'settings.gitTokenSaved' : 'settings.gitTokenRemoved')) })
+      .catch(e => { settingsError(e.message); paintGitTok() })
+  }
+  gt.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); gok.click() } }
+  showGitTok(false); paintGitTok()
+  gitTokTools.append(gEye, gClear); gitTokWrap.append(gt, gitTokTools); gitTokRow.append(gitTokWrap, gok); gitTokField.append(gitTokLb, gitTokRow)
+  gr.append(gitField, gitTokField)
+  put('integrations', grp(t('settings.gitGroup'), gitHelp, sec(gr)))
   put('integrations', typeof zoteroSettingsView === 'function' ? zoteroSettingsView() : el('div'))
   const activateSettingsCategory = id => {
     if (settingsCategory !== id) {
@@ -287,8 +343,12 @@ function renderSettings() {
   const storage = el('div', 'storageUsage')
   put('storage', grp(t('settings.storageTitle'), sec(storage)))
   api('GET', '/api/me').then(d => {
+    gitEmailSaved = d.git_email || ''
     const ge = p.querySelector('[data-setting-field="gitEmail"]')
-    if (ge && !fieldValues.has('gitEmail')) ge.value = d.git_email || ''
+    if (ge && !fieldValues.has('gitEmail')) ge.value = gitEmailSaved
+    gitHasToken = !!d.has_git_token
+    const gtEl = p.querySelector('[data-setting-field="gitToken"]')
+    if (gtEl?._paint) gtEl._paint()
     if (!storage.isConnected || !d.storage) return
     const mib = bytes => new Intl.NumberFormat(langCur, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(bytes / 1048576)
     const used = Math.max(0, Number(d.storage.used) || 0), limit = Math.max(0, Number(d.storage.limit) || 0)
@@ -315,15 +375,6 @@ function renderSettings() {
     .catch(e => settingsError(e.message)).finally(() => nok.disabled = false) }
   if (hasPassword) nr.append(nameField, namePasswordField, nok); else nr.append(nameField, nok)
   put('account', grp(t('settings.nameGroup'), sec(nr)))
-  const gr = el('div', 'accountForm')
-  const ge = keepField(el('input'), 'gitEmail'); ge.type = 'text'; ge.inputMode = 'email'; ge.name = 'git-email'; ge.autocomplete = 'email'; ge.maxLength = 254; ge.placeholder = t('settings.gitEmailPh'); ge.setAttribute('aria-label', t('settings.gitEmail'))
-  const gitField = el('label', 'accountField'); gitField.append(el('span', null, t('settings.gitEmail')), ge)
-  const gok = el('button', null, t('common.save'))
-  gok.onclick = () => { if (gok.disabled) return; gok.disabled = true; api('POST', '/api/me/git-email', { git_email: ge.value.trim() })
-    .then(d => { ge.value = d.git_email; toast(t('settings.gitEmailSaved')) })
-    .catch(e => settingsError(e.message)).finally(() => gok.disabled = false) }
-  gr.append(gitField, gok, el('p', 'keyHelp', t('settings.gitEmailHint')))
-  put('account', grp(t('settings.gitGroup'), sec(gr)))
   if (hasPassword) {
     const pr = el('div', 'accountForm')
     const po = keepField(el('input'), 'passwordCurrentPassword'); po.type = 'password'; po.name = 'current-password-change'; po.autocomplete = 'current-password'; po.placeholder = t('settings.currentPasswordPlaceholder'); po.setAttribute('aria-label', t('settings.confirmCurrentPassword'))
@@ -349,28 +400,45 @@ function renderSettings() {
   const keySecs = []
   const ksec = (...kids) => sec(...kids)
   const kn = keepField(el('input'), 'keyName'); kn.placeholder = t('settings.keyName'); kn.maxLength = 40; kn.setAttribute('aria-label', t('settings.keyName'))
-  const rs = el('select'); rs.setAttribute('aria-label', t('common.roleAria'))
-  ;[['editor', t('common.roleEditor')], ['reviewer', t('common.roleReviewer')]].forEach(([v, lab]) => { const o = el('option', null, lab); o.value = v; rs.appendChild(o) })
-  const ms = el('select'); ms.setAttribute('aria-label', t('settings.keyMode')); ms.title = t('settings.keyMode')
-  ;[['auto', t('settings.modeAuto')], ['direct', t('settings.modeDirect')], ['propose', t('settings.modePropose')]].forEach(([v, lab]) => { const o = el('option', null, lab); o.value = v; ms.appendChild(o) })
-  const es = el('select'); es.setAttribute('aria-label', t('settings.expiry'))
-  ;[[t('settings.never'), ''], [t('settings.expDays', { n: 30 }), '30'], [t('settings.expDays', { n: 90 }), '90'], [t('settings.expDays', { n: 365 }), '365']].forEach(([label, v]) => { const o = el('option', null, label); o.value = v; es.appendChild(o) })
-  const cb = el('button', null, t('common.create'))
+  const roleOpts = [['editor', t('common.roleEditor')], ['reviewer', t('common.roleReviewer')]]
+  const modeOpts = [['auto', t('settings.modeAuto')], ['direct', t('settings.modeDirect')], ['propose', t('settings.modePropose')]]
+  const expOpts = [['', t('settings.never')], ['30', t('settings.expDays', { n: 30 })], ['90', t('settings.expDays', { n: 90 })], ['365', t('settings.expDays', { n: 365 })]]
+  const optLab = (list, val) => (list.find(([v]) => v === val) || list[0])[1]
+  const keySum = el('span', 'keyCreateSummary')
+  const paintKeySum = () => {
+    const sep = () => { const s = el('span', 'keyOptSep', '·'); s.setAttribute('aria-hidden', 'true'); return s }
+    keySum.replaceChildren(el('span', null, optLab(roleOpts, keyCreateRole)), sep(), el('span', null, optLab(modeOpts, keyCreateMode)), sep(), el('span', null, optLab(expOpts, keyCreateExpiry)))
+  }
+  paintKeySum()
+  const keyOptItems = () => [
+    { label: t('common.roleAria'), submenu: () => roleOpts.map(([v, lab]) => ({ label: lab, checked: keyCreateRole === v, keepOpen: true, run: () => { keyCreateRole = v; paintKeySum() } })) },
+    { label: t('settings.keyModeLabel'), submenu: () => modeOpts.map(([v, lab]) => ({ label: lab, checked: keyCreateMode === v, keepOpen: true, run: () => { keyCreateMode = v; paintKeySum() } })) },
+    { label: t('settings.expiry'), submenu: () => expOpts.map(([v, lab]) => ({ label: lab, checked: keyCreateExpiry === v, keepOpen: true, run: () => { keyCreateExpiry = v; paintKeySum() } })) }
+  ]
+  const keyOptBtn = el('button', 'ghost keyOptsBtn'); keyOptBtn.type = 'button'
+  const keyOptIco = el('span', 'keyOptsIco'); keyOptIco.innerHTML = ICO_SLIDERS; keyOptIco.setAttribute('aria-hidden', 'true')
+  keyOptBtn.append(keySum, keyOptIco)
+  keyOptBtn.title = t('settings.keyOptions'); keyOptBtn.setAttribute('aria-label', keyOptBtn.title); keyOptBtn.setAttribute('aria-haspopup', 'menu'); keyOptBtn.setAttribute('aria-expanded', 'false')
+  keyOptBtn.onclick = e => { e.stopPropagation(); if (window.showMenuAt) window.showMenuAt(keyOptBtn, keyOptItems, 'right', { toggle: true }) }
+  const cb = el('button', null, t('common.create')); cb.type = 'button'
   cb.onclick = e => {
     e.stopPropagation() // sync renderSettings below detaches e.target: without this the document outside-click closer hides setPop
     if (cb.disabled) return
     if (!kn.value.trim()) { settingsError(t('settings.needKeyName')); return }
+    window.closeMenu?.(false)
     cb.disabled = true
-    api('POST', '/api/keys', { name: kn.value.trim(), role: rs.value, mode: ms.value, expires_in_days: es.value ? +es.value : null })
+    api('POST', '/api/keys', { name: kn.value.trim(), role: keyCreateRole, mode: keyCreateMode, expires_in_days: keyCreateExpiry ? +keyCreateExpiry : null })
       .then(d => { // no refetch: one POST per create, list updates locally (was POST+GET, 2 keys-bucket hits)
         lastKeySecret = d.key
         kn.value = ''
+        keyCreateRole = 'editor'; keyCreateMode = 'auto'; keyCreateExpiry = ''
         apiKeys = [...(apiKeys || []), { id: d.id, name: d.name, prefix: d.prefix, role: d.role, mode: d.mode, expires_at: d.expires_at || '', last_used: '', created_at: '' }]
       })
       .catch(e => settingsError(e.message)).finally(() => { renderSettings(); showKeySecret() })
   }
-  const cr = el('div', 'row keyCreateRow'); cr.append(kn, rs, ms, es, cb)
-  const createSec = ksec(cr, el('p', 'keyHelp', t('settings.keyHelp'))); createSec.classList.add('keyCreateSec'); keySecs.push(createSec)
+  kn.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); cb.click() } }
+  const cr = el('div', 'row keyCreateRow'); cr.append(kn, keyOptBtn, cb)
+  const createSec = ksec(cr); createSec.classList.add('keyCreateSec'); keySecs.push(createSec)
   if (apiKeys === null) {
     keySecs.push(ksec(el('div', null, apiKeysLoading ? t('settings.loading') : '')))
     if (!apiKeysLoading) loadKeys()
@@ -437,7 +505,8 @@ function renderSettings() {
     })
     keySecs.push(ksec(...rows))
   }
-  put('api', grp(t('settings.keys'), ...keySecs)) // keep key creation and the key list together
+  const keyHelp = settingHelp('keyHelpCard', t('settings.keysAbout'), t('settings.keysAboutText'), t('settings.keysAboutRole'), t('settings.keysAboutMode'))
+  put('api', grp(t('settings.keys'), keyHelp, ...keySecs)) // keep key creation and the key list together
   const sSecs = []
   if (sessList === null) {
     sSecs.push(sec(el('div', null, sessLoading ? t('settings.loading') : '')))
@@ -449,7 +518,8 @@ function renderSettings() {
       const left = el('div', 'sessLeft')
       const nm = el('span', 'sessName', s.current ? t('settings.thisDevice') : String(s.id || '').slice(0, 8))
       if (!s.current) nm.title = s.id
-      const ex = el('span', 'val', t('settings.expires', { date: shortD(s.expires) }))
+      const os = s.os || t('settings.osUnknown')
+      const ex = el('span', 'val', `${os} · ${t('settings.expires', { date: shortD(s.expires) })}`)
       ex.title = s.expires || t('settings.never')
       left.append(nm, ex)
       const rb = el('button', 'btnSecondary', t('settings.endSession'))
@@ -498,9 +568,11 @@ new MutationObserver(() => {
   const open = $('setPop').style.display !== 'none'
   document.body.classList.toggle('settings-open', open)
   if (!open) {
+    window.closeMenu?.(false)
     try { scResetRecordingState() } catch (e) {}
     try { scQuery = ''; scQueryIsCombo = false } catch (e) {} // next open starts with the full shortcut list
-    $('setPop').querySelectorAll('input[type="password"]').forEach(input => { input.value = '' })
+    $('setPop').querySelectorAll('input[type="password"], [data-setting-field="gitToken"], [data-setting-field="zoteroApiKey"]').forEach(input => { input.value = '' })
+    gitTokenForget = false
   }
 }).observe($('setPop'), { attributes: true, attributeFilter: ['style'] })
 $('avPick').onclick = e => e.stopPropagation()

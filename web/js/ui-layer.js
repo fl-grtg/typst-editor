@@ -6,7 +6,7 @@
   var menu = $('menu'), submenu = $('submenu'), body = document.body
   var mac = /Mac|iPhone|iPad/.test(navigator.platform || '')
   var M = mac ? '\u2318' : 'Ctrl+'
-  var openFor = null, items = [], idx = -1, openAlign = 'left', menuAction = false
+  var openFor = null, openSource = null, items = [], idx = -1, openAlign = 'left', menuAction = false
   var subFor = null, subItems = [], subIdx = -1, subTimer = null
 
   function click(id) { var b = $(id); if (b) b.click() }
@@ -220,7 +220,7 @@
       back.focus()
     }
     document.querySelectorAll('aside .menu-open').forEach(function (row) { row.classList.remove('menu-open') })
-    openFor = null; items = []; idx = -1
+    openFor = null; openSource = null; items = []; idx = -1
     menu.hidden = true; menu.replaceChildren()
   }
   window.closeMenu = close // header pops live in module scope, close the menu through this
@@ -307,12 +307,13 @@
     })
   }
   function refreshOpen(panel, row) { // checkable rows keep the menu open: sync state without replacing the submenu-opening button
-    if (!openFor || !openFor.closest('#menubar')) return
+    if (!openFor) return
     var name = menu.dataset.name
-    if (!DEF[name]) return
+    var src = openSource || (openFor.closest('#menubar') && DEF[name])
+    if (!src) return
     var inSub = panel === submenu
     if (inSub && !subFor) return
-    var top = DEF[name]() || []
+    var top = src() || []
     var list = inSub ? submenuList(subFor._menuItem) : top
     if (!list) return
     if (inSub) subItems = list
@@ -431,6 +432,8 @@
     menu.style.left = left + 'px'; menu.style.top = top + 'px'
   }
   function show(anchor, list, name, align, opts) {
+    var src = typeof list === 'function' ? list : null
+    var resolved = src ? (src() || []) : list
     var r = anchor.getBoundingClientRect() // before closing a parent popover: its child would otherwise measure 0x0
     close(false)
     if (window.closeFloatPanels) window.closeFloatPanels(null, anchor) // one floating panel at a time (popovers, watch menu, comment card); the popover holding the anchor stays
@@ -440,7 +443,7 @@
     })
     var width = MENUBAR[name] ? sharedMenubarWidth() : 0
     menu.replaceChildren()
-    list.forEach(function (d) { paintMenuItem(menu, d) })
+    resolved.forEach(function (d) { paintMenuItem(menu, d) })
     menu.hidden = false
     menu.dataset.name = name
     if (width) menu.style.width = width + 'px'
@@ -450,12 +453,13 @@
     anchor.setAttribute('aria-expanded', 'true')
     var row = anchor.closest && anchor.closest('aside .doc, aside .fhd, aside h3')
     if (row) row.classList.add('menu-open') // the whole row keeps the hover while its menu is open
-    openFor = anchor; items = list; openAlign = align
+    openFor = anchor; openSource = src; items = resolved; openAlign = align
   }
   function open(anchor, name) {
     show(anchor, DEF[name] ? DEF[name]() : [], name, name === 'export' ? 'right' : name === 'font' ? 'center' : 'left')
   }
   window.showMenuAt = function (anchor, list, align, opts) { // anchored menu for tabs and other row-level actions
+    if (opts && opts.toggle && openFor === anchor) { close(false); return }
     show(anchor, list, 'anchored', align || 'left', opts)
     focusItem(0)
   }
