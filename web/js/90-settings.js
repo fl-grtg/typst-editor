@@ -416,10 +416,12 @@ function renderSettings() {
     { label: t('settings.expiry'), submenu: () => expOpts.map(([v, lab]) => ({ label: lab, checked: keyCreateExpiry === v, keepOpen: true, run: () => { keyCreateExpiry = v; paintKeySum() } })) }
   ]
   const keyOptBtn = el('button', 'ghost keyOptsBtn'); keyOptBtn.type = 'button'
-  const keyOptIco = el('span', 'keyOptsIco'); keyOptIco.innerHTML = ICO_SLIDERS; keyOptIco.setAttribute('aria-hidden', 'true')
-  keyOptBtn.append(keySum, keyOptIco)
+  keyOptBtn.append(keySum)
   keyOptBtn.title = t('settings.keyOptions'); keyOptBtn.setAttribute('aria-label', keyOptBtn.title); keyOptBtn.setAttribute('aria-haspopup', 'menu'); keyOptBtn.setAttribute('aria-expanded', 'false')
-  keyOptBtn.onclick = e => { e.stopPropagation(); if (window.showMenuAt) window.showMenuAt(keyOptBtn, keyOptItems, 'right', { toggle: true }) }
+  keyOptBtn.onclick = e => { // a pointer click opens the menu where the pointer is, the keyboard opens it below the button
+    e.stopPropagation()
+    if (window.showMenuAt) window.showMenuAt(keyOptBtn, keyOptItems, e.detail ? 'left' : 'right', { toggle: true, at: e.detail ? { x: e.clientX, y: e.clientY } : null })
+  }
   const cb = el('button', null, t('common.create')); cb.type = 'button'
   cb.onclick = e => {
     e.stopPropagation() // sync renderSettings below detaches e.target: without this the document outside-click closer hides setPop

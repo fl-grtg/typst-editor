@@ -434,7 +434,8 @@
   function show(anchor, list, name, align, opts) {
     var src = typeof list === 'function' ? list : null
     var resolved = src ? (src() || []) : list
-    var r = anchor.getBoundingClientRect() // before closing a parent popover: its child would otherwise measure 0x0
+    var at = opts && opts.at // open at the pointer instead of below the anchor
+    var r = at ? { left: at.x, right: at.x, top: at.y, bottom: at.y, width: 0, height: 0 } : anchor.getBoundingClientRect() // before closing a parent popover: its child would otherwise measure 0x0
     close(false)
     if (window.closeFloatPanels) window.closeFloatPanels(null, anchor) // one floating panel at a time (popovers, watch menu, comment card); the popover holding the anchor stays
     document.querySelectorAll('#sharePop,#setPop,#tplPop,#histPop,#symPop,#inboxPop,#watchBox').forEach(function (p) { // fallback when the module hook is not ready
