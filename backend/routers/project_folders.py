@@ -181,6 +181,11 @@ async def delete_folder(project_id: str, path: str, req: Request, user: str = De
         with project_files.lock(project_id):
             try:
                 # Room locks before the write lock, like the accepts: the trash copies read the live text.
+                con = db.connect()
+                try:
+                    projects.require(con, project_id, user, edit=True)  # before touching rooms: a refused request disturbs no editor
+                finally:
+                    con.close()
                 planned = _folder_docs(project_id, folder)
                 with sync.trash_snapshots(planned) as snaps, db.tx() as con:
                     projects.require(con, project_id, user, edit=True)

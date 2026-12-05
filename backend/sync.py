@@ -934,7 +934,7 @@ async def edit_doc(doc_id: str, fn: Any) -> tuple[str, str]:
     r = await _pinned_room(doc_id)
     try:
         old, new = await asyncio.to_thread(_edit, doc_id, r, fn)
-        if old == new:
+        if old == new and not r.get("dirty"):  # a repeated write after a failed save retries that save instead of claiming success
             return old, new
         saved = await asyncio.to_thread(_persist, doc_id, r)
         with _doc_lock(r):

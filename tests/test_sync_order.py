@@ -256,3 +256,16 @@ def test_a_committed_trash_keeps_refusing_edits_until_the_restore(c):
         assert sync.edit_text(did, lambda t: t + "b")[1] == "ab"
     finally:
         sync._unpin(r)
+
+
+def test_repeating_an_unsaved_write_retries_the_save(c, monkeypatch):
+    register_user(c, "alice")
+    did = make_doc(c, "D", "a")
+    with monkeypatch.context() as m:
+        m.setattr(sync, "_quota_ok_sync", lambda _d: False)
+        with pytest.raises(HTTPException):
+            asyncio.run(sync.edit_doc(did, lambda t: "ab"))
+        with pytest.raises(HTTPException):  # same write again: still unsaved, never reported as done
+            asyncio.run(sync.edit_doc(did, lambda t: "ab"))
+    assert asyncio.run(sync.edit_doc(did, lambda t: "ab")) == ("ab", "ab")
+    assert db.connect().execute("SELECT content FROM docs WHERE id=?", (did,)).fetchone()[0] == "ab"

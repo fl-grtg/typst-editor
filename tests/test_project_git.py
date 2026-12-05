@@ -370,3 +370,10 @@ def test_a_full_git_mirror_stops_committing(c, monkeypatch):
     assert c.post(f"/api/projects/{pid}/snapshots", json={"label": "Big"}).status_code == 200
     project_git.drain()
     assert _git(pid, "log", "--format=%s").splitlines() == ["Automatic version"]
+
+
+def test_push_refuses_a_git_that_would_ignore_the_address_pin(monkeypatch):
+    monkeypatch.setattr(project_git, "_pins_supported", lambda: False)
+    with pytest.raises(Exception) as error:
+        project_git._pin("https://10.0.0.5/r.git")
+    assert getattr(error.value, "status_code", None) == 400

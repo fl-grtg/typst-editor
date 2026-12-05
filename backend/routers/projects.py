@@ -173,6 +173,7 @@ async def trash_project_documents(project_id: str, req: Request, user: str = Dep
     def run() -> list[str]:
         con = db.connect()
         try:
+            projects.require(con, project_id, user, owner=True)  # before touching rooms: a refused request disturbs no editor
             open_ids = [r[0] for r in con.execute("SELECT id FROM docs WHERE project_id=?", (project_id,))]
         finally:
             con.close()

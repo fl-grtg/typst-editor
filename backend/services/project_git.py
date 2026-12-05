@@ -7,6 +7,7 @@ right however the saves raced, and picks up versions a failed run left behind.
 from __future__ import annotations
 
 import base64
+import functools
 import ipaddress
 import logging
 import os
@@ -104,9 +105,18 @@ def check_remote(url: str) -> str:
     return url
 
 
+@functools.cache
+def _pins_supported() -> bool:
+    """http.curloptResolve exists from Git 2.37 on; older Git ignores it silently."""
+    found = re.search(r"(\d+)\.(\d+)", subprocess.run(["git", "--version"], capture_output=True, text=True).stdout)
+    return found is not None and (int(found[1]), int(found[2])) >= (2, 37)
+
+
 def _pin(url: str) -> list[str]:
     """Resolve again (the host may point elsewhere since it was saved) and make Git connect to exactly that
     address, without following a redirect elsewhere."""
+    if not _pins_supported():
+        raise HTTPException(400, "Pushing needs Git 2.37 or newer on the server")
     address = ipaddress.ip_address(_address(url))
     parts = urlsplit(url)
     pin = f"{parts.hostname}:{parts.port or 443}:{f'[{address}]' if address.version == 6 else address}"
