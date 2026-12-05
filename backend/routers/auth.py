@@ -337,6 +337,9 @@ def create_key(b: KeyCreate, req: Request, authn: tuple[str, str] = Depends(me_w
     if _dup:
         raise HTTPException(400, "Key name already used")
     expires_at = (datetime.now(UTC) + timedelta(days=b.expires_in_days)).isoformat() if b.expires_in_days else ""
+    parent = getattr(req.state, "key_expires", "")  # a key minted by an expiring key never outlives it
+    if parent and (not expires_at or expires_at > parent):
+        expires_at = parent
     for _ in range(2):  # hash collision retry (practically impossible, fail-closed)
         kid, full, prefix = mint_api_key()
         con = db.connect()
