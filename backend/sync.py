@@ -1005,6 +1005,8 @@ def flush_all() -> None:
         _snapshot = list(rooms.items())
     for doc_id, r in _snapshot:
         if r.get("dirty") and rooms.get(doc_id) is r:
+            if _is_file(doc_id) and _catch_up(doc_id, r, False) is not None:
+                continue  # merged a write from elsewhere and saved (or the file is gone); the flusher may be stopped already
             _persist(doc_id, r)
 
 

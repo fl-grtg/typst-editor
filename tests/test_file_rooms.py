@@ -319,3 +319,13 @@ def test_live_bib_room_takes_text_past_the_module_limit(c):
         _wait_text(key, "% live\n" + big.decode())
     sync.flush_all()
     assert project_files.store.get(pid, "refs.bib") == b"% live\n" + big
+
+
+def test_shutdown_flush_merges_a_write_from_elsewhere_instead_of_dropping_live_edits(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    key = file_rooms.key(pid, "chapters/intro.typ")
+    sync.edit_text(key, lambda s: s + "Live\n")
+    put_file(c, pid, "chapters/intro.typ", b"= Upload\nHello\n", force="true")
+    sync.flush_all()  # the flusher loop is already stopped at shutdown
+    assert project_files.store.get(pid, "chapters/intro.typ") == b"= Upload\nHello\nLive\n"
