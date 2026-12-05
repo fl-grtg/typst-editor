@@ -649,9 +649,9 @@ async function pvDraw(slot, doc, id, detached) { // rasterize one slot (backing 
   } catch (e) {
     if (!detached && id >= shownN && id === pvMetaGen && slot.isConnected) { // a dropped raster would leave this page blank until the next render
       const a = +(slot.dataset.retry || 0)
-      if (a < 2) { slot.dataset.retry = String(a + 1); setTimeout(() => pvDraw(slot, doc, id), 400 * (a + 1)) }
-      else console.warn(e)
+      if (a < 2) { slot.dataset.retry = String(a + 1); setTimeout(() => pvDraw(slot, doc, id).catch(() => {}), 400 * (a + 1)) }
     }
+    throw e // callers like the PNG export still see the failure
   } finally {
     delete slot.dataset.busy
     if (slot.isConnected) pvSweep() // a draw that finished after its page left the buffer still frees its backing
