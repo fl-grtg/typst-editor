@@ -1018,7 +1018,7 @@ async function saveNow(force, auto) {
   if (!docId || docRole === 'reviewer' || !ytext) return
   if (!wsLive() || navigator.onLine === false) { $('save').textContent = t('docs.offlineRetry'); return } // Yjs owns the document text: no REST off the sync path (forked text doubled on reconnect), quiet even when explicit
   if (auto) { if (!window.suggestionDraft) $('save').textContent = t('docs.saved'); paintConn(); return } // reconnect won the race: Yjs has it, no REST; draft must not claim 'saved'
-  const doc = docId, p = prov, here = () => docId === doc && prov === p && !activeFile && !tplName // the answer and any retry belong to this document and room only
+  const doc = docId, p = prov, here = () => docId === doc && prov === p && !activeFile && !tplName && !window.changeSession && !window.suggestionDraft // the answer and any retry belong to this document, room and editing mode only (in a draft saveNow would submit it)
   try { await api('POST', `/api/docs/${doc}/save`, { content: ytext.toString(), ...(force ? { force: true } : {}) }); if (here()) $('save').textContent = t('docs.saved') }
   catch (e) {
     if (!here()) return // another document is open now: its status line and a Force Save are not this one's

@@ -146,9 +146,10 @@ async def save_doc(doc_id: str, b: DocSave, req: Request, user: str = Depends(de
                 # the gap between check and BEGIN IMMEDIATE).
                 if deps._tx_role(con, user, doc_id) not in ("owner", "editor"):
                     raise HTTPException(403, "Reviewer can only comment")
-                # Without a room the stored CRDT state stays: the next load catches it up to this text by spans.
-                con.execute("UPDATE docs SET content=?, updated_at=? WHERE id=?", (content, db.now_iso(), doc_id))
-                quota_svc.check_quota(row["owner"], 0, con)  # in the write tx: an over-quota save rolls back, nothing to undo afterwards
+                if live is None or b.force:  # else the text is the room's: the room saves it with its CRDT state below
+                    # Without a room the stored CRDT state stays: the next load catches it up to this text by spans.
+                    con.execute("UPDATE docs SET content=?, updated_at=? WHERE id=?", (content, db.now_iso(), doc_id))
+                    quota_svc.check_quota(row["owner"], 0, con)  # in the write tx: an over-quota save rolls back, nothing to undo afterwards
             if r is not None and b.force:
                 sync.set_text(doc_id, r, content)  # before the save_lock opens: a trash in between snapshots this text
         return row["owner"], content, live
@@ -161,8 +162,10 @@ async def save_doc(doc_id: str, b: DocSave, req: Request, user: str = Depends(de
     if live is not None:
         if b.force:
             await sync.publish(doc_id)  # the text was set under the commit's save_lock: never set it again here
-        else:
-            await asyncio.to_thread(sync.persist, doc_id)
+        elif not await asyncio.to_thread(sync.persist, doc_id):
+            st = sync.save_status(doc_id) or {}
+            if st.get("dirty"):  # the flusher keeps retrying; the caller must not believe it was saved
+                raise HTTPException(413 if st.get("quota_blocked") else 503, "Not saved yet; it is retried")
     try:
         auto_snap(doc_id, content, actor=user)
     except HTTPException as e:

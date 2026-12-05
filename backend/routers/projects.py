@@ -180,6 +180,8 @@ async def trash_project_documents(project_id: str, req: Request, user: str = Dep
         with sync.trash_snapshots(open_ids) as snaps, db.tx() as con:
             projects.require(con, project_id, user, owner=True)
             ids = [r[0] for r in con.execute("SELECT id FROM docs WHERE project_id=? AND trashed=0", (project_id,))]
+            if not set(ids) <= set(open_ids):  # a document arrived meanwhile: its live text was not snapshotted
+                raise HTTPException(409, "Project changed meanwhile; try again")
             for did in ids:
                 sync.trash_row(con, did, snaps)
             con.execute("UPDATE projects SET archived=1 WHERE id=?", (project_id,))

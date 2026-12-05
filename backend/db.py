@@ -895,10 +895,11 @@ def clear_room_state(doc_id: str) -> None:
         con.close()
 
 
-def doc_exists(doc_id: str) -> bool:
+def trashed_or_gone(doc_id: str) -> bool:
     con = connect()
     try:
-        return con.execute("SELECT 1 FROM docs WHERE id=?", (doc_id,)).fetchone() is not None
+        r = con.execute("SELECT trashed FROM docs WHERE id=?", (doc_id,)).fetchone()
+        return not r or bool(r["trashed"])
     finally:
         con.close()
 

@@ -165,3 +165,14 @@ test('a proposal notification stays unread when its proposal did not open', asyn
   await opened.goInbox({ id: 'n5', type: 'proposal', project_id: 'p1', ref: 'pkg' })
   assert.deepEqual(opened.posts, ['/api/notifications/n5/read'])
 })
+
+test('closing a connected tab stashes text the socket has not sent yet', () => {
+  const stash = {}, handlers = {}
+  const c = vm.createContext({ handlers, fetch() {}, addEventListener: (ev, fn) => { handlers[ev] = fn },
+    prov: { wsconnected: true, ws: { bufferedAmount: 12 } }, synced: true, ydoc: {}, ytext: { toString: () => 'last words' }, docId: 'd1', docRole: 'owner', openedTrashed: false,
+    tplName: '', tplDirty: false, tabDirty: false, activeFile: '', fileLive: null, localStorage: { removeItem() {} }, lsSet: (k, v) => { stash[k] = JSON.parse(v).c },
+    $: () => ({ textContent: 'docs.saved' }), t: k => k })
+  vm.runInContext(between(login, "addEventListener('pagehide'", 'function oidcErrMsg'), c)
+  handlers.pagehide()
+  assert.deepEqual(stash, { 'typst-pending-d1': 'last words' })
+})

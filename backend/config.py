@@ -121,7 +121,7 @@ def _raw() -> dict:
             if _RAW:
                 log.warning("config.toml vanished, keeping the last valid config")
             raw = _RAW
-        except (OSError, tomllib.TOMLDecodeError) as e:
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
             if not _HAVE_RAW:
                 raise RuntimeError(f"config.toml is invalid: {e}") from e
             log.warning("config.toml is invalid, keeping the last valid config: %s", e)

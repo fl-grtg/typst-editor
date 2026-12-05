@@ -356,7 +356,7 @@ async def _session_async(token: str) -> str | None:
 def fresh_trashed(doc_id: str) -> bool:
     """Trashed, or gone: a deleted doc has nothing to save into either."""
     try:
-        return db.is_trashed(doc_id) or not db.doc_exists(doc_id)
+        return db.trashed_or_gone(doc_id)
     except Exception as e:
         log.warning("trashed check failed for %s, keep open/dirty: %s", doc_id, e)
         return False
