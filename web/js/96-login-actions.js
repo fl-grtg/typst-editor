@@ -78,7 +78,8 @@ async function login(u, p) {
   } finally { go.disabled = false; mode.disabled = false; go.textContent = regMode ? t('login.signUp') : t('login.signIn') }
 }
 $('login').onsubmit = e => { e.preventDefault(); login($('u').value, $('p').value).catch(err => $('err').textContent = err.message) }
-$('out').onclick = () => { try { clearTimeout(sideESTimer); sideES?.close(); sideES = null } catch (e) {}; api('POST', '/api/logout').finally(() => {
+$('out').onclick = () => api('POST', '/api/logout').then(() => { // a failed logout keeps the session: say so, never reload into it as if signed out
+  try { clearTimeout(sideESTimer); sideES?.close(); sideES = null } catch (e) {}
   try { sessionStorage.setItem('typst_logged_out', '1') } catch (e) {}
   try { // an explicit logout drops #token (or the legacy ?token) from this tab; a bookmark still has it
     const q = new URLSearchParams(location.search), h = new URLSearchParams((location.hash || '').replace(/^#/, ''))
@@ -91,7 +92,7 @@ $('out').onclick = () => { try { clearTimeout(sideESTimer); sideES?.close(); sid
     }
   } catch (e) {}
   location.reload()
-}) }
+}).catch(e => toast(e.message))
 let renBusy = false // double-click: no second dialog/POST while one rename flies
 $('renBtn').onclick = async () => { // pencil behind title (owner only, template too) -> renames inline in sidebar
   if (renBusy) return; renBusy = true

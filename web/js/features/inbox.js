@@ -112,6 +112,7 @@ async function goInbox(it) {
     if (!row) { toast(t('projects.openLinkedDoc')); return }
     if (!await inboxLeaveSession()) return
     await openDoc(row.id)
+    if (docProject !== it.project_id) return // declined leaving a draft: stays unread
   }
   read()
 }
@@ -125,9 +126,8 @@ async function openProjectChanges(pid, name = '') { // everything that changed s
   const w = await api('GET', `/api/projects/${pid}/watch`)
   if (!w.base) { toast(t('inbox.noBase')); return }
   const list = (await api('GET', url)).snapshots
-  await openChanges({ url, sid: w.base, list,
-    onClose: () => api('POST', `/api/projects/${pid}/watch/seen`).then(loadInbox).catch(() => {}) })
-  return true
+  return await openChanges({ url, sid: w.base, list,
+    onClose: () => api('POST', `/api/projects/${pid}/watch/seen`).then(loadInbox).catch(() => {}) }) !== false
 }
 // --- watch level per project: bell on the project row, small check-mark menu (like GitHub "Watch") ---
 let watchLevels = {} // project id -> 'mentions' | 'proposals' | 'all' (missing = default)

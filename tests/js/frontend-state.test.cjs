@@ -140,3 +140,19 @@ test('a module stash never lands in a proposal that shows the same path', () => 
   toasts[0]()
   assert.deepEqual(saves, [])
 })
+
+test('a save conflict that answers after another document opened offers nothing for it', async () => {
+  const toasts = [], save = { textContent: '' }
+  let reject
+  const c = vm.createContext({ window: {}, docId: 'A', tplName: '', activeFile: '', synced: true, docRole: 'owner', ytext: { toString: () => 'x' },
+    prov: { wsconnected: true }, navigator: { onLine: true }, saveT: 0, tplT: 0, clearTimeout() {}, wsLive: () => true, t: k => k,
+    $: () => save, toast: (msg, fn) => toasts.push(fn),
+    api: () => new Promise((_, r) => { reject = r }) })
+  vm.runInContext(fn(docs, 'async function saveNow('), c)
+  const run = c.saveNow(false, false)
+  vm.runInContext("docId = 'B'; prov = { wsconnected: true }", c)
+  reject(Object.assign(new Error('conflict'), { status: 409 }))
+  await run
+  assert.deepEqual(toasts, [])
+  assert.equal(save.textContent, '')
+})

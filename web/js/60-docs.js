@@ -1018,11 +1018,13 @@ async function saveNow(force, auto) {
   if (!docId || docRole === 'reviewer' || !ytext) return
   if (!wsLive() || navigator.onLine === false) { $('save').textContent = t('docs.offlineRetry'); return } // Yjs owns the document text: no REST off the sync path (forked text doubled on reconnect), quiet even when explicit
   if (auto) { if (!window.suggestionDraft) $('save').textContent = t('docs.saved'); paintConn(); return } // reconnect won the race: Yjs has it, no REST; draft must not claim 'saved'
-  try { await api('POST', `/api/docs/${docId}/save`, { content: ytext.toString(), ...(force ? { force: true } : {}) }); $('save').textContent = t('docs.saved') }
+  const doc = docId, p = prov, here = () => docId === doc && prov === p && !activeFile && !tplName // the answer and any retry belong to this document and room only
+  try { await api('POST', `/api/docs/${doc}/save`, { content: ytext.toString(), ...(force ? { force: true } : {}) }); if (here()) $('save').textContent = t('docs.saved') }
   catch (e) {
+    if (!here()) return // another document is open now: its status line and a Force Save are not this one's
     $('save').textContent = saveErr(e)
     if (auto && (navigator.onLine === false || !wsLive())) return // quiet: status line already says it, no toast spam
-    const doc = docId, p = prov, retry = f => () => { if (docId === doc && prov === p && !activeFile && !tplName) saveNow(f) } // the retry belongs to this document and room only
+    const retry = f => () => { if (here()) saveNow(f) }
     if (e.status === 409 && !force) toast(t('docs.saveConflict'), retry(true), t('docs.forceSave'))
     else toast(t('docs.saveFail', { msg: e.message }), retry(force), t('common.retry'))
   }

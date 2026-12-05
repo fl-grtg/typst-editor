@@ -5764,11 +5764,13 @@ async function saveNow(force, auto) {
   if (!docId || docRole === 'reviewer' || !ytext) return
   if (!wsLive() || navigator.onLine === false) { $('save').textContent = t('docs.offlineRetry'); return } // Yjs owns the document text: no REST off the sync path (forked text doubled on reconnect), quiet even when explicit
   if (auto) { if (!window.suggestionDraft) $('save').textContent = t('docs.saved'); paintConn(); return } // reconnect won the race: Yjs has it, no REST; draft must not claim 'saved'
-  try { await api('POST', `/api/docs/${docId}/save`, { content: ytext.toString(), ...(force ? { force: true } : {}) }); $('save').textContent = t('docs.saved') }
+  const doc = docId, p = prov, here = () => docId === doc && prov === p && !activeFile && !tplName // the answer and any retry belong to this document and room only
+  try { await api('POST', `/api/docs/${doc}/save`, { content: ytext.toString(), ...(force ? { force: true } : {}) }); if (here()) $('save').textContent = t('docs.saved') }
   catch (e) {
+    if (!here()) return // another document is open now: its status line and a Force Save are not this one's
     $('save').textContent = saveErr(e)
     if (auto && (navigator.onLine === false || !wsLive())) return // quiet: status line already says it, no toast spam
-    const doc = docId, p = prov, retry = f => () => { if (docId === doc && prov === p && !activeFile && !tplName) saveNow(f) } // the retry belongs to this document and room only
+    const retry = f => () => { if (here()) saveNow(f) }
     if (e.status === 409 && !force) toast(t('docs.saveConflict'), retry(true), t('docs.forceSave'))
     else toast(t('docs.saveFail', { msg: e.message }), retry(force), t('common.retry'))
   }
@@ -7386,10 +7388,9 @@ function insImage(name) { // #image() at cursor
   cm.focus()
 }
 const uploadName = n => n.normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]+/gu, '_').replace(/^\.+/, '') // what the server accepts as a path segment: any script, not the file system's delimiters
-async function upFile(f) { // upload into the document's folder, returns the project path ('' on error)
-  const path = (docFolder ? docFolder + '/' : '') + uploadName(f.name)
-  try { return (await putFile(fileUrl(path), f)).path }
-  catch (e) { toast(t('files.uploadFail', { msg: e.message }), () => upFile(f), t('common.retry')); return '' }
+async function upFile(f, url = fileUrl((docFolder ? docFolder + '/' : '') + uploadName(f.name))) { // upload into the document's folder, returns the project path ('' on error)
+  try { return (await putFile(url, f)).path }
+  catch (e) { toast(t('files.uploadFail', { msg: e.message }), () => upFile(f, url), t('common.retry')); return '' } // a retry goes where the first try went
 }
 const uploadHere = () => { const d = docId, n = openN, a = activeFile, s = window.changeSession; return () => d === docId && n === openN && a === activeFile && s === window.changeSession } // a finished upload only inserts/opens where it was started
 const TEXT_UP = /\.(typ|bib|csv|tsv|json|yaml|yml|toml|xml|txt|csl)$/i // text file: save + open as tab (no #image)
@@ -7424,6 +7425,7 @@ cm.contentDOM.addEventListener('paste', async e => { // paste screenshot/image: 
   toast(imgs.length > 1 ? t('files.uploadingMany', { n: imgs.length }) : t('files.uploadingOne'))
   const same = uploadHere()
   for (const f of imgs) {
+    if (!same()) break // navigated away: the remaining images would land in another document's folder or project
     const ext = ((f.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace(/\+.*$/, '')).toLowerCase()
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
     const named = new File([f], (f.name && f.name !== 'image.png' ? uploadName(f.name) : `paste-${stamp}-${Math.random().toString(36).slice(2, 6)}.${ext}`), { type: f.type })
@@ -11632,7 +11634,8 @@ async function login(u, p) {
   } finally { go.disabled = false; mode.disabled = false; go.textContent = regMode ? t('login.signUp') : t('login.signIn') }
 }
 $('login').onsubmit = e => { e.preventDefault(); login($('u').value, $('p').value).catch(err => $('err').textContent = err.message) }
-$('out').onclick = () => { try { clearTimeout(sideESTimer); sideES?.close(); sideES = null } catch (e) {}; api('POST', '/api/logout').finally(() => {
+$('out').onclick = () => api('POST', '/api/logout').then(() => { // a failed logout keeps the session: say so, never reload into it as if signed out
+  try { clearTimeout(sideESTimer); sideES?.close(); sideES = null } catch (e) {}
   try { sessionStorage.setItem('typst_logged_out', '1') } catch (e) {}
   try { // an explicit logout drops #token (or the legacy ?token) from this tab; a bookmark still has it
     const q = new URLSearchParams(location.search), h = new URLSearchParams((location.hash || '').replace(/^#/, ''))
@@ -11645,7 +11648,7 @@ $('out').onclick = () => { try { clearTimeout(sideESTimer); sideES?.close(); sid
     }
   } catch (e) {}
   location.reload()
-}) }
+}).catch(e => toast(e.message))
 let renBusy = false // double-click: no second dialog/POST while one rename flies
 $('renBtn').onclick = async () => { // pencil behind title (owner only, template too) -> renames inline in sidebar
   if (renBusy) return; renBusy = true
@@ -12103,8 +12106,8 @@ function flyToFile(view, box) { // quick eased swoosh instead of an instant jump
 }
 
 // url: ".../snapshots" ; sid: the checkpoint the diff starts from (compared with the current project)
-async function openChanges({ url, sid, list = [], onClose = null }) {
-  if (!await flushTab() || !await flushTpl()) return
+async function openChanges({ url, sid, list = [], onClose = null }) { // false: a dirty tab could not be saved, nothing opened
+  if (!await flushTab() || !await flushTpl()) return false
   const prev = document.activeElement
   const ov = el('div', 'chgOverlay'), card = el('div', 'chgCard')
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', t('changes.title'))
@@ -13643,6 +13646,7 @@ async function goInbox(it) {
     if (!row) { toast(t('projects.openLinkedDoc')); return }
     if (!await inboxLeaveSession()) return
     await openDoc(row.id)
+    if (docProject !== it.project_id) return // declined leaving a draft: stays unread
   }
   read()
 }
@@ -13656,9 +13660,8 @@ async function openProjectChanges(pid, name = '') { // everything that changed s
   const w = await api('GET', `/api/projects/${pid}/watch`)
   if (!w.base) { toast(t('inbox.noBase')); return }
   const list = (await api('GET', url)).snapshots
-  await openChanges({ url, sid: w.base, list,
-    onClose: () => api('POST', `/api/projects/${pid}/watch/seen`).then(loadInbox).catch(() => {}) })
-  return true
+  return await openChanges({ url, sid: w.base, list,
+    onClose: () => api('POST', `/api/projects/${pid}/watch/seen`).then(loadInbox).catch(() => {}) }) !== false
 }
 // --- watch level per project: bell on the project row, small check-mark menu (like GitHub "Watch") ---
 let watchLevels = {} // project id -> 'mentions' | 'proposals' | 'all' (missing = default)

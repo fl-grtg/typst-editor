@@ -548,10 +548,9 @@ function insImage(name) { // #image() at cursor
   cm.focus()
 }
 const uploadName = n => n.normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]+/gu, '_').replace(/^\.+/, '') // what the server accepts as a path segment: any script, not the file system's delimiters
-async function upFile(f) { // upload into the document's folder, returns the project path ('' on error)
-  const path = (docFolder ? docFolder + '/' : '') + uploadName(f.name)
-  try { return (await putFile(fileUrl(path), f)).path }
-  catch (e) { toast(t('files.uploadFail', { msg: e.message }), () => upFile(f), t('common.retry')); return '' }
+async function upFile(f, url = fileUrl((docFolder ? docFolder + '/' : '') + uploadName(f.name))) { // upload into the document's folder, returns the project path ('' on error)
+  try { return (await putFile(url, f)).path }
+  catch (e) { toast(t('files.uploadFail', { msg: e.message }), () => upFile(f, url), t('common.retry')); return '' } // a retry goes where the first try went
 }
 const uploadHere = () => { const d = docId, n = openN, a = activeFile, s = window.changeSession; return () => d === docId && n === openN && a === activeFile && s === window.changeSession } // a finished upload only inserts/opens where it was started
 const TEXT_UP = /\.(typ|bib|csv|tsv|json|yaml|yml|toml|xml|txt|csl)$/i // text file: save + open as tab (no #image)
@@ -586,6 +585,7 @@ cm.contentDOM.addEventListener('paste', async e => { // paste screenshot/image: 
   toast(imgs.length > 1 ? t('files.uploadingMany', { n: imgs.length }) : t('files.uploadingOne'))
   const same = uploadHere()
   for (const f of imgs) {
+    if (!same()) break // navigated away: the remaining images would land in another document's folder or project
     const ext = ((f.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace(/\+.*$/, '')).toLowerCase()
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
     const named = new File([f], (f.name && f.name !== 'image.png' ? uploadName(f.name) : `paste-${stamp}-${Math.random().toString(36).slice(2, 6)}.${ext}`), { type: f.type })
