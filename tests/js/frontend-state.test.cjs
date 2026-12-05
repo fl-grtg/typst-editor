@@ -123,3 +123,20 @@ test('proposal navigation follows click order, not the order the preflights answ
   pending.A(); await a
   assert.deepEqual(opened, ['B'])
 })
+
+test('the document stash restore only writes into the document editor', () => {
+  const src = docs.slice(docs.indexOf("toast(t('docs.stashFound'), async"), docs.indexOf("toast(t('docs.stashRestored'))"))
+  assert.match(src, /activeFile && !await switchTab\(''\)/)
+  assert.match(src, /activeFile \|\| window\.changeSession \|\| window\.suggestionDraft\) return/)
+})
+
+test('a module stash never lands in a proposal that shows the same path', () => {
+  const toasts = [], saves = []
+  const c = vm.createContext({ activeFile: 'a.typ', docId: 'd', window: { changeSession: {} }, tabDirty: false, Date, getT: () => 'server',
+    localStorage: { getItem: () => JSON.stringify({ t: Date.now(), c: 'server plus' }), removeItem() {} }, toast: (m, fn) => toasts.push(fn), t: k => k,
+    fileStashKey: (d, k) => d + k, setT() { saves.push('setT') }, queueFileSave() { saves.push('save') }, queueRender() {} })
+  vm.runInContext(fn(files, 'function offerFileStash('), c)
+  c.offerFileStash('d', 'a.typ')
+  toasts[0]()
+  assert.deepEqual(saves, [])
+})

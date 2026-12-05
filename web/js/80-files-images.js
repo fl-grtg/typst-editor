@@ -360,7 +360,7 @@ function offerFileStash(dk, name) { // unsent pagehide copy vs fresh server text
   }
   if (o.c === getT()) return
   toast(t('presentation.fileStashFound'), () => {
-    if (activeFile === name && docId === dk) { setT(o.c); tabDirty = true; queueFileSave(); queueRender() }
+    if (activeFile === name && docId === dk && !window.changeSession && !window.suggestionDraft) { setT(o.c); tabDirty = true; queueFileSave(); queueRender() } // a proposal shows this path now: the stash must not land in it
   }, t('docs.restore'), 15000)
 }
 async function flushTab(allowStash = false) {

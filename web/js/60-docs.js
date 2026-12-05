@@ -971,8 +971,9 @@ async function openDoc(id, opts) {
             clearInterval(iv)
             if (n !== openN || !ytext) return
             if (!synced || pend === ytext.toString()) { localStorage.removeItem('typst-pending-' + id); return } // live WS sync already has it
-            toast(t('docs.stashFound'), () => { // opt-in: others may have edited since, never overwrite silently
-              if (n !== openN || !ytext) return
+            toast(t('docs.stashFound'), async () => { // opt-in: others may have edited since, never overwrite silently
+              if (n === openN && activeFile && !await switchTab('')) return // the stash is the document text: only into its own editor
+              if (n !== openN || !ytext || activeFile || window.changeSession || window.suggestionDraft) return
               localStorage.removeItem('typst-pending-' + id)
               setYText(pend); setT(pend); shadow = pend; reanchor(); gutter(); refreshHl(); queueSave(); queueRender(); paintOutline()
               toast(t('docs.stashRestored'))
