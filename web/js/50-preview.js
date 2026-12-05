@@ -645,6 +645,13 @@ async function pvDraw(slot, doc, id, detached) { // rasterize one slot (backing 
     pvPaintLinks(slot, p - 1)
     try { pvTextDone[p - 1] = true } catch (e) {}
     slot.dataset.done = '1'
+    delete slot.dataset.retry
+  } catch (e) {
+    if (!detached && id >= shownN && id === pvMetaGen && slot.isConnected) { // a dropped raster would leave this page blank until the next render
+      const a = +(slot.dataset.retry || 0)
+      if (a < 2) { slot.dataset.retry = String(a + 1); setTimeout(() => pvDraw(slot, doc, id), 400 * (a + 1)) }
+      else console.warn(e)
+    }
   } finally {
     delete slot.dataset.busy
     if (slot.isConnected) pvSweep() // a draw that finished after its page left the buffer still frees its backing
@@ -776,15 +783,21 @@ function pvImgRepeat(pi, b) { // same size and spot on another page: header/foot
 }
 const PV_LINK_SCHEME = /^(https?|mailto):/i // only schemes a browser tab may open safely from a PDF
 async function pvDestTarget(doc, dest) { // PDF destination (name or explicit array) -> page + top; null: unresolvable
-  try {
-    const d = typeof dest === 'string' ? await doc.getDestination(dest) : dest
-    if (!Array.isArray(d) || !d[0]) return null
-    const page = await doc.getPageIndex(d[0]) // 0-based
-    const kind = String((typeof d[1] === 'string' ? d[1] : d[1] && d[1].name) || '')
-    const top = kind === 'XYZ' ? d[3] : (kind === 'FitH' || kind === 'FitBH' ? d[2] : (kind === 'FitR' ? d[5] : null))
-    const left = kind === 'XYZ' || kind === 'FitR' ? d[2] : null // column of the target: a two-column page has the same height twice
-    return { page, top: typeof top === 'number' && isFinite(top) ? top : null, left: typeof left === 'number' && isFinite(left) ? left : null }
-  } catch (e) { return null } // broken destination: no jump, never throw into the render
+  for (let a = 0; a < 3; a++) { // a transient pdf.js failure must not drop a heading badge for good
+    try {
+      const d = typeof dest === 'string' ? await doc.getDestination(dest) : dest
+      if (!Array.isArray(d) || !d[0]) return null
+      const page = await doc.getPageIndex(d[0]) // 0-based
+      const kind = String((typeof d[1] === 'string' ? d[1] : d[1] && d[1].name) || '')
+      const top = kind === 'XYZ' ? d[3] : (kind === 'FitH' || kind === 'FitBH' ? d[2] : (kind === 'FitR' ? d[5] : null))
+      const left = kind === 'XYZ' || kind === 'FitR' ? d[2] : null // column of the target: a two-column page has the same height twice
+      return { page, top: typeof top === 'number' && isFinite(top) ? top : null, left: typeof left === 'number' && isFinite(left) ? left : null }
+    } catch (e) {
+      if (a === 2) return null // broken destination: no jump, never throw into the render
+      await sleep(200 * (a + 1))
+    }
+  }
+  return null
 }
 async function pvPageLinks(doc, page, v) { // annotation layer: external URLs and internal jumps as boxes
   let anns = []
@@ -1071,7 +1084,10 @@ async function pvTextAll(doc, id, myDoc, myTplName) { // every page gets anchors
       if (pvStale(id, myDoc, myTplName) || id !== pvMetaGen) return
       if (pvTextDone[p - 1]) continue
       let meta
-      try { meta = await pvPageMeta(doc, p, pvScale) } catch (e) { continue }
+      try { meta = await pvPageMeta(doc, p, pvScale) } catch (e) { // one bad page must not stay unindexed for good
+        await sleep(300)
+        try { meta = await pvPageMeta(doc, p, pvScale) } catch (e2) { continue }
+      }
       if (pvStale(id, myDoc, myTplName) || id !== pvMetaGen) return
       pvTexts[p - 1] = meta.items
       pvLinks[p - 1] = meta.links
