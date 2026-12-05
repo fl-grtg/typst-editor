@@ -101,3 +101,25 @@ test('an inbox click marks the notification read only when its destination opene
   await ok.goInbox({ id: 'n3', type: 'share', doc_id: 'd1', project_id: 'p1' })
   assert.deepEqual(ok.posts, ['/api/notifications/n3/read'])
 })
+
+const zz = read('web/js/features/zz-change-packages.js')
+
+test('a proposal fetched for project A never starts a session in project B', async () => {
+  const calls = []
+  const c = vm.createContext({ docProject: 'B', openedTrashed: false, window: {}, sessionStarting: false, synced: true, api: async u => calls.push(u) })
+  vm.runInContext(fn(zz, 'async function startChangeSession('), c)
+  assert.equal(await c.startChangeSession({ id: 'p1', files: [] }, 'A'), undefined)
+  assert.deepEqual(calls, [])
+})
+
+test('proposal navigation follows click order, not the order the preflights answer', async () => {
+  const opened = [], pending = {}
+  const c = vm.createContext({ window: { changeSession: { project: 'p' } }, opened,
+    openDoc: async id => opened.push(id), sessionActivate: async () => {}, endChangeSession: async () => true,
+    api: (m, u) => new Promise(r => { pending[u.split('/').pop()] = () => r({ project_id: 'p' }) }) })
+  vm.runInContext(between(zz, 'const sessionOriginalOpenDoc', 'const sessionOriginalOpenTpl'), c)
+  const a = c.openDoc('A'), b = c.openDoc('B')
+  pending.B(); await b
+  pending.A(); await a
+  assert.deepEqual(opened, ['B'])
+})

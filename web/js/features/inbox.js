@@ -84,7 +84,7 @@ async function goInbox(it) {
     if (pkg && window.changeSession?.package?.id !== pkg) {
       const proposal = await api('GET', `/api/projects/${it.project_id}/proposals/${pkg}`).catch(e => { if (e.status === 404) return null; throw e })
       if (!proposal) { toast(t('inbox.gone')); return }
-      if (it.doc_id !== docId || !await startChangeSession(proposal)) return
+      if (it.doc_id !== docId || !await startChangeSession(proposal, it.project_id)) return
     }
     if (pkg && window.changeSession?.original) {
       window.changeSession.original = false
