@@ -952,16 +952,26 @@ async def edit_doc(doc_id: str, fn: Any) -> tuple[str, str]:
 
 
 def set_text(doc_id: str, r: dict, content: str) -> None:
-    """The room text becomes `content` by spans: unchanged text keeps its CRDT identities, equal text changes nothing."""
-    with _doc_lock(r):
-        text = r["doc"].get("typst", type=Text)
-        old = str(text)
+    """The room text becomes `content` by spans: unchanged text keeps its CRDT identities, equal text changes nothing.
+    The diff runs outside doc_lock (long repetitive text takes a while, and sockets take that lock on the event loop);
+    it is applied only to the text it was computed for."""
+    for attempt in range(3):
+        with _doc_lock(r):
+            old = str(r["doc"].get("typst", type=Text))
         spans = text_spans(old, content)
-        if spans:
-            with r["doc"].transaction():
-                apply_spans(text, old, spans)
-            r["text_len"] = len(content.encode("utf-8"))
-            _mark_dirty(doc_id, r)
+        with _doc_lock(r):
+            text = r["doc"].get("typst", type=Text)
+            if str(text) != old:
+                if attempt < 2:
+                    continue  # typed meanwhile: diff again against the new text
+                old = str(text)  # still typing: the last try diffs under the lock
+                spans = text_spans(old, content)
+            if spans:
+                with r["doc"].transaction():
+                    apply_spans(text, old, spans)
+                r["text_len"] = len(content.encode("utf-8"))
+                _mark_dirty(doc_id, r)
+            return
 
 
 async def replace_text(doc_id: str, content: str) -> None:
