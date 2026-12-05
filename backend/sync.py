@@ -269,27 +269,26 @@ def held(doc_id: str) -> Iterator[dict | None]:
 @contextmanager
 def trash_snapshots(doc_ids: list[str]) -> Iterator[dict[str, tuple[bytes, str]]]:
     """For trash: the latest text of each open room, taken before the write transaction (save_locks
-    sorted, like the accepts; no room lock inside the transaction). From the snapshot on the room counts
-    as trashed, so no later edit is applied and lost; a failed trash reopens it. Over-quota dirt was
-    never saved: left out."""
+    sorted, like the accepts; no room lock inside the transaction). From the snapshot until the trash
+    ends the room takes no edit (it would be lost). Over-quota dirt was never saved: left out."""
     snaps: dict[str, tuple[bytes, str]] = {}
     with ExitStack() as stack:
         closed = []
         for doc_id in sorted(doc_ids):
+            stack.enter_context(loading(doc_id))  # no cold room opens past this snapshot
             r = _hold(stack, doc_id)
             if r is None:
                 continue
             with _doc_lock(r):
                 if not r.get("quota_blocked"):
                     snaps[doc_id] = r["doc"].get_update(), str(r["doc"].get("typst", type=Text))
-                r["trashed"], r["trashed_at"] = True, time.monotonic()
+                r["trashing"] = True
             closed.append(r)
         try:
             yield snaps
-        except BaseException:
+        finally:
             for r in closed:
-                r["trashed"] = False
-            raise
+                r["trashing"] = False  # trashed: drop() follows; not trashed (failed, already in trash): open again
 
 
 def _unpin(r: dict) -> None:
@@ -658,10 +657,10 @@ async def drop(doc_id: str) -> None:
     r["trashed_at"] = 0.0
     if r.get("dirty"):
         await asyncio.to_thread(_persist, doc_id, r)  # trashed: skips; over quota or failed: stays dirty
-    # Over-quota dirt stays cached for the flusher: pop only when clean (never drop dirt).
+    # Over-quota dirt stays cached for the flusher: pop only when clean (never drop dirt), and never under a pin.
     if not r.get("dirty"):
         with _ROOMS_LOCK:
-            if rooms.get(doc_id) is r:
+            if rooms.get(doc_id) is r and not r.get("pins"):
                 rooms.pop(doc_id)
         _drop_locks(doc_id)
     for c in list(r["conns"]):
@@ -838,19 +837,6 @@ def room_snapshot(doc_id: str) -> tuple[bytes, str] | None:
         return r["doc"].get_update(), str(r["doc"].get("typst", type=Text))
 
 
-def apply_accepted(r: dict, update: bytes, content: str) -> None:
-    """An accept committed `content` (+ its CRDT update) to the row: the room takes the update. Edits typed
-    while the accept waited for SQLite merge in by CRDT and leave the room dirty, so the flusher saves them."""
-    with _doc_lock(r):
-        r["doc"].apply_update(update)
-        now = str(r["doc"].get("typst", type=Text))
-        r["text_len"] = len(now.encode("utf-8"))
-        r["dirty"] = now != content
-        r["dirty_since"] = time.monotonic() if r["dirty"] else 0.0
-    _mark_quota_blocked(r, False)
-    r["saved"] = time.monotonic()
-
-
 def trash_row(con: sqlite3.Connection, doc_id: str, snaps: dict[str, tuple[bytes, str]]) -> None:
     """Mark a doc trashed inside the caller's transaction, with its room's latest text (trash_snapshots): unsaved live edits go to the trash with it."""
     snap = snaps.get(doc_id)
@@ -907,7 +893,7 @@ def apply_spans(text: Text, old: str, spans: list[tuple[int, int, str]]) -> None
 
 def _edit(doc_id: str, r: dict, fn: Any) -> tuple[str, str]:
     with _doc_lock(r):
-        if r.get("trashed"):
+        if r.get("trashing") or r.get("trashed"):
             raise HTTPException(410, "In trash - restore first")
         text = r["doc"].get("typst", type=Text)
         old = str(text)
@@ -951,22 +937,28 @@ async def edit_doc(doc_id: str, fn: Any) -> tuple[str, str]:
     return old, new
 
 
+def set_text(doc_id: str, r: dict, content: str) -> None:
+    """The room text becomes `content` by spans: unchanged text keeps its CRDT identities, equal text changes nothing."""
+    with _doc_lock(r):
+        text = r["doc"].get("typst", type=Text)
+        old = str(text)
+        spans = text_spans(old, content)
+        if spans:
+            with r["doc"].transaction():
+                apply_spans(text, old, spans)
+            r["text_len"] = len(content.encode("utf-8"))
+            _mark_dirty(doc_id, r)
+
+
 async def replace_text(doc_id: str, content: str) -> None:
     """The room text becomes `content` (a REST save or restore already wrote the row); text and CRDT are then saved from one snapshot."""
     r = rooms.get(doc_id)
     if not r:
         return  # the next load brings the stored CRDT state up to the new text by spans
-    doc: Doc = r["doc"]
-    with _doc_lock(r):
-        with doc.transaction():
-            text = doc.get("typst", type=Text)
-            text.clear()
-            text += content
-        r["text_len"] = len(content.encode("utf-8"))
-        _mark_dirty(doc_id, r)
+    set_text(doc_id, r, content)
     await asyncio.to_thread(_persist, doc_id, r)
     with _doc_lock(r):
-        update = doc.get_update()
+        update = r["doc"].get_update()
     await bcast(r["conns"], None, blob(write_var(MSG_SYNC), write_var(UPDATE),
                                        write_var(len(update)), update))
 
@@ -1140,12 +1132,17 @@ async def handle(ws: WebSocket, doc_id: str) -> None:
                         await _close(ws, doc_id, 4409, "MAX_TXT")
                         break
                     try:
-                        # Atomic apply under the per-room lock.
+                        # Atomic apply under the per-room lock; a room being trashed takes nothing (it would be lost).
                         with _doc_lock(r):
-                            doc.apply_update(payload)
+                            refused = r.get("trashing", False)
+                            if not refused:
+                                doc.apply_update(payload)
                     except Exception as e:
                         log.warning("handle %s: apply_update failed: %s", doc_id, e)
                         continue
+                    if refused:
+                        await _close(ws, doc_id, 4403, "trash")
+                        break
                     try:
                         with _doc_lock(r):
                             r["text_len"] = len(str(doc.get("typst", type=Text)).encode("utf-8"))

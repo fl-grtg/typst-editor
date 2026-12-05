@@ -128,7 +128,7 @@ async def save_doc(doc_id: str, b: DocSave, req: Request, user: str = Depends(de
     def write() -> tuple[str, str, str | None]:
         # No room loads (and saves its older read) while the row changes, and no flush of the open room
         # lands between the live check and this commit.
-        with sync.loading(doc_id), sync.held(doc_id):
+        with sync.loading(doc_id), sync.held(doc_id) as r:
             live = sync.room_text(doc_id)
             if live is not None and live != b.content and not b.force:
                 raise HTTPException(409, "Newer live-room state - save with force")
@@ -149,6 +149,8 @@ async def save_doc(doc_id: str, b: DocSave, req: Request, user: str = Depends(de
                 # Without a room the stored CRDT state stays: the next load catches it up to this text by spans.
                 con.execute("UPDATE docs SET content=?, updated_at=? WHERE id=?", (content, db.now_iso(), doc_id))
                 quota_svc.check_quota(row["owner"], 0, con)  # in the write tx: an over-quota save rolls back, nothing to undo afterwards
+            if r is not None and b.force:
+                sync.set_text(doc_id, r, content)  # before the save_lock opens: a trash in between snapshots this text
         return row["owner"], content, live
 
     try:

@@ -218,16 +218,26 @@ def test_a_room_being_trashed_takes_no_more_edits_and_a_failed_trash_reopens_it(
             sync.edit_text(did, lambda t: t + " late")  # would land after the snapshot and be lost
         assert e.value.status_code == 410
         raise RuntimeError("trash transaction failed")
-    assert not r["trashed"] and sync.edit_text(did, lambda t: t + "b")[1] == "ab"
+    assert not r.get("trashing") and sync.edit_text(did, lambda t: t + "b")[1] == "ab"
 
 
-def test_an_edit_typed_while_an_accept_waited_stays_to_be_saved(c):
+def test_drop_leaves_a_pinned_room_to_its_holder(c):
     register_user(c, "alice")
     did = make_doc(c, "D", "a")
+    r = sync.room(did, pin=True)
+    asyncio.run(sync.drop(did))
+    assert sync.rooms.get(did) is r
+    sync._unpin(r)
+    assert sync._pop_idle(did, r)
+
+
+def test_a_forced_save_keeps_the_identities_of_unchanged_text(c):
+    register_user(c, "alice")
+    did = make_doc(c, "D", "one two")
     r = sync.room(did)
-    trial = Doc()
-    trial.apply_update(r["doc"].get_update())
-    trial.get("typst", type=Text).insert(1, "X")  # the accepted change, committed as "aX"
-    _type(r, "b")  # a peer typed meanwhile
-    sync.apply_accepted(r, trial.get_update(), "aX")
-    assert sync.room_text(did) in ("aXb", "abX") and r["dirty"]
+    client = Doc()
+    client.apply_update(r["doc"].get_update())
+    assert c.post(f"/api/docs/{did}/save", json={"content": "one three", "force": True}).status_code == 200
+    client.apply_update(r["doc"].get_update())
+    assert str(client.get("typst", type=Text)) == "one three"
+    assert db.connect().execute("SELECT content FROM docs WHERE id=?", (did,)).fetchone()[0] == "one three"
