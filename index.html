@@ -879,8 +879,11 @@ header button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px
 .package-deleted .t::before { content: '− '; }
 #tabs .package-deleted .tn { text-decoration: line-through; }
 #tabs .package-deleted .tn::before { content: '− '; }
-.package-caption { display: block; padding: 8px 14px; font-size: 12px; color: #9560d5; overflow-wrap: anywhere; }
+.package-caption { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; font-size: 12px; color: #9560d5; overflow-wrap: anywhere; }
 aside #own > .package-caption, aside #shared > .package-caption { padding: 6px 2px 3px; font-size: 11.5px; }
+.package-caption-discard { border: 0; background: transparent; color: var(--sub); display: grid; place-items: center; padding: 3px; border-radius: 4px; cursor: pointer; }
+.package-caption-discard svg { width: 12px; height: 12px; }
+.package-caption-discard:not(:disabled):hover { background: var(--hover); color: var(--text); }
 .package-file .t, .package-modified .t { color: #9560d5; }
 aside .doc .package-accept-action { visibility: visible; }
 .package-tools button.on { background: rgba(145,90,225,.2); color: #9560d5; }
@@ -18485,6 +18488,10 @@ function paintSessionSelection() {
     row.classList.toggle('cur', row.closest('.project-group')?.dataset.projectId === s.project && row.dataset.packageKey === current)
   })
 }
+async function discardChangeSession(s) {
+  if (s.package) return endChangeSession()
+  if (!sessionFiles(s).length && !s.draftComments?.length || await ask(t('packages.discardConfirm'), { noInput: true, danger: true })) await endChangeSession(true)
+}
 function paintSessionSidebar() {
   const s = window.changeSession
   document.querySelectorAll('.package-files').forEach(node => node.remove())
@@ -18496,6 +18503,11 @@ function paintSessionSidebar() {
   const canDiscard = !s.package || s.package.author === user || ['owner', 'editor'].includes(docRole)
   const group = el('div', 'package-files')
   const caption = el('b', 'package-caption', s.package?.title || t('packages.draft'))
+  if (!s.package && canDiscard) {
+    const discard = icoBtn('package-caption-discard', ICO_X); discard.title = t('comments.draftDiscard'); discard.setAttribute('aria-label', discard.title)
+    discard.type = 'button'; discard.disabled = !!s.busy; discard.onclick = () => discardChangeSession(s)
+    caption.append(discard)
+  }
   sessionFiles(s).forEach(file => {
     const existing = [...document.querySelectorAll('[data-package-key]')].find(row => row.closest('.project-group')?.dataset.projectId === s.project && row.dataset.packageKey === sessionKey(file))
     if (existing) {
@@ -18674,10 +18686,7 @@ paintSuggestionControls = () => {
     }
     disc.textContent = s.package ? t('packages.exit') : t('comments.draftDiscard')
     disc.disabled = !!s.busy
-    disc.onclick = async () => {
-      if (s.package) return endChangeSession()
-      if (!sessionFiles(s).length && !s.draftComments?.length || await ask(t('packages.discardConfirm'), { noInput: true, danger: true })) await endChangeSession(true)
-    }
+    disc.onclick = () => discardChangeSession(s)
   }
   if (available) {
     $('suggestionToggle').hidden = !!s?.package

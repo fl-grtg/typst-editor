@@ -724,6 +724,10 @@ function paintSessionSelection() {
     row.classList.toggle('cur', row.closest('.project-group')?.dataset.projectId === s.project && row.dataset.packageKey === current)
   })
 }
+async function discardChangeSession(s) {
+  if (s.package) return endChangeSession()
+  if (!sessionFiles(s).length && !s.draftComments?.length || await ask(t('packages.discardConfirm'), { noInput: true, danger: true })) await endChangeSession(true)
+}
 function paintSessionSidebar() {
   const s = window.changeSession
   document.querySelectorAll('.package-files').forEach(node => node.remove())
@@ -735,6 +739,11 @@ function paintSessionSidebar() {
   const canDiscard = !s.package || s.package.author === user || ['owner', 'editor'].includes(docRole)
   const group = el('div', 'package-files')
   const caption = el('b', 'package-caption', s.package?.title || t('packages.draft'))
+  if (!s.package && canDiscard) {
+    const discard = icoBtn('package-caption-discard', ICO_X); discard.title = t('comments.draftDiscard'); discard.setAttribute('aria-label', discard.title)
+    discard.type = 'button'; discard.disabled = !!s.busy; discard.onclick = () => discardChangeSession(s)
+    caption.append(discard)
+  }
   sessionFiles(s).forEach(file => {
     const existing = [...document.querySelectorAll('[data-package-key]')].find(row => row.closest('.project-group')?.dataset.projectId === s.project && row.dataset.packageKey === sessionKey(file))
     if (existing) {
@@ -913,10 +922,7 @@ paintSuggestionControls = () => {
     }
     disc.textContent = s.package ? t('packages.exit') : t('comments.draftDiscard')
     disc.disabled = !!s.busy
-    disc.onclick = async () => {
-      if (s.package) return endChangeSession()
-      if (!sessionFiles(s).length && !s.draftComments?.length || await ask(t('packages.discardConfirm'), { noInput: true, danger: true })) await endChangeSession(true)
-    }
+    disc.onclick = () => discardChangeSession(s)
   }
   if (available) {
     $('suggestionToggle').hidden = !!s?.package

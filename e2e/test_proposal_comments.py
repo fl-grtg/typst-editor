@@ -165,3 +165,24 @@ def test_an_open_review_turns_read_only_when_it_is_accepted_elsewhere(browser, b
     finally:
         for c in ctxs:
             c.close()
+
+
+def test_an_unsent_proposal_can_be_discarded_from_the_sidebar(page):
+    register(page, 'proposal_sidebar')
+    create_doc(page, 'Proposal sidebar')
+    put_source(page, 'one old text')
+    did = next(d for d in page.request.get('/api/docs').json()['own'] if d['title'] == 'Proposal sidebar')['id']
+    _wait_for_content(page, did, 'one old text')
+    assert page.request.post(f'/api/docs/{did}/comments', data={'anchor': 1, 'quote': 'old', 'anchor_quote': 'old', 'text': 'Live note'}).ok
+    page.reload()
+    page.locator('#own .doc .t').filter(has_text='Proposal sidebar').click()
+    page.locator('#suggestionToggle').click()
+    page.locator('[data-comment-id]').dblclick()
+    page.keyboard.type('new')
+    discard = page.locator('.package-caption-discard')
+    expect(discard).to_have_attribute('title', 'Discard')
+    discard.click()
+    page.locator('#mYes').click()
+    expect(page.locator('#sugBar')).to_be_hidden()
+    expect(discard).to_have_count(0)
+    _wait_for_content(page, did, 'one old text')
