@@ -524,7 +524,8 @@ def accept(
         locks.enter_context(project_files.lock(project))
         for document in documents:
             if any(f["kind"] == "document" and f.get("doc_id") == document and f["action"] != "add" for f in preliminary["files"]):
-                live = sync.room(document)
+                live = sync.room(document, pin=True)  # pinned: the lookups inside the transaction below get this same room
+                locks.callback(sync._unpin, live)
                 locks.enter_context(sync._save_lock(live))  # a flush snapshot taken before this commit must not land after it
                 locks.enter_context(sync._doc_lock(live))
         try:
