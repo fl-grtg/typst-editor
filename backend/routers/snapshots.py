@@ -306,7 +306,7 @@ async def restore_project_snap(project_id: str, sid: str, b: SnapRestore, req: R
     state, current, owner = await asyncio.to_thread(_restore_project_state, project_id, sid, b, user)
     project_git.schedule(project_id)
     for d in state['documents']:
-        sync.reopen(d['id'])
+        await asyncio.to_thread(sync.reopen, d['id'])
         await sync.replace_text(d['id'], d['content'])
     for did in set(current) - {d['id'] for d in state['documents']}:
         await sync.drop(did)

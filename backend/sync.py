@@ -260,11 +260,13 @@ def _hold(stack: ExitStack, doc_id: str) -> dict | None:
 
 
 def reopen(doc_id: str) -> None:
-    """A restored doc's room (if one outlived the trash) takes edits again."""
-    r = rooms.get(doc_id)
-    if r:
-        with _doc_lock(r):
-            r["trashed"] = r["trashing"] = False
+    """A restored doc's room (if one outlived the trash) takes edits again. Under the loader lock, like
+    trash_snapshots, and only while the row is still live: a newer trash keeps its barrier."""
+    with loading(doc_id):
+        r = rooms.get(doc_id)
+        if r and not fresh_trashed(doc_id):
+            with _doc_lock(r):
+                r["trashed"] = r["trashing"] = False
 
 
 @contextmanager
