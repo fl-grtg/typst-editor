@@ -50,3 +50,8 @@ def test_gzip_static_frontend_only(c):
     did = c.post("/api/docs/create", json={"title": "Big", "content": "secret " * 2000}).json()["id"]
     r = c.get(f"/api/docs/{did}", headers=gz)
     assert r.status_code == 200 and "content-encoding" not in r.headers  # API answers stay uncompressed (BREACH)
+
+
+def test_range_request_gets_the_identity_bytes(c):
+    r = c.get("/vendor-cm.js", headers={"accept-encoding": "gzip", "range": "bytes=0-9"})
+    assert r.status_code == 206 and len(r.content) == 10 and "content-encoding" not in r.headers

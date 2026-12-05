@@ -20,8 +20,9 @@ function scripts() { // [{ files: [path], module }] in the order web/index.shell
     else if (line === '</script>' && cur) { if (cur.files.length) out.push(cur); cur = null }
     else if (cur && line.startsWith('@@include js/')) cur.files.push(line.slice('@@include '.length, -2))
     else if (cur && line.startsWith('@@include-glob ')) {
-      const dir = path.dirname(line.slice('@@include-glob '.length, -2))
-      cur.files.push(...fs.readdirSync(path.join(WEB, dir)).filter(f => f.endsWith('.js')).sort().map(f => dir + '/' + f))
+      const glob = line.slice('@@include-glob '.length, -2), dir = path.dirname(glob)
+      const name = new RegExp('^' + path.basename(glob).replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '[^/]*').replaceAll('?', '[^/]') + '$')
+      cur.files.push(...fs.readdirSync(path.join(WEB, dir)).filter(f => name.test(f)).sort().map(f => dir + '/' + f))
     }
   }
   return out
