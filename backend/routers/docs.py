@@ -130,51 +130,22 @@ async def save_doc(doc_id: str, b: DocSave, req: Request, user: str = Depends(de
     if len(content.encode("utf-8")) > MAX_TXT:
         raise HTTPException(400, "Doc too large (max 200 KB)")
     try:
-        _c = db.connect()
-        try:
-            _old = _c.execute("SELECT content FROM docs WHERE id=?", (doc_id,)).fetchone()
-        finally:
-            _c.close()
+        with db.tx() as con:
+            row = con.execute("SELECT trashed, owner FROM docs WHERE id=?", (doc_id,)).fetchone()
+            if not row:
+                raise HTTPException(404, "Doc gone")
+            if row["trashed"]:
+                raise HTTPException(410, "In trash - restore first")
+            # Pre-tx need_edit is a fast-path only; the role must
+            # hold on THIS connection (unshare/downgrade may land in
+            # the gap between check and BEGIN IMMEDIATE).
+            if deps._tx_role(con, user, doc_id) not in ("owner", "editor"):
+                raise HTTPException(403, "Reviewer can only comment")
+            con.execute("UPDATE docs SET content=?, updated_at=? WHERE id=?", (content, db.now_iso(), doc_id))
+            quota_svc.check_quota(row["owner"], 0, con)  # in the write tx: an over-quota save rolls back, nothing to undo afterwards
     except sqlite3.OperationalError as e:
         raise deps.busy_503("save_doc", e) from e
-    _old_text = (_old["content"] or "") if _old else ""
-    _old_len = len(_old_text.encode("utf-8"))
-    _save_owner = deps._owner(doc_id, user)
-
-    def _restore_old() -> None:
-        _rb = db.connect()
-        try:
-            _rb.execute("UPDATE docs SET content=?, updated_at=? WHERE id=?",
-                        (_old_text, db.now_iso(), doc_id))
-            _rb.commit()
-        finally:
-            _rb.close()
-
-    try:
-        with quota_svc.quota_guard(_save_owner, max(0, len(content.encode("utf-8")) - _old_len),
-                                   rollback=_restore_old):
-            try:
-                with db.tx() as con:
-                    trashed = con.execute("SELECT trashed FROM docs WHERE id=?", (doc_id,)).fetchone()
-                    if not trashed:
-                        raise HTTPException(404, "Doc gone")
-                    if trashed["trashed"]:
-                        raise HTTPException(410, "In trash - restore first")
-                    # Pre-tx need_edit is a fast-path only; the role must
-                    # hold on THIS connection (unshare/downgrade may land in
-                    # the gap between check and BEGIN IMMEDIATE).
-                    if deps._tx_role(con, user, doc_id) not in ("owner", "editor"):
-                        raise HTTPException(403, "Reviewer can only comment")
-                    con.execute("UPDATE docs SET content=?, updated_at=? WHERE id=?",
-                                (content, db.now_iso(), doc_id))
-            except sqlite3.OperationalError as e:
-                raise deps.busy_503("save_doc", e) from e
-    except sqlite3.OperationalError as e:
-        raise deps.busy_503("save_doc", e) from e
-    except HTTPException as e:
-        if e.status_code == 413 and live is not None:
-            await sync.replace_text(doc_id, _old_text)
-        raise
+    quota_svc.invalidate_quota_cache(row["owner"])
     if b.force:
         await sync.replace_text(doc_id, content)
     elif live is None:
@@ -248,7 +219,7 @@ async def _delete_doc(doc_id: str, req: Request, user: str, trash_only: bool = F
         if trashed and trash_only:
             return {"trashed": True}
         if not trashed:
-            con.execute("UPDATE docs SET trashed=1,updated_at=? WHERE id=?", (db.now_iso(), doc_id))
+            sync.trash_row(con, doc_id)
         else:
             # Permanent delete: comments go with the doc (FK cascade); the
             # project and its files go once no document is left.

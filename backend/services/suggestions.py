@@ -74,7 +74,8 @@ def accept(user: str, doc_id: str, cid: str) -> tuple[dict, bytes]:
     deps.need_access(user, doc_id)
     room = sync.room(doc_id)
     # Clone first: a failed quota/permission/anchor check cannot change live Yjs state.
-    with sync._doc_lock(room):
+    # save_lock: a flush snapshot taken before this commit must not land after it.
+    with sync._save_lock(room), sync._doc_lock(room):
         live = room["doc"]
         trial: Doc = Doc()
         trial.apply_update(live.get_update())

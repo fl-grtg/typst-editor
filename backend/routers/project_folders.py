@@ -174,7 +174,7 @@ async def delete_folder(project_id: str, path: str, req: Request, user: str = De
                     owner = project_files.owner_of(con, project_id)
                     docs = [r[0] for r in con.execute("SELECT id,folder FROM docs WHERE project_id=? AND trashed=0", (project_id,)) if r[1] and _within(r[1], folder)]
                     for did in docs:
-                        con.execute("UPDATE docs SET trashed=1,updated_at=? WHERE id=?", (db.now_iso(), did))
+                        sync.trash_row(con, did)
                     for (p,) in con.execute("SELECT path FROM project_files WHERE project_id=?", (project_id,)).fetchall():
                         if _within(p, folder):
                             trash_ids.append(trash.archive(con, owner, "file", p, project_files.remove(con, project_id, p, backups), project_id=project_id))

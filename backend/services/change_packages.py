@@ -522,7 +522,9 @@ def accept(
         locks.enter_context(project_files.lock(project))
         for document in documents:
             if any(f["kind"] == "document" and f.get("doc_id") == document and f["action"] != "add" for f in preliminary["files"]):
-                locks.enter_context(sync._doc_lock(sync.room(document)))
+                live = sync.room(document)
+                locks.enter_context(sync._save_lock(live))  # a flush snapshot taken before this commit must not land after it
+                locks.enter_context(sync._doc_lock(live))
         try:
             with db.tx() as con:
                 projects.require(con, project, user, edit=True)

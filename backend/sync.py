@@ -21,13 +21,14 @@ import time
 from typing import Any
 from urllib.parse import urlparse
 
-from fastapi import WebSocket
+from fastapi import HTTPException, WebSocket
 from fastapi.websockets import WebSocketDisconnect
 from pycrdt import Doc, Text
 
 from backend import auth, db
 from backend.constants import AWARE_MAX, CACHE_TTL, MAX_TXT, ROOMS_MAX, SESSION_RECHECK_TTL
 from backend.services import quota as _quota
+from backend.services.locks import _named_lock
 
 log = logging.getLogger("typst.sync")
 
@@ -56,10 +57,12 @@ _sess_cache: dict[str, tuple[str | None, float]] = {}
 _quota_cache: dict[str, tuple[bool, float]] = {}
 _flush_task: asyncio.Task | None = None
 
-# Serialize check-then-create (room() runs in worker threads via
-# to_thread, so this must be a threading lock, not an asyncio.Lock).
-# RLock: eviction snapshots a victim doc-lock whose lazy-create path takes
-# this same guard (B1-2 self-deadlock fix); all rooms mutations take it.
+# A socket further behind than this many messages is closed (it reconnects and catches up by sync step 1).
+SEND_QUEUE_MAX = 64
+_outq: dict[WebSocket, asyncio.Queue] = {}
+
+# Guards the rooms dict and pin counts only: never held across DB I/O (a room
+# loads under its own named lock, saves under the room's save_lock).
 _ROOMS_LOCK = threading.RLock()
 
 
@@ -80,6 +83,11 @@ def _doc_lock(r: dict) -> threading.Lock:
         nl = threading.RLock()
         r["doc_lock"] = nl
         return nl  # type: ignore[return-value]
+
+
+def _save_lock(r: dict) -> threading.RLock:
+    """Orders snapshot + commit of one room (see _persist); writers of the doc row take it too."""
+    return r.setdefault("save_lock", threading.RLock())
 
 
 def _mark_quota_blocked(r: dict, blocked: bool) -> None:
@@ -158,110 +166,79 @@ def blob(*parts: bytes) -> bytes:
     return b"".join(parts)
 
 
-def room(doc_id: str) -> dict:
-    # Double-checked locking. room() runs in worker threads via
-    # asyncio.to_thread (see handle :706), so parallel first-connects must
-    # not create two Doc objects (split-brain dirt loss). Fast path is
-    # lock-free; creation/eviction hold the threading _ROOMS_LOCK.
-    r = rooms.get(doc_id)
-    if r is not None:
-        return r
+def _load(doc_id: str) -> dict:
+    """A room from the DB: the stored CRDT state brought up to the stored text by spans. The text is
+    authoritative (a REST save or restore that died before its CRDT write leaves it newer), and spans keep
+    the CRDT identities, so a client still holding that state never gets the text twice."""
+    yjs, content = db.get_room_state(doc_id)
+    doc: Doc = Doc()
+    if yjs:
+        try:
+            doc.apply_update(yjs)
+        except Exception as e:
+            log.warning("room %s: corrupt yjs, rebuild from content: %s", doc_id, e)
+            doc = Doc()  # fresh: never append content onto half-applied state
+    text = doc.get("typst", type=Text)
+    old = str(text)
+    spans = text_spans(old, content)
+    if spans:
+        with doc.transaction():
+            apply_spans(text, old, spans)
+    try:
+        trashed_now = db.is_trashed(doc_id)
+    except Exception as e:
+        log.warning("room %s: trashed check failed, assume open: %s", doc_id, e)
+        trashed_now = False
+    now = time.monotonic()
+    return {"doc": doc, "conns": set(), "users": {}, "tokens": {}, "sess_at": {},
+            "saved": now, "dirty": bool(spans), "dirty_since": now if spans else 0.0,
+            "role_cache": {}, "trashed": trashed_now, "trashed_at": now,
+            "text_len": len(content.encode("utf-8")), "doc_lock": threading.RLock(), "save_lock": threading.RLock(),
+            "quota_blocked": False, "quota_blocked_at": 0.0, "pins": 0}
+
+
+def room(doc_id: str, pin: bool = False) -> dict:
+    """The live room of a doc, loaded once (room() runs in worker threads: parallel first connects must
+    not create two Docs). pin=True keeps it cached until _unpin: a socket registering, an edit running."""
     with _ROOMS_LOCK:
         r = rooms.get(doc_id)
         if r is not None:
+            r["pins"] = r.get("pins", 0) + pin
             return r
-        if len(rooms) >= ROOMS_MAX:
-            # Soft cap: only evict idle rooms, never drop active ones.
-            # Snapshot under _ROOMS_LOCK; deleters take the same guard (B1-1),
-            # and the min key re-reads via .get so a concurrent pop cannot
-            # KeyError (victim-gone -> vr None -> safe pop below).
-            idle = [k for k, v in list(rooms.items()) if not v.get("conns")]
-            if idle:
-                def _evict_saved(k: str) -> float:
-                    vv = rooms.get(k)
-                    try:
-                        return float(vv.get("saved", 0.0)) if vv else float("inf")
-                    except Exception:
-                        return float("inf")
-
-                victim = min(idle, key=_evict_saved)
-                vr = rooms.get(victim)
-                if vr is not None and vr.get("dirty") and fresh_trashed_ok(victim):
-                    # Evict path enforces the same quota verdict as the
-                    # flusher. Over-quota dirt is never persisted nor dropped:
-                    # keep dirty + blocked and skip the evict (cap is soft).
-                    if not _quota_ok_sync(victim):
-                        vr["dirty"] = True
-                        _mark_quota_blocked(vr, True)
-                    else:
-                        try:
-                            with _doc_lock(vr):
-                                _vyjs = vr["doc"].get_update()
-                                _vtext = str(vr["doc"].get("typst", type=Text))
-                            db.save_room(victim, _vyjs, _vtext)
-                        except Exception as e:
-                            log.warning("room %s: evict save failed, keep dirty: %s", victim, e)
-                            vr["dirty"] = True
-                        else:
-                            rooms.pop(victim, None)
-                            _drop_locks(victim)
-                            # Popped outside the victim doc lock: no nesting inversion.
-                elif vr is not None:
-                    rooms.pop(victim, None)
-                    _drop_locks(victim)
-                else:
-                    rooms.pop(victim, None)
-                    _drop_locks(victim)
-            # else over cap: still create new room, cap is soft
-        doc: Doc = Doc()
-        yjs, content = db.get_room_state(doc_id)
-        init_dirty = False
-        if yjs:
-            try:
-                doc.apply_update(yjs)
-            except Exception as e:
-                log.warning("room %s: corrupt yjs, rebuild from content: %s", doc_id, e)
-                doc = Doc()  # fresh: never append content onto half-applied state
-                if content:
-                    with doc.transaction():
-                        fresh = doc.get("typst", type=Text)
-                        fresh += content
-                    init_dirty = True
-                    if fresh_trashed_ok(doc_id):
-                        try:
-                            db.save_room(doc_id, doc.get_update(), content)
-                        except Exception as e:
-                            log.warning("room %s: save after rebuild failed: %s", doc_id, e)
-            # yjs applied cleanly: authoritative, do NOT append content (save_room writes both together)
-        elif content:
-            with doc.transaction():
-                text = doc.get("typst", type=Text)
-                text += content
-            if fresh_trashed_ok(doc_id):
-                try:
-                    db.save_room(doc_id, doc.get_update(), content)
-                except Exception as e:
-                    log.warning("room %s: save after rebuild failed: %s", doc_id, e)
-                    init_dirty = True
-            # trashed: skip persist into trashed doc
-        try:
-            trashed_now = db.is_trashed(doc_id)
-        except Exception as e:
-            log.warning("room %s: trashed check failed, assume open: %s", doc_id, e)
-            trashed_now = False
-        try:
-            text_len = len(str(doc.get("typst", type=Text)).encode("utf-8"))
-        except Exception as e:
-            log.warning("room %s: text_len failed: %s", doc_id, e)
-            text_len = len((content or "").encode("utf-8"))
-        r = {"doc": doc, "conns": set(), "users": {}, "tokens": {}, "sess_at": {},
-             "saved": time.monotonic(), "dirty": init_dirty,
-             "dirty_since": time.monotonic() if init_dirty else 0.0,
-             "role_cache": {}, "trashed": trashed_now, "trashed_at": time.monotonic(),
-             "text_len": text_len, "doc_lock": threading.RLock(),
-             "quota_blocked": False, "quota_blocked_at": 0.0}
-        rooms[doc_id] = r
+    with _named_lock(f"room:{doc_id}"):  # one loader per doc; its I/O never holds _ROOMS_LOCK
+        with _ROOMS_LOCK:
+            r = rooms.get(doc_id)
+            if r is not None:
+                r["pins"] = r.get("pins", 0) + pin
+                return r
+            if len(rooms) >= ROOMS_MAX:
+                # Soft cap: drop the stalest idle clean room; dirty ones go once the flusher saved them.
+                idle = [k for k, v in rooms.items() if not v["conns"] and not v.get("dirty") and not v.get("pins")]
+                if idle:
+                    rooms.pop(min(idle, key=lambda k: rooms[k].get("saved", 0.0)))
+        r = _load(doc_id)
+        if r["dirty"] and not r["trashed"]:
+            _persist(doc_id, r)  # saved before any client sees the new CRDT identities
+        with _ROOMS_LOCK:
+            r["pins"] = int(pin)
+            rooms[doc_id] = r
     return r
+
+
+def _unpin(r: dict) -> None:
+    with _ROOMS_LOCK:
+        r["pins"] = r.get("pins", 0) - 1
+
+
+def _pop_idle(doc_id: str, r: dict) -> bool:
+    """Forget a room nobody uses: no socket, no unsaved edit, no caller between lookup and use (pins)."""
+    with _ROOMS_LOCK:
+        if rooms.get(doc_id) is not r or r["conns"] or r.get("dirty") or r.get("pins"):
+            return False
+        rooms.pop(doc_id)
+    _drop_locks(doc_id)
+    return True
+
 
 async def _role_async(r: dict, user: str, doc_id: str) -> str | None:
     """Cached role without blocking the loop (to_thread on miss)."""
@@ -481,51 +458,8 @@ async def _flush_one(doc_id: str, r: dict) -> bool:
     """Persist one dirty room via to_thread (flusher + disconnect path)."""
     if not r.get("dirty"):
         return True
-    try:
-        trashed = await _trashed_async(doc_id, r)
-    except Exception as e:
-        log.warning("flush_one %s trash check failed: %s", doc_id, e)
+    if not await asyncio.to_thread(_persist, doc_id, r):
         return False
-    if trashed:
-        r["dirty"] = False
-        r["dirty_since"] = 0.0
-        _mark_quota_blocked(r, False)
-        return False
-    try:
-        ok = await _quota_ok_cached_async(doc_id)
-    except Exception as e:
-        log.warning("flush_one %s quota check failed: %s", doc_id, e)
-        return False
-    if not ok:
-        # Over quota -> keep dirty + visible blocked flag (never persist,
-        # never drop). Next flush retries; save_status() surfaces it.
-        r["dirty"] = True
-        _mark_quota_blocked(r, True)
-        return False  # over quota: keep dirty, retry on next flush
-    try:
-
-        def _snap() -> tuple[bytes, str]:
-            # Doc snapshot under the per-room RLock (worker thread vs
-            # loop-thread apply_update). No await while holding the lock.
-            with _doc_lock(r):
-                return r["doc"].get_update(), str(r["doc"].get("typst", type=Text))
-
-        yjs, text = await asyncio.to_thread(_snap)
-        await asyncio.to_thread(db.save_room, doc_id, yjs, text)
-    except Exception as e:
-        log.warning("flush_one %s save failed: %s", doc_id, e)
-        return False
-    with _doc_lock(r):
-        r["dirty"] = r["doc"].get_update() != yjs
-        if not r["dirty"]:
-            r["dirty_since"] = 0.0
-    r["saved"] = time.monotonic()
-    _mark_quota_blocked(r, False)
-    try:
-        with _doc_lock(r):
-            r["text_len"] = len(str(r["doc"].get("typst", type=Text)).encode("utf-8"))
-    except Exception as e:
-        log.warning("flush_one %s text_len update failed: %s", doc_id, e)
     try:
         from backend.services.project_history import auto_document
         writers = frozenset(u for u in r.pop("writers", ()) if u)
@@ -557,15 +491,7 @@ async def _flusher_loop() -> None:
                     break
                 except Exception as e:
                     log.warning("flusher %s failed: %s", doc_id, e)
-                if not r.get("conns") and not r.get("dirty"):
-                    with _ROOMS_LOCK:
-                        # Only pop our exact object; a concurrent room()
-                        # replace stays cached.
-                        if rooms.get(doc_id) is r:
-                            rooms.pop(doc_id, None)
-                        else:
-                            continue
-                    _drop_locks(doc_id)
+                _pop_idle(doc_id, r)
     except asyncio.CancelledError as e:
         log.debug("flusher loop cancelled: %s", e)
     except Exception as e:
@@ -595,29 +521,64 @@ def ensure_flusher() -> None:
 
 _tasks: set = set()
 
-async def bcast(conns: set, mine: WebSocket | None, data: bytes) -> None:
-    async def send(c: WebSocket) -> None:
+async def stop_flusher() -> None:
+    """Shutdown: stop the flusher; its in-flight save stays ordered by save_lock, flush_all follows."""
+    if _flush_task is not None:
+        _flush_task.cancel()
         try:
-            await asyncio.wait_for(c.send_bytes(data), 5.0)
-        except Exception as e:
-            log.warning("bcast send failed, drop conn: %s", e)
-            conns.discard(c)
-            # B1-1: snapshot under _ROOMS_LOCK (room() workers mutate rooms).
-            with _ROOMS_LOCK:
-                _all = list(rooms.values())
-            for r in _all:
-                try:
-                    r.get("users", {}).pop(c, None)
-                    r.get("tokens", {}).pop(c, None)
-                    r.get("sess_at", {}).pop(c, None)
-                except Exception as e:
-                    log.warning("bcast cleanup failed: %s", e)
+            await _flush_task
+        except asyncio.CancelledError:
+            pass
+
+
+async def _detach(c: WebSocket) -> None:
+    """A socket that cannot keep up or failed a send: forget it everywhere and close it (its handler exits)."""
+    _outq.pop(c, None)
+    with _ROOMS_LOCK:
+        _all = list(rooms.values())
+    for r in _all:
+        r["conns"].discard(c)
+        for _map in ("users", "tokens", "sess_at"):
+            r.get(_map, {}).pop(c, None)
+    try:
+        await c.close(code=1011)
+    except Exception as e:
+        log.debug("detach close failed: %s", e)
+
+
+async def _drain(c: WebSocket, q: asyncio.Queue) -> None:
+    try:
+        while not q.empty():
+            await asyncio.wait_for(c.send_bytes(q.get_nowait()), 5.0)
+    except Exception as e:
+        log.warning("bcast send failed, drop conn: %s", e)
+        await _detach(c)
+    finally:
+        if _outq.get(c) is q:
+            _outq.pop(c)
+
+
+def _spawn(coro: Any) -> None:
+    t = asyncio.create_task(coro)
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+
+
+async def bcast(conns: set, mine: WebSocket | None, data: bytes) -> None:
+    """One bounded, ordered send queue per socket: a slow reader is closed instead of piling up payloads."""
     for c in list(conns):
         if c is mine:
             continue
-        t = asyncio.create_task(send(c))
-        _tasks.add(t)
-        t.add_done_callback(_tasks.discard)
+        q = _outq.get(c)
+        if q is None:
+            q = _outq[c] = asyncio.Queue(SEND_QUEUE_MAX)
+            _spawn(_drain(c, q))
+        try:
+            q.put_nowait(data)
+        except asyncio.QueueFull:
+            log.warning("bcast: socket %d messages behind, drop conn", SEND_QUEUE_MAX)
+            conns.discard(c)
+            _spawn(_detach(c))
 
 
 async def drop(doc_id: str) -> None:
@@ -628,55 +589,13 @@ async def drop(doc_id: str) -> None:
     r.pop("trashed", None)
     r["trashed_at"] = 0.0
     if r.get("dirty"):
-        try:
-            trashed = await _trashed_async(doc_id, None)
-        except Exception as e:
-            log.warning("drop %s trash check failed: %s", doc_id, e)
-            trashed = False
-        if trashed:
-            r["dirty"] = False  # trashed: skip persist into trashed doc
-            _mark_quota_blocked(r, False)
-        else:
-            try:
-                ok = await _quota_ok_cached_async(doc_id)
-            except Exception as e:
-                log.warning("drop %s quota check failed: %s", doc_id, e)
-                ok = False
-            if not ok:
-                r["dirty"] = True
-                _mark_quota_blocked(r, True)
-                # Over-quota: keep room + dirt for the flusher retry; still
-                # close conns below but do NOT pop the room.
-            else:
-                try:
-
-                    def _snap_drop() -> tuple[bytes, str]:
-                        with _doc_lock(r):
-                            return r["doc"].get_update(), str(r["doc"].get("typst", type=Text))
-
-                    yjs, text = await asyncio.to_thread(_snap_drop)
-                    await asyncio.to_thread(db.save_room, doc_id, yjs, text)
-                    r["dirty"] = False
-                    r["saved"] = time.monotonic()
-                    _mark_quota_blocked(r, False)
-                except Exception as e:
-                    log.warning("drop %s: save failed: %s", doc_id, e)
-                    r["dirty"] = True
-                    return
-    # Over-quota dirt stays cached: pop only when clean (never drop dirt).
-    if r.get("dirty"):
-        for c in list(r["conns"]):
-            try:
-                await c.close(code=4403)
-            except Exception as e:
-                log.warning("drop %s: close failed: %s", doc_id, e)
-        return
-    with _ROOMS_LOCK:
-        if rooms.get(doc_id) is r:
-            rooms.pop(doc_id, None)
-        else:
-            return
-    _drop_locks(doc_id)
+        await asyncio.to_thread(_persist, doc_id, r)  # trashed: skips; over quota or failed: stays dirty
+    # Over-quota dirt stays cached for the flusher: pop only when clean (never drop dirt).
+    if not r.get("dirty"):
+        with _ROOMS_LOCK:
+            if rooms.get(doc_id) is r:
+                rooms.pop(doc_id)
+        _drop_locks(doc_id)
     for c in list(r["conns"]):
         try:
             await c.close(code=4403)
@@ -705,55 +624,9 @@ async def kick_user(doc_id: str, username: str) -> None:
     # drop() which already clears trash).
     r.pop("trashed", None)
     r["trashed_at"] = 0.0
-    if not r["conns"]:
-        if r.get("dirty"):
-            try:
-                trashed = await _trashed_async(doc_id, None)
-            except Exception as e:
-                log.warning("kick_user %s trash check failed: %s", doc_id, e)
-                trashed = False
-            if trashed:
-                r["dirty"] = False  # trashed: skip persist into trashed doc
-                _mark_quota_blocked(r, False)
-            else:
-                try:
-                    ok = await _quota_ok_cached_async(doc_id)
-                except Exception as e:
-                    log.warning("kick_user %s quota check failed: %s", doc_id, e)
-                    ok = False
-                if not ok:
-                    r["dirty"] = True
-                    _mark_quota_blocked(r, True)
-                    return
-                try:
-
-                    def _snap_kick() -> tuple[bytes, str]:
-                        with _doc_lock(r):
-                            return r["doc"].get_update(), str(r["doc"].get("typst", type=Text))
-
-                    yjs, text = await asyncio.to_thread(_snap_kick)
-                    await asyncio.to_thread(db.save_room, doc_id, yjs, text)
-                    r["dirty"] = False
-                    r["saved"] = time.monotonic()
-                    _mark_quota_blocked(r, False)
-                except Exception as e:
-                    log.warning("kick_user %s: save failed: %s", doc_id, e)
-                    return
-            if r.get("dirty"):
-                return
-            with _ROOMS_LOCK:
-                if rooms.get(doc_id) is r:
-                    rooms.pop(doc_id, None)
-                else:
-                    return
-            _drop_locks(doc_id)
-        else:
-            with _ROOMS_LOCK:
-                if rooms.get(doc_id) is r:
-                    rooms.pop(doc_id, None)
-                else:
-                    return
-            _drop_locks(doc_id)
+    if not r["conns"] and r.get("dirty"):
+        await asyncio.to_thread(_persist, doc_id, r)
+    _pop_idle(doc_id, r)
 
 
 async def kick_all(username: str) -> None:
@@ -833,94 +706,57 @@ async def kick_token_hash(sid_hash: str) -> None:
                     r.get(_map, {}).pop(c, None)
                 except Exception as e:
                     log.warning("kick_token_hash %s: %s cleanup failed: %s", doc_id, _map, e)
-        if not r.get("conns") and not r.get("dirty"):
-            with _ROOMS_LOCK:
-                if rooms.get(doc_id) is r:
-                    rooms.pop(doc_id, None)
-                else:
-                    continue
-            _drop_locks(doc_id)
+        _pop_idle(doc_id, r)
 
 
-def persist(doc_id: str) -> bool:
-    """Sync persist used by disconnect/teardown + REST/MCP no-room paths.
+def _persist(doc_id: str, r: dict) -> bool:
+    """The one save path of a room. save_lock orders snapshot and commit, so an older snapshot never lands
+    after a newer one (nor after an accept, which writes the row under the same lock); dirty clears only
+    when nothing changed since the snapshot.
 
-    Enforces the same quota verdict as the flusher. Over-quota dirt is
-    never persisted nor dropped: keep dirty + quota_blocked (visible via
-    save_status) and return False so callers retry instead of clearing.
-    The Doc snapshot runs under the per-room RLock.
+    Over-quota dirt is never persisted nor dropped: it stays dirty + quota_blocked (save_status) and the
+    result is False so callers retry instead of clearing. A trashed doc clears dirty without saving.
     """
-    r = rooms.get(doc_id)
-    if not r:
-        return False
-    if not fresh_trashed_ok(doc_id):
-        r["dirty"] = False  # trashed: skip persist into trashed doc
-        _mark_quota_blocked(r, False)
-        return False
-    if not _quota_ok_sync(doc_id):
-        r["dirty"] = True
-        if not r.get("dirty_since"):
-            r["dirty_since"] = time.monotonic()
-        _mark_quota_blocked(r, True)
-        return False
-    try:
-        with _doc_lock(r):
-            _yjs = r["doc"].get_update()
-            _text = str(r["doc"].get("typst", type=Text))
-        db.save_room(doc_id, _yjs, _text)
-        r["dirty"] = False
-        r["dirty_since"] = 0.0
-        r["saved"] = time.monotonic()
-        _mark_quota_blocked(r, False)
-        try:
-            r["text_len"] = len(_text.encode("utf-8"))
-        except Exception as e:
-            log.warning("persist %s text_len failed: %s", doc_id, e)
-    except Exception as e:
-        log.warning("persist %s: save failed: %s", doc_id, e)
-        r["dirty"] = True
-        return False
-    return True
-
-
-def flush_all() -> None:
-    """Sync bulk flush (tests/shutdown). Same quota rule as the flusher (B4).
-
-    Over-quota rooms keep dirty + quota_blocked (visible via save_status);
-    trashed rooms clear dirty; failures keep dirty for retry.
-    """
-    with _ROOMS_LOCK:
-        _snapshot = list(rooms.items())
-    for doc_id, r in _snapshot:
-        # Room may have been popped concurrently; skip stale entries.
-        with _ROOMS_LOCK:
-            if rooms.get(doc_id) is not r:
-                continue
-        if not r.get("dirty"):
-            continue
+    with _save_lock(r):
         if not fresh_trashed_ok(doc_id):
             r["dirty"] = False  # trashed: skip persist into trashed doc
             _mark_quota_blocked(r, False)
-            continue
+            return False
         if not _quota_ok_sync(doc_id):
-            r["dirty"] = True
+            _mark_dirty(doc_id, r)
             _mark_quota_blocked(r, True)
-            continue
+            return False
+        with _doc_lock(r):
+            yjs, text = r["doc"].get_update(), str(r["doc"].get("typst", type=Text))
         try:
-            with _doc_lock(r):
-                _yjs = r["doc"].get_update()
-                _text = str(r["doc"].get("typst", type=Text))
-            db.save_room(doc_id, _yjs, _text)
-            r["dirty"] = False
-            r["dirty_since"] = 0.0
-            r["saved"] = time.monotonic()
-            _mark_quota_blocked(r, False)
-            try:
-                r["text_len"] = len(_text.encode("utf-8"))
-            except Exception as e:
-                log.warning("flush_all %s text_len failed: %s", doc_id, e)
+            db.save_room(doc_id, yjs, text)
         except Exception as e:
-            log.warning("flush_all %s: save failed: %s", doc_id, e)
+            log.warning("persist %s: save failed, keep dirty: %s", doc_id, e)
+            _mark_dirty(doc_id, r)
+            return False
+        with _doc_lock(r):
+            r["dirty"] = r["doc"].get_update() != yjs
+            if not r["dirty"]:
+                r["dirty_since"] = 0.0
+        r["text_len"] = len(text.encode("utf-8"))
+        r["saved"] = time.monotonic()
+        _mark_quota_blocked(r, False)
+    return True
+
+
+def persist(doc_id: str) -> bool:
+    """Save a cached room now (disconnect, REST/MCP paths); False when there is none or it could not be saved."""
+    r = rooms.get(doc_id)
+    return _persist(doc_id, r) if r else False
+
+
+def flush_all() -> None:
+    """Sync bulk flush (tests/shutdown); same rules as _persist, failures keep dirty for retry."""
+    with _ROOMS_LOCK:
+        _snapshot = list(rooms.items())
+    for doc_id, r in _snapshot:
+        if r.get("dirty") and rooms.get(doc_id) is r:
+            _persist(doc_id, r)
 
 
 def room_snapshot(doc_id: str) -> tuple[bytes, str] | None:
@@ -929,6 +765,15 @@ def room_snapshot(doc_id: str) -> tuple[bytes, str] | None:
         return None
     with _doc_lock(r):
         return r["doc"].get_update(), str(r["doc"].get("typst", type=Text))
+
+
+def trash_row(con: sqlite3.Connection, doc_id: str) -> None:
+    """Mark a doc trashed inside the caller's transaction, with its room's latest text: unsaved live edits go to the trash with it."""
+    snap = room_snapshot(doc_id)
+    if snap:
+        con.execute("UPDATE docs SET yjs=?,content=?,trashed=1,updated_at=? WHERE id=?", (snap[0], snap[1], db.now_iso(), doc_id))
+    else:
+        con.execute("UPDATE docs SET trashed=1,updated_at=? WHERE id=?", (db.now_iso(), doc_id))
 
 
 def room_text(doc_id: str) -> str | None:
@@ -976,9 +821,7 @@ def apply_spans(text: Text, old: str, spans: list[tuple[int, int, str]]) -> None
             text.insert(b0, new)
 
 
-def edit_text(doc_id: str, fn: Any) -> tuple[str, str]:
-    """fn(live text) -> new text, run under the room lock; only the changed spans enter the CRDT, so concurrent typing and cursors survive."""
-    r = room(doc_id)
+def _edit(doc_id: str, r: dict, fn: Any) -> tuple[str, str]:
     with _doc_lock(r):
         text = r["doc"].get("typst", type=Text)
         old = str(text)
@@ -992,20 +835,38 @@ def edit_text(doc_id: str, fn: Any) -> tuple[str, str]:
     return old, new
 
 
+def edit_text(doc_id: str, fn: Any) -> tuple[str, str]:
+    """fn(live text) -> new text, run under the room lock; only the changed spans enter the CRDT, so concurrent typing and cursors survive."""
+    r = room(doc_id, pin=True)
+    try:
+        return _edit(doc_id, r, fn)
+    finally:
+        _unpin(r)
+
+
 async def edit_doc(doc_id: str, fn: Any) -> tuple[str, str]:
-    """edit_text + persist + broadcast to open editors."""
-    old, new = await asyncio.to_thread(edit_text, doc_id, fn)
-    if old == new:
-        return old, new
-    r = room(doc_id)
-    await asyncio.to_thread(persist, doc_id)
-    with _doc_lock(r):
-        update = r["doc"].get_update()
-    await bcast(r["conns"], None, blob(write_var(MSG_SYNC), write_var(UPDATE), write_var(len(update)), update))
+    """edit_text + persist + broadcast to open editors. The edit is live either way; when it could not be
+    saved the caller learns it (413 over quota, else 503) and the flusher keeps retrying."""
+    r = await asyncio.to_thread(room, doc_id, True)
+    try:
+        old, new = await asyncio.to_thread(_edit, doc_id, r, fn)
+        if old == new:
+            return old, new
+        saved = await asyncio.to_thread(_persist, doc_id, r)
+        with _doc_lock(r):
+            update = r["doc"].get_update()
+        await bcast(r["conns"], None, blob(write_var(MSG_SYNC), write_var(UPDATE), write_var(len(update)), update))
+    finally:
+        _unpin(r)
+    if not saved and r.get("dirty"):
+        if r.get("quota_blocked"):
+            raise HTTPException(413, "Quota exceeded: the edit is live but not saved")
+        raise HTTPException(503, "The edit is live but not saved yet; it is retried")
     return old, new
 
 
 async def replace_text(doc_id: str, content: str) -> None:
+    """The room text becomes `content` (a REST save or restore already wrote the row); text and CRDT are then saved from one snapshot."""
     r = rooms.get(doc_id)
     if not r:
         try:
@@ -1014,50 +875,16 @@ async def replace_text(doc_id: str, content: str) -> None:
             log.warning("replace_text %s: clear_room_state failed: %s", doc_id, e)
         return
     doc: Doc = r["doc"]
-    try:
-        # Mutate under the per-room lock; no await while holding it.
-        with _doc_lock(r):
-            with doc.transaction():
-                text = doc.get("typst", type=Text)
-                text.clear()
-                text += content
-    except Exception as e:
-        log.warning("replace_text %s: apply failed: %s", doc_id, e)
-        return
-    try:
+    with _doc_lock(r):
+        with doc.transaction():
+            text = doc.get("typst", type=Text)
+            text.clear()
+            text += content
         r["text_len"] = len(content.encode("utf-8"))
-    except Exception as e:
-        log.warning("replace_text %s text_len failed: %s", doc_id, e)
-    try:
-        trashed = await _trashed_async(doc_id, r)
-    except Exception as e:
-        log.warning("replace_text %s trash check failed: %s", doc_id, e)
-        trashed = False
-    if trashed:
-        r["dirty"] = True  # trashed: skip persist into trashed doc
-    else:
-        try:
-
-            def _snap_replace() -> bytes:
-                with _doc_lock(r):
-                    return doc.get_update()
-
-            yjs = await asyncio.to_thread(_snap_replace)
-            await asyncio.to_thread(db.save_room, doc_id, yjs, content)
-            with _doc_lock(r):
-                r["dirty"] = doc.get_update() != yjs
-                if not r["dirty"]:
-                    r["dirty_since"] = 0.0
-            r["saved"] = time.monotonic()
-        except Exception as e:
-            log.warning("replace_text %s: save failed: %s", doc_id, e)
-            r["dirty"] = True
-    try:
-        with _doc_lock(r):
-            update = doc.get_update()
-    except Exception as e:
-        log.warning("replace_text %s: final update failed: %s", doc_id, e)
-        return
+        _mark_dirty(doc_id, r)
+    await asyncio.to_thread(_persist, doc_id, r)
+    with _doc_lock(r):
+        update = doc.get_update()
     await bcast(r["conns"], None, blob(write_var(MSG_SYNC), write_var(UPDATE),
                                        write_var(len(update)), update))
 
@@ -1099,7 +926,7 @@ async def handle(ws: WebSocket, doc_id: str) -> None:
         await _close(ws, doc_id, 4403, "origin")
         return
     try:
-        r = await asyncio.to_thread(room, doc_id)
+        r = await asyncio.to_thread(room, doc_id, True)
     except sqlite3.OperationalError as e:
         log.warning("handle %s: room load busy: %s", doc_id, e)
         await _close(ws, doc_id, 1011, "room-busy")
@@ -1121,6 +948,7 @@ async def handle(ws: WebSocket, doc_id: str) -> None:
     r.setdefault("role_cache", {})[user or ""] = (role, time.monotonic())
     r["trashed"] = bool(trashed)
     r["trashed_at"] = time.monotonic()
+    _unpin(r)
     # Surface a pending over-quota block on the next connect (logs +
     # save_status()). The dirt stays cached; the flusher keeps retrying.
     if r.get("quota_blocked"):
@@ -1129,6 +957,12 @@ async def handle(ws: WebSocket, doc_id: str) -> None:
     aware_n = 0
     aware_win = time.monotonic()
     try:
+        # A revocation between the handshake and the registration above missed this socket: check again.
+        role = await asyncio.to_thread(db.doc_role, user or "", doc_id)
+        if not role or await asyncio.to_thread(auth.verify_session, token) != user:
+            await _close(ws, doc_id, 4403, "revoked")
+            return
+        r["role_cache"][user or ""] = (role, time.monotonic())
         try:
             # State vector under the per-room lock (flusher snapshots in workers).
             with _doc_lock(r):
@@ -1282,24 +1116,12 @@ async def handle(ws: WebSocket, doc_id: str) -> None:
                 r.get(_map, {}).pop(ws, None)
             except Exception as e:
                 log.warning("handle %s: %s cleanup failed: %s", doc_id, _map, e)
-        # Write-behind: flush on last disconnect. Sync here (not
-        # to_thread): teardown must not yield indefinitely — the per-message
-        # hot path already avoids DB (marks dirty only), so the loop-blocker
-        # goal holds. persist() enforces the same quota verdict as the
-        # flusher — over-quota dirt stays dirty + quota_blocked (visible via
-        # save_status(), surfaced on the next connect), never silently
-        # persisted nor dropped.
+        # Write-behind: flush on last disconnect, in a worker (a busy save never stalls other sockets).
         # Loss window = WRITE_BEHIND_FLUSH_SECONDS.
-        if r.get("dirty"):
+        if r.get("dirty") and not r["conns"]:
             try:
-                if not persist(doc_id):
-                    # Trashed/busy/quota-blocked: keep dirty for the flusher retry.
-                    pass
+                await asyncio.to_thread(_persist, doc_id, r)
             except Exception as e:
-                log.warning("handle %s: final flush failed: %s", doc_id, e)
-                r["dirty"] = True
-        if not r["conns"] and not r.get("dirty"):
-            with _ROOMS_LOCK:
-                if rooms.get(doc_id) is r:
-                    rooms.pop(doc_id, None)
-            _drop_locks(doc_id)
+                log.warning("handle %s: final flush failed, the flusher retries: %s", doc_id, e)
+        _outq.pop(ws, None)
+        _pop_idle(doc_id, r)

@@ -5,8 +5,8 @@ import shutil
 import zipfile
 
 import pytest
-from fastapi import HTTPException
 from conftest import login, register_user
+from fastapi import HTTPException
 
 from backend import db, render
 from backend.services import project_files
