@@ -81,16 +81,9 @@ function zoteroBuildCollectionTree(collections) {
   return out
 }
 
-function zoteroHelp() {
-  const home = el('a', null, t('zotero.homeLink'))
-  home.href = 'https://www.zotero.org/'; home.target = '_blank'; home.rel = 'noopener noreferrer'
-  return settingHelp('zoteroHelpCard', t('zotero.about'), t('zotero.aboutText'), t('zotero.unofficial'), home)
-}
-
 function zoteroSettingsView() {
-  const wrap = el('div', 'grp'), head = el('h4', 'setHead', t('zotero.title'))
-  head.appendChild(zoteroHelp())
-  wrap.appendChild(head)
+  const wrap = el('div', 'grp')
+  wrap.appendChild(el('h4', null, t('zotero.title')))
   const sec = el('div', 'sec')
   wrap.appendChild(sec)
 

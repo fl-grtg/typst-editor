@@ -252,9 +252,8 @@ body.settings-open::before {
   -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
   pointer-events: none; /* clicks pass through: outside-click closes via hidePops(), #userMain toggles closed */
 }
-/* ask() dialogs and anchored menus must sit above the settings panel (otherwise both are centered and the panel covers them) */
+/* ask() dialogs must sit above the settings panel (otherwise both are centered and the panel covers the dialog) */
 body.settings-open #modal { z-index: 302; }
-body.settings-open #menu, body.settings-open #submenu { z-index: 305; }
 #setPop {
   position: fixed; z-index: 301; left: 50% !important; right: auto !important; top: 50% !important;
   transform: translate(-50%, -50%); width: min(960px, calc(100vw - 32px)) !important;
@@ -357,14 +356,18 @@ body.settings-open #menu, body.settings-open #submenu { z-index: 305; }
 #setPop .storageMeterFill.over { background: var(--danger); }
 #setPop .storageMeta { color: var(--sub); font-size: 11.5px; line-height: 1.45; }
 #setPop .setView .row { flex-wrap: wrap; }
-#setPop .setView .keyCreateRow { flex-wrap: nowrap; align-items: center; gap: 8px; }
-#setPop .setView .row.keyCreateRow > input { flex: 1 1 140px; min-width: 120px; width: auto; max-width: none; min-height: 34px; }
-#setPop .keyOptsBtn { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--field); color: var(--sub); font-size: 12px; font-weight: 450; box-shadow: none; }
-#setPop .keyOptsBtn:hover, #setPop .keyOptsBtn[aria-expanded="true"] { background: var(--hover); border-color: var(--line-2); color: var(--text); }
-#setPop .keyCreateSummary { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-#setPop .keyOptSep { color: var(--faint); }
-#setPop .keyCreateRow > button:not(.ghost) { flex: none; white-space: nowrap; min-height: 34px; padding: 5px 14px; }
-#setPop .setView .row select.keyRoleSel, #setPop .setView .row select.keyModeSel { flex: none; width: auto; max-width: 140px; min-height: 26px; padding: 2px 24px 2px 7px; font-size: 12px; line-height: 1.2; }
+#setPop .keyCreateRow { display: grid; grid-template-columns: minmax(120px, 1fr) repeat(3, minmax(0, 120px)) 88px; align-items: center; gap: 8px; }
+#setPop .keyCreateRow > input, #setPop .keyCreateRow > select { box-sizing: border-box; width: 100%; max-width: none; min-width: 0; height: 32px; }
+#setPop .keyCreateRow > button { width: 100%; height: 32px; white-space: nowrap; }
+#setPop .setView .keyCreateSec { padding-bottom: 12px; }
+#setPop .keyRow { display: grid; grid-template-columns: minmax(0, 1fr) 120px 120px 88px; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); }
+#setPop .keyRow:first-child { border-top: 0; }
+#setPop .keyRow > select { box-sizing: border-box; width: 100%; max-width: none; height: 28px; min-height: 0; padding-top: 2px; padding-bottom: 2px; font-size: 12px; }
+#setPop .keyRow > button { white-space: nowrap; }
+#setPop .keyMain { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
+#setPop .keyName { overflow: hidden; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+#setPop .keyMeta { display: flex; flex-wrap: wrap; gap: 0 6px; min-width: 0; font-size: 12px; text-align: left; }
+#setPop .keyMeta code { font-size: 11.5px; }
 #setPop .setView .settingRow { min-height: 32px; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 14px; } /* switches are 20px: keep every row on the same 32px rhythm as steppers and selects */
 #setPop .setView .settingRow > label { flex: 1; min-width: 0; }
 #setPop .setView .settingRow > select { flex: 0 1 220px; width: 220px; max-width: 220px; }
@@ -400,23 +403,15 @@ body.settings-open #menu, body.settings-open #submenu { z-index: 305; }
 #setPop .accountForm { display: grid; grid-template-columns: repeat(2, minmax(0, 250px)) auto; align-items: end; gap: 10px; }
 #setPop .accountField { display: flex; min-width: 0; flex-direction: column; gap: 5px; color: var(--sub); font-size: 12px; }
 #setPop .accountField input { box-sizing: border-box; width: 100%; max-width: 250px; min-width: 0; }
-#setPop .gitForm { display: flex; flex-direction: column; gap: 10px; }
-#setPop .gitForm .accountField input { max-width: none; }
-#setPop .accountForm > button, #setPop .setKeyRow > button { justify-self: start; white-space: nowrap; min-height: 30px; padding: 5px 12px; border: 1px solid transparent; border-radius: var(--r-sm); background: var(--ink); color: var(--on-ink); box-shadow: none; font-size: 12.5px; font-weight: 600; }
-#setPop .accountForm > button:not(.btnDanger):not(:disabled):hover, #setPop .setKeyRow > button:not(:disabled):hover { background: var(--ink); color: var(--on-ink); filter: opacity(.86); }
+#setPop .gitForm { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) 88px; align-items: end; gap: 10px 8px; }
+#setPop .gitForm .accountField input { box-sizing: border-box; height: 32px; max-width: none; }
+#setPop .gitForm .vsSecret { margin: 0; }
+#setPop .gitForm > button { width: 100%; height: 32px; }
+#setPop .accountForm > button, #setPop .setKeyRow > button, #setPop .keyCreateRow > button, #setPop .gitForm > button { justify-self: start; white-space: nowrap; min-height: 30px; padding: 5px 12px; border: 1px solid transparent; border-radius: var(--r-sm); background: var(--ink); color: var(--on-ink); box-shadow: none; font-size: 12.5px; font-weight: 600; }
+#setPop .accountForm > button:not(.btnDanger):not(:disabled):hover, #setPop .setKeyRow > button:not(:disabled):hover, #setPop .keyCreateRow > button:not(:disabled):hover, #setPop .gitForm > button:not(:disabled):hover { background: var(--ink); color: var(--on-ink); filter: opacity(.86); }
 #setPop .accountForm > button.btnDanger { color: var(--danger); background: var(--danger-soft); }
 #setPop .accountForm > button.btnDanger:not(:disabled):hover { color: var(--danger); background: var(--danger-soft); filter: brightness(.96); }
 #setPop .accountDeleteForm { grid-template-columns: minmax(0, 250px) auto; }
-#setPop .setHead { display: flex; align-items: center; gap: 6px; }
-#setPop .setHelp { position: relative; display: inline-flex; }
-#setPop .setHelpBtn { width: 22px; height: 22px; min-height: 0; padding: 0; margin: -4px 0; color: var(--faint); }
-#setPop .setHelpBtn svg { width: 14px; height: 14px; }
-#setPop .setHelp:is(:hover, :focus-within) .setHelpBtn { background: var(--hover); color: var(--text); }
-#setPop .setHelpCard { position: absolute; left: -8px; top: calc(100% + 6px); z-index: 5; display: none; flex-direction: column; gap: 6px; width: 270px; padding: 9px 12px; border-radius: var(--r-md); background: var(--card); box-shadow: var(--sh-pop); color: var(--text); font-size: 12px; font-weight: 400; line-height: 1.45; letter-spacing: normal; text-transform: none; }
-#setPop .setHelpCard::before { content: ''; position: absolute; inset: -8px 0 auto; height: 8px; } /* hover bridge: the pointer can reach the link */
-#setPop .setHelp:is(:hover, :focus-within) .setHelpCard { display: flex; }
-#setPop .setHelpCard a { align-self: flex-start; color: var(--acc); text-decoration: none; }
-#setPop .setHelpCard a:hover { text-decoration: underline; }
 #setPop .zoteroKeyForm { display: flex; flex-direction: column; gap: 5px; }
 #setPop .zoteroKeyLabel { display: inline-flex; align-items: center; gap: 2px; color: var(--sub); font-size: 12px; }
 #setPop .zoteroKeyLink { width: 22px; height: 22px; color: var(--acc); }
@@ -425,7 +420,7 @@ body.settings-open #menu, body.settings-open #submenu { z-index: 305; }
 #setPop .setKeyRow { display: flex; align-items: center; gap: 8px; }
 #setPop .setKeyRow .vsSecret { flex: 1; min-width: 0; margin: 0; }
 #setPop .setKeyRow .vsSecret input { box-sizing: border-box; width: 100%; }
-#setPop .setKeyRow > button { min-height: 32px; } /* same height as the key field */
+#setPop .setKeyRow > button { min-width: 88px; min-height: 32px; } /* same height as the key field, same width for every row so the fields end on one line */
 @media (max-width: 640px) {
   #setPop { width: calc(100vw - 20px) !important; height: calc(100dvh - 24px); max-height: none; }
   #setPop .sTop { padding: 12px 16px; }
@@ -437,9 +432,12 @@ body.settings-open #menu, body.settings-open #submenu { z-index: 305; }
   #setPop .shortcutMain { flex-wrap: wrap; gap: 6px 10px; }
   #setPop .shortcutLabel { flex: 1 1 100%; }
   #setPop .shortcutKeys { margin-right: auto; }
-  #setPop .setView .keyCreateRow { flex-wrap: wrap; gap: 6px; }
-  #setPop .setView .row.keyCreateRow > input { flex: 1 1 100%; }
-  #setPop .keyOptsBtn { flex: 1 1 auto; justify-content: space-between; }
+  #setPop .keyCreateRow, #setPop .keyRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #setPop .keyCreateRow > input { grid-column: 1 / -1; }
+  #setPop .keyRow > button { grid-column: 2; grid-row: 1; justify-self: end; }
+  #setPop .keyRow > select { grid-row: 2; }
+  #setPop .gitForm { grid-template-columns: minmax(0, 1fr); }
+  #setPop .gitForm > button { justify-self: end; width: 88px; }
   #setPop .accountForm { grid-template-columns: minmax(0, 1fr); }
   #setPop .accountDeleteForm { grid-template-columns: minmax(0, 1fr); }
 }
