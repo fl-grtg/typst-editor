@@ -149,9 +149,12 @@ def _rename_folder(project_id: str, old: str, new: str, user: str, fix_refs: boo
                 parts = new.split("/")
                 for p in ["/".join(parts[:i]) for i in range(1, len(parts) + 1)] + [_moved_depth(p, old, new, folder=True) for p in rows if _within(p, old)]:
                     con.execute("INSERT OR IGNORE INTO project_folders VALUES (?,?,?)", (project_id, p, now))
+                owner = project_files.owner_of(con, project_id)
+                quota.check_quota(owner, 0, con)  # rewritten references can grow many files, like a single move
         except Exception:
             project_files.undo(backups)
             raise
+    quota.invalidate_quota_cache(owner)
     return docs, paths, moves
 
 

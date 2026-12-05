@@ -337,3 +337,11 @@ def test_failed_move_below_itself_keeps_the_file_and_a_file_can_replace_its_fold
     r = c.post(f"/api/projects/{pid}/files-move", json={"path": "img/a.png", "target": "img", "version": project_files.version(b"png")})
     assert r.status_code == 200, r.text
     assert c.get(f"/api/projects/{pid}/files/img").content == b"png"
+
+
+def test_folder_rename_checks_the_final_quota(c, monkeypatch):
+    register_user(c, "alice")
+    pid, _ = _project(c)
+    _put(c, pid, "A/a.typ", b"a")
+    monkeypatch.setattr(project_files.quota, "quota_cap", lambda: 1)
+    assert c.post(f"/api/projects/{pid}/folders/rename", json={"path": "A", "target": "B"}).status_code == 413
