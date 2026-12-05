@@ -269,3 +269,21 @@ def test_repeating_an_unsaved_write_retries_the_save(c, monkeypatch):
             asyncio.run(sync.edit_doc(did, lambda t: "ab"))
     assert asyncio.run(sync.edit_doc(did, lambda t: "ab")) == ("ab", "ab")
     assert db.connect().execute("SELECT content FROM docs WHERE id=?", (did,)).fetchone()[0] == "ab"
+
+
+def test_the_locked_fallback_of_set_text_replaces_only_the_changed_middle(c, monkeypatch):
+    register_user(c, "alice")
+    did = make_doc(c, "D", "one two three")
+    r = sync.room(did)
+    calls = []
+    spans = sync.text_spans
+
+    def busy(old, new):
+        calls.append(old)
+        _type(r, "!")  # someone types during every unlocked diff
+        return spans(old, new)
+
+    monkeypatch.setattr(sync, "text_spans", busy)
+    sync.set_text(did, r, "one 2 three")
+    assert len(calls) == 3  # three unlocked tries, then the linear fallback under the lock
+    assert sync.room_text(did) == "one 2 three"

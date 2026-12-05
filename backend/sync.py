@@ -964,8 +964,14 @@ def set_text(doc_id: str, r: dict, content: str) -> None:
             if str(text) != old:
                 if attempt < 2:
                     continue  # typed meanwhile: diff again against the new text
-                old = str(text)  # still typing: the last try diffs under the lock
-                spans = text_spans(old, content)
+                old = str(text)  # still typing: the last try replaces the changed middle under the lock (linear, never a slow diff there)
+                a = 0
+                while a < min(len(old), len(content)) and old[a] == content[a]:
+                    a += 1
+                b = 0
+                while b < min(len(old), len(content)) - a and old[-1 - b] == content[-1 - b]:
+                    b += 1
+                spans = [(a, len(old) - b, content[a:len(content) - b])] if old != content else []
             if spans:
                 with r["doc"].transaction():
                     apply_spans(text, old, spans)
@@ -976,11 +982,16 @@ def set_text(doc_id: str, r: dict, content: str) -> None:
 
 async def replace_text(doc_id: str, content: str) -> None:
     """The room text becomes `content` (a REST save or restore already wrote the row); text and CRDT are then saved from one snapshot."""
-    r = rooms.get(doc_id)
-    if not r:
-        return  # the next load brings the stored CRDT state up to the new text by spans
-    await asyncio.to_thread(set_text, doc_id, r, content)  # the diff can take a while on long repetitive text: never on the event loop
-    await publish(doc_id)
+    with _ROOMS_LOCK:
+        r = rooms.get(doc_id)
+        if not r:
+            return  # the next load brings the stored CRDT state up to the new text by spans
+        r["pins"] = r.get("pins", 0) + 1  # the room must stay the one that gets saved, also if its last editor leaves meanwhile
+    try:
+        await asyncio.to_thread(set_text, doc_id, r, content)  # the diff can take a while on long repetitive text: never on the event loop
+        await publish(doc_id)
+    finally:
+        _unpin(r)
 
 
 async def publish(doc_id: str) -> None:
