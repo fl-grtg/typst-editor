@@ -18,7 +18,8 @@ import logging
 import sqlite3
 import threading
 import time
-from contextlib import ExitStack
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from typing import Any
 from urllib.parse import urlparse
 
@@ -246,16 +247,25 @@ def loading(doc_id: str) -> Any:
     return _named_lock(f"room:{doc_id}")
 
 
-def locked(doc_ids: list[str]) -> ExitStack:
-    """save_lock + doc_lock of each open room, in sorted order like the accepts: take it before a write
-    transaction that rewrites those rows (trash), never inside one."""
-    stack = ExitStack()
-    for doc_id in sorted(doc_ids):
-        r = rooms.get(doc_id)
-        if r:
+@contextmanager
+def trash_snapshots(doc_ids: list[str]) -> Iterator[dict[str, tuple[bytes, str]]]:
+    """For trash: the latest text of each open room, taken before the write transaction. The rooms stay
+    pinned and their save_lock held (sorted, like the accepts) until it commits, so no flush lands in
+    between; no room lock is taken inside the transaction. Over-quota dirt was never saved: left out."""
+    snaps: dict[str, tuple[bytes, str]] = {}
+    with ExitStack() as stack:
+        for doc_id in sorted(doc_ids):
+            with _ROOMS_LOCK:
+                r = rooms.get(doc_id)
+                if r is None:
+                    continue
+                r["pins"] = r.get("pins", 0) + 1
+            stack.callback(_unpin, r)
             stack.enter_context(_save_lock(r))
-            stack.enter_context(_doc_lock(r))
-    return stack
+            if not r.get("quota_blocked"):
+                with _doc_lock(r):
+                    snaps[doc_id] = r["doc"].get_update(), str(r["doc"].get("typst", type=Text))
+        yield snaps
 
 
 def _unpin(r: dict) -> None:
@@ -752,8 +762,8 @@ def _persist(doc_id: str, r: dict) -> bool:
     result is False so callers retry instead of clearing. A trashed doc clears dirty without saving.
     """
     with _save_lock(r):
-        if rooms.get(doc_id) is not r:
-            return True  # retired: a newer room of this doc may have saved since, this snapshot must not land
+        if not r.get("dirty") or rooms.get(doc_id) is not r:
+            return True  # clean: nothing to save; retired: a newer room of this doc may have saved since, this snapshot must not land
         if not fresh_trashed_ok(doc_id):
             r["dirty"] = False  # trashed or deleted: skip persist into trashed doc
             _mark_quota_blocked(r, False)
@@ -775,7 +785,7 @@ def _persist(doc_id: str, r: dict) -> bool:
             r["dirty"] = r["doc"].get_update() != yjs
             if not r["dirty"]:
                 r["dirty_since"] = 0.0
-        r["text_len"] = len(text.encode("utf-8"))
+            r["text_len"] = len(str(r["doc"].get("typst", type=Text)).encode("utf-8"))  # typing during the save counts
         r["saved"] = time.monotonic()
         _mark_quota_blocked(r, False)
     return True
@@ -804,10 +814,9 @@ def room_snapshot(doc_id: str) -> tuple[bytes, str] | None:
         return r["doc"].get_update(), str(r["doc"].get("typst", type=Text))
 
 
-def trash_row(con: sqlite3.Connection, doc_id: str) -> None:
-    """Mark a doc trashed inside the caller's transaction, with its room's latest text: unsaved live edits go to the trash with it."""
-    r = rooms.get(doc_id)
-    snap = room_snapshot(doc_id) if r and not r.get("quota_blocked") else None  # over quota: that dirt was never saved
+def trash_row(con: sqlite3.Connection, doc_id: str, snaps: dict[str, tuple[bytes, str]]) -> None:
+    """Mark a doc trashed inside the caller's transaction, with its room's latest text (trash_snapshots): unsaved live edits go to the trash with it."""
+    snap = snaps.get(doc_id)
     if snap:
         con.execute("UPDATE docs SET yjs=?,content=?,trashed=1,updated_at=? WHERE id=?", (snap[0], snap[1], db.now_iso(), doc_id))
     else:
@@ -907,11 +916,7 @@ async def replace_text(doc_id: str, content: str) -> None:
     """The room text becomes `content` (a REST save or restore already wrote the row); text and CRDT are then saved from one snapshot."""
     r = rooms.get(doc_id)
     if not r:
-        try:
-            await asyncio.to_thread(db.clear_room_state, doc_id)
-        except Exception as e:
-            log.warning("replace_text %s: clear_room_state failed: %s", doc_id, e)
-        return
+        return  # the next load brings the stored CRDT state up to the new text by spans
     doc: Doc = r["doc"]
     with _doc_lock(r):
         with doc.transaction():

@@ -72,8 +72,7 @@ async function goInbox(it) {
   hidePops()
   const read = () => { if (!it.is_read) api('POST', `/api/notifications/${it.id}/read`).then(loadInbox).catch(() => {}) } // only once the user got there: a declined leave keeps it unread
   if (it.type === 'proposal') {
-    await openTopPackage({ project: it.project_id, id: it.ref })
-    if (docProject === it.project_id && (!window.changeSession || window.changeSession.package?.id === it.ref)) read()
+    if (await openTopPackage({ project: it.project_id, id: it.ref })) read()
     return
   }
   if (it.type === 'mention' || it.type === 'comment') {

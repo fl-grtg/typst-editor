@@ -98,8 +98,7 @@ async def restore_snap(doc_id: str, sid: str, req: Request, user: str = Depends(
                         (db.new_id("s_"), doc_id, before, "Before restore", db.now_iso()))
             prune_snaps(con, doc_id)
             quota.check_quota(owner, max(0, len((s["content"] or "").encode("utf-8")) - len((cur["content"] or "").encode("utf-8"))), con)
-            con.execute("UPDATE docs SET content=?, yjs=CASE WHEN ? THEN NULL ELSE yjs END, updated_at=? WHERE id=?",
-                        (s["content"], doc_id not in sync.rooms, db.now_iso(), doc_id))
+            con.execute("UPDATE docs SET content=?, updated_at=? WHERE id=?", (s["content"], db.now_iso(), doc_id))
     except sqlite3.OperationalError as e:
         raise deps.busy_503("restore_snap", e) from e
     await sync.replace_text(doc_id, s["content"])

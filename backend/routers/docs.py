@@ -144,9 +144,8 @@ async def save_doc(doc_id: str, b: DocSave, req: Request, user: str = Depends(de
                 # the gap between check and BEGIN IMMEDIATE).
                 if deps._tx_role(con, user, doc_id) not in ("owner", "editor"):
                     raise HTTPException(403, "Reviewer can only comment")
-                # Without a room the stored CRDT state is dropped with the same write: the next room starts from this text.
-                con.execute("UPDATE docs SET content=?, yjs=CASE WHEN ? THEN NULL ELSE yjs END, updated_at=? WHERE id=?",
-                            (content, live is None, db.now_iso(), doc_id))
+                # Without a room the stored CRDT state stays: the next load catches it up to this text by spans.
+                con.execute("UPDATE docs SET content=?, updated_at=? WHERE id=?", (content, db.now_iso(), doc_id))
                 quota_svc.check_quota(row["owner"], 0, con)  # in the write tx: an over-quota save rolls back, nothing to undo afterwards
         return row["owner"], content, live
 
@@ -212,7 +211,7 @@ async def _delete_doc(doc_id: str, req: Request, user: str, trash_only: bool = F
     def run() -> tuple[sqlite3.Row, bool, str] | None:
         gone = ""
         # Room locks before the write lock, like the accepts: the trash copy reads the live text.
-        with sync.locked([doc_id]), db.tx() as con:
+        with sync.trash_snapshots([doc_id]) as snaps, db.tx() as con:
             row = con.execute("SELECT trashed,project_id,owner FROM docs WHERE id=?", (doc_id,)).fetchone()
             if not row:
                 raise HTTPException(404, "Doc gone")
@@ -229,7 +228,7 @@ async def _delete_doc(doc_id: str, req: Request, user: str, trash_only: bool = F
             if trashed and trash_only:
                 return None
             if not trashed:
-                sync.trash_row(con, doc_id)
+                sync.trash_row(con, doc_id, snaps)
             else:
                 # Permanent delete: comments go with the doc (FK cascade); the
                 # project and its files go once no document is left.

@@ -389,10 +389,10 @@ async function choosePackage() {
   } catch (e) { toast(e.message) }
 }
 // topbar chip opener - entry {project|project_id, title?, id?, author?, updated_at?}
-async function openTopPackage(entry) {
+async function openTopPackage(entry) { // true once the proposal (or, when it is closed, its project) is shown
   const pid = entry?.project ?? entry?.project_id
-  if (!pid) return
-  if (entry.id && docProject === pid && window.changeSession?.package?.id === entry.id) return // this package is already active
+  if (!pid) return false
+  if (entry.id && docProject === pid && window.changeSession?.package?.id === entry.id) return true // this package is already active
   if (window.changeSession && !await endChangeSession()) return // standard save/discard prompts
   if (docProject !== pid) {
     const row = [...(lastOwn || []), ...(lastShared || [])].find(x => x.project_id === pid)
@@ -401,10 +401,12 @@ async function openTopPackage(entry) {
     if (docProject !== pid) return // open failed or raced
   }
   try {
-    if (!entry.id) { await choosePackage(); return } // entry without id: fall back to the in-project picker
+    if (!entry.id) { await choosePackage(); return false } // entry without id: fall back to the in-project picker
     const proposal = await api('GET', '/api/projects/' + pid + '/proposals/' + entry.id).catch(e => { if (e.status === 404) return null; throw e })
-    if (packageOpen(proposal)) await startChangeSession(proposal, pid) // accepted or discarded meanwhile: the project is enough
-  } catch (e) { toast(e.message) }
+    if (!packageOpen(proposal)) return docProject === pid // accepted or discarded meanwhile: the project is enough
+    await startChangeSession(proposal, pid)
+    return window.changeSession?.package?.id === entry.id
+  } catch (e) { toast(e.message); return false }
 }
 window.openTopPackage = openTopPackage
 async function acceptSessionSelection(fileId = '', changeId = '', cell = null, fieldEdit = null, includeDependencies = false) {

@@ -175,3 +175,34 @@ def test_a_save_over_quota_is_reported_as_quota(c, monkeypatch):
 
     monkeypatch.setattr(db, "save_room", full)
     assert not sync.persist(did) and r["dirty"] and r["quota_blocked"]
+
+
+def test_a_restore_without_a_room_keeps_the_identities_a_client_holds(c):
+    register_user(c, "alice")
+    did = make_doc(c, "D", "draft")
+    sid = c.post(f"/api/docs/{did}/snapshots", json={}).json()["id"]
+    r = sync.room(did)
+    _type(r, " more")
+    assert sync.persist(did)
+    client = Doc()
+    client.apply_update(r["doc"].get_update())  # an offline browser keeps this state
+    sync.rooms.pop(did)
+    assert c.post(f"/api/docs/{did}/snapshots/{sid}/restore", json={"force": True}).status_code == 200
+    client.apply_update(sync.room(did)["doc"].get_update())  # it reconnects
+    assert str(client.get("typst", type=Text)) == "draft"
+
+
+def test_the_size_cache_follows_typing_during_a_save(c, monkeypatch):
+    register_user(c, "alice")
+    did = make_doc(c, "D", "a")
+    r = sync.room(did)
+    _type(r, "b")
+    save = db.save_room
+
+    def typing(doc_id, yjs, text):
+        save(doc_id, yjs, text)
+        _type(r, "x" * 100)
+
+    monkeypatch.setattr(db, "save_room", typing)
+    sync.persist(did)
+    assert r["text_len"] == len(sync.room_text(did).encode())

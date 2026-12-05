@@ -181,12 +181,12 @@ async def delete_folder(project_id: str, path: str, req: Request, user: str = De
         with project_files.lock(project_id):
             try:
                 # Room locks before the write lock, like the accepts: the trash copies read the live text.
-                with sync.locked(_project_docs(project_id)), db.tx() as con:
+                with sync.trash_snapshots(_project_docs(project_id)) as snaps, db.tx() as con:
                     projects.require(con, project_id, user, edit=True)
                     owner = project_files.owner_of(con, project_id)
                     docs = [r[0] for r in con.execute("SELECT id,folder FROM docs WHERE project_id=? AND trashed=0", (project_id,)) if r[1] and _within(r[1], folder)]
                     for did in docs:
-                        sync.trash_row(con, did)
+                        sync.trash_row(con, did, snaps)
                     for (p,) in con.execute("SELECT path FROM project_files WHERE project_id=?", (project_id,)).fetchall():
                         if _within(p, folder):
                             trash_ids.append(trash.archive(con, owner, "file", p, project_files.remove(con, project_id, p, backups), project_id=project_id))

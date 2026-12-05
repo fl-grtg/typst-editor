@@ -156,3 +156,12 @@ test('a save conflict that answers after another document opened offers nothing 
   assert.deepEqual(toasts, [])
   assert.equal(save.textContent, '')
 })
+
+test('a proposal notification stays unread when its proposal did not open', async () => {
+  const declined = inboxCtx({ openTopPackage: async () => false, docProject: 'p1' })
+  await declined.goInbox({ id: 'n4', type: 'proposal', project_id: 'p1', ref: 'pkg' })
+  assert.deepEqual(declined.posts, [])
+  const opened = inboxCtx({ openTopPackage: async () => true })
+  await opened.goInbox({ id: 'n5', type: 'proposal', project_id: 'p1', ref: 'pkg' })
+  assert.deepEqual(opened.posts, ['/api/notifications/n5/read'])
+})

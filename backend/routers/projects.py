@@ -177,11 +177,11 @@ async def trash_project_documents(project_id: str, req: Request, user: str = Dep
         finally:
             con.close()
         # Room locks before the write lock, like the accepts: the trash copies read the live text.
-        with sync.locked(open_ids), db.tx() as con:
+        with sync.trash_snapshots(open_ids) as snaps, db.tx() as con:
             projects.require(con, project_id, user, owner=True)
             ids = [r[0] for r in con.execute("SELECT id FROM docs WHERE project_id=? AND trashed=0", (project_id,))]
             for did in ids:
-                sync.trash_row(con, did)
+                sync.trash_row(con, did, snaps)
             con.execute("UPDATE projects SET archived=1 WHERE id=?", (project_id,))
             # Keep the library and membership while trashed documents can be restored.
             if not con.execute("SELECT 1 FROM docs WHERE project_id=?", (project_id,)).fetchone():
