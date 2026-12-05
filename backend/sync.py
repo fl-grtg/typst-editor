@@ -272,23 +272,25 @@ def trash_snapshots(doc_ids: list[str]) -> Iterator[dict[str, tuple[bytes, str]]
     sorted, like the accepts; no room lock inside the transaction). From the snapshot until the trash
     ends the room takes no edit (it would be lost). Over-quota dirt was never saved: left out."""
     snaps: dict[str, tuple[bytes, str]] = {}
+    closed: list[tuple[str, dict]] = []
     with ExitStack() as stack:
-        closed = []
-        for doc_id in sorted(doc_ids):
-            stack.enter_context(loading(doc_id))  # no cold room opens past this snapshot
-            r = _hold(stack, doc_id)
-            if r is None:
-                continue
-            with _doc_lock(r):
-                if not r.get("quota_blocked"):
-                    snaps[doc_id] = r["doc"].get_update(), str(r["doc"].get("typst", type=Text))
-                r["trashing"] = True
-            closed.append(r)
         try:
+            for doc_id in sorted(doc_ids):
+                stack.enter_context(loading(doc_id))  # no cold room opens past this snapshot
+                r = _hold(stack, doc_id)
+                if r is None:
+                    continue
+                with _doc_lock(r):
+                    r["trashing"] = True
+                    closed.append((doc_id, r))
+                    if not r.get("quota_blocked"):
+                        snaps[doc_id] = r["doc"].get_update(), str(r["doc"].get("typst", type=Text))
             yield snaps
         finally:
-            for r in closed:
-                r["trashing"] = False  # trashed: drop() follows; not trashed (failed, already in trash): open again
+            for doc_id, r in closed:
+                trashed = fresh_trashed(doc_id)  # committed: sockets stay refused until drop() closes them
+                with _doc_lock(r):
+                    r["trashed"], r["trashed_at"], r["trashing"] = trashed, time.monotonic(), False
 
 
 def _unpin(r: dict) -> None:
@@ -893,7 +895,7 @@ def apply_spans(text: Text, old: str, spans: list[tuple[int, int, str]]) -> None
 
 def _edit(doc_id: str, r: dict, fn: Any) -> tuple[str, str]:
     with _doc_lock(r):
-        if r.get("trashing") or r.get("trashed"):
+        if r.get("trashing"):
             raise HTTPException(410, "In trash - restore first")
         text = r["doc"].get("typst", type=Text)
         old = str(text)
@@ -956,6 +958,14 @@ async def replace_text(doc_id: str, content: str) -> None:
     if not r:
         return  # the next load brings the stored CRDT state up to the new text by spans
     set_text(doc_id, r, content)
+    await publish(doc_id)
+
+
+async def publish(doc_id: str) -> None:
+    """Save the open room as it is now and send its state to the editors (its text was set already)."""
+    r = rooms.get(doc_id)
+    if not r:
+        return
     await asyncio.to_thread(_persist, doc_id, r)
     with _doc_lock(r):
         update = r["doc"].get_update()
@@ -1020,8 +1030,6 @@ async def handle(ws: WebSocket, doc_id: str) -> None:
     r.setdefault("users", {})[ws] = user
     r.setdefault("tokens", {})[ws] = token
     r.setdefault("sess_at", {})[ws] = time.monotonic()
-    r["trashed"] = bool(trashed)
-    r["trashed_at"] = time.monotonic()
     _unpin(r)
     # Surface a pending over-quota block on the next connect (logs +
     # save_status()). The dirt stays cached; the flusher keeps retrying.
@@ -1033,7 +1041,7 @@ async def handle(ws: WebSocket, doc_id: str) -> None:
     try:
         # A revocation between the handshake and the registration above missed this socket: check again.
         role = await asyncio.to_thread(db.doc_role, user or "", doc_id)
-        if not role or await asyncio.to_thread(auth.verify_session, token) != user:
+        if not role or await asyncio.to_thread(auth.verify_session, token) != user or await _trashed_async(doc_id, r):
             await _close(ws, doc_id, 4403, "revoked")
             return
         r.setdefault("role_cache", {})[user or ""] = (role, time.monotonic())

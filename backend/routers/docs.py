@@ -160,7 +160,7 @@ async def save_doc(doc_id: str, b: DocSave, req: Request, user: str = Depends(de
     quota_svc.invalidate_quota_cache(owner)
     if live is not None:
         if b.force:
-            await sync.replace_text(doc_id, content)
+            await sync.publish(doc_id)  # the text was set under the commit's save_lock: never set it again here
         else:
             await asyncio.to_thread(sync.persist, doc_id)
     try:

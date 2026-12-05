@@ -76,7 +76,8 @@ async def restore_snap(doc_id: str, sid: str, req: Request, user: str = Depends(
     deps.need_edit(user, doc_id)
     eff = force or (b.force if b else False)  # query or body flag, default safe
     auto = sync.room_text(doc_id)
-    try:
+
+    def write() -> tuple[str, str]:
         with sync.loading(doc_id), db.tx() as con:  # no room loads (and saves its older read) while the row changes
             # Outer need_edit is a fast-path only; re-check on the tx
             # connection before restoring (role may change in the gap).
@@ -99,9 +100,13 @@ async def restore_snap(doc_id: str, sid: str, req: Request, user: str = Depends(
             prune_snaps(con, doc_id)
             quota.check_quota(owner, max(0, len((s["content"] or "").encode("utf-8")) - len((cur["content"] or "").encode("utf-8"))), con)
             con.execute("UPDATE docs SET content=?, updated_at=? WHERE id=?", (s["content"], db.now_iso(), doc_id))
+        return owner, s["content"]
+
+    try:
+        owner, content = await asyncio.to_thread(write)
     except sqlite3.OperationalError as e:
         raise deps.busy_503("restore_snap", e) from e
-    await sync.replace_text(doc_id, s["content"])
+    await sync.replace_text(doc_id, content)
     quota.invalidate_quota_cache(owner)
     return {"ok": True}
 

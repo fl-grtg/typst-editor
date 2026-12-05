@@ -181,10 +181,13 @@ async def delete_folder(project_id: str, path: str, req: Request, user: str = De
         with project_files.lock(project_id):
             try:
                 # Room locks before the write lock, like the accepts: the trash copies read the live text.
-                with sync.trash_snapshots(_folder_docs(project_id, folder)) as snaps, db.tx() as con:
+                planned = _folder_docs(project_id, folder)
+                with sync.trash_snapshots(planned) as snaps, db.tx() as con:
                     projects.require(con, project_id, user, edit=True)
                     owner = project_files.owner_of(con, project_id)
                     docs = [r[0] for r in con.execute("SELECT id,folder FROM docs WHERE project_id=? AND trashed=0", (project_id,)) if r[1] and _within(r[1], folder)]
+                    if set(docs) != set(planned):  # a document moved in or out meanwhile: its live text was not snapshotted
+                        raise HTTPException(409, "Folder changed meanwhile; try again")
                     for did in docs:
                         sync.trash_row(con, did, snaps)
                     for (p,) in con.execute("SELECT path FROM project_files WHERE project_id=?", (project_id,)).fetchall():
