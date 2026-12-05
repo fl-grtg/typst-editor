@@ -62,7 +62,11 @@ def read(project_id: str, path: str) -> bytes:
         data = store.get(project_id, path)
     except FileNotFoundError:
         raise HTTPException(404, "File not found") from None
-    live = sync.room_text(f"{sync.FILE_ROOM}{project_id}/{path}")
+    key = f"{sync.FILE_ROOM}{project_id}/{path}"
+    r = sync.rooms.get(key)
+    if r is None or r.get("base") != version(data):
+        return data  # written elsewhere since: the room merges that write first, a read-modify-write must not undo it
+    live = sync.room_text(key)
     return data if live is None else live.encode("utf-8")
 
 

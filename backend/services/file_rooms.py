@@ -76,7 +76,7 @@ def save_room(room: str, yjs: bytes, text: str, base: str | None = None) -> str 
                 row = con.execute("SELECT version FROM project_files WHERE project_id=? AND path=?", (project_id, path)).fetchone()
                 if not row:
                     return None
-                if base is not None and row["version"] != base:
+                if row["version"] != base:  # None: the room could not read the file (gone, not UTF-8), never write over it
                     raise RuntimeError("file changed meanwhile, merge first")
                 v = row["version"]
                 if v != project_files.version(data):
@@ -93,6 +93,10 @@ def save_room(room: str, yjs: bytes, text: str, base: str | None = None) -> str 
     if changed:
         projects.notify(project_id)
     return v
+
+
+def max_len(room: str) -> int:
+    return project_files.max_size(split(room)[1])
 
 
 def clear_room_state(room: str) -> None:

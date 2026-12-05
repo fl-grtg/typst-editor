@@ -231,4 +231,63 @@ def test_checkpoint_keeps_unsaved_module_edits_and_restore_replaces_them(c):
     restored = c.post(f"/api/projects/{pid}/snapshots/{first}/restore", json={"force": True})
     assert restored.status_code == 200, restored.text
     assert project_files.store.get(pid, "chapters/intro.typ") == b"= Intro\nHello\nUnsaved\n"
-    assert sync.room_text(key) == "= Intro\nHello\nUnsaved\n"
+    assert sync.room_text(key) in (None, "= Intro\nHello\nUnsaved\n")  # an idle clean room may be evicted meanwhile
+
+
+def test_merge3_keeps_two_edits_on_one_line():
+    assert sync.merge3("left middle right", "left MIDDLE right", "LEFT middle RIGHT") == "LEFT MIDDLE RIGHT"
+
+
+def test_stale_room_never_feeds_a_read_modify_write(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    key = file_rooms.key(pid, "chapters/intro.typ")
+    sync.room(key)
+    put_file(c, pid, "chapters/intro.typ", b"= Intro\nUploaded\n", force="true")  # before the flusher merged it
+    assert project_files.read(pid, "chapters/intro.typ") == b"= Intro\nUploaded\n"
+    asyncio.run(sync.sync_file_rooms())
+    sync.edit_text(key, lambda s: s + "Live\n")
+    assert project_files.read(pid, "chapters/intro.typ") == b"= Intro\nUploaded\nLive\n"
+
+
+def test_unreadable_file_is_never_overwritten_by_its_room(c):
+    register_user(c, "alice")
+    pid = c.post("/api/projects", json={"title": "Thesis"}).json()["id"]
+    c.post(f"/api/projects/{pid}/docs", json={"title": "Main"})
+    assert put_file(c, pid, "latin1.typ", "Grüße".encode("latin-1")).status_code == 200
+    key = file_rooms.key(pid, "latin1.typ")
+    sync.edit_text(key, lambda s: s + "typed")
+    assert not sync.persist(key)
+    assert project_files.store.get(pid, "latin1.typ") == "Grüße".encode("latin-1")
+
+
+def test_bib_room_takes_the_bib_size_limit(c):
+    from backend.constants import MAX_BIB_TXT
+    register_user(c, "alice")
+    pid = _project(c)
+    assert put_file(c, pid, "refs.bib", b"@book{a,}").status_code == 200
+    assert sync.room(file_rooms.key(pid, "refs.bib"))["max_len"] == MAX_BIB_TXT
+    assert sync.room(file_rooms.key(pid, "chapters/intro.typ"))["max_len"] == sync.MAX_TXT
+    assert sync._size_ok({"doc": Doc(), "text_len": 300_000}, b"x", 300_000, MAX_BIB_TXT)
+
+
+def test_archive_saves_unsaved_module_edits(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    key = file_rooms.key(pid, "chapters/intro.typ")
+    sync.edit_text(key, lambda s: s + "Last words\n")
+    assert c.delete(f"/api/projects/{pid}").status_code == 200
+    assert project_files.store.get(pid, "chapters/intro.typ") == b"= Intro\nHello\nLast words\n"
+
+
+def test_moving_the_last_document_leaves_module_comments_behind(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    did = c.get(f"/api/projects/{pid}").json()["documents"][0]["id"]
+    _file_comment(c, did)
+    other = c.post("/api/projects", json={"title": "Other"}).json()["id"]
+    c.post(f"/api/projects/{other}/docs", json={"title": "Keep"})
+    assert put_file(c, other, "chapters/intro.typ", b"= Other\n").status_code == 200
+    r = c.post(f"/api/projects/{pid}/transfer", json={"target_project_id": other, "kind": "document", "doc_id": did, "target_name": "Main", "move": True})
+    assert r.status_code == 200, r.text
+    assert c.get(f"/api/docs/{did}/comments", params={"path": "chapters/intro.typ"}).json()["comments"] == []

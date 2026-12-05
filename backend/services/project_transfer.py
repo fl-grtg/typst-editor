@@ -69,6 +69,7 @@ def transfer(source: str, target: str, kind: str, doc_id: str, name: str,
                     if move:
                         if source != target:
                             projects.keep_file_comments(con, doc_id)
+                            con.execute("DELETE FROM comments WHERE doc_id=? AND path<>''", (doc_id,))  # no other document took them: they stay with the old project's files, never travel
                         con.execute('UPDATE docs SET project_id=?,owner=?,title=?,folder=?,content=?,yjs=?,updated_at=? WHERE id=?', (target, target_owner, title, dest_folder, text, yjs, now, doc_id))
                         if source != target:
                             con.execute('DELETE FROM invites WHERE doc_id=?', (doc_id,))

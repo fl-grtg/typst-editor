@@ -201,6 +201,7 @@ async def trash_project_documents(project_id: str, req: Request, user: str = Dep
                 shutil.rmtree(deps.get_files_dir() / project_id, ignore_errors=True)
         return ids
 
+    await sync.flush_files(project_id)  # unsaved module edits reach the files before the archive closes their rooms
     ids = await asyncio.to_thread(run)
     from backend.services.zotero import abort_writes
     abort_writes(project_id=project_id)

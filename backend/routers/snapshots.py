@@ -267,8 +267,7 @@ def _restore_project_state(project_id: str, sid: str, b: SnapRestore, user: str)
                     if live is not None and live != saved and not b.force:
                         raise HTTPException(409, 'Project has unsaved live changes; retry with force')
                 for (path,) in con.execute('SELECT path FROM project_files WHERE project_id=?', (project_id,)):
-                    live = sync.room_text(f"{sync.FILE_ROOM}{project_id}/{path}")
-                    if live is not None and live.encode('utf-8') != project_files.store.get(project_id, path) and not b.force:
+                    if project_files.read(project_id, path) != project_files.store.get(project_id, path) and not b.force:
                         raise HTTPException(409, 'Project has unsaved live changes; retry with force')
                 # The safety net must survive auto-retention, and the final
                 # quota check below accounts for it; a plain cap check here

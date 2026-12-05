@@ -223,7 +223,7 @@ def _load(doc_id: str) -> dict:
         log.warning("room %s: trashed check failed, assume open: %s", doc_id, e)
         trashed_now = False
     now = time.monotonic()
-    extra = {"base": version[0], "file_text": content} if _is_file(doc_id) else {}
+    extra = {"base": version[0], "file_text": content, "max_len": _store(doc_id).max_len(doc_id)} if _is_file(doc_id) else {}
     return {**extra, "doc": doc, "conns": set(), "users": {}, "tokens": {}, "sess_at": {},
             "saved": now, "dirty": bool(spans), "dirty_since": now if spans else 0.0,
             "role_cache": {}, "trashed": trashed_now, "trashed_at": now,
@@ -500,7 +500,7 @@ async def _quota_ok_cached_async(doc_id: str) -> bool:
     return not over
 
 
-def _size_ok(room_or_doc: Any, payload: bytes, cached_len: int | None = None) -> bool:
+def _size_ok(room_or_doc: Any, payload: bytes, cached_len: int | None = None, limit: int = MAX_TXT) -> bool:
     """Cheaper size gate replacing the per-update full doc copy.
 
     Old path copied the whole doc (trial.apply_update(doc.get_update())) per
@@ -513,14 +513,14 @@ def _size_ok(room_or_doc: Any, payload: bytes, cached_len: int | None = None) ->
     apply path. A bare Doc keeps the legacy lock-free path (tests only).
     """
     try:
-        if cached_len is not None and cached_len + len(payload) <= MAX_TXT:
+        if cached_len is not None and cached_len + len(payload) <= limit:
             return True
         if isinstance(room_or_doc, dict) and "doc" in room_or_doc:
             r = room_or_doc
             doc = r["doc"]
             with _doc_lock(r):
                 cur_len = len(str(doc.get("typst", type=Text)).encode("utf-8"))
-                if cur_len + len(payload) <= MAX_TXT:
+                if cur_len + len(payload) <= limit:
                     return True
                 try:
                     src = doc.get_update()
@@ -534,7 +534,7 @@ def _size_ok(room_or_doc: Any, payload: bytes, cached_len: int | None = None) ->
             # bytes over-estimate added chars (Yjs metadata), so this never
             # falsely rejects small edits; near-limit edits fall through to the
             # exact check below.
-            if cur_len + len(payload) <= MAX_TXT:
+            if cur_len + len(payload) <= limit:
                 return True
             # Near the limit: exact check via trial copy (rare).
             try:
@@ -551,7 +551,7 @@ def _size_ok(room_or_doc: Any, payload: bytes, cached_len: int | None = None) ->
         except Exception as e:
             log.warning("size check trial failed, reject: %s", e)
             return False
-        return exact <= MAX_TXT
+        return exact <= limit
     except Exception as e:
         log.warning("size check failed, reject: %s", e)
         return False
@@ -618,20 +618,33 @@ async def _flusher_loop() -> None:
         log.warning("flusher loop died: %s", e)
 
 
+def _fine_spans(old: str, new: str) -> list[tuple[int, int, str]]:
+    """text_spans split into character runs inside each changed block: two edits on one line stay apart."""
+    out = []
+    for s, e, n in text_spans(old, new):
+        o = old[s:e]
+        if len(o) * len(n) > 4_000_000:  # huge rewritten block: a character diff would take too long, keep it whole
+            out.append((s, e, n))
+            continue
+        out += [(s + i1, s + i2, n[j1:j2]) for tag, i1, i2, j1, j2 in
+                difflib.SequenceMatcher(None, o, n, autojunk=False).get_opcodes() if tag != "equal"]
+    return out
+
+
 def merge3(base: str, ours: str, theirs: str) -> str:
     """Their changes (base -> theirs) on top of ours (base -> ours); where both touched the same span, ours wins."""
     if ours == base or theirs == ours:
         return theirs
     if theirs == base:
         return ours
-    mine = text_spans(base, ours)
+    mine = _fine_spans(base, ours)
 
     def clash(ts: int, te: int) -> bool:
         return any(max(ts, ms) < min(te, me) or (ts == te and ms <= ts <= me) or (ms == me and ts <= ms <= te)
                    for ms, me, _ in mine)
 
     out = ours
-    for ts, te, new in sorted(text_spans(base, theirs), reverse=True):
+    for ts, te, new in sorted(_fine_spans(base, theirs), reverse=True):
         if clash(ts, te):
             continue
         d = sum(len(n) - (me - ms) for ms, me, n in mine if me <= ts)
@@ -684,6 +697,14 @@ async def sync_file_rooms(prefix: str = FILE_ROOM, force: bool = False) -> None:
             await drop(key)
         elif update is not None:
             await bcast(r["conns"], None, blob(write_var(MSG_SYNC), write_var(UPDATE), write_var(len(update)), update))
+
+
+async def flush_files(project_id: str) -> None:
+    """Save the project's open file rooms now (archive, restore checks)."""
+    with _ROOMS_LOCK:
+        live = [(k, r) for k, r in rooms.items() if k.startswith(f"{FILE_ROOM}{project_id}/")]
+    for key, r in live:
+        await asyncio.to_thread(_persist, key, r)
 
 
 async def kick_project_files(project_id: str, username: str) -> None:
@@ -1286,7 +1307,7 @@ async def handle(ws: WebSocket, doc_id: str) -> None:
                         continue
                     # Cheaper size gate (no full doc copy unless near limit).
                     # Room-locked variant (serializes vs flusher snapshots).
-                    if not _size_ok(r, payload, r.get("text_len")):
+                    if not _size_ok(r, payload, r.get("text_len"), r.get("max_len", MAX_TXT)):
                         await _close(ws, doc_id, 4409, "MAX_TXT")
                         break
                     try:

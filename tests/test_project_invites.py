@@ -145,3 +145,11 @@ def test_trashed_project_invite_410(c):
     assert c.delete(f"/api/projects/{pid}").status_code == 200
     register_user(c, "carol")
     assert c.post("/api/join", json={"token": tok}).status_code == 410
+
+
+
+def test_auth_config_tells_whether_a_join_link_admits_signup(c, monkeypatch):
+    monkeypatch.setenv("REGISTRATION", "invite-only")
+    assert c.get("/api/auth/config").json()["invite_links"] is False  # the admin invite code field must stay
+    monkeypatch.setenv("REGISTRATION_INVITE_LINKS", "true")
+    assert c.get("/api/auth/config").json()["invite_links"] is True
