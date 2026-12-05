@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import difflib
 import logging
+import re
 import sqlite3
 import threading
 import time
@@ -618,16 +619,27 @@ async def _flusher_loop() -> None:
         log.warning("flusher loop died: %s", e)
 
 
+MERGE_BUDGET = 10_000_000  # token comparisons per merge: past it, changed blocks stay whole (fast, coarser)
+_TOKEN = re.compile(r"\w+|\s+|.", re.S)
+
+
 def _fine_spans(old: str, new: str) -> list[tuple[int, int, str]]:
-    """text_spans split into character runs inside each changed block: two edits on one line stay apart."""
+    """text_spans split into changed words inside each changed block: two edits on one line stay apart,
+    while one word changed on both sides stays one span (a clash, never a mix of both)."""
     out = []
+    budget = MERGE_BUDGET
     for s, e, n in text_spans(old, new):
-        o = old[s:e]
-        if len(o) * len(n) > 4_000_000:  # huge rewritten block: a character diff would take too long, keep it whole
+        a, b = _TOKEN.findall(old[s:e]), _TOKEN.findall(n)
+        budget -= len(a) * len(b)
+        if budget < 0:
             out.append((s, e, n))
             continue
-        out += [(s + i1, s + i2, n[j1:j2]) for tag, i1, i2, j1, j2 in
-                difflib.SequenceMatcher(None, o, n, autojunk=False).get_opcodes() if tag != "equal"]
+        pos = [0]
+        for t in a:
+            pos.append(pos[-1] + len(t))
+        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+            if tag != "equal":
+                out.append((s + pos[i1], s + pos[i2], "".join(b[j1:j2])))
     return out
 
 
@@ -654,20 +666,34 @@ def merge3(base: str, ours: str, theirs: str) -> str:
 
 def _merge_file(key: str, r: dict, version: str, theirs: str, force: bool) -> bytes | None:
     """Merge the file text written elsewhere into the room; returns the update to broadcast. Where the write
-    and live edits touch the same span the write wins: it was acknowledged to its writer (accept, MCP, restore)."""
-    with _doc_lock(r):
-        text = r["doc"].get("typst", type=Text)
-        ours = str(text)
+    and live edits touch the same span the write wins: it was acknowledged to its writer (accept, MCP, restore).
+    The diffs run outside doc_lock (sockets take it on the event loop); the last try, still typed over, runs under it."""
+    for attempt in range(3):
+        with _doc_lock(r):
+            ours = str(r["doc"].get("typst", type=Text))
         merged = theirs if force else merge3(r.get("file_text", ""), theirs, ours)
         spans = text_spans(ours, merged)
-        if spans:
-            with r["doc"].transaction():
-                apply_spans(text, ours, spans)
-        r["base"], r["file_text"] = version, theirs
-        r["text_len"] = len(merged.encode("utf-8"))
-        if spans or merged != theirs:
-            _mark_dirty(key, r)  # new CRDT identities are saved too, even when the file bytes stay
-        return r["doc"].get_update() if spans else None
+        with _doc_lock(r):
+            text = r["doc"].get("typst", type=Text)
+            if str(text) != ours:
+                if attempt < 2:
+                    continue
+                ours = str(text)
+                merged = theirs if force else merge3(r.get("file_text", ""), theirs, ours)
+                spans = text_spans(ours, merged)
+            return _apply_merge(key, r, text, ours, merged, spans, version, theirs)
+    return None
+
+
+def _apply_merge(key: str, r: dict, text: Text, ours: str, merged: str, spans: list, version: str, theirs: str) -> bytes | None:
+    if spans:
+        with r["doc"].transaction():
+            apply_spans(text, ours, spans)
+    r["base"], r["file_text"] = version, theirs
+    r["text_len"] = len(merged.encode("utf-8"))
+    if spans or merged != theirs:
+        _mark_dirty(key, r)  # new CRDT identities are saved too, even when the file bytes stay
+    return r["doc"].get_update() if spans else None
 
 
 def _catch_up(key: str, r: dict, force: bool) -> bytes | None | Literal[False]:
@@ -699,12 +725,15 @@ async def sync_file_rooms(prefix: str = FILE_ROOM, force: bool = False) -> None:
             await bcast(r["conns"], None, blob(write_var(MSG_SYNC), write_var(UPDATE), write_var(len(update)), update))
 
 
-async def flush_files(project_id: str) -> None:
-    """Save the project's open file rooms now (archive, restore checks)."""
+async def flush_files(project_id: str) -> bool:
+    """Save the project's open file rooms now (archive); False when one still holds unsaved text."""
+    prefix = f"{FILE_ROOM}{project_id}/"
+    await sync_file_rooms(prefix)  # a room behind its file merges first, else its save is refused
     with _ROOMS_LOCK:
-        live = [(k, r) for k, r in rooms.items() if k.startswith(f"{FILE_ROOM}{project_id}/")]
+        live = [(k, r) for k, r in rooms.items() if k.startswith(prefix)]
     for key, r in live:
         await asyncio.to_thread(_persist, key, r)
+    return not any(r.get("dirty") for _, r in live)
 
 
 async def kick_project_files(project_id: str, username: str) -> None:

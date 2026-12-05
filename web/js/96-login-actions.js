@@ -47,13 +47,16 @@ $('showPw').onclick = () => {
   $('showPw').title = label
 }
 let linkSignup = false
+function paintRegFields() { // the join link itself admits the new account when the server says so (auth config)
+  const code = regMode && !(joinToken() && linkSignup)
+  $('inv').style.display = code ? '' : 'none'
+  $('regHint').style.display = code ? '' : 'none'
+}
 $('mode').onclick = e => {
   e.preventDefault(); regMode = !regMode
   $('go').textContent = regMode ? t('login.signUp') : t('login.signIn')
   $('mode').innerHTML = regMode ? t('login.haveAccount') : t('login.noAccount')
-  const linkOnly = !!joinToken() && linkSignup // the join link itself admits the new account (REGISTRATION_INVITE_LINKS)
-  $('inv').style.display = regMode && !linkOnly ? '' : 'none'
-  $('regHint').style.display = regMode && !linkOnly ? '' : 'none'
+  paintRegFields()
   $('err').textContent = ''
 }
 async function login(u, p) {
@@ -346,7 +349,7 @@ function consumeLoggedOut() {
 function loadAuthConfig(hadOidcErr, hadInvite, hadLogout = consumeLoggedOut(), badToken = false) {
   return api('GET', '/api/auth/config').then(cfg => {
     if (!cfg) return
-    linkSignup = !!cfg.invite_links
+    linkSignup = !!cfg.invite_links; paintRegFields()
     const oidc = cfg.oidc || {}
     const joinTok = new URLSearchParams(location.search).get('join') || ''
     const oidcHref = '/api/oidc/login' + (joinTok ? '?join=' + encodeURIComponent(joinTok) : '')

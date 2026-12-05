@@ -236,6 +236,9 @@ def test_checkpoint_keeps_unsaved_module_edits_and_restore_replaces_them(c):
 
 def test_merge3_keeps_two_edits_on_one_line():
     assert sync.merge3("left middle right", "left MIDDLE right", "LEFT middle RIGHT") == "LEFT MIDDLE RIGHT"
+    assert sync.merge3("123", "423", "526") == "423"  # one word changed on both sides: one side wins, never a mix
+    long = " ".join(f"w{i}" for i in range(400))
+    assert sync.merge3(long, "A" + long + "Z", long.replace("w200", "MID")) == "A" + long.replace("w200", "MID") + "Z"
 
 
 def test_stale_room_never_feeds_a_read_modify_write(c):
@@ -291,3 +294,28 @@ def test_moving_the_last_document_leaves_module_comments_behind(c):
     r = c.post(f"/api/projects/{pid}/transfer", json={"target_project_id": other, "kind": "document", "doc_id": did, "target_name": "Main", "move": True})
     assert r.status_code == 200, r.text
     assert c.get(f"/api/docs/{did}/comments", params={"path": "chapters/intro.typ"}).json()["comments"] == []
+
+
+def test_room_behind_its_file_reads_as_the_coming_merge_and_blocks_a_plain_restore(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    snap = c.post(f"/api/projects/{pid}/snapshots", json={"label": "Start"}).json()["id"]
+    key = file_rooms.key(pid, "chapters/intro.typ")
+    sync.edit_text(key, lambda s: s + "Live\n")  # typed, not saved
+    put_file(c, pid, "chapters/intro.typ", b"= Upload\nHello\n", force="true")  # before the flusher merged it
+    assert project_files.read(pid, "chapters/intro.typ") == b"= Upload\nHello\nLive\n"
+    assert c.post(f"/api/projects/{pid}/snapshots/{snap}/restore", json={}).status_code == 409
+
+
+def test_live_bib_room_takes_text_past_the_module_limit(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    big = b"@misc{a, note={" + b"x" * 250_000 + b"}}\n"
+    assert put_file(c, pid, "refs.bib", big).status_code == 200
+    key = file_rooms.key(pid, "refs.bib")
+    with c.websocket_connect(f"/ws/file/{pid}/refs.bib") as ws:
+        doc = _join(ws)
+        _send_insert(ws, doc, 0, "% live\n")
+        _wait_text(key, "% live\n" + big.decode())
+    sync.flush_all()
+    assert project_files.store.get(pid, "refs.bib") == b"% live\n" + big

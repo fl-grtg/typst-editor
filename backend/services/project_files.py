@@ -63,11 +63,15 @@ def read(project_id: str, path: str) -> bytes:
     except FileNotFoundError:
         raise HTTPException(404, "File not found") from None
     key = f"{sync.FILE_ROOM}{project_id}/{path}"
-    r = sync.rooms.get(key)
-    if r is None or r.get("base") != version(data):
-        return data  # written elsewhere since: the room merges that write first, a read-modify-write must not undo it
-    live = sync.room_text(key)
-    return data if live is None else live.encode("utf-8")
+    r, live = sync.rooms.get(key), sync.room_text(key)
+    if r is None or live is None:
+        return data
+    if r.get("base") == version(data):
+        return live.encode("utf-8")
+    try:  # written elsewhere since the room last saw it: read what the flusher will merge, so neither side is undone
+        return sync.merge3(r.get("file_text", ""), data.decode("utf-8"), live).encode("utf-8")
+    except UnicodeDecodeError:
+        return data
 
 
 def texts(con: sqlite3.Connection, project_id: str, suffixes: tuple[str, ...] = (".typ",)) -> dict[str, str]:
