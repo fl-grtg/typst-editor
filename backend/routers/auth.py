@@ -165,7 +165,10 @@ async def logout(req: Request, res: Response) -> dict:
             user = None
         # Drop cached session first so logged-out tokens die immediately.
         sync.drop_sess_token(tok)
-        auth.delete_session(tok)
+        try:
+            auth.delete_session(tok)
+        except sqlite3.Error as e:
+            raise deps.busy_503("logout", e) from e
     if user:
         await sync.kick_all(user)
     clear_cookie(res, req)
