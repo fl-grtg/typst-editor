@@ -88,3 +88,90 @@ def test_an_edit_that_cannot_be_saved_is_reported(c, monkeypatch):
         asyncio.run(sync.edit_doc(did, lambda t: t + "b"))
     assert e.value.status_code == 413
     assert sync.room_text(did) == "ab" and sync.rooms[did]["dirty"]
+
+
+def test_a_retired_room_never_saves_over_its_successor(c):
+    register_user(c, "alice")
+    did = make_doc(c, "D", "a")
+    old = sync.room(did)
+    _type(old, " old")
+    sync.rooms.pop(did)  # evicted while a flush of it was still queued
+    new = sync.room(did)
+    _type(new, " new")
+    assert sync.persist(did)
+    assert sync._persist(did, old)  # the queued flush of the retired room lands nowhere
+    assert db.connect().execute("SELECT content FROM docs WHERE id=?", (did,)).fetchone()[0] == "a new"
+
+
+def test_stopping_the_flusher_during_a_flush_ends_it(c, monkeypatch):
+    register_user(c, "alice")
+    did = make_doc(c, "D", "a")
+    _type(sync.room(did), "b")
+
+    async def stuck(doc_id, r):
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(sync, "_flush_one", stuck)
+    monkeypatch.setattr(sync, "WRITE_BEHIND_FLUSH_SECONDS", 0)
+
+    async def run():
+        sync._flush_task = None
+        sync.ensure_flusher()
+        await asyncio.sleep(0.05)  # the flusher is inside _flush_one now
+        await asyncio.wait_for(sync.stop_flusher(), 2)
+
+    asyncio.run(run())
+
+
+def test_a_socket_still_being_checked_gets_no_broadcast():
+    sent = []
+
+    class Sock:
+        async def send_bytes(self, data):
+            sent.append(data)
+
+    async def run():
+        ok, pending = Sock(), Sock()
+        sync._pending.add(pending)
+        try:
+            await sync.bcast({ok, pending}, None, b"x")
+            await asyncio.sleep(0)
+        finally:
+            sync._pending.discard(pending)
+            sync._outq.clear()
+
+    asyncio.run(run())
+    assert sent == [b"x"]
+
+
+def test_trashing_a_project_keeps_unsaved_live_edits(c):
+    register_user(c, "alice")
+    did = make_doc(c, "D", "a")
+    pid = c.get(f"/api/docs/{did}").json()["project_id"]
+    _type(sync.room(did), " live")
+    assert c.delete(f"/api/projects/{pid}").status_code == 200
+    row = db.connect().execute("SELECT content, trashed FROM docs WHERE id=?", (did,)).fetchone()
+    assert row["trashed"] and row["content"] == "a live"
+
+
+def test_a_deleted_doc_leaves_no_dirty_room_behind(c):
+    register_user(c, "alice")
+    did = make_doc(c, "D", "a")
+    r = sync.room(did)
+    _type(r, "b")
+    with db.tx() as con:
+        con.execute("DELETE FROM docs WHERE id=?", (did,))
+    assert not sync.persist(did) and not r["dirty"]
+
+
+def test_a_save_over_quota_is_reported_as_quota(c, monkeypatch):
+    register_user(c, "alice")
+    did = make_doc(c, "D", "a")
+    r = sync.room(did)
+    _type(r, "b")
+
+    def full(*a):
+        raise HTTPException(413, "Quota exceeded")
+
+    monkeypatch.setattr(db, "save_room", full)
+    assert not sync.persist(did) and r["dirty"] and r["quota_blocked"]

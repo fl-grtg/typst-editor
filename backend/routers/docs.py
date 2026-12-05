@@ -1,6 +1,7 @@
 """Document and folder routes."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import shutil
 import sqlite3
@@ -123,36 +124,42 @@ async def save_doc(doc_id: str, b: DocSave, req: Request, user: str = Depends(de
     deps.check_doc_id(doc_id)
     deps.limited(req, "save")
     deps.need_edit(user, doc_id)
-    live = sync.room_text(doc_id)
-    if live is not None and live != b.content and not b.force:
-        raise HTTPException(409, "Newer live-room state - save with force")
-    content = b.content if (live is None or b.force) else live
-    if len(content.encode("utf-8")) > MAX_TXT:
-        raise HTTPException(400, "Doc too large (max 200 KB)")
+
+    def write() -> tuple[str, str, str | None]:
+        with sync.loading(doc_id):  # no room loads (and saves its older read) while the row changes
+            live = sync.room_text(doc_id)
+            if live is not None and live != b.content and not b.force:
+                raise HTTPException(409, "Newer live-room state - save with force")
+            content = b.content if (live is None or b.force) else live
+            if len(content.encode("utf-8")) > MAX_TXT:
+                raise HTTPException(400, "Doc too large (max 200 KB)")
+            with db.tx() as con:
+                row = con.execute("SELECT trashed, owner FROM docs WHERE id=?", (doc_id,)).fetchone()
+                if not row:
+                    raise HTTPException(404, "Doc gone")
+                if row["trashed"]:
+                    raise HTTPException(410, "In trash - restore first")
+                # Pre-tx need_edit is a fast-path only; the role must
+                # hold on THIS connection (unshare/downgrade may land in
+                # the gap between check and BEGIN IMMEDIATE).
+                if deps._tx_role(con, user, doc_id) not in ("owner", "editor"):
+                    raise HTTPException(403, "Reviewer can only comment")
+                # Without a room the stored CRDT state is dropped with the same write: the next room starts from this text.
+                con.execute("UPDATE docs SET content=?, yjs=CASE WHEN ? THEN NULL ELSE yjs END, updated_at=? WHERE id=?",
+                            (content, live is None, db.now_iso(), doc_id))
+                quota_svc.check_quota(row["owner"], 0, con)  # in the write tx: an over-quota save rolls back, nothing to undo afterwards
+        return row["owner"], content, live
+
     try:
-        with db.tx() as con:
-            row = con.execute("SELECT trashed, owner FROM docs WHERE id=?", (doc_id,)).fetchone()
-            if not row:
-                raise HTTPException(404, "Doc gone")
-            if row["trashed"]:
-                raise HTTPException(410, "In trash - restore first")
-            # Pre-tx need_edit is a fast-path only; the role must
-            # hold on THIS connection (unshare/downgrade may land in
-            # the gap between check and BEGIN IMMEDIATE).
-            if deps._tx_role(con, user, doc_id) not in ("owner", "editor"):
-                raise HTTPException(403, "Reviewer can only comment")
-            con.execute("UPDATE docs SET content=?, updated_at=? WHERE id=?", (content, db.now_iso(), doc_id))
-            quota_svc.check_quota(row["owner"], 0, con)  # in the write tx: an over-quota save rolls back, nothing to undo afterwards
+        owner, content, live = await asyncio.to_thread(write)
     except sqlite3.OperationalError as e:
         raise deps.busy_503("save_doc", e) from e
-    quota_svc.invalidate_quota_cache(row["owner"])
-    if b.force:
-        await sync.replace_text(doc_id, content)
-    elif live is None:
-        if not sync.persist(doc_id):
-            db.clear_room_state(doc_id)
-    else:
-        sync.persist(doc_id)
+    quota_svc.invalidate_quota_cache(owner)
+    if live is not None:
+        if b.force:
+            await sync.replace_text(doc_id, content)
+        else:
+            await asyncio.to_thread(sync.persist, doc_id)
     try:
         auto_snap(doc_id, content, actor=user)
     except HTTPException as e:
@@ -201,33 +208,42 @@ async def _delete_doc(doc_id: str, req: Request, user: str, trash_only: bool = F
     deps.limited(req, "delete")
     deps.need_access(user, doc_id, allow_trashed=True)
     audience = doc_users(doc_id)
-    gone = ""
-    with db.tx() as con:
-        row = con.execute("SELECT trashed,project_id,owner FROM docs WHERE id=?", (doc_id,)).fetchone()
-        if not row:
-            raise HTTPException(404, "Doc gone")
-        role = db.role_on(con, user, doc_id)
-        if not role:
-            raise HTTPException(404, "Doc gone")
-        if role not in ("owner", "editor"):
-            raise HTTPException(403, "Only editors can delete")
-        trashed = bool(row["trashed"])
-        if role != "owner":
-            if (trashed and not trash_only) or not row["project_id"]:
-                raise HTTPException(403, "Only owner can permanently delete")
-            projects.require(con, row["project_id"], user, edit=True)
-        if trashed and trash_only:
-            return {"trashed": True}
-        if not trashed:
-            sync.trash_row(con, doc_id)
-        else:
-            # Permanent delete: comments go with the doc (FK cascade); the
-            # project and its files go once no document is left.
-            con.execute("DELETE FROM docs WHERE id=?", (doc_id,))
-            con.execute("DELETE FROM trash_entries WHERE doc_id=?", (doc_id,))
-            if row["project_id"] and con.execute("DELETE FROM projects WHERE id=? AND archived=1 AND NOT EXISTS (SELECT 1 FROM docs WHERE project_id=?)",
-                                                 (row["project_id"], row["project_id"])).rowcount:
-                gone = row["project_id"]
+
+    def run() -> tuple[sqlite3.Row, bool, str] | None:
+        gone = ""
+        # Room locks before the write lock, like the accepts: the trash copy reads the live text.
+        with sync.locked([doc_id]), db.tx() as con:
+            row = con.execute("SELECT trashed,project_id,owner FROM docs WHERE id=?", (doc_id,)).fetchone()
+            if not row:
+                raise HTTPException(404, "Doc gone")
+            role = db.role_on(con, user, doc_id)
+            if not role:
+                raise HTTPException(404, "Doc gone")
+            if role not in ("owner", "editor"):
+                raise HTTPException(403, "Only editors can delete")
+            trashed = bool(row["trashed"])
+            if role != "owner":
+                if (trashed and not trash_only) or not row["project_id"]:
+                    raise HTTPException(403, "Only owner can permanently delete")
+                projects.require(con, row["project_id"], user, edit=True)
+            if trashed and trash_only:
+                return None
+            if not trashed:
+                sync.trash_row(con, doc_id)
+            else:
+                # Permanent delete: comments go with the doc (FK cascade); the
+                # project and its files go once no document is left.
+                con.execute("DELETE FROM docs WHERE id=?", (doc_id,))
+                con.execute("DELETE FROM trash_entries WHERE doc_id=?", (doc_id,))
+                if row["project_id"] and con.execute("DELETE FROM projects WHERE id=? AND archived=1 AND NOT EXISTS (SELECT 1 FROM docs WHERE project_id=?)",
+                                                     (row["project_id"], row["project_id"])).rowcount:
+                    gone = row["project_id"]
+        return row, trashed, gone
+
+    done = await asyncio.to_thread(run)
+    if done is None:
+        return {"trashed": True}
+    row, trashed, gone = done
     await sync.drop(doc_id)
     quota_svc.invalidate_quota_cache(row["owner"])
     _drop_doc_locks(doc_id)

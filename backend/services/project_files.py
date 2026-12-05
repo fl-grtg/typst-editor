@@ -362,7 +362,11 @@ def _move_files(project_id: str, path: str, target: str, user: str, version_: st
 async def edit_doc_refs(doc_id: str, fn, label: str) -> None:
     from backend.services import snapshots
 
-    old, new = await sync.edit_doc(doc_id, fn)
+    try:
+        old, new = await sync.edit_doc(doc_id, fn)
+    except HTTPException as e:  # the rewrite is live and the flusher retries it: the committed move must not stop halfway
+        log.warning("reference rewrite of %s not saved yet: %s", doc_id, e.detail)
+        return
     if old != new:
         try:
             snapshots.auto_snap(doc_id, old, label=label)

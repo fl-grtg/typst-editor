@@ -83,7 +83,7 @@ def _proxy_startup_check(cfg: Any) -> None:
 def client_ip(req: Request) -> str:
     try:
         if _proxy_trusted(req):
-            fwd = req.headers.get("x-forwarded-for", "")
+            fwd = ",".join(req.headers.getlist("x-forwarded-for"))  # every field in wire order: a proxy may append its own
             if len(fwd) > 1000:
                 log.warning("suspicious X-Forwarded-For length (%d)", len(fwd))
             # Proxies append: the rightmost hop that is not a trusted proxy is the client,

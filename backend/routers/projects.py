@@ -169,18 +169,30 @@ def create_document(project_id: str, b: ProjectDoc, req: Request, user: str = De
 @router.delete("/api/projects/{project_id}")
 async def trash_project_documents(project_id: str, req: Request, user: str = Depends(deps.me)) -> dict:
     deps.limited(req, "delete")
-    with db.tx() as con:
-        projects.require(con, project_id, user, owner=True)
-        ids = [r[0] for r in con.execute("SELECT id FROM docs WHERE project_id=? AND trashed=0", (project_id,))]
-        con.execute("UPDATE docs SET trashed=1,updated_at=? WHERE project_id=?", (db.now_iso(), project_id))
-        con.execute("UPDATE projects SET archived=1 WHERE id=?", (project_id,))
-        # Keep the library and membership while trashed documents can be restored.
-        if not con.execute("SELECT 1 FROM docs WHERE project_id=?", (project_id,)).fetchone():
-            # Hard-deleted project: no document can pull its trash back, so
-            # archived resource copies could never be restored again.
-            con.execute("DELETE FROM trash_entries WHERE project_id=?", (project_id,))
-            con.execute("DELETE FROM projects WHERE id=?", (project_id,))
-            shutil.rmtree(deps.get_files_dir() / project_id, ignore_errors=True)
+
+    def run() -> list[str]:
+        con = db.connect()
+        try:
+            open_ids = [r[0] for r in con.execute("SELECT id FROM docs WHERE project_id=?", (project_id,))]
+        finally:
+            con.close()
+        # Room locks before the write lock, like the accepts: the trash copies read the live text.
+        with sync.locked(open_ids), db.tx() as con:
+            projects.require(con, project_id, user, owner=True)
+            ids = [r[0] for r in con.execute("SELECT id FROM docs WHERE project_id=? AND trashed=0", (project_id,))]
+            for did in ids:
+                sync.trash_row(con, did)
+            con.execute("UPDATE projects SET archived=1 WHERE id=?", (project_id,))
+            # Keep the library and membership while trashed documents can be restored.
+            if not con.execute("SELECT 1 FROM docs WHERE project_id=?", (project_id,)).fetchone():
+                # Hard-deleted project: no document can pull its trash back, so
+                # archived resource copies could never be restored again.
+                con.execute("DELETE FROM trash_entries WHERE project_id=?", (project_id,))
+                con.execute("DELETE FROM projects WHERE id=?", (project_id,))
+                shutil.rmtree(deps.get_files_dir() / project_id, ignore_errors=True)
+        return ids
+
+    ids = await asyncio.to_thread(run)
     from backend.services.zotero import abort_writes
     abort_writes(project_id=project_id)
     for did in ids:

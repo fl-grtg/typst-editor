@@ -65,6 +65,7 @@ from backend.services.sidebar import _SIDEBAR_Q  # noqa: F401
 log = logging.getLogger("typst.main")
 
 
+config.load()  # an invalid config.toml refuses to start here, before the DB path is derived from it
 try:
     db.init_db()
 except (OSError, sqlite3.DatabaseError) as e:

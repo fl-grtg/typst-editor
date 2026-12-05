@@ -18,6 +18,7 @@ import logging
 import sqlite3
 import threading
 import time
+from contextlib import ExitStack
 from typing import Any
 from urllib.parse import urlparse
 
@@ -60,6 +61,7 @@ _flush_task: asyncio.Task | None = None
 # A socket further behind than this many messages is closed (it reconnects and catches up by sync step 1).
 SEND_QUEUE_MAX = 64
 _outq: dict[WebSocket, asyncio.Queue] = {}
+_pending: set[WebSocket] = set()  # registered sockets whose access is still being rechecked
 
 # Guards the rooms dict and pin counts only: never held across DB I/O (a room
 # loads under its own named lock, saves under the room's save_lock).
@@ -217,12 +219,43 @@ def room(doc_id: str, pin: bool = False) -> dict:
                 if idle:
                     rooms.pop(min(idle, key=lambda k: rooms[k].get("saved", 0.0)))
         r = _load(doc_id)
-        if r["dirty"] and not r["trashed"]:
-            _persist(doc_id, r)  # saved before any client sees the new CRDT identities
         with _ROOMS_LOCK:
             r["pins"] = int(pin)
             rooms[doc_id] = r
+        if r["dirty"] and not r["trashed"]:
+            _persist(doc_id, r)  # the new CRDT identities are saved at once; a dirty room is never evicted before
     return r
+
+
+async def _pinned_room(doc_id: str) -> dict:
+    """room(doc_id, pin=True) from a worker; a caller cancelled meanwhile still releases the pin."""
+    task = asyncio.ensure_future(asyncio.to_thread(room, doc_id, True))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        def release(t: asyncio.Future) -> None:
+            if not t.cancelled() and t.exception() is None:
+                _unpin(t.result())
+        task.add_done_callback(release)
+        raise
+
+
+def loading(doc_id: str) -> Any:
+    """The loader lock of a doc's room: a REST write that changes the row without a room holds it,
+    so a room loading meanwhile cannot save its older read over that write."""
+    return _named_lock(f"room:{doc_id}")
+
+
+def locked(doc_ids: list[str]) -> ExitStack:
+    """save_lock + doc_lock of each open room, in sorted order like the accepts: take it before a write
+    transaction that rewrites those rows (trash), never inside one."""
+    stack = ExitStack()
+    for doc_id in sorted(doc_ids):
+        r = rooms.get(doc_id)
+        if r:
+            stack.enter_context(_save_lock(r))
+            stack.enter_context(_doc_lock(r))
+    return stack
 
 
 def _unpin(r: dict) -> None:
@@ -276,8 +309,9 @@ async def _session_async(token: str) -> str | None:
 
 
 def fresh_trashed(doc_id: str) -> bool:
+    """Trashed, or gone: a deleted doc has nothing to save into either."""
     try:
-        return db.is_trashed(doc_id)
+        return db.is_trashed(doc_id) or not db.doc_exists(doc_id)
     except Exception as e:
         log.warning("trashed check failed for %s, keep open/dirty: %s", doc_id, e)
         return False
@@ -488,7 +522,7 @@ async def _flusher_loop() -> None:
                 try:
                     await _flush_one(doc_id, r)
                 except asyncio.CancelledError:
-                    break
+                    return
                 except Exception as e:
                     log.warning("flusher %s failed: %s", doc_id, e)
                 _pop_idle(doc_id, r)
@@ -567,7 +601,7 @@ def _spawn(coro: Any) -> None:
 async def bcast(conns: set, mine: WebSocket | None, data: bytes) -> None:
     """One bounded, ordered send queue per socket: a slow reader is closed instead of piling up payloads."""
     for c in list(conns):
-        if c is mine:
+        if c is mine or c in _pending:
             continue
         q = _outq.get(c)
         if q is None:
@@ -718,8 +752,10 @@ def _persist(doc_id: str, r: dict) -> bool:
     result is False so callers retry instead of clearing. A trashed doc clears dirty without saving.
     """
     with _save_lock(r):
+        if rooms.get(doc_id) is not r:
+            return True  # retired: a newer room of this doc may have saved since, this snapshot must not land
         if not fresh_trashed_ok(doc_id):
-            r["dirty"] = False  # trashed: skip persist into trashed doc
+            r["dirty"] = False  # trashed or deleted: skip persist into trashed doc
             _mark_quota_blocked(r, False)
             return False
         if not _quota_ok_sync(doc_id):
@@ -733,6 +769,7 @@ def _persist(doc_id: str, r: dict) -> bool:
         except Exception as e:
             log.warning("persist %s: save failed, keep dirty: %s", doc_id, e)
             _mark_dirty(doc_id, r)
+            _mark_quota_blocked(r, getattr(e, "status_code", 0) == 413)
             return False
         with _doc_lock(r):
             r["dirty"] = r["doc"].get_update() != yjs
@@ -769,7 +806,8 @@ def room_snapshot(doc_id: str) -> tuple[bytes, str] | None:
 
 def trash_row(con: sqlite3.Connection, doc_id: str) -> None:
     """Mark a doc trashed inside the caller's transaction, with its room's latest text: unsaved live edits go to the trash with it."""
-    snap = room_snapshot(doc_id)
+    r = rooms.get(doc_id)
+    snap = room_snapshot(doc_id) if r and not r.get("quota_blocked") else None  # over quota: that dirt was never saved
     if snap:
         con.execute("UPDATE docs SET yjs=?,content=?,trashed=1,updated_at=? WHERE id=?", (snap[0], snap[1], db.now_iso(), doc_id))
     else:
@@ -847,7 +885,7 @@ def edit_text(doc_id: str, fn: Any) -> tuple[str, str]:
 async def edit_doc(doc_id: str, fn: Any) -> tuple[str, str]:
     """edit_text + persist + broadcast to open editors. The edit is live either way; when it could not be
     saved the caller learns it (413 over quota, else 503) and the flusher keeps retrying."""
-    r = await asyncio.to_thread(room, doc_id, True)
+    r = await _pinned_room(doc_id)
     try:
         old, new = await asyncio.to_thread(_edit, doc_id, r, fn)
         if old == new:
@@ -926,7 +964,7 @@ async def handle(ws: WebSocket, doc_id: str) -> None:
         await _close(ws, doc_id, 4403, "origin")
         return
     try:
-        r = await asyncio.to_thread(room, doc_id, True)
+        r = await _pinned_room(doc_id)
     except sqlite3.OperationalError as e:
         log.warning("handle %s: room load busy: %s", doc_id, e)
         await _close(ws, doc_id, 1011, "room-busy")
@@ -941,11 +979,11 @@ async def handle(ws: WebSocket, doc_id: str) -> None:
     # cleanup on bcast-fail/kick/disconnect; the session verdict itself comes
     # from the shared _sess_cache in sync.py via _session_async, invalidated
     # on logout/kick/rename so revoked tokens die on next message).
+    _pending.add(ws)  # kicks find it, broadcasts skip it until the recheck below passed
     r["conns"].add(ws)
     r.setdefault("users", {})[ws] = user
     r.setdefault("tokens", {})[ws] = token
     r.setdefault("sess_at", {})[ws] = time.monotonic()
-    r.setdefault("role_cache", {})[user or ""] = (role, time.monotonic())
     r["trashed"] = bool(trashed)
     r["trashed_at"] = time.monotonic()
     _unpin(r)
@@ -962,7 +1000,8 @@ async def handle(ws: WebSocket, doc_id: str) -> None:
         if not role or await asyncio.to_thread(auth.verify_session, token) != user:
             await _close(ws, doc_id, 4403, "revoked")
             return
-        r["role_cache"][user or ""] = (role, time.monotonic())
+        r.setdefault("role_cache", {})[user or ""] = (role, time.monotonic())
+        _pending.discard(ws)
         try:
             # State vector under the per-room lock (flusher snapshots in workers).
             with _doc_lock(r):
@@ -1124,4 +1163,5 @@ async def handle(ws: WebSocket, doc_id: str) -> None:
             except Exception as e:
                 log.warning("handle %s: final flush failed, the flusher retries: %s", doc_id, e)
         _outq.pop(ws, None)
+        _pending.discard(ws)
         _pop_idle(doc_id, r)

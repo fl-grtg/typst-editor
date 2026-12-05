@@ -158,6 +158,14 @@ def _rename_folder(project_id: str, old: str, new: str, user: str, fix_refs: boo
     return docs, paths, moves
 
 
+def _project_docs(project_id: str) -> list[str]:
+    con = db.connect()
+    try:
+        return [r[0] for r in con.execute("SELECT id FROM docs WHERE project_id=?", (project_id,))]
+    finally:
+        con.close()
+
+
 @router.delete("/api/projects/{project_id}/folders")
 async def delete_folder(project_id: str, path: str, req: Request, user: str = Depends(deps.me)) -> dict:
     """The folder goes with everything below it: documents and files move to the trash."""
@@ -172,7 +180,8 @@ async def delete_folder(project_id: str, path: str, req: Request, user: str = De
         folders: list[str] = []
         with project_files.lock(project_id):
             try:
-                with db.tx() as con:
+                # Room locks before the write lock, like the accepts: the trash copies read the live text.
+                with sync.locked(_project_docs(project_id)), db.tx() as con:
                     projects.require(con, project_id, user, edit=True)
                     owner = project_files.owner_of(con, project_id)
                     docs = [r[0] for r in con.execute("SELECT id,folder FROM docs WHERE project_id=? AND trashed=0", (project_id,)) if r[1] and _within(r[1], folder)]
