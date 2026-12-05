@@ -552,7 +552,7 @@ async function upFile(f, url = fileUrl((docFolder ? docFolder + '/' : '') + uplo
   try { return (await putFile(url, f)).path }
   catch (e) { toast(t('files.uploadFail', { msg: e.message }), () => upFile(f, url), t('common.retry')); return '' } // a retry goes where the first try went
 }
-const uploadHere = () => { const d = docId, n = openN, a = activeFile, s = window.changeSession; return () => d === docId && n === openN && a === activeFile && s === window.changeSession } // a finished upload only inserts/opens where it was started
+const uploadHere = () => { const d = docId, n = openN, a = activeFile, s = window.changeSession, g = window.suggestionDraft; return () => d === docId && n === openN && a === activeFile && s === window.changeSession && g === window.suggestionDraft } // a finished upload only inserts/opens where it was started
 const TEXT_UP = /\.(typ|bib|csv|tsv|json|yaml|yml|toml|xml|txt|csl)$/i // text file: save + open as tab (no #image)
 const textCap = name => /\.bib$/i.test(name) ? 2000 * 1000 : 200 * 1024 // project text files: 200 KB, .bib up to 2 MB
 async function upText(f) { // text file next to the document

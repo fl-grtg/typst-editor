@@ -905,7 +905,7 @@ def apply_spans(text: Text, old: str, spans: list[tuple[int, int, str]]) -> None
 
 def _edit(doc_id: str, r: dict, fn: Any) -> tuple[str, str]:
     with _doc_lock(r):
-        if r.get("trashing"):
+        if r.get("trashing") or r.get("trashed"):
             raise HTTPException(410, "In trash - restore first")
         text = r["doc"].get("typst", type=Text)
         old = str(text)
