@@ -87,7 +87,8 @@ def _address(url: str) -> str:
     addresses (private networks are fine, loopback and link-local such as cloud metadata are not)."""
     parts = urlsplit(url)
     # No whitespace, quotes or backslashes: the URL goes verbatim into an exported .git/config.
-    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or re.search(r'[\x00-\x20\x7f"\\]', url):
+    # ASCII host only (punycode for international names): Git's resolve pin matches the ASCII name, a Unicode one would miss it.
+    if parts.scheme != "https" or not parts.hostname or not parts.hostname.isascii() or parts.username or parts.password or re.search(r'[\x00-\x20\x7f"\\]', url):
         raise HTTPException(400, "Remote must be an https:// URL without credentials")
     try:
         infos = socket.getaddrinfo(parts.hostname, parts.port or 443, type=socket.SOCK_STREAM)
@@ -119,8 +120,14 @@ def _pin(url: str) -> list[str]:
         raise HTTPException(400, "Pushing needs Git 2.37 or newer on the server")
     address = ipaddress.ip_address(_address(url))
     parts = urlsplit(url)
+    no_redirect = ["-c", "http.followRedirects=false"]
+    try:
+        ipaddress.ip_address(parts.hostname or "")
+        return no_redirect  # an address literal: nothing to resolve, nothing to pin
+    except ValueError:
+        pass
     pin = f"{parts.hostname}:{parts.port or 443}:{f'[{address}]' if address.version == 6 else address}"
-    return ["-c", f"http.curloptResolve={pin}", "-c", "http.followRedirects=false"]
+    return ["-c", f"http.curloptResolve={pin}", *no_redirect]
 
 
 def check_branch(name: str) -> str:

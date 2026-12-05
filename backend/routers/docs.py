@@ -212,7 +212,8 @@ async def trash_doc(doc_id: str, req: Request, user: str = Depends(deps.me)) -> 
 async def _delete_doc(doc_id: str, req: Request, user: str, trash_only: bool = False) -> dict:
     deps.check_doc_id(doc_id)
     deps.limited(req, "delete")
-    deps.need_access(user, doc_id, allow_trashed=True)
+    if deps.need_access(user, doc_id, allow_trashed=True) not in ("owner", "editor"):
+        raise HTTPException(403, "Only editors can delete")  # before touching the room: a refused request disturbs no editor
     audience = doc_users(doc_id)
 
     def run() -> tuple[sqlite3.Row, bool, str] | None:

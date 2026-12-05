@@ -127,8 +127,11 @@ def test_remote_may_be_on_a_private_network(c):
 
 
 def test_push_pins_the_checked_address_and_refuses_redirects():
-    assert project_git._pin("https://10.0.0.5:8443/r.git") == ["-c", "http.curloptResolve=10.0.0.5:8443:10.0.0.5", "-c", "http.followRedirects=false"]
-    assert project_git._pin("https://[fd00::1]/r.git")[1] == "http.curloptResolve=fd00::1:443:[fd00::1]"
+    assert project_git._pin("https://10.0.0.5:8443/r.git") == ["-c", "http.followRedirects=false"]  # an address literal: nothing to pin
+    assert project_git._pin("https://[fd00::1]/r.git") == ["-c", "http.followRedirects=false"]
+    with pytest.raises(Exception) as error:
+        project_git.check_remote("https://git.bücher.example/r.git")  # Unicode host: punycode only
+    assert getattr(error.value, "status_code", None) == 400
 
 
 def test_tree_lays_out_documents_next_to_files():
