@@ -93,7 +93,7 @@ function pullRemote(ev) {
   shadow = v
   if (window.suggestionDraft || window.changeSession) {
     if (window.changeSession) sessionRemote(old, v, delta)
-    if (threads.length) mapThreads(map, false, old.length, ranges)
+    withMainThreads(() => { if (threads.length) mapThreads(map, false, old.length, ranges) }) // a main-room delta only moves the document's comments
     refreshHl(); queueRender()
     return
   }

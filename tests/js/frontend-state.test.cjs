@@ -234,6 +234,17 @@ test('restoring a module stash is a normal editor edit (the live room gets it), 
 
 const sync = read('web/js/40-editor-sync.js')
 
+test('a peer edit to the main room in proposal mode moves the document comments, not the module ones', () => {
+  const seen = []
+  const c = vm.createContext({ window: { changeSession: {} }, shadow: 'abc', ytext: { toString: () => 'xabc' }, synced: true,
+    threads: [{ id: 'module' }], mainThreads: [{ id: 'main' }], queueContentRefresh() {}, sessionRemote() {}, refreshHl() {}, queueRender() {},
+    mapThreads: () => seen.push(c.threads[0].id) })
+  vm.runInContext(sync.split('function setYText')[0] + fn(sync, 'function pullRemote(') + fn(live, 'function withMainThreads('), c)
+  c.pullRemote({ delta: [{ insert: 'x' }] })
+  assert.deepEqual(seen, ['main'])
+  assert.equal(c.threads[0].id, 'module')
+})
+
 test('a tab switch keeps the old room until it commits, and a click back on the shown tab cancels it', async () => {
   const src = fn(files, 'async function switchTab(')
   const order = []
