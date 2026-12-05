@@ -11936,6 +11936,8 @@ if (readTok) {
     try {
       const h = new URLSearchParams((location.hash || '').replace(/^#/, ''))
       token = h.get('token') || new URLSearchParams(location.search).get('token') || ''
+      const q = new URLSearchParams(location.search)
+      if (q.has('token')) { q.delete('token'); const rest = q.toString(); history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash) } // the legacy query form reaches request logs and history: drop it, the cookie carries the session
     } catch (e) {}
     if (!token) return api('GET', '/api/me')
     return api('POST', '/api/login/token', { token })
