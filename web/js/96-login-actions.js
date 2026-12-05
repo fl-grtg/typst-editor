@@ -300,7 +300,7 @@ const unsafeState = () => { // edits that may not have reached the server yet
 addEventListener('beforeunload', e => { if (unsafeState()) { e.preventDefault(); e.returnValue = '' } }) // offline/failed save: browser asks before closing
 addEventListener('pagehide', () => { // stash latest edits, 2s save may still be pending
   const live = !!(prov && prov.wsconnected), unsent = (prov?.ws?.bufferedAmount || 0) > 0 // typed but still in the socket's buffer: dies with the tab
-  if (!tplDirty && !tabDirty && !unsent && $('save').textContent.startsWith(t('docs.saved'))) { try { if (docId && synced) localStorage.removeItem('typst-pending-' + docId) } catch (e) {} return } // before the first sync the label may be the previous document's: the copy stays
+  if (!tplDirty && !tabDirty && !unsent && $('save').textContent.startsWith(t('docs.saved'))) return // nothing new to stash; an existing copy is cleared by the recovery offer on open (matching text, restore or expiry), never here
   try { if (docId && ytext && docRole !== 'reviewer' && !openedTrashed && (!live || !synced || unsent)) { const c = ytext.toString(); if (c || unsent) lsSet('typst-pending-' + docId, JSON.stringify({ t: Date.now(), c })) } } catch (e) {} // live-but-unsynced too: WS bytes in flight die with the tab, keepalive below only runs when synced (openDoc offers restore, drops silently if converged)
   try { // file/template tab with unsaved edits: stash a copy (keepalive below may fail, switchTab offers restore)
     if (docId && activeFile && tabDirty && typeof fileStashKey === 'function') lsSet(fileStashKey(docId, activeFile), JSON.stringify({ t: Date.now(), c: getT() }))

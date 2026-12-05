@@ -873,6 +873,8 @@ def room_text(doc_id: str) -> str | None:
 
 def text_spans(old: str, new: str) -> list[tuple[int, int, str]]:
     """Minimal (start, end, replacement) character spans turning old into new: line diff, trimmed to the changed characters."""
+    if old == new:
+        return []
     a, b = old.splitlines(True), new.splitlines(True)
     pos = [0]
     for line in a:
@@ -967,7 +969,7 @@ async def replace_text(doc_id: str, content: str) -> None:
     r = rooms.get(doc_id)
     if not r:
         return  # the next load brings the stored CRDT state up to the new text by spans
-    set_text(doc_id, r, content)
+    await asyncio.to_thread(set_text, doc_id, r, content)  # the diff can take a while on long repetitive text: never on the event loop
     await publish(doc_id)
 
 
