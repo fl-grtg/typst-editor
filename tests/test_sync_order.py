@@ -241,3 +241,18 @@ def test_a_forced_save_keeps_the_identities_of_unchanged_text(c):
     client.apply_update(r["doc"].get_update())
     assert str(client.get("typst", type=Text)) == "one three"
     assert db.connect().execute("SELECT content FROM docs WHERE id=?", (did,)).fetchone()[0] == "one three"
+
+
+def test_a_committed_trash_keeps_refusing_edits_until_the_restore(c):
+    register_user(c, "alice")
+    did = make_doc(c, "D", "a")
+    r = sync.room(did, pin=True)  # a pin keeps the room past drop()
+    try:
+        assert c.post(f"/api/docs/{did}/trash").status_code == 200
+        with pytest.raises(HTTPException) as e:
+            sync.edit_text(did, lambda t: t + " lost")
+        assert e.value.status_code == 410
+        assert c.post(f"/api/docs/{did}/restore").status_code == 200
+        assert sync.edit_text(did, lambda t: t + "b")[1] == "ab"
+    finally:
+        sync._unpin(r)

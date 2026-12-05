@@ -259,6 +259,14 @@ def _hold(stack: ExitStack, doc_id: str) -> dict | None:
     return r
 
 
+def reopen(doc_id: str) -> None:
+    """A restored doc's room (if one outlived the trash) takes edits again."""
+    r = rooms.get(doc_id)
+    if r:
+        with _doc_lock(r):
+            r["trashed"] = r["trashing"] = False
+
+
 @contextmanager
 def held(doc_id: str) -> Iterator[dict | None]:
     """The open room of a doc (or None), pinned and its save_lock held: take it before a write transaction."""
@@ -269,8 +277,8 @@ def held(doc_id: str) -> Iterator[dict | None]:
 @contextmanager
 def trash_snapshots(doc_ids: list[str]) -> Iterator[dict[str, tuple[bytes, str]]]:
     """For trash: the latest text of each open room, taken before the write transaction (save_locks
-    sorted, like the accepts; no room lock inside the transaction). From the snapshot until the trash
-    ends the room takes no edit (it would be lost). Over-quota dirt was never saved: left out."""
+    sorted, like the accepts; no room lock inside the transaction). From the snapshot on the room takes
+    no edit (it would be lost): until the trash fails, or for good once it committed (reopen on restore). Over-quota dirt was never saved: left out."""
     snaps: dict[str, tuple[bytes, str]] = {}
     closed: list[tuple[str, dict]] = []
     with ExitStack() as stack:
@@ -288,9 +296,9 @@ def trash_snapshots(doc_ids: list[str]) -> Iterator[dict[str, tuple[bytes, str]]
             yield snaps
         finally:
             for doc_id, r in closed:
-                trashed = fresh_trashed(doc_id)  # committed: sockets stay refused until drop() closes them
+                trashed = fresh_trashed(doc_id)  # committed: the barrier stays until a restore reopens the room (reopen)
                 with _doc_lock(r):
-                    r["trashed"], r["trashed_at"], r["trashing"] = trashed, time.monotonic(), False
+                    r["trashed"], r["trashed_at"], r["trashing"] = trashed, time.monotonic(), trashed
 
 
 def _unpin(r: dict) -> None:

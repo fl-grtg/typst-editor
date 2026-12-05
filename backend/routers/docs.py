@@ -277,6 +277,7 @@ def restore_doc(doc_id: str, req: Request, user: str = Depends(deps.me)) -> dict
             con.execute("UPDATE docs SET trashed=0,folder=?,updated_at=? WHERE id=?", (fld, db.now_iso(), doc_id))
     except sqlite3.IntegrityError as e:
         raise HTTPException(409, "Name already exists in this folder; rename the existing document before restoring") from e
+    sync.reopen(doc_id)
     for recipient in doc_users(doc_id):
         notify_sidebar(recipient)
     return {"ok": True}
