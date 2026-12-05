@@ -241,8 +241,10 @@ async function refreshSidebar() {
   if (sideResourcesDirty) { sideResourcesDirty = false; await resSync() }
   if (document.body.classList.contains('dnd-active')) { window.__sidebarDeferred = true; return } // a refresh already in flight must not repaint mid-drag
   lastOwn = d.own; lastShared = d.shared; lastTrash = d.trash
-  if (opened === openN && docId && docRole && ![...d.own, ...d.shared, ...d.trash].some(x => x.id === docId)) closeView()
-  refreshDocRole(d)
+  if (opened === openN) {
+    if (docId && docRole && ![...d.own, ...d.shared, ...d.trash].some(x => x.id === docId)) closeView()
+    refreshDocRole(d)
+  }
   const held = sideFocusKey() // the repaint replaces the focused row action: keyboard focus moves to the same action of the new row
   paintOwn(); paintTrash(d.trash); paintShared(d.shared); paintSecs(); paintTabs()
   paintTpls()

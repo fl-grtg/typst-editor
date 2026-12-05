@@ -4968,8 +4968,10 @@ async function refreshSidebar() {
   if (sideResourcesDirty) { sideResourcesDirty = false; await resSync() }
   if (document.body.classList.contains('dnd-active')) { window.__sidebarDeferred = true; return } // a refresh already in flight must not repaint mid-drag
   lastOwn = d.own; lastShared = d.shared; lastTrash = d.trash
-  if (opened === openN && docId && docRole && ![...d.own, ...d.shared, ...d.trash].some(x => x.id === docId)) closeView()
-  refreshDocRole(d)
+  if (opened === openN) {
+    if (docId && docRole && ![...d.own, ...d.shared, ...d.trash].some(x => x.id === docId)) closeView()
+    refreshDocRole(d)
+  }
   const held = sideFocusKey() // the repaint replaces the focused row action: keyboard focus moves to the same action of the new row
   paintOwn(); paintTrash(d.trash); paintShared(d.shared); paintSecs(); paintTabs()
   paintTpls()
@@ -9675,9 +9677,9 @@ function syncToEd() {
   const pr = pv.getBoundingClientRect(), sr = slot.getBoundingClientRect()
   const frac = Math.max(0, Math.min(1, (pr.top + pv.clientHeight / 2 + syncEdOff - sr.top) / (sr.height || 1)))
   const items = pvTexts[pi] || []
-  if (!items.length) { // page without text (full-page image, scan): section + page ratio still points at a line
+  if (!items.length) { // page without text (full-page image, scan) or index still building: section + page ratio still points at a line
     syncEdMiss = !pvTextDone[pi]
-    if (syncEdMiss || fileTab) return // a file tab has no page ratio of its own
+    if (fileTab) return // a file tab has no page ratio of its own
     const vh = (pvPageSize && pvPageSize.height) || 1
     const line = pvPageHint(pi, cm.state.doc.lines || 1, pvTexts.length, pvSecAtY(pi, frac * vh), frac)
     smoothFollow(cm.scrollDOM, cmTop(posOfLine(getT(), line)))

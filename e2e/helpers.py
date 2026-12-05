@@ -13,7 +13,12 @@ def _goto_home(page: Page) -> None:
     page.wait_for_function("window.__booted === true")
 
 
+def _check_name(name: str) -> None:
+    assert len(name) <= 20, f"test username {name!r} has {len(name)} chars, the backend allows 20"
+
+
 def register(page: Page, name: str, pw: str = "pass1234pass", *, via_ui: bool = False) -> None:
+    _check_name(name)
     if via_ui:
         _goto_home(page)
         page.click("#mode")  # switch "Sign in" -> "Sign up"
@@ -28,6 +33,7 @@ def register(page: Page, name: str, pw: str = "pass1234pass", *, via_ui: bool = 
 
 
 def login(page: Page, name: str, pw: str = "pass1234pass") -> None:
+    _check_name(name)
     _goto_home(page)
     page.fill("#u", name)
     page.fill("#p", pw)
