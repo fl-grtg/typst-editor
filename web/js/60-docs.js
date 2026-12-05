@@ -896,7 +896,7 @@ async function goHome() { // header home button: same guards as opening another 
 window.goHome = goHome
 async function openDoc(id, opts) {
   if (window.suggestionDraft && !await leaveSuggestionDraft()) return
-  const n = ++openN
+  const n = ++openN, tabAt = tabSeq
   openingDoc = true
   try {
     if (!(await flushTpl())) return // dirty resource first: failed save keeps the old view, edits preserved
@@ -905,6 +905,7 @@ async function openDoc(id, opts) {
     try { d = await api('GET', `/api/docs/${id}`) }
     catch (e) { toast(e.message); sidebar(); return }
     if (n !== openN) return // stale: newer openDoc already running
+    if (docId === id && tabSeq !== tabAt) return // a tab clicked meanwhile wins over reopening the shown document
     if (tplDirty || tabDirty) return // input while loading: keep the unsaved buffer
     autoCloseDrawer()
     leaveDoc()

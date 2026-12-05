@@ -1,5 +1,5 @@
 """Shared selectors/flows for the browser smoke tests (ids come from web/index.shell.html)."""
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Locator, Page, expect
 from playwright.sync_api import TimeoutError as PwTimeout
 
 
@@ -29,7 +29,7 @@ def register(page: Page, name: str, pw: str = "pass1234pass", *, via_ui: bool = 
         response = page.request.post("/api/register", data={"username": name, "password": pw})
         assert response.ok, response.text()
         _goto_home(page)
-    expect(page.locator("#app")).to_be_visible()
+    _wait_app(page)
 
 
 def login(page: Page, name: str, pw: str = "pass1234pass") -> None:
@@ -38,7 +38,23 @@ def login(page: Page, name: str, pw: str = "pass1234pass") -> None:
     page.fill("#u", name)
     page.fill("#p", pw)
     page.click("#go")
+    _wait_app(page)
+
+
+def _wait_app(page: Page) -> None:
     expect(page.locator("#app")).to_be_visible()
+    # the first sidebar paint pushes the lower sections down: a hover before it misses its row
+    page.wait_for_function("document.querySelector('#own').childElementCount > 0")
+
+
+def hover_click(host: Locator, target: Locator) -> None:
+    """Click a hover-revealed row action. A sidebar repaint can shift the row out from under the mouse, so hover until it shows."""
+    for _ in range(50):
+        host.hover()
+        if target.is_visible():
+            break
+        host.page.wait_for_timeout(100)
+    target.click()
 
 
 def create_doc(page: Page, title: str = "New document") -> None:
