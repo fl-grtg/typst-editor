@@ -836,7 +836,7 @@ function queueTplSave() {
   tplT = setTimeout(() => { if (key === tplName) flushTpl() }, SAVE_MS)
 }
 addEventListener('online', () => { if (tplName && tplDirty) flushTpl() })
-let openN = 0, synced = false // sync state ready? Else no empty save to DB
+let openN = 0, openingDoc = false, synced = false // sync state ready? Else no empty save to DB
 function wsLive() { return !!(prov && prov.wsconnected) } // Yjs carries the document text; REST autosave would only 409
 let connT = 0 // debounced disconnect paint: brief flaps stay invisible, no flicker
 function paintConn() { // one status: Live / Offline (browser) / Getrennt (WS down); #save stays with queueSave/saveNow
@@ -887,9 +887,11 @@ function closeView() { // no doc open: buttons off, empty view in
   paintOwn(); paintShared(lastShared) // clear the active row highlight
   setT(''); gutter(); paintOutline()
 }
-async function openDoc(id) {
+async function openDoc(id, opts) {
   if (window.suggestionDraft && !await leaveSuggestionDraft()) return
   const n = ++openN
+  openingDoc = true
+  try {
   if (!(await flushTpl())) return // dirty resource first: failed save keeps the old view, edits preserved
   if (n !== openN || !await flushTab(true) || n !== openN) return
   let d
@@ -900,7 +902,7 @@ async function openDoc(id) {
   autoCloseDrawer()
   leaveDoc()
   if (tplName) setView('split')
-  hidePops()
+  if (!opts?.keepMenu) hidePops()
   docId = id; docRole = d.role; tplName = ''; docProject = d.project_id || ''; docFolder = d.folder || ''
   try { sessionStorage.setItem(LAST_DOC_KEY, JSON.stringify({ user, id })) } catch (e) {}
   scrollRestore = scrollRead(id)
@@ -934,7 +936,7 @@ async function openDoc(id) {
   $('colWrap').hidden = ro
   paintSuggestionControls()
   $('dlTyp').style.display = ''; $('dlPdf').style.display = ''; $('dlPng').style.display = ''; $('dlSvg').style.display = ''; $('dlZip').style.display = ''
-  hidePops()
+  if (!opts?.keepMenu) hidePops()
   $('leftCol').style.width = clampSplit(parseFloat($('leftCol').style.width) || 50) + '%'
   shares = d.shares
   setT(''); shadow = ''
@@ -988,6 +990,7 @@ async function openDoc(id) {
   const fileDoc = docId
   loadProjectFiles(true).then(() => { if (fileDoc === docId && n === openN) paintTabs() }).catch(console.warn)
   sidebar(); loadComments().catch(e => console.warn('comments failed', e)); loadMembers()
+  } finally { if (n === openN) openingDoc = false }
 }
 function queueSave() { // the document text: Yjs carries every keystroke (offline too: syncs on reconnect); REST would 409 or fork the text, so never autosave main
   if (window.suggestionDraft) return // draft: an unsent suggestion is no saved doc — no autosave status while editing one
