@@ -92,7 +92,7 @@ test('paintSessionSidebar labels the proposal above its framed project group', (
     window: { changeSession: s }, user: 'u', docRole: 'owner', document: doc, el: (tag, cls, text) => node(cls, text), $: name => own,
     sessionFiles: () => [], sessionKey: k => JSON.stringify(k), sessionRuntime: f => ({ ...f }), sessionStash() {},
     sessionCurrent: () => null, switchTab() {}, sessionActivate() {}, sessionOpenFile() {},
-    projectAction() {}, ICO_CHECK: '', ICO_TRASH: '', docRole: 'owner',
+    projectAction() {}, ICO_CHECK: '', ICO_TRASH: '', ICO_X: '', icoBtn: (cls) => node(cls), docRole: 'owner',
   })
   vm.runInContext(zz.slice(zz.indexOf('function paintSessionSidebar() {'), zz.indexOf('async function sessionOpenFile')), c)
   c.paintSessionSidebar()
@@ -123,7 +123,7 @@ test('paintSessionSidebar keeps drafts reachable at the root when the origin pro
     window: { changeSession: s }, document: doc2, el: (tag, cls, text) => node(cls, text), $: name => own,
     sessionFiles: () => [], sessionKey: k => JSON.stringify(k), sessionRuntime: f => ({ ...f }), sessionStash() {},
     sessionCurrent: () => null, switchTab() {}, sessionActivate() {}, sessionOpenFile() {},
-    projectAction() {}, ICO_CHECK: '', ICO_TRASH: '', docRole: 'owner',
+    projectAction() {}, ICO_CHECK: '', ICO_TRASH: '', ICO_X: '', icoBtn: (cls) => node(cls), docRole: 'owner',
   })
   vm.runInContext(zz.slice(zz.indexOf('function paintSessionSidebar() {'), zz.indexOf('async function sessionOpenFile')), c)
   c.paintSessionSidebar()
