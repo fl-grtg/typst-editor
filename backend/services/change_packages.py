@@ -10,7 +10,6 @@ import logging
 import posixpath
 import re
 import sqlite3
-import time
 from contextlib import ExitStack
 
 from fastapi import HTTPException
@@ -527,7 +526,6 @@ def accept(
                 live = sync.room(document, pin=True)  # pinned: the lookups inside the transaction below get this same room
                 locks.callback(sync._unpin, live)
                 locks.enter_context(sync._save_lock(live))  # a flush snapshot taken before this commit must not land after it
-                locks.enter_context(sync._doc_lock(live))
         try:
             with db.tx() as con:
                 projects.require(con, project, user, edit=True)
@@ -697,7 +695,7 @@ def accept(
                             con.execute("UPDATE docs SET title=?,folder=? WHERE id=?", (name, folder, file["doc_id"]))
                         if file["action"] == "delete":
                             con.execute("UPDATE docs SET content=?,yjs=?,trashed=1,updated_at=? WHERE id=?",
-                                        (original or '', sync.room(file['doc_id'])['doc'].get_update(), db.now_iso(), file['doc_id']))
+                                        (original or '', (sync.room_snapshot(file['doc_id']) or (None,))[0], db.now_iso(), file['doc_id']))
                             deleted_documents.append(file['doc_id'])
                             continue
                         if len((content or "").encode()) > MAX_TXT:
@@ -706,7 +704,8 @@ def accept(
                             doc_before[file["doc_id"]] = original or ""
                         room = sync.room(file["doc_id"])
                         trial: Doc = Doc()
-                        trial.apply_update(room["doc"].get_update())
+                        with sync._doc_lock(room):
+                            trial.apply_update(room["doc"].get_update())
                         text = trial.get("typst", type=Text)
                         before = str(text)
                         with trial.transaction():
@@ -739,12 +738,7 @@ def accept(
             project_files.undo(backups)
             raise
         for room, update, content in updates:
-            room["doc"].apply_update(update)
-            room["text_len"] = len((content or "").encode())
-            room["dirty"] = False
-            sync._mark_quota_blocked(room, False)
-            room["dirty_since"] = 0.0
-            room["saved"] = time.monotonic()
+            sync.apply_accepted(room, update, content or "")
     # Snapshot only after commit and lock release: project checkpoints acquire upload locks themselves.
     from backend.services import notifications
     from backend.services import snapshots as snapsvc

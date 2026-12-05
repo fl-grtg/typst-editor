@@ -273,7 +273,7 @@ def _restore_project_state(project_id: str, sid: str, b: SnapRestore, user: str)
                         con.execute('INSERT INTO docs(id,owner,title,folder,content,project_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)',
                                     (d['id'], owner, d['title'], d['folder'], d['content'], project_id, d.get('created_at') or db.now_iso(), db.now_iso()))
                     else:
-                        con.execute('UPDATE docs SET title=?,folder=?,content=?,trashed=0,yjs=NULL,updated_at=? WHERE id=?', (d['title'], d['folder'], d['content'], db.now_iso(), d['id']))
+                        con.execute('UPDATE docs SET title=?,folder=?,content=?,trashed=0,updated_at=? WHERE id=?', (d['title'], d['folder'], d['content'], db.now_iso(), d['id']))
                 for path in [r[0] for r in con.execute('SELECT path FROM project_files WHERE project_id=?', (project_id,))]:
                     if path not in state['files']:
                         project_files.remove(con, project_id, path, backups)

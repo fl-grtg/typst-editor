@@ -206,3 +206,28 @@ def test_the_size_cache_follows_typing_during_a_save(c, monkeypatch):
     monkeypatch.setattr(db, "save_room", typing)
     sync.persist(did)
     assert r["text_len"] == len(sync.room_text(did).encode())
+
+
+def test_a_room_being_trashed_takes_no_more_edits_and_a_failed_trash_reopens_it(c):
+    register_user(c, "alice")
+    did = make_doc(c, "D", "a")
+    r = sync.room(did)
+    with pytest.raises(RuntimeError), sync.trash_snapshots([did]) as snaps:
+        assert snaps[did][1] == "a"
+        with pytest.raises(HTTPException) as e:
+            sync.edit_text(did, lambda t: t + " late")  # would land after the snapshot and be lost
+        assert e.value.status_code == 410
+        raise RuntimeError("trash transaction failed")
+    assert not r["trashed"] and sync.edit_text(did, lambda t: t + "b")[1] == "ab"
+
+
+def test_an_edit_typed_while_an_accept_waited_stays_to_be_saved(c):
+    register_user(c, "alice")
+    did = make_doc(c, "D", "a")
+    r = sync.room(did)
+    trial = Doc()
+    trial.apply_update(r["doc"].get_update())
+    trial.get("typst", type=Text).insert(1, "X")  # the accepted change, committed as "aX"
+    _type(r, "b")  # a peer typed meanwhile
+    sync.apply_accepted(r, trial.get_update(), "aX")
+    assert sync.room_text(did) in ("aXb", "abX") and r["dirty"]

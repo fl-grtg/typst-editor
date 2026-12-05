@@ -247,25 +247,49 @@ def loading(doc_id: str) -> Any:
     return _named_lock(f"room:{doc_id}")
 
 
+def _hold(stack: ExitStack, doc_id: str) -> dict | None:
+    """Pin a doc's open room and hold its save_lock until the stack closes: no flush lands in between."""
+    with _ROOMS_LOCK:
+        r = rooms.get(doc_id)
+        if r is None:
+            return None
+        r["pins"] = r.get("pins", 0) + 1
+    stack.callback(_unpin, r)
+    stack.enter_context(_save_lock(r))
+    return r
+
+
+@contextmanager
+def held(doc_id: str) -> Iterator[dict | None]:
+    """The open room of a doc (or None), pinned and its save_lock held: take it before a write transaction."""
+    with ExitStack() as stack:
+        yield _hold(stack, doc_id)
+
+
 @contextmanager
 def trash_snapshots(doc_ids: list[str]) -> Iterator[dict[str, tuple[bytes, str]]]:
-    """For trash: the latest text of each open room, taken before the write transaction. The rooms stay
-    pinned and their save_lock held (sorted, like the accepts) until it commits, so no flush lands in
-    between; no room lock is taken inside the transaction. Over-quota dirt was never saved: left out."""
+    """For trash: the latest text of each open room, taken before the write transaction (save_locks
+    sorted, like the accepts; no room lock inside the transaction). From the snapshot on the room counts
+    as trashed, so no later edit is applied and lost; a failed trash reopens it. Over-quota dirt was
+    never saved: left out."""
     snaps: dict[str, tuple[bytes, str]] = {}
     with ExitStack() as stack:
+        closed = []
         for doc_id in sorted(doc_ids):
-            with _ROOMS_LOCK:
-                r = rooms.get(doc_id)
-                if r is None:
-                    continue
-                r["pins"] = r.get("pins", 0) + 1
-            stack.callback(_unpin, r)
-            stack.enter_context(_save_lock(r))
-            if not r.get("quota_blocked"):
-                with _doc_lock(r):
+            r = _hold(stack, doc_id)
+            if r is None:
+                continue
+            with _doc_lock(r):
+                if not r.get("quota_blocked"):
                     snaps[doc_id] = r["doc"].get_update(), str(r["doc"].get("typst", type=Text))
-        yield snaps
+                r["trashed"], r["trashed_at"] = True, time.monotonic()
+            closed.append(r)
+        try:
+            yield snaps
+        except BaseException:
+            for r in closed:
+                r["trashed"] = False
+            raise
 
 
 def _unpin(r: dict) -> None:
@@ -814,6 +838,19 @@ def room_snapshot(doc_id: str) -> tuple[bytes, str] | None:
         return r["doc"].get_update(), str(r["doc"].get("typst", type=Text))
 
 
+def apply_accepted(r: dict, update: bytes, content: str) -> None:
+    """An accept committed `content` (+ its CRDT update) to the row: the room takes the update. Edits typed
+    while the accept waited for SQLite merge in by CRDT and leave the room dirty, so the flusher saves them."""
+    with _doc_lock(r):
+        r["doc"].apply_update(update)
+        now = str(r["doc"].get("typst", type=Text))
+        r["text_len"] = len(now.encode("utf-8"))
+        r["dirty"] = now != content
+        r["dirty_since"] = time.monotonic() if r["dirty"] else 0.0
+    _mark_quota_blocked(r, False)
+    r["saved"] = time.monotonic()
+
+
 def trash_row(con: sqlite3.Connection, doc_id: str, snaps: dict[str, tuple[bytes, str]]) -> None:
     """Mark a doc trashed inside the caller's transaction, with its room's latest text (trash_snapshots): unsaved live edits go to the trash with it."""
     snap = snaps.get(doc_id)
@@ -870,6 +907,8 @@ def apply_spans(text: Text, old: str, spans: list[tuple[int, int, str]]) -> None
 
 def _edit(doc_id: str, r: dict, fn: Any) -> tuple[str, str]:
     with _doc_lock(r):
+        if r.get("trashed"):
+            raise HTTPException(410, "In trash - restore first")
         text = r["doc"].get("typst", type=Text)
         old = str(text)
         new = fn(old)

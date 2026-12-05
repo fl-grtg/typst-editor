@@ -126,7 +126,9 @@ async def save_doc(doc_id: str, b: DocSave, req: Request, user: str = Depends(de
     deps.need_edit(user, doc_id)
 
     def write() -> tuple[str, str, str | None]:
-        with sync.loading(doc_id):  # no room loads (and saves its older read) while the row changes
+        # No room loads (and saves its older read) while the row changes, and no flush of the open room
+        # lands between the live check and this commit.
+        with sync.loading(doc_id), sync.held(doc_id):
             live = sync.room_text(doc_id)
             if live is not None and live != b.content and not b.force:
                 raise HTTPException(409, "Newer live-room state - save with force")
