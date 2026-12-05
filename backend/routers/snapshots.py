@@ -266,6 +266,10 @@ def _restore_project_state(project_id: str, sid: str, b: SnapRestore, user: str)
                     saved = con.execute('SELECT content FROM docs WHERE id=?', (did,)).fetchone()[0]
                     if live is not None and live != saved and not b.force:
                         raise HTTPException(409, 'Project has unsaved live changes; retry with force')
+                for (path,) in con.execute('SELECT path FROM project_files WHERE project_id=?', (project_id,)):
+                    live = sync.room_text(f"{sync.FILE_ROOM}{project_id}/{path}")
+                    if live is not None and live.encode('utf-8') != project_files.store.get(project_id, path) and not b.force:
+                        raise HTTPException(409, 'Project has unsaved live changes; retry with force')
                 # The safety net must survive auto-retention, and the final
                 # quota check below accounts for it; a plain cap check here
                 # would reject restores that free space.
@@ -310,6 +314,7 @@ async def restore_project_snap(project_id: str, sid: str, b: SnapRestore, req: R
         await sync.replace_text(d['id'], d['content'])
     for did in set(current) - {d['id'] for d in state['documents']}:
         await sync.drop(did)
+    await sync.sync_file_rooms(f"{sync.FILE_ROOM}{project_id}/", force=True)  # open modules show the restored text, live edits do not merge back
     quota.invalidate_quota_cache(owner)
     await asyncio.to_thread(projects.notify, project_id)
     return {"ok": True, "documents": [d['id'] for d in state['documents']]}

@@ -61,8 +61,10 @@ def capture(con: sqlite3.Connection, project_id: str) -> dict:
         if live is not None:
             doc['content'] = live
         documents.append(doc)
-    files = {r[0]: base64.b64encode(store.get(project_id, r[0])).decode('ascii')
-             for r in con.execute("SELECT path FROM project_files WHERE project_id=? ORDER BY path", (project_id,))}
+    files = {}
+    for (path,) in con.execute("SELECT path FROM project_files WHERE project_id=? ORDER BY path", (project_id,)):
+        live = sync.room_text(f"{sync.FILE_ROOM}{project_id}/{path}")  # a module's unsaved live edits belong in the version
+        files[path] = base64.b64encode(store.get(project_id, path) if live is None else live.encode('utf-8')).decode('ascii')
     return {'documents': documents, 'files': files}
 
 

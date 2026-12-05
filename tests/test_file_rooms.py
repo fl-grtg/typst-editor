@@ -214,3 +214,21 @@ def test_module_mentions_reach_members_only(c):
     assert [(i["ref"], i["path"]) for i in items] == [(cid, "chapters/intro.typ")]
     login(c, "guest")
     assert [i for i in c.get("/api/notifications").json()["items"] if i["type"] == "mention"] == []
+
+
+def test_checkpoint_keeps_unsaved_module_edits_and_restore_replaces_them(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    key = file_rooms.key(pid, "chapters/intro.typ")
+    sync.edit_text(key, lambda s: s + "Unsaved\n")  # live, not yet written to the file
+    snap = c.post(f"/api/projects/{pid}/snapshots", json={"label": "With live edit"})
+    assert snap.status_code == 200, snap.text
+    first = snap.json()["id"]
+    assert "Unsaved" in c.get(f"/api/projects/{pid}/snapshots/{first}").json()["content"]
+    assert sync.persist(key)
+    sync.edit_text(key, lambda s: s + "Later\n")
+    assert c.post(f"/api/projects/{pid}/snapshots/{first}/restore", json={}).status_code == 409
+    restored = c.post(f"/api/projects/{pid}/snapshots/{first}/restore", json={"force": True})
+    assert restored.status_code == 200, restored.text
+    assert project_files.store.get(pid, "chapters/intro.typ") == b"= Intro\nHello\nUnsaved\n"
+    assert sync.room_text(key) == "= Intro\nHello\nUnsaved\n"
