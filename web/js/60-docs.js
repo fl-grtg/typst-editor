@@ -742,6 +742,7 @@ async function resSync() { // SSE follow-up: fresh list first, open resource fol
   }
 }
 function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
+  window.__docSynced = false
   setWelcome(false)
   clearTimeout(scrollT)
   saveDocScroll() // previous doc: remember editor + preview spot before the buffers reset
@@ -794,7 +795,7 @@ async function openTpl(name) {
   ++tplOpenN
   autoCloseDrawer()
   leaveDoc()
-  docId = ''; tplName = name; docRole = ''
+  docId = ''; tplName = name; docRole = ''; window.__docSynced = true // module: plain REST, no live buffer to wait for
   tplVer = tpl.updated_at || ''; tplDirty = false
   hidePops()
   setView('split') // segment hidden: reset view, else editonly sticks
@@ -921,7 +922,7 @@ async function openDoc(id) {
   $('del').style.display = !ro ? '' : 'none'
   $('del').title = openedTrashed ? t('docs.delPermBtn') : t('docs.moveTrash')
   $('del').setAttribute('aria-label', $('del').title)
-  lastC = ''; synced = false
+  lastC = ''; synced = false; window.__docSynced = false // test hook: the buffer is empty until the first live sync lands
   cm.dispatch({ effects: editableComp.reconfigure(editMode(!ro)) })
   $('shareBtn').style.display = d.role === 'owner' && !openedTrashed ? '' : 'none'
   for (const s of ['wsDot', 'wsTxt', 'save']) $(s).style.display = '' // doc open: status back
@@ -946,11 +947,11 @@ async function openDoc(id) {
     ytext.observe((e, tx) => { if (tx.origin !== 'local') pullRemote(e) }) // only real remote updates touch editor (delta = exact changes)
     prov.awareness.on('change', renderPeers)
     pp.on('status', () => { if (prov === pp) updConn() }); pp.on('connection-close', () => { if (prov === pp) updConn() }); pp.on('connection-error', () => { if (prov === pp) updConn() })
-    pp.on('synced', s => { if (s !== true || prov !== pp) return; synced = true; if (prov === pp) { updConn(); if (threads.length && threads.some(x => x.a == null)) { reanchor(); loadComments().catch(() => {}) } } }) // re-hoist: WS sync can beat the comments GET, so an already-synced doc must re-run the range pass; loadComments skips the dedupe-render but still repaints missing ranges (only a real sync opens the gates; the vendor emits synced [false] on disconnect, and a destroyed old provider must not)
+    pp.on('synced', s => { if (s !== true || prov !== pp) return; synced = true; window.__docSynced = true; if (prov === pp) { updConn(); scrollApplyEditor(); if (threads.length && threads.some(x => x.a == null)) { reanchor(); loadComments().catch(() => {}) } } }) // re-hoist: WS sync can beat the comments GET, so an already-synced doc must re-run the range pass; loadComments skips the dedupe-render but still repaints missing ranges (only a real sync opens the gates; the vendor emits synced [false] on disconnect, and a destroyed old provider must not)
     updConn()
     pushPresence()
   } else {
-    setT(d.content || ''); shadow = d.content || ''; synced = true // no Yjs in trash: state from DB
+    setT(d.content || ''); shadow = d.content || ''; synced = true; window.__docSynced = true // no Yjs in trash: state from DB
     scrollApplyEditor()
   }
   try { // pagehide backup: keepalive misses 409, restore stashed edits here
