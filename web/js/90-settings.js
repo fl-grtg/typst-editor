@@ -680,31 +680,36 @@ matchMedia('(max-width:720px)').addEventListener('change', m => { // back on des
   else document.body.classList.add('noside')
   updScrim()
 })
-function setView(m) { // 3-way segment: editor | split | read (not 1 read-mode button)
-  document.body.classList.toggle('read', m === 'read')
-  document.body.classList.toggle('editonly', m === 'editor')
+function markView(m) { // segment buttons (and the menu ticks read from them) follow at once, also while the panes still slide
   for (const [id, on] of [['vEdit', m === 'editor'], ['vSplit', m === 'split'], ['vRead', m === 'read']]) {
     $(id).classList.toggle('on', on)
     $(id).setAttribute('aria-pressed', on)
   }
+}
+function setView(m) { // 3-way segment: editor | split | read (not 1 read-mode button)
+  document.body.classList.toggle('read', m === 'read')
+  document.body.classList.toggle('editonly', m === 'editor')
+  markView(m)
   $('leftCol').style.height = ''; $('leftCol').style.flex = '' // mobile drag height must not survive view switch
   updVsplitAria()
   if (m !== 'editor') scrollApplyPreview() // preview was hidden on open: apply the saved spot now
   if (m !== 'read') scrollApplyEditor() // editor was hidden on open: same for its saved line
   if (popAnchor != null) movePop()
 }
+let swipeDone = null // finishes a running swipe at once, so a click during it acts on the settled view
 function swipeView(to) { // the panes slide to the new view, then setView; the split width stays for the way back
+  swipeDone?.()
   const m = $('mid'), lc = $('leftCol'), b = document.body, keep = parseFloat(lc.style.width) || 50
   const from = b.classList.contains('read') ? 'read' : b.classList.contains('editonly') ? 'editor' : 'split'
-  const end = () => { m.classList.remove('snap-code', 'snap-preview', 'snap-armed', 'snap-go'); m.style.removeProperty('--snap'); lc.style.width = keep + '%'; setView(to) }
-  if (m.classList.contains('snap-go')) return
+  const end = () => { clearTimeout(timer); swipeDone = null; m.classList.remove('snap-code', 'snap-preview', 'snap-armed', 'snap-go'); m.style.removeProperty('--snap'); lc.style.width = keep + '%'; setView(to) }
+  let timer = 0
   if (from === to || !m.getClientRects().length || matchMedia('(max-width:720px), (prefers-reduced-motion: reduce)').matches) return end()
   const w = { editor: 100, read: 0, split: keep }, total = m.getBoundingClientRect().width
   const lw = w[to] || w[from], rw = 100 - w[to] || 100 - w[from] // content keeps its final size (or its last one when leaving): no reflow
   m.style.setProperty('--lw', lw * total / 100 + 'px'); m.style.setProperty('--rw', rw * total / 100 + 'px')
   b.classList.remove('read', 'editonly'); lc.style.width = w[from] + '%'; void lc.offsetWidth
-  m.classList.add('snap-go'); lc.style.width = w[to] + '%'
-  setTimeout(end, 280)
+  m.classList.add('snap-go'); lc.style.width = w[to] + '%'; markView(to)
+  timer = setTimeout(end, 280); swipeDone = end
 }
 $('vEdit').onclick = () => swipeView('editor')
 $('vSplit').onclick = () => swipeView('split')
