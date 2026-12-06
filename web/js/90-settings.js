@@ -552,7 +552,14 @@ $('avPick').onchange = () => { // square, AV_SIZE, center
   im.src = URL.createObjectURL(f)
 }
 // drag pane border (browser remembers pos)
-function updSplitAria() { try { $('split').setAttribute('aria-valuenow', Math.round(parseFloat($('leftCol').style.width) || 50)) } catch (e) {} }
+function updSplitAria() {
+  try {
+    const { min, max } = splitLimits()
+    $('split').setAttribute('aria-valuemin', Math.round(min))
+    $('split').setAttribute('aria-valuemax', Math.round(max))
+    $('split').setAttribute('aria-valuenow', Math.round(parseFloat($('leftCol').style.width) || 50))
+  } catch (e) {}
+}
 function updSideAria() { try { $('sideSplit').setAttribute('aria-valuenow', Math.round(sideEl.getBoundingClientRect().width)) } catch (e) {} }
 function updVsplitAria() { try { $('vsplit').setAttribute('aria-valuenow', Math.round($('leftCol').getBoundingClientRect().height)) } catch (e) {} }
 try { const w = +localStorage.getItem('typst_split'); if (w >= SPLIT_MIN && w <= SPLIT_MAX) $('leftCol').style.width = clampSplit(w) + '%' } catch (e) {}
@@ -639,6 +646,11 @@ $('split').addEventListener('keydown', e => {
   const cur = parseFloat($('leftCol').style.width) || 50
   if (e.key === 'ArrowLeft') { $('leftCol').style.width = clampSplit(cur - 2) + '%'; updSplitAria(); lsSet('typst_split', parseFloat($('leftCol').style.width)); e.preventDefault() }
   if (e.key === 'ArrowRight') { $('leftCol').style.width = clampSplit(cur + 2) + '%'; updSplitAria(); lsSet('typst_split', parseFloat($('leftCol').style.width)); e.preventDefault() }
+})
+addEventListener('resize', () => { // the px floors follow the window: no wrapped toolbar, no clipped zoom pill
+  if (document.body.classList.contains('read') || document.body.classList.contains('editonly')) return
+  $('leftCol').style.width = clampSplit(parseFloat($('leftCol').style.width) || 50) + '%'
+  updSplitAria()
 })
 kb($('vsplit'), () => { $('leftCol').style.height = ''; $('leftCol').style.flex = ''; updVsplitAria() }) // keyboard: reset height
 $('vsplit').addEventListener('keydown', e => { // arrows: resize editor height
