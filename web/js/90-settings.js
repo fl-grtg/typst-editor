@@ -121,7 +121,6 @@ const shortD = s => {
   try { return new Intl.DateTimeFormat(langCur, { dateStyle: 'medium' }).format(new Date(s)) }
   catch (e) { return String(s).slice(0, 10) }
 }
-const ICO_KEY = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="10.5" r="3"/><path d="M7.6 8.4 13.5 2.5M11.2 4.8l1.6 1.6M9.6 6.4l1.2 1.2"/></svg>'
 const keyHint = k => {
   const pc = el('code', null, k.prefix ? `tpe_${k.prefix.slice(0, 8)}...` : 'tpe_...')
   return pc
@@ -438,8 +437,8 @@ function renderSettings() {
         ...s.folders.map(f => ({ label: f.split('/').join(' / '), checked: cur === `${s.path}/${f}/`, run: () => set(`${s.path}/${f}/`) }))], // trailing /: the folder, not a same-named document
     }),
   ])
-  kn.classList.add('keyGrow'); ms.classList.add('keyGrow'); sc.classList.add('keyShrink') // each line runs up to the button: both end on one edge
-  const cb = el('button', 'keyCreateBtn'); cb.type = 'button'; cb.innerHTML = ICO_KEY; cb.append(el('span', null, t('settings.keyCreate'))); cb.title = t('settings.keyCreateFull'); cb.setAttribute('aria-label', cb.title)
+  sc.classList.add('keyShrink')
+  const cb = el('button', 'keyCreateBtn', t('settings.keyCreate')); cb.type = 'button'; cb.title = t('settings.keyCreateFull'); cb.setAttribute('aria-label', cb.title)
   cb.onclick = e => {
     e.stopPropagation() // sync renderSettings below detaches e.target: without this the document outside-click closer hides setPop
     if (cb.disabled) return
@@ -455,14 +454,11 @@ function renderSettings() {
   }
   kn.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); cb.click() } }
   onRole = v => ms.lock(v === 'reviewer' ? t('settings.keyApplyPropose') : '', t('settings.keyReviewerProposes')); onRole(rs.value)
-  const fields = { name: kn, role: rs, scope: sc, mode: ms, expiry: es }
-  const cr = el('div', 'keyCreateRow') // two fixed sentence lines and one button beside both: nothing reflows, a long pill is cut instead
-  for (const tpl of [t('settings.keyLine1'), t('settings.keyLine2')]) {
-    const line = el('div', 'keyLine')
-    tpl.split(/\{(\w+)\}/).forEach((part, i) => { if (i % 2) line.append(fields[part]); else if (part.trim()) line.append(el('span', null, part.trim())) })
-    cr.appendChild(line)
-  }
-  cr.appendChild(cb)
+  const fields = { role: rs, scope: sc, mode: ms, expiry: es }
+  const nameRow = el('div', 'setKeyRow'); nameRow.append(kn, cb)
+  const line = el('div', 'keyLine') // the name sits above with the button, the rest reads as one sentence that wraps
+  ;`${t('settings.keyLine1')} ${t('settings.keyLine2')}`.split(/\{(\w+)\}/).forEach((part, i) => { if (i % 2) { if (fields[part]) line.append(fields[part]) } else if (part.trim()) line.append(el('span', null, part.trim())) })
+  const cr = el('div', 'keyCreateRow'); cr.append(nameRow, line)
   const createSec = ksec(cr); createSec.classList.add('keyCreateSec'); keySecs.push(createSec)
   if (apiKeys === null) {
     keySecs.push(ksec(el('div', null, apiKeysLoading ? t('settings.loading') : '')))
