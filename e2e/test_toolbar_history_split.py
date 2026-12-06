@@ -1,14 +1,20 @@
-"""Undo/redo buttons and the split limits that keep both toolbars on one row."""
+"""Undo/redo buttons, the split limits that keep both toolbars on one row, and the snap past them."""
+import re
+
 from playwright.sync_api import expect
 
 from e2e.helpers import create_doc, register, type_source
 
 
-def drag_split(page, x):
+def drag_split(page, x, snap=False):
     box = page.locator('#split').bounding_box()
-    page.mouse.move(box['x'] + box['width'] / 2, box['y'] + 300)
+    y = box['y'] + 300
+    page.mouse.move(box['x'] + box['width'] / 2, y)
     page.mouse.down()
-    page.mouse.move(x, box['y'] + 300, steps=8)
+    page.mouse.move(x, y, steps=8)
+    if not snap:  # back to the limit the divider stopped at, so the release does not switch the view
+        edge = page.locator('#split').bounding_box()
+        page.mouse.move(edge['x'] + edge['width'] / 2, y, steps=4)
     page.mouse.up()
 
 
@@ -78,3 +84,14 @@ def test_split_limits_keep_toolbar_and_zoom_pill_on_one_row(page):
     narrow = page.evaluate(TOOLBAR)
     assert narrow['height'] < 60, 'narrow window wraps the editor toolbar'
     assert narrow['gap'] >= 8, 'narrow window drops the font-size button gap'
+
+    # Pulled on far past the limit, the release switches to that single view and keeps the split width.
+    width = page.evaluate("document.getElementById('leftCol').style.width")
+    drag_split(page, 0, snap=True)
+    expect(page.locator('body')).to_have_class(re.compile(r'\bread\b'))
+    page.locator('#vSplit').click()
+    expect(page.locator('#mid')).not_to_have_class(re.compile(r'\bsnap-go\b'))
+    expect(page.locator('body')).not_to_have_class(re.compile(r'\bread\b'))
+    assert page.evaluate("document.getElementById('leftCol').style.width") == width
+    drag_split(page, 999, snap=True)
+    expect(page.locator('body')).to_have_class(re.compile(r'\beditonly\b'))

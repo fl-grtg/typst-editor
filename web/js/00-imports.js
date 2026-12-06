@@ -77,6 +77,7 @@ function clampSplit(w) { const { min, max } = splitLimits(); return Math.max(min
 const AV_SIZE = 64 // avatar px
 const SPLIT_MIN = 25, SPLIT_MAX = 85 // editor width in %
 const SPLIT_TOOLS_PX = 540, SPLIT_PV_PX = 315 // toolbar widths that may not be undercut
+const SPLIT_SNAP = .3 // dragging past a limit by this share of the shrinking pane, then releasing, switches to editor-only / preview-only
 const ED_MIN = 10, ED_MAX = 24, ED_STEP = 1, ED_DEF = 14 // editor font
 const PV_MIN = 30, PV_MAX = 400, PV_STEP = 10, PV_DEF = 100 // preview zoom (400: zoom may exceed container, preview scrolls)
 const PV_SLIDER_STEP = 5 // settings slider granularity (toolbar buttons keep PV_STEP)
