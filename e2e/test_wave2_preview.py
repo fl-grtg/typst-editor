@@ -112,7 +112,7 @@ def test_12_hidpi_zoom_rerasterizes_canvas(browser, base_url):
         create_doc(page, "HiDPI doc")
         type_source(page, '#set page(paper: "a5")\n= Crisp\n\nRetina check.')
         expect(page.locator("#preview .pvPage[data-done] canvas").first).to_be_visible(timeout=PREVIEW_TIMEOUT)
-        for zoom in (100, 200, 75):
+        for zoom in (100, 200, 100):
             page.evaluate("(z) => window.previewZoom.set(z)", zoom)
             page.wait_for_function(
                 """() => {

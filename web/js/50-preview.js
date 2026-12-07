@@ -262,7 +262,7 @@ const PV_RASTER_MAX_PX = 12e6, PV_RESCALE_MS = 100 // 12 MP backing cap per page
 let pvScale = 2, pvPageSize = null, pvSlots = [], pvObs = null, pvRescaleT = 0 // virtual list: one slot per page, only visible ones rasterized
 function pvRasterScale(w, h) {
   const target = (pvZoom / 100) * (window.devicePixelRatio || 1)
-  return Math.min(Math.max(0.5, target), Math.sqrt(PV_RASTER_MAX_PX / Math.max(1, w * h)))
+  return Math.min(Math.max(2, target), Math.sqrt(PV_RASTER_MAX_PX / Math.max(1, w * h)))
 }
 let pvZoomMode = 'page' // pct | width | page (persisted below; page is the calm default for a fresh browser)
 let typstPm = null // compiler loads async: UI stays clickable while WASM loads
