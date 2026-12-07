@@ -36,9 +36,18 @@ async function dlPngClient() { // page currently in view, straight from canvas
   for (const x of cs) { const r = x.getBoundingClientRect(), vis = Math.min(r.bottom, pr.bottom) - Math.max(r.top, pr.top); if (vis > best) { best = vis; c = x } }
   const n = cs.indexOf(c) + 1
   const slot = c.closest('.pvPage')
-  if (slot && !slot.dataset.done) { try { await pvDraw(slot, oldPdf, renderId) } catch (e) { toast(t('downloads.pngError')); return } }
-  if (doc !== docId || epoch !== openN || renderId !== renderN || !c.isConnected || (slot && !slot.dataset.done)) return
-  c.toBlob(b => {
+  let out = c
+  if (slot && oldPdf && (!slot.dataset.done || (+c.dataset.s || 0) < 2)) {
+    try {
+      const pg = await oldPdf.getPage(n)
+      const vp = pg.getViewport({ scale: 2 })
+      out = document.createElement('canvas')
+      out.width = Math.ceil(vp.width); out.height = Math.ceil(vp.height)
+      await pg.render({ canvasContext: out.getContext('2d'), viewport: vp }).promise
+    } catch (e) { toast(t('downloads.pngError')); return }
+  }
+  if (doc !== docId || epoch !== openN || renderId !== renderN || !c.isConnected) return
+  out.toBlob(b => {
     if (!b) { toast(t('downloads.pngError'), () => $('dlPng').click()); return }
     dlBlob(b, cs.length > 1 ? filename.replace(/\.png$/, '-p' + n + '.png') : filename)
     if (cs.length > 1) toast(t('downloads.pngPage', { n, total: cs.length }))
