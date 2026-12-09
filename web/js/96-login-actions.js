@@ -100,19 +100,52 @@ $('out').onclick = () => api('POST', '/api/logout').then(() => { // a failed log
   location.reload()
 }).catch(e => toast(e.message))
 let renBusy = false // double-click: no second dialog/POST while one rename flies
-$('renBtn').onclick = async () => { // pencil behind title (owner only, template too) -> renames inline in sidebar
+function flashRenameRow() { // header-started rename: flash the sidebar row so the input is easy to spot
+  let tries = 0
+  const look = () => {
+    const row = document.querySelector('aside input.renameInput')?.closest('.doc, .fhd')
+    if (row) { row.classList.add('renameCall'); row.addEventListener('animationend', () => row.classList.remove('renameCall'), { once: true }); return }
+    if (++tries < 20) requestAnimationFrame(look) // the input can appear after an awaited flush
+  }
+  requestAnimationFrame(look)
+}
+$('renBtn').onclick = async () => { // pencil over the title (owner only, template too) -> renames inline in sidebar
   if (renBusy) return; renBusy = true
   try {
   if (document.body.classList.contains('ws') && !tplName) setSide(false) // the row to rename sits in the project panel
+  else if (tplName) setSide(false, false, 'modules')
   else if (document.body.classList.contains('noside')) setSide(true)
-  if (tplName) { await renamePersonalResource(tplName); return }
+  if (tplName) { const p = renamePersonalResource(tplName); flashRenameRow(); await p; return }
+  if (activeFile) { // file tab: rename the file inline in its project row
+    const fp = projects.find(x => x.id === docProject)
+    const root = document.body.classList.contains('wson') ? $('wsFiles') : $('nav')
+    const host = root?.querySelector(`[data-package-key="${CSS.escape('file::' + activeFile)}"]`)
+    host?.scrollIntoView({ block: 'nearest' })
+    const rp = renameProjectEntry(fp, activeFile, host); flashRenameRow(); await rp; return
+  }
   if (!docId || docRole !== 'owner') return
   const cur = (typeof docTitle !== 'undefined' && docTitle) || $('title').textContent
   const root = document.body.classList.contains('wson') ? $('wsFiles') : $('nav')
   const row = root?.querySelector(`[data-doc-id="${CSS.escape(docId)}"]`)
   row?.scrollIntoView({ block: 'nearest' })
-  await renameProjectDocument({ id: docId, title: cur }, row)
+  const rp = renameProjectDocument({ id: docId, title: cur }, row); flashRenameRow(); await rp
   } finally { renBusy = false }
+}
+$('docCrumb').onclick = e => { // the whole chip renames like the pencil, except the info card and the trash-restore crumb
+  if (e.target.closest('#renBtn, #docInfo, #crumb.restore')) return
+  const r = $('renBtn'); if (r.style.display !== 'none') r.click()
+}
+$('docCrumb').onkeydown = e => { // keyboard: Enter/Space on the focused chip renames too (renBtn handles its own keys)
+  if (e.key !== 'Enter' && e.key !== ' ') return
+  if (e.target.closest('#renBtn')) return
+  e.preventDefault()
+  const r = $('renBtn'); if (r.style.display !== 'none') r.click()
+}
+$('wsDot').onclick = async () => { // cloud click: save now, but never submit a change package or suggestion (Ctrl+S does that)
+  if (window.changeSession || window.suggestionDraft) return
+  const d = $('wsDot'), t0 = Date.now()
+  clickSaving = true; d.classList.add('is-saving')
+  try { await saveNow() } finally { setTimeout(() => { clickSaving = false; d.classList.remove('is-saving') }, Math.max(0, 600 - (Date.now() - t0))) } // min 600ms: the spin stays visible
 }
 function askNewDoc(uploadTitle, headTitle) { // one dialog: title + folder radio + gallery grid (not 3 cascades)
   return new Promise(res => {

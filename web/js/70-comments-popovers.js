@@ -400,20 +400,27 @@ function paintOutline() { // collect = lines, click jumps to line; page badge fr
   }
   if (!box.hasChildNodes()) box.appendChild(el('div', 'empty', searching ? t('docs.noHits') : t('docs.olEmpty')))
 }
-function wc() { // word count for #pos display
+function wc() { // word count for #words display: bare number, the card row labels it
   const txt = getT().trim()
   if (!txt) return ''
-  const n = txt.split(/\s+/).length
-  return n === 1 ? t('docs.wordsOne') : t('docs.wordsMany', { n })
+  return String(txt.split(/\s+/).length)
 }
-function updPos() { // F24 status: Ln/Col + words + sync (no aria-live: no SR spam per keystroke)
+function updPos() { // cursor line/column into the hover card (no aria-live: no SR spam per keystroke)
   const p = $('pos')
   if (!p) return
   let ln = 1, col = 1
   try { const l = cm.state.doc.lineAt(cm.state.selection.main.head); ln = l.number; col = cm.state.selection.main.head - l.from + 1 } catch (e) {}
-  const words = !activeFile || TEXT_EXT.test(activeFile) // binary tabs show a placeholder, never a word count
-  p.textContent = t('docs.posCompact', { ln, col }) + (words ? (wc() || '') : '')
-  p.title = t('docs.posLine', { ln, col }) + t('docs.syncState', { state: syncOn ? t('docs.syncOn') : t('docs.syncOff') })
+  const nm = activeFile || tplName || 'x.typ' // the main document behaves like .typ
+  const ext = fileExt(nm), csv = ext === 'csv' || ext === 'tsv', bib = ext === 'bib'
+  const code = /^(typ|txt|bib|json|yaml|yml|toml|xml|csl)$/.test(ext), textish = code || csv
+  const rendered = !!$('cmWrap')?.hidden // structured/table/rendered view: the hidden source has no meaningful cursor or line count
+  const src = textish ? cm.state.doc.toString() : ''
+  p.textContent = textish && !rendered ? t('docs.posLine', { ln, col }) : ''
+  const w = $('words'); if (w) w.textContent = ext === 'typ' || ext === 'txt' ? wc() : ''
+  const ls = $('lines'); if (ls) ls.textContent = code && !rendered ? String(cm.state.doc.lines) : ''
+  const rs = $('rows'); if (rs) rs.textContent = csv ? String(src.split('\n').filter(l => l.trim()).length) : ''
+  const en = $('entries'); if (en) en.textContent = bib ? String((src.match(/^\s*@(?!comment|string|preamble)\w+\s*[{(]/gim) || []).length) : ''
+  const fs = $('fsize'); if (fs && textish) fs.textContent = fmtSize(sizeEncoder.encode(src).length) // live byte count of the editor text; binary sizes come from paintFileInfo
 }
 const lineOf = pos => getT().slice(0, pos).split('\n').length
 function gutter() { // refresh markers: CM paints numbers itself (wrap-safe), only new marks need refresh
@@ -498,7 +505,7 @@ function showPop(id) { // toggle one popup, close rest (one helper not 5 blocks)
   if (open) {
     p.setAttribute('role', 'dialog')
     if (!p.getAttribute('aria-label')) p.setAttribute('aria-label', { sharePop: t('share.title'), tplPop: t('templates.title'), histPop: t('history.title'), symPop: t('symbols.title'), setPop: t('settings.title'), inboxPop: t('inbox.title'), exportPop: t('downloads.expTitle'), commentsPop: t('comments.listTitle') }[id] || id)
-    anchorPop(p, id === 'setPop' ? $('who') : btn, id === 'commentsPop' ? -50 : 'left') // settings stays anchored to the name; commentsPop shifts slightly left of the badge
+    anchorPop(p, id === 'setPop' ? $('who') : btn, 'left') // settings stays anchored to the name; every header pop opens under its button
     const f = p.querySelector('input,select,textarea') || p.querySelector('button') // input first, never ✕
     if (f) setTimeout(() => { try { f.focus() } catch (e) {} }, 30)
   }
@@ -944,7 +951,9 @@ function paintBadge() { // show badge whenever the document has comments (open o
   }
   b.style.display = ''
   b.classList.toggle('done', !open.length)
-  b.textContent = open.length ? t('comments.openBadge', { n: open.length }) : t('comments.resolvedBadge', { n: visible.length })
+  const cn = open.length, cnt = cn > 99 ? '99+' : String(cn)
+  b.innerHTML = '<svg width="20" height="18" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.75 3h10.5a3 3 0 0 1 3 3v5.5a3 3 0 0 1-3 3H10l-4 3v-3h-.25a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z"/>' + (cn ? `<text x="11" y="8.75"${cn > 99 ? ' class="cWide"' : ''}>${cnt}</text>` : '') + '</svg>'
+  b.title = open.length ? t('comments.openBadge', { n: open.length }) : t('comments.resolvedBadge', { n: visible.length }) // the count meaning stays in the tooltip
   const cp = $('commentsPop')
   if (cp && cp.style.display !== 'none' && !cp.contains(document.activeElement)) renderCommentsList()
 }

@@ -77,9 +77,12 @@ function renderMediaChips(files) {
 $('mediaBtn').onclick = () => { mediaOpen = !mediaOpen; renderMediaChips(lastFiles) }
 // --- Tabs: the document text and the project files opened next to it ('' = the document text, else a project path) ---
 let tabName = k => k || '__doc__.typ'
-const tabKind = k => !k ? 'typ' : ((/\.([a-z]+)$/i.exec(k) || [])[1] || 'typ').toLowerCase()
+const tabKind = k => !k ? 'typ' : ((/\.([a-z]+)$/i.exec(k) || [])[1] || '').toLowerCase() // extension-less: no badge, and never mistaken for editable typst
 const tabPath = k => k ? '/' + tabName(k) : docMain() // compiler path of the tab's text (diagnostics carry it)
 const TEXT_EXT = /\.(typ|bib|csv|tsv|json|yaml|yml|toml|xml|txt|csl)$/i
+const fileExt = n => { const b = String(n || '').split('/').pop(), d = b.lastIndexOf('.'); return d > 0 ? b.slice(d + 1).toLowerCase() : '' }
+const fmtSize = bytes => bytes < 1048576 ? t('files.sizeKb', { kb: Math.max(1, Math.round(bytes / 1024)) }) : t('docs.sizeMb', { mb: (bytes / 1048576).toFixed(1) })
+const sizeEncoder = new TextEncoder()
 const tabCanEdit = k => (!k || k.startsWith('@doc/') || TEXT_EXT.test(k)) && !openedTrashed && docRole !== 'reviewer' && (!k || k.startsWith('@doc/') || !docResReadonly)
 const fileStashKey = (d, k) => 'typst-filestash-' + d + '-' + encodeURIComponent(k) // pagehide stash per file tab (keepalive may fail)
 let tabSeq = 0 // switch generation: a slow fetch must not write into a newer tab
@@ -253,7 +256,7 @@ function paintTabs() {
     b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; b.dataset.k = k
     const ic = el('span', 'ti'); ic.dataset.kind = tabKind(k); ic.setAttribute('aria-hidden', 'true')
     b.title = '/' + nm + (tabCanEdit(k) ? '' : ' · ' + t('projects.readonly'))
-    b.append(ic, el('span', 'tn', nm.split('/').pop()))
+    b.append(ic, nameSplitEl('tn', nm.split('/').pop()))
     const ec = tabErrs(k)
     if (ec) { const e = el('span', 'te', String(ec)); e.title = t('files.tabErrors', { n: ec }); b.appendChild(e) }
     b.setAttribute('aria-label', t('files.editTab', { name: nm }))
@@ -604,6 +607,22 @@ $('tabs').addEventListener('wheel', e => {
   e.preventDefault(); bar.scrollLeft += delta * (e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? bar.clientWidth : 1)
 }, { passive: false })
 
+function paintFileInfo() { // hover card facts that do not change per keystroke: type, binary size, dimensions, font family
+  const ft = $('ftype'), fs = $('fsize'), fd = $('fdims'), ff = $('ffamily')
+  if (!ft) return
+  ft.textContent = ''; fd.textContent = ''; ff.textContent = ''
+  const nm = activeFile || tplName, ext = fileExt(nm || 'x.typ') // every tab has a type: main doc counts as typ
+  const label = { typ: t('files.type_typ'), txt: t('files.type_txt'), bib: t('files.type_bib'), csv: t('files.type_csv'), tsv: t('files.type_tsv'), json: t('files.type_json'), yaml: t('files.type_yaml'), yml: t('files.type_yaml'), toml: t('files.type_toml'), xml: t('files.type_xml'), csl: t('files.type_csl') }[ext]
+  ft.textContent = label || (ext ? ext.toUpperCase() : t('docs.typeNone'))
+  if (!nm) return // main document: size counts live in updPos, which owns fsize for every text tab
+  if (FONT_EXT.test(nm)) ff.textContent = projectFontByPath.get(nm)?.join(', ') || ''
+  if (!TEXT_EXT.test(nm)) { // binary: static meta size, images get dimensions once the preview img is there (image-file.js hooks the first load)
+    const meta = lastFiles.find(f => f.path === nm)
+    fs.textContent = meta ? fmtSize(meta.size || 0) : ''
+    const img = document.querySelector('#imageFile img')
+    if (img?.complete && img.naturalWidth) fd.textContent = `${img.naturalWidth} \u00d7 ${img.naturalHeight} px`
+  }
+}
 function updateFileView() {
   const file = !!tplName // personal module without a document: no preview; file tabs of a document keep the document preview
   const tab = !!activeFile && !!docId && !tplName
@@ -626,7 +645,15 @@ function updateFileView() {
   if (docId && !openedTrashed) $('histBtn').style.display = ''
   if (!tplName && docId) { // topbar shows the active file, doc title stays in docTitle
     const want = activeFile ? tabName(activeFile) : docTitle
-    if (want && $('title').textContent !== want) $('title').textContent = want
-    $('renBtn').style.display = activeFile ? 'none' : (docRole === 'owner' && !openedTrashed ? '' : 'none')
+    if (want && $('title').textContent !== want) {
+      if (activeFile) { // split spans keep the extension visible no matter how long the stem is
+        $('title').classList.add('nameSplit')
+        $('title').replaceChildren(...nameSplitEl('', want).childNodes)
+      } else { $('title').classList.remove('nameSplit'); $('title').textContent = want }
+    }
+    const p = projects.find(x => x.id === docProject)
+    $('renBtn').style.display = activeFile ? (p && projectEditable(p) && !openedTrashed && !window.changeSession ? '' : 'none') : (docRole === 'owner' && !openedTrashed ? '' : 'none')
+    paintCrumb()
   }
+  paintFileInfo()
 }

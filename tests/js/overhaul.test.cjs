@@ -171,7 +171,7 @@ test('opening a module right after a create asks the server when the list refres
     tplCached: name => c.myTpl.find(x => x.name === name),
     api: async (method, url) => { calls.push([method, url]); return { name: 'numbers.csv', content: 'a,b', version: 'v1' } },
     autoCloseDrawer: () => {}, leaveDoc: () => {}, hidePops: () => {}, setView: () => {},
-    paintSuggestionControls: () => {}, paintOutline: () => {}, sidebar: () => {},
+    paintSuggestionControls: () => {}, paintOutline: () => {}, sidebar: () => {}, paintCrumb: () => {}, paintFileInfo: () => {},
     cm: { state: { facet: () => true }, dispatch: () => {} },
     editableComp: { reconfigure: x => x }, editMode: x => x, gutter: () => {},
     setT: v => { c.text = v }, resourceStashKey: n => n,
@@ -329,7 +329,7 @@ test('sidebar role changes disable the main editor in place and preserve drafts 
   const ytext = { marker: 'original Yjs' }
   const c = context({ activeFile: '', docRole: 'editor', openedTrashed: false, ytext,
     cm: { dispatch: x => { editable = x.effects } }, editableComp: { reconfigure: x => x }, editMode: x => x,
-    updCNewTip: () => {}, hidePops: () => {}, refreshHl: () => {}, queueTabs: () => {}, renderMediaChips: () => {}, lastFiles: [],
+    updCNewTip: () => {}, hidePops: () => {}, refreshHl: () => {}, queueTabs: () => {}, renderMediaChips: () => {}, lastFiles: [], paintCrumb: () => {}, paintFileInfo: () => {},
   })
   c.tabCanEdit = () => c.docRole !== 'reviewer'
   vm.runInContext(part('web/js/60-docs.js', 'function refreshDocRole(', 'function updNavFade('), c)

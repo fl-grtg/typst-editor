@@ -57,14 +57,14 @@ def test_1_external_link_opens_a_tab_and_keeps_the_cursor(page):
     link = page.locator(f'#preview .pvLinks a[href="{url}"]')
     expect(link).to_have_count(1, timeout=LINK_TIMEOUT)
 
-    before = page.locator("#pos").inner_text()
+    before = page.locator("#pos").text_content()
     with page.context.expect_page() as popup:
         link.click()
     tab = popup.value
     tab.wait_for_url(url, timeout=LINK_TIMEOUT)
     assert tab.url == url
     tab.close()
-    assert page.locator("#pos").inner_text() == before, "link click must not move the editor cursor"
+    assert page.locator("#pos").text_content() == before, "link click must not move the editor cursor"
 
 
 def test_3_internal_link_glides_instead_of_teleporting(page):
@@ -111,16 +111,16 @@ def test_5_internal_link_moves_the_editor_with_it(page):
 
     still(page)
     jump.click()  # link beats click-sync, but the editor follows the destination
-    page.wait_for_function("() => /^Ln 9:/.test(document.getElementById('pos').textContent)", timeout=LINK_TIMEOUT)
+    page.wait_for_function("() => /^Line 9,/.test(document.getElementById('pos').textContent)", timeout=LINK_TIMEOUT)
     page.wait_for_function(PAGE_TWO_IN_VIEW, timeout=LINK_TIMEOUT)
 
     page.click("#followBtn")  # eye off: a link is still a click, so the source must follow
     page.click("#cm .cm-content")
     page.keyboard.press("ControlOrMeta+Home")
-    page.wait_for_function("() => /^Ln 1:/.test(document.getElementById('pos').textContent)")
+    page.wait_for_function("() => /^Line 1,/.test(document.getElementById('pos').textContent)")
     still(page)
     jump.click()
-    page.wait_for_function("() => /^Ln 9:/.test(document.getElementById('pos').textContent)", timeout=LINK_TIMEOUT)
+    page.wait_for_function("() => /^Line 9,/.test(document.getElementById('pos').textContent)", timeout=LINK_TIMEOUT)
 
 
 def test_6_preview_scroll_moves_the_editor_view_not_the_cursor(page):
@@ -131,7 +131,7 @@ def test_6_preview_scroll_moves_the_editor_view_not_the_cursor(page):
     page.click("#cm .cm-content")
     page.keyboard.press("ControlOrMeta+Home")
     page.wait_for_function("() => document.getElementById('preview').scrollTop < 40", timeout=LINK_TIMEOUT)
-    assert page.locator("#pos").inner_text().startswith("Ln 1:")
+    assert page.locator("#pos").text_content().startswith("Line 1,")
     before = page.locator("#cm .cm-scroller").evaluate("el => el.scrollTop")
 
     page.locator("#preview").hover()
@@ -141,7 +141,7 @@ def test_6_preview_scroll_moves_the_editor_view_not_the_cursor(page):
         arg=before,
         timeout=LINK_TIMEOUT,
     )
-    assert page.locator("#pos").inner_text().startswith("Ln 1:"), "a reader scroll must not move the cursor"
+    assert page.locator("#pos").text_content().startswith("Line 1,"), "a reader scroll must not move the cursor"
 
 
 def test_8_outline_shows_pages_and_headings_and_moves_editor_and_preview_together(page):
@@ -157,5 +157,5 @@ def test_8_outline_shows_pages_and_headings_and_moves_editor_and_preview_togethe
     page.keyboard.press("ControlOrMeta+Home")
     page.wait_for_function("() => document.getElementById('preview').scrollTop < 40", timeout=LINK_TIMEOUT)
     page.locator("#ol .doc").nth(1).click()
-    page.wait_for_function("() => /^Ln 9:/.test(document.getElementById('pos').textContent)", timeout=LINK_TIMEOUT)
+    page.wait_for_function("() => /^Line 9,/.test(document.getElementById('pos').textContent)", timeout=LINK_TIMEOUT)
     page.wait_for_function(PAGE_TWO_IN_VIEW, timeout=LINK_TIMEOUT)
