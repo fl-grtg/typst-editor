@@ -61,6 +61,7 @@
 #tabs .tabw.on button.tab { background: none; color: var(--text); font-weight: 600; }
 #tabs .tabw:hover button.tab { color: var(--text); background: var(--hover); }
 #tabs .ti, .editorDrop .ti { flex: none; width: 15px; height: 15px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font: 700 8px/1 var(--mono); letter-spacing: -.2px; text-transform: uppercase; color: var(--on-ink); background: var(--faint); }
+#tabs .ti[data-kind=""], .editorDrop .ti[data-kind=""] { display: none; }
 #tabs .ti::before, .editorDrop .ti::before { content: attr(data-kind); }
 #tabs .ti[data-kind="typ"], .editorDrop .ti[data-kind="typ"] { background: var(--acc); }
 #tabs .ti[data-kind="bib"], .editorDrop .ti[data-kind="bib"] { background: #c47a12; }

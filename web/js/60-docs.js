@@ -41,6 +41,13 @@ function searchTextEl(cls, text) {
   span.appendChild(searchFrag(text))
   return span
 }
+function nameSplitEl(cls, name) { // long file names ellipsize the stem, the extension stays visible; textContent stays the full input
+  const span = el('span', cls ? cls + ' nameSplit' : 'nameSplit')
+  const s = String(name), d = s.lastIndexOf('.')
+  if (d > s.lastIndexOf('/') + 1) span.append(el('span', 'stem', s.slice(0, d)), el('span', 'ext', s.slice(d)))
+  else span.appendChild(el('span', 'stem', s))
+  return span
+}
 function searchHitBadge(row, key) { // content hits are an optional extra: hidden while the toggle is off
   const n = searchContent(key)
   if (!n) return
@@ -241,6 +248,7 @@ async function refreshSidebar() {
     globalThis.syncZoteroToolbarState?.() // a background sync error changes no file version: the toolbar repaints from the link
     const folder = projects.find(p => p.id === docProject)?.documents?.find(x => x.id === docId)?.folder
     if (folder != null && folder !== docFolder) { docFolder = folder; shadowSig = ''; queueRender() } // moved: relative paths start in the new folder
+    paintCrumb()
     paintSuggestionControls()
     if (id !== sideN) return
   }
@@ -298,7 +306,8 @@ function refreshDocRole(d) {
   docRole = role
   const ro = openedTrashed || role === 'reviewer'
   cm.dispatch({ effects: editableComp.reconfigure(editMode(window.changeSession ? !window.changeSession.original && !window.changeSession.busy && !window.changeSession.files.get(sessionKey(sessionCurrent()))?.binary && window.changeSession.files.get(sessionKey(sessionCurrent()))?.action !== 'delete' && !window.zoteroMirror?.(sessionCurrent()) && (!window.changeSession.package || window.changeSession.package.author === user || ['owner', 'editor'].includes(role)) && !openedTrashed : window.suggestionDraft ? !window.suggestionDraft.busy && !openedTrashed : tabCanEdit(activeFile))) })
-  $('role').textContent = openedTrashed ? t('docs.trashBadge') : t(({ owner: 'common.roleOwner', editor: 'common.roleEditor', reviewer: 'common.roleReviewer' })[role])
+  $('role').textContent = t(({ owner: 'common.roleOwner', editor: 'common.roleEditor', reviewer: 'common.roleReviewer' })[role])
+  paintCrumb()
   $('roBanner').style.display = ro ? '' : 'none'
   for (const id of ['renBtn', 'shareBtn', 'del']) $(id).style.display = role === 'owner' && !openedTrashed ? '' : 'none'
   for (const id of ['imgBtn', 'mediaBtn', 'tplBtn', 'symBtn']) $(id).style.display = openedTrashed ? 'none' : '' // reviewer keeps the media manager (read-only, copy chips only)
@@ -697,7 +706,7 @@ function resRow(tpl) { // click opens in editor, drag copies into a project
   div.className = 'doc private-module' + (tpl.name === tplName ? ' cur' : '')
   div.dataset.resourceName = tpl.name // stable across sidebar repaints: an open row menu can refocus its new button
   div.setAttribute('role', 'button')
-  div.appendChild(el('span', 't', tpl.name)); div.title = tpl.name
+  div.appendChild(nameSplitEl('t', tpl.name)); div.title = tpl.name
   const open = () => openTpl(tpl.name)
   div.onclick = open
   kb(div, open)
@@ -805,7 +814,7 @@ function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
   cmpWarns = []; cmpDiags = []; errKey = ''; errLines = []; tabDirty = false; tabState.clear(); tabVersions.clear(); tabSig = ''; clearTimeout(tabT)
   prov?.destroy(); ydoc?.destroy(); prov = ydoc = ytext = null
   closeFileLive()
-  const wd = $('wsDot'); if (wd) { wd.style.background = '#8e8e93'; wd.title = t('docs.offline') }; const wt0 = $('wsTxt'); if (wt0) wt0.textContent = t('docs.offline')
+  const wd = $('wsDot'); if (wd) { wd.classList.remove('is-off', 'is-warn', 'is-saving'); wd.title = t('docs.offline') }; const wt0 = $('wsTxt'); if (wt0) wt0.textContent = t('docs.offline')
   threads = []; members = []; lastC = ''; marks = new Set(); syncEdOff = 0; syncEdX = -1; syncEdMiss = false // do not carry click page/reading point into next doc
   docProject = ''; docFolder = ''; docResReadonly = true
   activeFile = ''; clearTimeout(fileT); bibKeys = [] // tabs closed (see paintTabs)
@@ -838,8 +847,10 @@ async function openTrashEntry(entry) { // read-only peek for trashed docs, modul
   $('tools').style.display = 'none'; $('pvTools').style.display = 'none'
   const isEntry = entry.kind === 'personal' || entry.kind === 'file'
   const restoreHint = t('docs.trashRestoreTo', { dest: trashRestoreDest(entry) })
-  $('role').textContent = t('docs.trashBadge'); $('role').style.cursor = 'pointer'; $('role').title = restoreHint
-  $('role').onclick = () => {
+  $('role').textContent = t('docs.trashBadge')
+  const cb = $('crumb')
+  cb.textContent = t('docs.trashSec'); cb.title = restoreHint; cb.classList.add('restore')
+  cb.onclick = () => {
     const epoch = openN
     api('POST', trashEntryUrl(entry) + '/restore').then(() => {
       if (epoch === openN && trashEntryId === entry.id) isEntry ? closeView() : openDoc(entry.id)
@@ -885,11 +896,11 @@ async function openTpl(name) {
   tplVer = tpl.updated_at || ''; tplDirty = false
   hidePops()
   setView('split') // segment hidden: reset view, else editonly sticks
-  $('title').textContent = name; $('title').classList.remove('is-empty')
+  $('title').textContent = name; $('title').classList.remove('is-empty'); $('title').classList.remove('nameSplit')
   $('tools').style.display = ''; $('pvTools').style.display = 'none'
-  const low = tpl.name.toLowerCase()
-  $('role').textContent = low.endsWith('.bib') ? t('templates.roleLibrary') : /\.(csv|tsv)$/.test(low) ? t('templates.roleTable') : t('templates.roleLabel')
-  $('role').onclick = null; $('role').style.cursor = ''; $('role').title = ''; $('roBanner').style.display = 'none'; $('renBtn').style.display = ''
+  $('role').textContent = t('common.roleOwner') // personal resources are owned; the card keeps a uniform role row
+  paintCrumb(); paintFileInfo()
+  $('roBanner').style.display = 'none'; $('renBtn').style.display = ''
   $('viewSeg').style.display = 'none'; $('cNew').style.display = 'none'
   $('shareBtn').style.display = 'none'; $('imgBtn').style.display = 'none'; $('mediaBtn').style.display = 'none'
   $('del').style.display = ''; $('dlPdf').style.display = 'none'; $('dlPng').style.display = 'none'; $('dlSvg').style.display = 'none'; $('dlZip').style.display = 'none' // template: delete yes, export no
@@ -907,9 +918,10 @@ async function openTpl(name) {
   } catch (e) {}
   paintOutline() // clear old outline from previous doc (templates have none)
   $('preview').innerHTML = '<p class="empty">' + t('templates.previewNa') + '</p>'
-  $('save').style.display = '' // template: save feedback back (dots stay hidden, no sync)
-  for (const s of ['wsDot', 'wsTxt']) $(s).style.display = 'none' // template: no live sync dots by design
+  $('save').style.display = '' // template: save feedback via cloud (no live sync)
+  $('wsDot').style.display = ''; $('wsTxt').style.display = 'none'
   $('save').textContent = ''
+  paintSaveCloud()
   sidebar()
 }
 function queueTplSave() {
@@ -925,17 +937,32 @@ addEventListener('online', () => { if (tplName && tplDirty) flushTpl() })
 let openN = 0, openingDoc = false, synced = false // sync state ready? Else no empty save to DB
 function wsLive() { return !!(prov && prov.wsconnected) } // Yjs carries the document text; REST autosave would only 409
 let connT = 0 // debounced disconnect paint: brief flaps stay invisible, no flicker
+function paintSaveCloud() { // single source of truth for cloud classes + tooltip (save errors/retry win over connection state)
+  const dot = $('wsDot'), sv = $('save')
+  if (!dot || !sv) return
+  const txt = sv.textContent
+  const warn = !!txt && txt !== t('docs.saved') && txt !== t('docs.saving') && txt !== t('docs.offlineRetry')
+  dot.classList.toggle('is-warn', warn)
+  dot.classList.toggle('is-unsent', txt === t('docs.offlineRetry')) // file-tab/module edits while offline: same offline glyph as a down main socket
+  if (!clickSaving) dot.classList.toggle('is-saving', txt === t('docs.saving'))
+  if (warn || txt === t('docs.offlineRetry')) dot.title = txt
+  else if (docId && !tplName && !openedTrashed) dot.title = t(navigator.onLine === false ? 'docs.offline' : wsLive() ? 'docs.live' : 'docs.disconnected')
+  else if (tplName) { dot.classList.remove('is-off'); dot.title = t('docs.saveNow') }
+}
 function paintConn() { // one status: Live / Offline (browser) / Getrennt (WS down); #save stays with queueSave/saveNow
   connT = 0
   const dot = $('wsDot'), wt = $('wsTxt'), sv = $('save')
   if (!dot || !wt || !docId || tplName || openedTrashed) return
   const off = navigator.onLine === false, live = wsLive()
   const key = off ? 'docs.offline' : live ? 'docs.live' : 'docs.disconnected'
-  dot.style.background = live ? '#30d158' : '#8e8e93'; dot.title = t(key)
   wt.textContent = t(key) // #wsTxt has role=status: announced once, not per keystroke
   dot.classList.toggle('is-off', !live); wt.classList.toggle('is-off', !live)
-  if (sv && live && !fileLive?.dirty && (!sv.textContent || sv.textContent === t('docs.offlineRetry'))) sv.textContent = t('docs.saved') // back from offline: Yjs already converged, drop the stale retry note quietly
+  if (sv && !off && live && prov?.synced && !tabDirty && !fileLive?.dirty && (!sv.textContent || sv.textContent === t('docs.offlineRetry'))) sv.textContent = t('docs.saved') // back from offline: Yjs already converged, drop the stale retry note quietly
+  paintSaveCloud()
 }
+let clickSaving = false // cloud click save in flight: the observer must not steal the spinner back
+new MutationObserver(paintSaveCloud).observe($('save'), { childList: true, characterData: true, subtree: true })
+new MutationObserver(() => { updPos(); paintFileInfo() }).observe($('cmWrap'), { attributes: true, attributeFilter: ['hidden'] }) // source hidden/shown: bib source toggle, csv grid toggle, binary tabs
 function updConn() { // calm: live/offline paint at once, getrennt after 1200ms grace (reconnect inside cancels it)
   paintSuggestionControls()
   clearTimeout(connT); connT = 0
@@ -964,11 +991,13 @@ function closeView() { // no doc open: buttons off, empty view in
   for (const s of ['wsDot', 'wsTxt', 'save']) $(s).style.display = 'none' // no doc: no status blobs
   cm.dispatch({ effects: editableComp.reconfigure(editMode(false)) }) // no doc: read-only
   hidePops()
-  $('title').textContent = t('docs.welcome'); $('title').classList.add('is-empty'); $('role').textContent = ''; $('role').onclick = null; $('role').title = ''
+  $('title').textContent = t('docs.welcome'); $('title').classList.add('is-empty'); $('role').textContent = ''
+  const cb = $('crumb'); cb.textContent = ''; cb.onclick = null; cb.title = ''; cb.classList.remove('restore')
   $('roBanner').style.display = 'none'
   $('tools').style.display = 'none'; $('pvTools').style.display = 'none'
   setWelcome(true)
   try { sessionStorage.removeItem(LAST_DOC_KEY) } catch (e) {}
+  paintFileInfo() // binary rows of the closed tab must not survive into the welcome card
   paintTabs() // hides the tab bar: no doc open
   paintOwn(); paintShared(lastShared) // clear the active row highlight
   setT(''); gutter(); paintOutline()
@@ -979,6 +1008,12 @@ async function goHome() { // header home button: same guards as opening another 
   closeView()
 }
 window.goHome = goHome
+function paintCrumb() { // header shows only the name; the crumb remains just for trash, where a click restores
+  if (trashEntryId) return // openTrashEntry owns its crumb and restore callback until leaveDoc clears trashEntryId
+  const c = $('crumb')
+  c.textContent = openedTrashed ? t('docs.trashSec') : ''
+  c.title = openedTrashed ? t('docs.clickRestore') : ''; c.onclick = openedTrashed ? restoreOpen : null; c.classList.toggle('restore', openedTrashed)
+}
 async function openDoc(id, opts) {
   if (window.suggestionDraft && !await leaveSuggestionDraft()) return
   const n = ++openN, tabAt = tabSeq
@@ -1004,15 +1039,12 @@ async function openDoc(id, opts) {
     if (docProject && !openedTrashed && matchMedia('(max-width:720px)').matches) shut.add('open:' + docProject) // phones: the drawer tree shows the open file; desktop has the project panel
     paintOwn(); paintShared(lastShared) // the project panel opens at once, not after the list refresh
     const ro = d.role === 'reviewer' || openedTrashed // trash: read yes, write no
-    $('title').textContent = d.title; $('title').classList.remove('is-empty'); docTitle = d.title
+    $('title').textContent = d.title; $('title').classList.remove('is-empty'); $('title').classList.remove('nameSplit'); docTitle = d.title
     $('tools').style.display = ''; $('pvTools').style.display = ''
     $('renBtn').style.display = d.role === 'owner' && !openedTrashed ? '' : 'none'
     $('viewSeg').style.display = ''; $('cNew').style.display = openedTrashed ? 'none' : ''
-    const rl = $('role')
-    rl.textContent = openedTrashed ? t('docs.trashBadge') : ({ owner: t('common.roleOwner'), editor: t('common.roleEditor'), reviewer: t('common.roleReviewer') })[d.role] || d.role
-    rl.title = openedTrashed ? t('docs.clickRestore') : ''
-    rl.style.cursor = openedTrashed ? 'pointer' : ''
-    rl.onclick = openedTrashed ? restoreOpen : null
+    $('role').textContent = ({ owner: t('common.roleOwner'), editor: t('common.roleEditor'), reviewer: t('common.roleReviewer') })[d.role] || d.role
+    paintCrumb(); paintFileInfo()
     $('roBanner').style.display = ro ? '' : 'none'
     updCNewTip()
     $('del').style.display = !ro ? '' : 'none'

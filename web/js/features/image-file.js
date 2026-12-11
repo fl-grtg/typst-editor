@@ -43,6 +43,7 @@ async function paintImageFile(name) {
     imageFile.dataset.url = URL.createObjectURL(new Blob([bytes], { type }))
     view.src = imageFile.dataset.url
     imageFile.replaceChildren(view)
+    if (!pdf) view.addEventListener('load', () => { const fd = $('fdims'); if (fd && activeFile === name && view.naturalWidth) fd.textContent = `${view.naturalWidth} \u00d7 ${view.naturalHeight} px` }) // first load lands after paintFileInfo ran
   } catch (e) { view.onerror() }
 }
 let fontFaceN = 0

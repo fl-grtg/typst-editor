@@ -55,7 +55,7 @@ def test_tree_lists_documents_and_nested_files_and_opens_them_as_tabs(page):
     page.click("#cm .cm-content")
     page.keyboard.press("End")
     page.keyboard.type(" edited")
-    expect(page.locator("#save")).to_contain_text("saved", timeout=20_000)
+    expect(page.locator("#save")).to_contain_text("Saved", timeout=20_000)
     assert page.request.get(f"/api/projects/{pid}/files/Chapters/part.typ").text() == "Part text edited"
     page.locator('#wsFiles [data-package-key="file::img/dot.png"]').click()
     expect(page.locator("#imageFile img")).to_be_visible()

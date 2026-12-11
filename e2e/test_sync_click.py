@@ -44,13 +44,13 @@ Beta tail line.
 
 
 def _line(page) -> int:
-    m = re.match(r"Ln (\d+):", page.locator("#pos").inner_text())
+    m = re.match(r"Line (\d+), column", page.locator("#pos").text_content())
     assert m, "status line has no line number"
     return int(m.group(1))
 
 
 def _col(page) -> int:
-    m = re.match(r"Ln \d+:(\d+)", page.locator("#pos").inner_text())
+    m = re.match(r"Line \d+, column (\d+)", page.locator("#pos").text_content())
     assert m, "status line has no column"
     return int(m.group(1))
 
@@ -107,11 +107,11 @@ def test_click_preview_lands_in_the_clicked_section(page):
 
     body = page.locator('.pvPage[data-page="2"] canvas')
     body.click(position={"x": 300, "y": 110})  # beta heading / first body line
-    page.wait_for_function("() => /^Ln [789]:/.test(document.getElementById('pos').textContent)", timeout=PREVIEW_TIMEOUT)
+    page.wait_for_function("() => /^Line [789],/.test(document.getElementById('pos').textContent)", timeout=PREVIEW_TIMEOUT)
     assert 7 <= _line(page) <= 9
 
     body.click(position={"x": 300, "y": 250})  # blank second page: nearest readable text stays in the section
-    page.wait_for_function("() => /^Ln [789]:/.test(document.getElementById('pos').textContent)", timeout=PREVIEW_TIMEOUT)
+    page.wait_for_function("() => /^Line [789],/.test(document.getElementById('pos').textContent)", timeout=PREVIEW_TIMEOUT)
     assert 7 <= _line(page) <= 9
 
 
@@ -187,7 +187,7 @@ def test_follow_toggle_keeps_the_preview_still_but_clicks_still_jump(page):
 
     body = page.locator('.pvPage[data-page="2"] canvas')
     body.click(position={"x": 300, "y": 110})  # an explicit click still finds its line
-    page.wait_for_function("() => /^Ln [789]:/.test(document.getElementById('pos').textContent)", timeout=PREVIEW_TIMEOUT)
+    page.wait_for_function("() => /^Line [789],/.test(document.getElementById('pos').textContent)", timeout=PREVIEW_TIMEOUT)
 
 
 def test_eye_alone_follows_the_cursor_but_never_jumps_on_clicks(page):
@@ -207,10 +207,10 @@ def test_eye_alone_follows_the_cursor_but_never_jumps_on_clicks(page):
     page.keyboard.press("ControlOrMeta+End")
     page.wait_for_function(PAGE_IN_VIEW, arg=2, timeout=PREVIEW_TIMEOUT)  # the eye alone follows the cursor
 
-    before = page.locator("#pos").inner_text()
+    before = page.locator("#pos").text_content()
     page.locator('.pvPage[data-page="2"] canvas').click(position={"x": 300, "y": 30})  # beta heading
     page.wait_for_timeout(700)  # longer than the 40 ms sync throttle
-    assert page.locator("#pos").inner_text() == before, "a click moved the cursor although click sync is off"
+    assert page.locator("#pos").text_content() == before, "a click moved the cursor although click sync is off"
 
 
 def test_sync_wins_over_a_running_jump_animation(page):
@@ -265,7 +265,7 @@ Beta body.
     box = _canvas_box(page, 1)
     assert box
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + 6)  # top margin above the generated contents
-    page.wait_for_function("() => /^Ln 1:/.test(document.getElementById('pos').textContent)", timeout=PREVIEW_TIMEOUT)
+    page.wait_for_function("() => /^Line 1,/.test(document.getElementById('pos').textContent)", timeout=PREVIEW_TIMEOUT)
 
 
 def test_click_above_a_multi_page_outline_lands_on_the_document_top(page):
@@ -287,7 +287,7 @@ Chapter body.
     box = _canvas_box(page, 1)
     assert box
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + 6)  # page margin above the generated contents
-    page.wait_for_function("() => /^Ln 1:/.test(document.getElementById('pos').textContent)", timeout=PREVIEW_TIMEOUT)
+    page.wait_for_function("() => /^Line 1,/.test(document.getElementById('pos').textContent)", timeout=PREVIEW_TIMEOUT)
 
 
 def test_a_comment_before_the_first_heading_keeps_the_top_click_on_the_document(page):
@@ -312,7 +312,7 @@ Beta body.
     box = _canvas_box(page, 1)
     assert box
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + 6)
-    page.wait_for_function("() => /^Ln 1:/.test(document.getElementById('pos').textContent)", timeout=PREVIEW_TIMEOUT)
+    page.wait_for_function("() => /^Line 1,/.test(document.getElementById('pos').textContent)", timeout=PREVIEW_TIMEOUT)
 
 
 def test_a_running_header_never_drags_the_editor_to_page_one(page):

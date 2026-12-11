@@ -388,7 +388,7 @@ def test_icon_toolbar_font_size_and_document_draft_label(page):
     for width in (1440, 1200, 900):
         page.set_viewport_size({'width': width, 'height': 900})
         assert page.locator('#docHead').evaluate("""head => {
-          const bounds = head.getBoundingClientRect(), status = head.querySelector('.l2').getBoundingClientRect()
+          const bounds = head.getBoundingClientRect(), status = head.querySelector('.l1').getBoundingClientRect()
           return status.left >= bounds.left - 1 && status.right <= bounds.right + 1
         }""")
 

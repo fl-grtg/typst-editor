@@ -32,7 +32,7 @@ def _new_file_tab(page, name):
 
 
 def _wait_saved(page):
-    expect(page.locator("#save")).to_contain_text("saved", timeout=10_000)
+    expect(page.locator("#save")).to_contain_text("Saved", timeout=10_000)
 
 
 def test_ui_save_failure_blocks_switch_and_keeps_dirty(page):

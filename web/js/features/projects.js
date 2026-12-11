@@ -320,7 +320,7 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
       const { name } = item, hitKey = 'f:' + p.id + '/' + name
       const fileMeta = entries.files.find(f => f.path === name)
       const zlink = fileMeta?.zotero || null
-      const row = el('div', 'doc sub' + (docProject === p.id && activeFile === name ? ' cur' : '')); row.appendChild(searchTextEl('t', searching ? name : item.label)); row.title = zlink ? `${name} — ${window.zoteroLinkTitle?.(zlink) || ''}` : name
+      const row = el('div', 'doc sub' + (docProject === p.id && activeFile === name ? ' cur' : '')); row.appendChild(searching ? searchTextEl('t', name) : nameSplitEl('t', item.label)); row.title = zlink ? `${name} — ${window.zoteroLinkTitle?.(zlink) || ''}` : name
       if (zlink) {
         const spinning = !!window.isZoteroSyncing?.(p.id, name)
         const badge = el('button', 'zoteroBadge' + (zlink.last_error ? ' warn' : '') + (spinning ? ' spinning' : '')), canSync = projectEditable(p) && !window.changeSession
@@ -671,8 +671,16 @@ async function renameProjectDocument(d, host) {
   const title = label ? await sidebarInlineRename(host, label, d.title, { label: t('docs.renameDoc') }) : await ask(t('docs.renameDoc'), { value: d.title })
   if (!title?.trim()) return
   await api('POST', `/api/docs/${d.id}/rename`, { title: title.trim() })
-  if (docId === d.id) { $('title').textContent = title.trim(); docTitle = title.trim(); tabSig = ''; paintTabs() }
+  if (docId === d.id) { $('title').textContent = title.trim(); docTitle = title.trim(); tabSig = ''; paintTabs(); paintCrumb() }
   await sidebar()
+}
+const keepExt = (typed, oldName, maxLen) => { // a bare stem keeps the old extension, cut so the full name fits maxLen
+  const base = oldName.slice(oldName.lastIndexOf('/') + 1), dot = base.lastIndexOf('.')
+  const ext = dot > 0 ? base.slice(dot) : ''
+  if (!ext) return typed
+  const tb = typed.slice(typed.lastIndexOf('/') + 1)
+  if (tb.lastIndexOf('.') > 0) return typed // a different extension typed explicitly wins
+  return typed.slice(0, Math.max(1, maxLen - ext.length)) + ext
 }
 async function renameProjectEntry(p, name, host) {
   if (!p) { toast(t('projects.contextGone')); return }
@@ -681,8 +689,9 @@ async function renameProjectEntry(p, name, host) {
   const label = host?.querySelector('.t')
   const dir = folderParent(name), base = folderBase(name) // the row shows only the name; the folder path stays hidden while renaming
   const next = label ? await sidebarInlineRename(host, label, base, { label: t('docs.renameDoc'), maxLen: 240, stem: true }) : await ask(t('projects.renameWarning'), { value: base, maxLen: 240, stem: true })
-  const typed = next?.trim().replace(/^\/+|\/+$/g, '')
+  let typed = next?.trim().replace(/^\/+|\/+$/g, '')
   if (!typed) return
+  typed = keepExt(typed, base, 240)
   const target = typed.includes('/') ? typed : joinFolder(dir, typed) // typing a path still moves as before
   if (target === name) return
   await applyEntryRename(p, name, target)
@@ -1176,7 +1185,8 @@ async function renamePersonalResource(name, host) {
   if (editing && !await flushTpl()) return
   if (host && !host.isConnected) host = [...document.querySelectorAll('.private-module')].find(row => row.querySelector('.t')?.textContent === name) || host
   const label = host?.querySelector('.t')
-  const target = label ? await sidebarInlineRename(host, label, name, { label: t('templates.renameTpl'), maxLen: 100, stem: true }) : await ask(t('templates.renameTpl'), { value: name, maxLen: 100, stem: true })
+  const answer = label ? await sidebarInlineRename(host, label, name, { label: t('templates.renameTpl'), maxLen: 100, stem: true }) : await ask(t('templates.renameTpl'), { value: name, maxLen: 100, stem: true })
+  const target = answer?.trim() ? keepExt(answer.trim(), name, 100) : answer
   if (!target?.trim() || target.trim() === name) return
   try {
   await loadTpl()

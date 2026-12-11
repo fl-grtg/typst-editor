@@ -75,7 +75,11 @@ def _png(w=32, h=12):
 
 
 def _pos(page):
-    m = re.match(r"Ln (\d+):(\d+)", page.locator("#pos").inner_text())
+    pos = page.locator("#pos")
+    if not pos.text_content() and page.locator("#cmWrap").is_hidden():
+        page.locator("#tools .fileTools:not(.gridTools) button").first.click()  # structured bib view hides the source cursor: switch to raw
+        expect(pos).not_to_have_text("")
+    m = re.match(r"Line (\d+), column (\d+)", pos.text_content())
     assert m, "status line has no line:column"
     return int(m.group(1)), int(m.group(2)) - 1  # 0-based column
 

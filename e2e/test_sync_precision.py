@@ -90,13 +90,13 @@ def _png(w=32, h=12):
 
 
 def _line(page):
-    m = re.match(r"Ln (\d+):", page.locator('#pos').inner_text())
+    m = re.match(r"Line (\d+), column", page.locator('#pos').text_content())
     assert m, 'status line has no line number'
     return int(m.group(1))
 
 
 def _col(page):
-    m = re.match(r"Ln \d+:(\d+)", page.locator('#pos').inner_text())
+    m = re.match(r"Line \d+, column (\d+)", page.locator('#pos').text_content())
     assert m, 'status line has no column'
     return int(m.group(1)) - 1  # status is 1-based, source columns are 0-based
 

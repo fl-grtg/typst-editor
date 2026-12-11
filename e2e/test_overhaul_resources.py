@@ -31,7 +31,7 @@ def test_global_library_and_table_can_be_created_and_reused(page):
                     cell.dblclick()
                     cell.fill(value)
                     cell.press('Enter')
-        expect(page.locator("#save")).to_contain_text("saved")
+        expect(page.locator("#save")).to_contain_text("Saved")
     response = page.request.post("/api/templates", data={"name": "layout.typ", "content":
                                  '#table(columns: 2, ..csv("numbers.csv").flatten())\n'
                                  '#bibliography("sources.bib")'})

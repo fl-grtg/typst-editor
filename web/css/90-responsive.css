@@ -9,6 +9,9 @@
   #menuMore { display: inline-flex; }
   header { grid-template-columns: auto minmax(0, 1fr) auto; }
   #docHead { align-items: flex-start; max-width: 100%; }
+  .dhLeft { position: static; margin-right: 2px; }
+  .dhSide { position: static; margin-left: 2px; }
+  #docHead .l1 { max-width: 100%; }
   #exportBtn span, #shareBtn span, #histBtn span { display: none; }
 }
 @media (max-width: 720px) {
@@ -18,7 +21,9 @@
   header { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; padding-left: calc(6px + env(safe-area-inset-left)); padding-right: calc(6px + env(safe-area-inset-right)); }
   header .hr #peers, header .hr #viewSeg { display: none; }
   #docHead { align-items: flex-start; max-width: none; }
-  #docHead .l2 #wsTxt { display: none; }
+  .dhLeft { position: static; margin-right: 2px; }
+  .dhSide { position: static; margin-left: 2px; }
+  #docHead .l1 { max-width: 100%; }
   #mid { flex-direction: column; }
   #leftCol { width: 100% !important; flex: 1; min-height: 40vh; }
   #rightCol { flex: 1; min-height: 30vh; }
@@ -41,7 +46,7 @@
   .sbHead .hact { display: flex; }
   .sbPanel .sbHead { justify-content: flex-end; height: auto; margin: 0 0 8px; }
   #userBox { display: flex; }
-  #cBadge, #eBadge { min-height: 24px; min-width: 0; height: 24px; }
+  #cBadge, #eBadge { min-height: 28px; min-width: 0; height: 28px; }
   body.noside #scrim { display: none; }
   #find { flex-wrap: nowrap; overflow-x: auto; }
   #find button { min-height: 40px; }

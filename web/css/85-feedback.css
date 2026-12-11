@@ -12,8 +12,7 @@
 #toast.error { border-color: var(--danger); border-left-width: 3px; padding-left: 11px; }
 #toast button { margin-left: 4px; flex: none; white-space: nowrap; background: rgba(255, 255, 255, .13); color: inherit; border: 0; border-radius: var(--r-xs); box-shadow: none; min-height: 24px; padding: 2px 9px; font-size: 12px; font-weight: 500; }
 #toast button:hover { background: rgba(255, 255, 255, .22); }
-/* Connection status (wsDot/wsTxt) */
-#wsDot { transition: background-color .3s ease; }
+/* Connection status (wsTxt) */
 #wsTxt.is-off { color: var(--faint); }
 
 
