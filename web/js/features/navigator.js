@@ -32,7 +32,7 @@ function pinItem(id, pinned = pinnedIds().has(id)) {
     if (!target || !positions.has(id)) return
     const distance = positions.get(id) - target.getBoundingClientRect().top
     if (!distance) return
-    const duration = Math.min(450, 300 + Math.abs(distance) * .3)
+    const duration = Math.min(250, 180 + Math.abs(distance) * .15)
     for (const row of rows) {
       const key = row.dataset.pinId || row.dataset.projectId
       if (!positions.has(key)) continue
