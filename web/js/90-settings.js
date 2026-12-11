@@ -847,7 +847,7 @@ function paintSteps() { // dead clicks give no feedback: disable the zoom button
   } catch (e) {}
 }
 let syncOn = true, syncT = 0, syncEditT = 0, syncAfterRender = false, syncMiss = false, syncView = -1 // click sync preview->editor, scroll-follow pos (-1: use cursor)
-let syncEdOff = 0 // preview click point relative to the viewport center: scroll-follow starts where the reader clicked
+let syncEdOff = 0 // distance from the preview reading point to the clicked content
 let syncEdX = -1 // clicked column as a share of the page width: two-column previews follow that column, not the gutter
 let syncEdMiss = false // follow hit a page whose text index was still being built: retry once it is done
 let followAll = true // true: cursor/scroll/jumps move the preview; false: only a click syncs
@@ -886,7 +886,7 @@ function queueSyncPvEdit() { // typing: wait for render swap (runs syncToPv on t
   if (syncSkip || !followAll) return
   syncAfterRender = true
   if (syncEditT) return
-  syncEditT = setTimeout(() => { syncEditT = 0; if (syncAfterRender && !leads('pv')) { syncAfterRender = false; queueSyncPv() } }, SYNC_EDIT_MS)
+  syncEditT = setTimeout(() => { syncEditT = 0; if (syncAfterRender && !leads('pv')) queueSyncPv() }, SYNC_EDIT_MS)
 }
 const SCROLL_LEAD_MS = 400 // the pane the reader touched last leads; the other one only follows it
 let scrollLead = '', scrollLeadT = 0, linkPvRaf = 0, linkEdRaf = 0
@@ -947,7 +947,12 @@ try { // the editor view: a reader scroll moves the preview in step, not only th
   }, { passive: true })
 } catch (e) {}
 let syncEdT = 0
-function syncEdTab() { return !!activeFile && !window.changeSession && /.typ$/i.test(activeFile) } // an included chapter is on the page too: its own text can follow the reading point
+function syncEdTab() { return !!activeFile && !window.changeSession && /\.typ$/i.test(activeFile) } // an included chapter is on the page too: its own text can follow the reading point
+function syncReadingPoint(pv, y, top, share) {
+  syncEdOff = y - smReadingY(pv, top, syncEdTab())
+  syncEdX = share
+  pvLastTop = pv.scrollTop
+}
 function queueSyncEd() { // preview scroll -> editor view: throttled, never moves the cursor
   if (!followAll || !docId || tplName || (activeFile && !syncEdTab())) return
   if (syncEdT) return
@@ -965,10 +970,11 @@ function syncToEd() {
     else smoothFollow(cm.scrollDOM, () => cm.scrollDOM.scrollHeight - cm.scrollDOM.clientHeight)
     return
   }
-  const pi = pvViewPage(pv, syncEdOff), slot = pi >= 0 ? pv.querySelectorAll('.pvPage')[pi] : null
+  const viewY = smReadingY(pv, pv.scrollTop, fileTab) + syncEdOff - pv.scrollTop
+  const pi = pvViewPage(pv, viewY - pv.clientHeight / 2), slot = pi >= 0 ? pv.querySelectorAll('.pvPage')[pi] : null
   if (!slot) return
   const pr = pv.getBoundingClientRect(), sr = slot.getBoundingClientRect()
-  const frac = Math.max(0, Math.min(1, (pr.top + pv.clientHeight / 2 + syncEdOff - sr.top) / (sr.height || 1)))
+  const frac = Math.max(0, Math.min(1, (pr.top + viewY - sr.top) / (sr.height || 1)))
   const items = pvTexts[pi] || []
   if (!items.length) { // page without text (full-page image, scan) or index still building: section + page ratio still points at a line
     syncEdMiss = !pvTextDone[pi]
@@ -1032,17 +1038,28 @@ async function pvClickSync(e) { // preview -> editor: the word, formula or pictu
   const x = e.clientX - r.left, y = e.clientY - r.top
   const vw = (items[0] && items[0].vw) || cv.width || 1
   const vh = (items[0] && items[0].vh) || cv.height || 1
-  const pr = pv.getBoundingClientRect(), pvMax = Math.max(0, pv.scrollHeight - pv.clientHeight)
-  const rawOff = (pv.scrollTop + e.clientY - pr.top) - smPhi(pv.scrollTop, pv.clientHeight, pvMax)
-  syncEdOff = Math.max(-pv.clientHeight, Math.min(pv.clientHeight, rawOff))
-  syncEdX = x / (r.width || 1) // the clicked column keeps owning follow on two-column pages
-  pvLastTop = pv.scrollTop
-  if (await smClick(pi, items, x, y, r.width / vw, r.height / vh, r.width, r.height, cv) || activeFile) return
-  const at = pvSecAtY(pi, y / (r.height || 1) * vh) // a page without text (pagebreaks, a full-page drawing): the section it belongs to
-  if (at && at.sec) jumpPos(posOfLine(getT(), at.sec.line))
+  const top = pv.scrollTop, clickY = top + e.clientY - pv.getBoundingClientRect().top, epoch = openN
+  const moved = await smClick(pi, items, x, y, r.width / vw, r.height / vh, r.width, r.height, cv)
+  if (epoch !== openN) return
+  if (!moved) {
+    if (activeFile || pvTexts[pi] !== items) return
+    const at = pvSecAtY(pi, y / (r.height || 1) * vh)
+    if (!at || !at.sec) return
+    jumpPos(posOfLine(getT(), at.sec.line))
+  }
+  // smClick can switch tabs, which clears the old tab's offset and changes the reading curve.
+  syncReadingPoint(pv, clickY, top, x / (r.width || 1))
 }
 $('syncBtn').onclick = () => { syncOn = !syncOn; lsSet('typst_follow_all', followAll ? 1 : 0); lsSet('typst_sync', syncOn ? 1 : 0); applySyncBtn(); try { updPos() } catch (e) {} } // eye first: a dropped second write must not re-arm the legacy fallback
-$('followBtn').onclick = () => { followAll = !followAll; lsSet('typst_follow_all', followAll ? 1 : 0); applyFollowBtn() }
+$('followBtn').onclick = () => {
+  followAll = !followAll
+  if (!followAll) {
+    cancelSyncPv(); cancelSyncEd()
+    for (const el of [cm.scrollDOM, $('preview')]) if (scrollAnims.get(el)?.follow) smoothStop(el)
+  }
+  lsSet('typst_follow_all', followAll ? 1 : 0)
+  applyFollowBtn()
+}
 applySyncBtn() // F25: persisted follow state on boot
 applyFollowBtn()
 try { updPos() } catch (e) {} // F24: status filled before first keystroke

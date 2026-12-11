@@ -1272,19 +1272,17 @@ async function pvSyncDest(dest) { // internal PDF link: the editor cursor follow
     const vw = (items[0] && items[0].vw) || hPt * 0.7
     const box = pvImgMatch().filter(b => b.page === dest.page && b.y1 >= y - 4 && (b.y0 <= y + 12 || (b.y0 <= y + 60 * pvScale && gap(b))) && (lx == null || (lx >= b.x0 - vw * 0.45 && lx <= b.x1 + 8))) // a figure's location sits at its block top and left edge, the picture is centered one block gap lower
       .sort((a, b) => Math.abs(a.y0 - y) - Math.abs(b.y0 - y) || (lx == null ? 0 : Math.abs(a.x0 - lx) - Math.abs(b.x0 - lx)))[0]
-    if (box) { const ok = await pvJumpSrc(box.src, 0); if (ok) { syncEdOff = -$('preview').clientHeight * 0.38; syncEdX = -1 } return }
+    if (box) return await pvJumpSrc(box.src, 0)
     const eq = pvMathMatch().filter(m => m.page === dest.page && m.line.y1 >= y - 4 && m.line.y0 <= y + 60 * pvScale && gap(m.line)) // an equation destination: the formula right below it, not the paragraph after it
       .sort((a, b) => a.line.y0 - b.line.y0)[0]
     if (eq && (!anchor || anchor.y >= eq.line.y0 - 2)) {
       const at = eq.src.own && eq.src.own[0]
-      const ok = await pvJumpSrc({ ...eq.src, line: at ? at.line : eq.src.line }, at ? at.at : 0)
-      if (ok) { syncEdOff = -$('preview').clientHeight * 0.38; syncEdX = -1 }
-      return
+      return await pvJumpSrc({ ...eq.src, line: at ? at.line : eq.src.line }, at ? at.at : 0)
     }
   } catch (e) {}
   if (!anchor) return
   const M = smMap(), tk = smTokenAt(M, dest.page, items.indexOf(anchor), 0), res = tk ? smResolve(M, tk.ti, 0) : null // the text at the destination; a bibliography entry lives in its .bib file
-  if (res && await smGo(res)) { syncEdOff = -$('preview').clientHeight * 0.38; syncEdX = -1 } // destination sits 12% below the preview top: scroll-follow starts there
+  return res && smGo(res)
 }
 function pvWordChar(c) { return !!c && /[\p{L}\p{N}]/u.test(c) } // whole words only: "pi" must never match inside "Typst"
 function locateNear(t, s, hint) { // nearest whole-word hit to the hint line (short cell texts too)

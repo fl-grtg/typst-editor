@@ -277,12 +277,15 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
   for (const a of M.byPos) a.sort((x, y) => x[0] - y[0] || x[1] - y[1])
   return M
 }
+function smSamePaper(memo) { // pvMetaGen advances before the new PDF is visible; page arrays change at swap and during indexing
+  return memo && memo.M.pages === pvTexts && memo.pages.length === pvTexts.length && memo.pages.every((p, i) => p === pvTexts[i])
+}
 function smMap() { // memo: rebuilt only when the paper or a source text changed
-  const list = pvSrcList(), done = pvTextDone.filter(Boolean).length, memo = smMemo
-  if (memo && memo.gen === pvMetaGen && memo.done === done && memo.pages.length === pvTexts.length && memo.pages.every((p, i) => p === pvTexts[i])
+  const list = pvSrcList(), memo = smMemo
+  if (smSamePaper(memo)
     && memo.list.length === list.length && list.every((s, i) => s.key === memo.list[i].key && s.text === memo.list[i].text)) return memo.M
   const M = smBuild(pvTexts, pvLinks, list)
-  smMemo = { gen: pvMetaGen, done, pages: pvTexts.slice(), list, M }
+  smMemo = { pages: pvTexts.slice(), list, M }
   return M
 }
 
@@ -750,8 +753,8 @@ function smPageAt(pv, y, pr) { // first page whose bottom lies below scroll coor
   return lo
 }
 function smMapQuick() { // scroll frames: reuse the map without rescanning every source on a timer
-  const m = smMemo, done = pvTextDone.filter(Boolean).length, fSig = typeof pvBibSig === 'string' ? pvBibSig : ''
-  if (m && m.doc === cm.state.doc && m.active === (activeFile || '') && m.gen === pvMetaGen && m.done === done && m.fSig === fSig) return m.M
+  const m = smMemo, fSig = typeof pvBibSig === 'string' ? pvBibSig : ''
+  if (smSamePaper(m) && m.doc === cm.state.doc && m.active === (activeFile || '') && m.fSig === fSig) return m.M
   const M = smMap()
   Object.assign(smMemo, { doc: cm.state.doc, active: activeFile || '', fSig })
   return M
@@ -783,12 +786,25 @@ function smPhiInv(y, H, max) { // exact inverse of smPhi: content Y [0, max + H]
   if (y >= y2) return Math.min(max, max - (total - y) / k)
   return y - H / 2
 }
-function smScrollPv() { // editor scrollTop -> preview scrollTop (exact monotonic content-space bijection)
+// Spread the final page's blank margin across the last quarter viewport, not the last source line.
+function smEndSpan(sc) {
+  return Math.min(sc.clientHeight / 4, Math.max(0, sc.scrollHeight - sc.clientHeight) / 3)
+}
+function smScrollPv() {
+  const sc = cm.scrollDOM, left = sc.scrollHeight - sc.clientHeight - sc.scrollTop
+  const span = smEndSpan(sc)
+  if (left <= 0 || left >= span || syncEdTab()) return smScrollPvAt(sc.scrollTop)
+  const start = smScrollPvAt(sc.scrollHeight - sc.clientHeight - span)
+  if (start == null) return null
+  const pv = $('preview'), end = Math.max(0, pv.scrollHeight - pv.clientHeight)
+  return end - (end - start) * left / span
+}
+function smScrollPvAt(edS) { // anchor mapping before the final approach
   const M = smMapQuick(), L = smLinkData(M), pv = $('preview'), sc = cm.scrollDOM
   const edH = sc.clientHeight, pvH = pv.clientHeight
   const edTotal = sc.scrollHeight, pvTotal = pv.scrollHeight
   const edMax = Math.max(0, edTotal - edH), pvMax = Math.max(0, pvTotal - pvH)
-  const edS = sc.scrollTop, fileTab = typeof syncEdTab === 'function' && syncEdTab()
+  const fileTab = syncEdTab()
   if (!fileTab && edMax > 0) {
     if (edS <= 0) return 0
     if (edS >= edMax) return pvMax
@@ -817,6 +833,9 @@ function smScrollPv() { // editor scrollTop -> preview scrollTop (exact monotoni
   const pvY = B.ey <= A.ey ? A.py : A.py + Math.max(0, Math.min(1, (edY - A.ey) / (B.ey - A.ey))) * (B.py - A.py)
   return fileTab ? pvY - pvH / 2 : smPhiInv(pvY, pvH, pvMax)
 }
+function smReadingY(pv, top, fileTab) { // an included file covers only part of the PDF, so its ends stay centered
+  return fileTab ? top + pv.clientHeight / 2 : smPhi(top, pv.clientHeight, pv.scrollHeight - pv.clientHeight)
+}
 function smScrollEd(off, share, pvTop) { // preview scrollTop -> editor scrollTop (exact inverse of smScrollPv when off === 0)
   const M = smMapQuick(), L = smLinkData(M), pv = $('preview'), sc = cm.scrollDOM
   const edH = sc.clientHeight, pvH = pv.clientHeight
@@ -827,7 +846,7 @@ function smScrollEd(off, share, pvTop) { // preview scrollTop -> editor scrollTo
     if (pvS <= 0) return 0
     if (pvS >= pvMax) return edMax
   }
-  const pvY = fileTab ? pvS + pvH / 2 + dOff : Math.max(0, Math.min(pvTotal, smPhi(pvS, pvH, pvMax) + dOff)) // smooth transition as syncEdOff eases to 0
+  const pvY = Math.max(0, Math.min(pvTotal, smReadingY(pv, pvS, fileTab) + dOff))
   const pr = pv.getBoundingClientRect(), here = smPageAt(pv, pvY, pr)
   if (!pvTextDone[here]) return null // page under reading point still being indexed: fallback retries once it is
   const boxes = new Map()
@@ -867,5 +886,11 @@ function smScrollEd(off, share, pvTop) { // preview scrollTop -> editor scrollTo
   const A = a || (fileTab ? b : { ey: 0, py: 0 })
   const B = b || (fileTab ? a : { ey: edTotal, py: pvTotal })
   const edY = (B.py <= A.py || B.ey < A.ey) ? A.ey : A.ey + Math.max(0, Math.min(1, (pvY - A.py) / (B.py - A.py))) * (B.ey - A.ey)
-  return fileTab ? edY - edH / 2 : smPhiInv(edY, edH, edMax)
+  if (fileTab) return edY - edH / 2
+  const top = smPhiInv(edY, edH, edMax), span = smEndSpan(sc)
+  if (!multi && !dOff && top > edMax - span) {
+    const start = smScrollPvAt(edMax - span)
+    if (start != null && pvMax > start) return edMax - span * (pvMax - pvS) / (pvMax - start)
+  }
+  return top
 }

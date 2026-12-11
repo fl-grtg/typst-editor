@@ -883,7 +883,14 @@ function smoothWrote(el) { // a scroll event caused by our own glide/follow or C
   if (Math.abs(d) < 2) { s.sh = sh; return true }
   if (typeof cm !== 'undefined' && cm && el === cm.scrollDOM) {
     const dsh = sh - s.sh
-    if (Math.abs(dsh) >= 1 && Math.abs(d) <= Math.abs(dsh) + 8) { s.top = top; s.sh = sh; return true } // CM measured wrapped lines above/below the viewport
+    // Opposing height corrections can shift CM's viewport without changing its total height.
+    // Wheel, pointer, touch and key input cancel the animation before the reader scrolls.
+    const a = scrollAnims.get(el)
+    if (a?.fn || (Math.abs(dsh) >= 1 && Math.abs(d) <= Math.abs(dsh) + 8)) {
+      if (a?.follow) a.x = top
+      s.top = top; s.sh = sh
+      return true
+    }
   }
   return false
 }
@@ -906,20 +913,21 @@ function smoothScroll(el, y) { // jump: quintic in-out, one fixed duration so ed
   smoothStop(el)
   let calm = false
   try { calm = matchMedia('(prefers-reduced-motion: reduce)').matches } catch (e) {}
-  let from = el.scrollTop, sh0 = el.scrollHeight || 0
+  let from = el.scrollTop, last = from
   if (calm || Math.abs(target - from) < 1) { el.scrollTop = target; pvSelfWrite(el); return }
   pvSelfWrite(el) // mark the start: a scroll event still in flight from before must not stop this animation
   const dur = 320, t0 = performance.now(), a = { jump: true, target, fn, v: 0, t: t0, raf: 0 }
   const step = now => {
     if (!smoothWrote(el)) { scrollAnims.delete(el); return } // someone else moved it (reader, scrollbar): their position wins
-    const sh = el.scrollHeight || 0
-    if (sh !== sh0) { from += sh - sh0; sh0 = sh }
+    // Only measurements above the viewport shift its anchor. Growth below it must not move the jump.
+    from += el.scrollTop - last
     if (a.fn) { const nt = smoothTarget(el, a.fn); if (nt != null) a.target = nt }
     const dt = Math.max(0.001, Math.min(0.05, (now - a.t) / 1000))
     a.t = now
     const k = Math.min(1, (now - t0) / dur), prev = el.scrollTop
     const nx = from + (a.target - from) * k * k * k * (k * (6 * k - 15) + 10) // smootherstep: no overshoot, no hard start
     el.scrollTop = nx
+    last = el.scrollTop
     a.v = (nx - prev) / dt
     pvSelfWrite(el)
     if (typeof cm !== 'undefined' && cm && el === cm.scrollDOM && typeof cmSelT === 'number') cmSelT = Date.now() // explicit editor jump glide must not trigger linkPv mid-flight
@@ -994,8 +1002,10 @@ function pvGotoTarget(target) { // internal jump: destination page, refined by i
     const hPt = +s.dataset.w * +s.dataset.r, cssH = parseFloat(s.style.height) || 0
     let y = 0
     if (target.top != null && hPt > 0 && cssH > 0) y = Math.max(0, Math.min(cssH, cssH * (1 - target.top / hPt))) // dest.top and hPt are both PDF points (slots come from a scale-1 viewport)
-    pvScrollTo(pv, pv.scrollTop + sr.top - pr.top + y - pv.clientHeight * 0.12)
-    return
+    const destY = pv.scrollTop + sr.top - pr.top + y
+    const top = smoothTarget(pv, destY - pv.clientHeight * 0.12)
+    pvScrollTo(pv, top)
+    return { y: destY, top }
   }
   const cv = pvCanvasList()[target.page] // fallback path: bare canvases, page top only
   if (!cv) return
@@ -1139,8 +1149,10 @@ if (pvBox0 && pvBox0.addEventListener) pvBox0.addEventListener('click', e => { /
   const slot = a.closest('.pvPage'), pi = slot ? +slot.dataset.page - 1 : -1
   const L = pi >= 0 ? (pvLinks[pi] || [])[+a.dataset.pvLink] : null
   if (!L || !L.dest) return
-  pvGotoTarget(L.dest)
-  pvSyncDest(L.dest).finally(pvClicked) // follow mode: the editor moves to the same destination
+  const point = pvGotoTarget(L.dest)
+  pvSyncDest(L.dest).then(moved => {
+    if (moved && point) syncReadingPoint(pvBox0, point.y, point.top, -1)
+  }).finally(pvClicked)
 })
 function pvClicked() { window.__pvClicks = (window.__pvClicks || 0) + 1 } // test hook: a preview click or link jump finished moving the cursor
 async function pvTextAll(doc, id, myDoc, myTplName, startPage) { // every page gets anchors + links, outward from the visible page
@@ -1524,7 +1536,7 @@ function pvQueueRescale() {
 }
 function pvRescale() { // re-rasterize visible pages after zoom/DPR changes
   if (window.Present?.isOn() || !oldPdf || !pvSlots.length) return
-  const pv = $('preview'), pr = pv.getBoundingClientRect(), pad = pr.height, id = pvMetaGen
+  const pv = $('preview'), pr = pv.getBoundingClientRect(), pad = pr.height, id = shownN
   let retry = false
   for (const s of pvSlots) {
     if (!s.isConnected) continue

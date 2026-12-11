@@ -7,6 +7,7 @@ const read = name => fs.readFileSync('web/js/' + name, 'utf8')
 const preview = read('50-preview.js')
 const syncSource = read('89-sync-source.js')
 const syncMap = read('89-sync-map.js')
+const settings = read('90-settings.js')
 const cut = (src, a, b) => {
   const i = src.indexOf(a), j = src.indexOf(b, i)
   assert.ok(i >= 0 && j > i, 'missing slice ' + a)
@@ -83,6 +84,42 @@ function scrollCtx({ lines, heights, pages, imgs = [], maths = [], pageH = 800, 
 
 const item = (s, x0, y, w = 300, h = 14) => ({ s, x0, w, y, h, vw: 600, vh: 800, rot: false, fam: '' })
 
+test('scrolling during pre-draw cannot pin old anchors across a same-size PDF swap', () => {
+  const lines = Array.from({ length: 20 }, (_, i) => `Row${i} words`)
+  const page = lines.map((s, i) => item(s, 60, 60 + i * 28))
+  const { ctx, sc, pv } = scrollCtx({ lines, heights: lines.map(() => 28), pages: [page], edH: 200, pvH: 200 })
+  sc.scrollTop = 180
+  ctx.pvMetaGen++ // new render claimed, old PDF still visible
+  const before = ctx.smScrollPv()
+  ctx.pvTexts = [page.map(it => ({ ...it, y: it.y + 100 }))]
+  pv.scrollTop = before + 100
+  assert.equal(ctx.smScrollEd(0, null), sc.scrollTop)
+  assert.equal(ctx.smScrollPv(), before + 100)
+  ctx.pvTexts[0] = page // background indexing replaces one page in place
+  assert.equal(ctx.smScrollPv(), before)
+})
+
+test('a preview click follows the destination tab and column even in the top edge ramp', async () => {
+  const { ctx, pv } = scrollCtx({ lines: ['Chapter'], heights: [28], pages: [[item('Chapter', 60, 100)]], pvH: 400 })
+  const cv = { getBoundingClientRect: () => ({ top: 0, left: 0, width: 600, height: 800 }) }
+  Object.assign(ctx, {
+    openN: 1, docId: 'd', tplName: '', syncOn: true, pvCanvasList: () => [cv],
+    smoothStop() {}, jumpPos() {},
+    async switchTab(key) { ctx.activeFile = key; ctx.syncEdOff = 0; ctx.syncEdX = -1; return true },
+    smClick: () => ctx.smGo({ key: ctx.activeFile ? '' : 'chapter.typ', at: 0 }),
+  })
+  vm.runInContext(cut(settings, 'function syncEdTab', 'function queueSyncEd') +
+    cut(settings, 'const pvClickReady', 'window.__pvClickReady') +
+    cut(settings, 'async function pvClickSync', "$('syncBtn').onclick"), ctx)
+  pv.scrollTop = 50
+  for (const key of ['chapter.typ', '']) {
+    await ctx.pvClickSync({ target: { closest: () => cv }, clientX: 450, clientY: 120 })
+    assert.equal(ctx.activeFile, key)
+    assert.equal(ctx.syncEdX, 0.75)
+    assert.equal(ctx.smReadingY(pv, pv.scrollTop, ctx.syncEdTab()) + ctx.syncEdOff, 170)
+  }
+})
+
 test('wrapped paragraph scrolls smoothly without freezing or teleporting at line boundaries', () => {
   const para = Array.from({ length: 10 }, (_, i) => `Sentence${i} alpha${i} beta${i} gamma${i} delta${i}.`).join(' ')
   const lines = ['Intro heading line', para, 'After paragraph line', ...Array.from({ length: 30 }, (_, i) => `Tail line ${i} content`)]
@@ -130,6 +167,22 @@ test('editor -> preview and preview -> editor are exact inverses across interior
     const back = ctx.smScrollEd(0, null)
     assert.ok(Math.abs(back - es) < 1, `asymmetry at es=${es}: ps=${ps} -> back=${back}`)
   }
+})
+
+test('a short last page approaches bottom gradually and reverses on the same path', () => {
+  const lines = Array.from({ length: 60 }, (_, i) => `Row${i} text`)
+  const pages = [0, 1, 2].map(p => lines.slice(p * 20, p * 20 + 20).map((s, i) =>
+    item(s, 60, 60 + i * (p === 2 ? 10 : 32))))
+  const { ctx, sc, pv } = scrollCtx({ lines, heights: lines.map(() => 24), pages })
+  let prev = 0
+  for (let left = 150; left >= 0; left -= 5) {
+    sc.scrollTop = sc.scrollHeight - sc.clientHeight - left
+    pv.scrollTop = ctx.smScrollPv()
+    if (prev) assert.ok(pv.scrollTop >= prev && pv.scrollTop - prev < 25)
+    assert.ok(Math.abs(ctx.smScrollEd(0, null) - sc.scrollTop) < 1)
+    prev = pv.scrollTop
+  }
+  assert.equal(prev, pv.scrollHeight - pv.clientHeight)
 })
 
 test('out-of-order floated caption never causes a backwards scroll jump', () => {
@@ -288,7 +341,16 @@ test('smoothWrote accepts CodeMirror height-map growth and rejects manual scroll
     const fn = rafs.shift()
     // Simulate CM measuring wrapped lines as we scroll down
     if (sc.scrollTop > 300 && sc.scrollHeight < 3000) sc.scrollHeight = Math.min(3000, sc.scrollHeight + 500)
+    if (f === 10) sc.scrollTop -= 90 // equal and opposite corrections above and below the viewport
     fn(now)
   }
   assert.equal(Math.round(sc.scrollTop), 2500, 'smoothFollow must chase live CM scrollHeight to true bottom')
+  assert.equal(rafs.length, 0, 'the spring must stop requesting frames')
+
+  sc.scrollTop = 0
+  c.smoothScroll(sc, () => 600)
+  sc.scrollHeight += 1000 // lines below the viewport grew; the scroll anchor did not move
+  now += 16
+  rafs.shift()(now)
+  assert.ok(sc.scrollTop < 5, 'measuring content below the viewport must not teleport the jump')
 })

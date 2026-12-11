@@ -67,6 +67,8 @@ def test_outline_clicks_never_land_on_the_page_one_toc_and_scroll_stays_monotoni
     for idx, want_page in ((0, 2), (2, 4), (1, 3), (0, 2)):
         rows.nth(idx).click()
         page.wait_for_function("(want) => (" + VIS_PAGE + ")() === want", arg=want_page, timeout=15_000)
+        still(page)
+        assert page.evaluate(VIS_PAGE) == want_page
 
     # Scrolling the editor down from top to bottom must move the preview monotonically to the end
     page.evaluate("() => { document.querySelector('#cm .cm-scroller').scrollTop = 0; document.getElementById('preview').scrollTop = 0 }")
@@ -76,11 +78,22 @@ def test_outline_clicks_never_land_on_the_page_one_toc_and_scroll_stays_monotoni
     page.mouse.move(ebox["x"] + ebox["width"] / 2, ebox["y"] + ebox["height"] / 2)
     prev = 0
     for _ in range(10):
+        before = page.locator("#cm .cm-scroller").evaluate("el => el.scrollTop")
         page.mouse.wheel(0, 250)
-        page.wait_for_timeout(180)
+        page.wait_for_function("""before => {
+          const ed = document.querySelector('#cm .cm-scroller')
+          return ed.scrollTop > before || ed.scrollTop + ed.clientHeight >= ed.scrollHeight - 2
+        }""", arg=before)
+        still(page)
         cur = page.evaluate("() => document.getElementById('preview').scrollTop")
         assert cur >= prev - 2, f"editor scroll moved preview backwards: {prev} -> {cur}"
         prev = cur
+        if page.locator("#cm .cm-scroller").evaluate("el => el.scrollTop + el.clientHeight >= el.scrollHeight - 2"):
+            break
+    page.wait_for_function("""() => {
+      const pv = document.getElementById('preview')
+      return pv.scrollTop > 0 && pv.scrollHeight - pv.clientHeight - pv.scrollTop < 2
+    }""", timeout=5_000)
 
 
 def test_asymmetric_repeated_headings_keep_page_one_anchored_and_click_every_page(page):
@@ -99,7 +112,8 @@ def test_asymmetric_repeated_headings_keep_page_one_anchored_and_click_every_pag
     assert ebox
     page.mouse.move(ebox["x"] + ebox["width"] / 2, ebox["y"] + ebox["height"] / 2)
     page.mouse.wheel(0, 350)
-    page.wait_for_timeout(450)
+    page.wait_for_function("() => document.querySelector('#cm .cm-scroller').scrollTop > 300")
+    still(page)
     assert page.evaluate(VIS_PAGE) == 1, "scrolling page 1 source raced preview past page 1"
 
     # Every repeated '= Conclusion' in the outline must land on its exact PDF page
@@ -108,3 +122,5 @@ def test_asymmetric_repeated_headings_keep_page_one_anchored_and_click_every_pag
         want = int(rows.nth(idx).locator(".pg").inner_text())
         rows.nth(idx).click()
         page.wait_for_function("(want) => (" + VIS_PAGE + ")() === want", arg=want, timeout=15_000)
+        still(page)
+        assert page.evaluate(VIS_PAGE) == want
