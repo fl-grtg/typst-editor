@@ -235,6 +235,26 @@ test('asymmetric doc (dense page 1 + many trailing pagebreaks) keeps page 1 anch
   assert.equal(ctx.smScrollPv(), ctx.pv.scrollHeight - ctx.pv.clientHeight)
 })
 
+test('smAlign splits large repetitive gaps using unique bigrams so every page stays anchored', () => {
+  // 40 paragraphs where every single word repeats (e.g. [Z1.1]..[Z8.5] + identical prose), so 1-gram patience finds nothing
+  const lines = []
+  const pages = []
+  for (let s = 1; s <= 8; s++) {
+    const pItems = []
+    for (let k = 1; k <= 5; k++) {
+      const sentence = `[Z${s}.${k}] Repeated prose sentence with shared words across every paragraph in this long document.`
+      lines.push(sentence)
+      pItems.push(item(sentence, 60, 80 + (k - 1) * 80))
+    }
+    pages.push(pItems)
+  }
+  const { ctx } = scrollCtx({ lines, heights: Array(lines.length).fill(48), pages, edH: 400, pvH: 400 })
+  const L = ctx.smLinkData(ctx.smMap())
+  for (let pi = 0; pi < pages.length; pi++) {
+    assert.ok(L.pages[pi].length >= 4, `page ${pi + 1} lost flow anchors: only ${L.pages[pi].length}`)
+  }
+})
+
 test('smoothWrote accepts CodeMirror height-map growth and rejects manual scroll', () => {
   const rafs = []
   let now = 0

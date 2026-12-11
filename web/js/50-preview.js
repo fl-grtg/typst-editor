@@ -891,7 +891,7 @@ function smoothTarget(el, y) {
   const raw = typeof y === 'function' ? y() : y
   if (!Number.isFinite(raw)) return null
   const max = Math.max(0, el.scrollHeight - el.clientHeight)
-  return Math.max(0, Math.min(max, raw))
+  return Math.round(Math.max(0, Math.min(max, raw))) // integer px: browser rounding of scrollTop can never trap the spring
 }
 function smoothStop(el) {
   const a = scrollAnims.get(el)
@@ -949,22 +949,26 @@ function smoothFollow(el, y, omega) { // cursor/scroll follow: new targets keep 
   smoothStop(el)
   if (!fn && Math.abs(target - el.scrollTop) < 1) { el.scrollTop = target; pvSelfWrite(el); return }
   pvSelfWrite(el) // mark the start: a scroll event still in flight from before must not stop this follow
-  a = { follow: true, target, fn, v: v0, t: performance.now(), omega: w, settled: 0, raf: 0 }
+  a = { follow: true, target, fn, x: el.scrollTop, sh: el.scrollHeight || 0, v: v0, t: performance.now(), omega: w, settled: 0, raf: 0 }
   const step = now => {
     if (!smoothWrote(el)) { scrollAnims.delete(el); return } // someone else moved it (reader, scrollbar): their position wins
+    const sh = el.scrollHeight || 0
+    if (sh !== a.sh) { a.x = el.scrollTop; a.sh = sh } // adopt CM height-map anchor shift
     if (a.fn) {
       const nt = smoothTarget(el, a.fn)
       if (nt != null) { if (Math.abs(nt - a.target) >= 1) a.settled = 0; a.target = nt }
     }
     const dt = Math.max(0.001, Math.min(0.05, (now - a.t) / 1000))
     a.t = now
-    const x = el.scrollTop, c = x - a.target, e = Math.exp(-a.omega * dt)
+    const c = a.x - a.target, e = Math.exp(-a.omega * dt)
     const nx = a.target + (c + (a.v + a.omega * c) * dt) * e
     a.v = (a.v - (a.v + a.omega * c) * a.omega * dt) * e
+    a.x = nx
     el.scrollTop = nx
     pvSelfWrite(el)
     if (Math.abs(nx - a.target) < 0.5 && Math.abs(a.v) < 4) {
       el.scrollTop = a.target
+      a.x = el.scrollTop
       pvSelfWrite(el)
       if (a.settled < 4 && a.fn && typeof cm !== 'undefined' && cm && el === cm.scrollDOM) {
         a.settled++; a.v = 0; a.raf = requestAnimationFrame(step); return // wait out CM's deferred viewport measure
@@ -1539,6 +1543,8 @@ function pvRelayout() {
   if (window.Present?.isOn()) return // any zoom change (pill, settings, Ctrl+0): slots follow, done canvases rescale
   if (!pvSlots.length || !pvPageSize) return
   const pv = $('preview'), a = pv && pvSlots[0].isConnected ? pvAnchorRead(pv) : null
+  if (pv) smoothStop(pv)
+  if (typeof cm !== 'undefined' && cm && cm.scrollDOM) smoothStop(cm.scrollDOM) // drop stale zoom-coordinate follow
   for (const s of pvSlots) {
     const w = pvCssW(+s.dataset.w || pvPageSize.width)
     s.style.width = w + 'px'; s.style.height = (w * +s.dataset.r) + 'px'

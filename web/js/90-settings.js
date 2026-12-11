@@ -1032,7 +1032,9 @@ async function pvClickSync(e) { // preview -> editor: the word, formula or pictu
   const x = e.clientX - r.left, y = e.clientY - r.top
   const vw = (items[0] && items[0].vw) || cv.width || 1
   const vh = (items[0] && items[0].vh) || cv.height || 1
-  syncEdOff = Math.max(1 - pv.clientHeight / 2, Math.min(pv.clientHeight / 2 - 1, e.clientY - (pv.getBoundingClientRect().top + pv.clientHeight / 2)))
+  const pr = pv.getBoundingClientRect(), pvMax = Math.max(0, pv.scrollHeight - pv.clientHeight)
+  const rawOff = (pv.scrollTop + e.clientY - pr.top) - smPhi(pv.scrollTop, pv.clientHeight, pvMax)
+  syncEdOff = Math.max(-pv.clientHeight, Math.min(pv.clientHeight, rawOff))
   syncEdX = x / (r.width || 1) // the clicked column keeps owning follow on two-column pages
   pvLastTop = pv.scrollTop
   if (await smClick(pi, items, x, y, r.width / vw, r.height / vh, r.width, r.height, cv) || activeFile) return

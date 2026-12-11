@@ -150,7 +150,28 @@ function smLcs(A, B, a0, a1, b0, b1, m, W, C) { // best alignment of a small gap
     else j--
   }
 }
-function smAlign(A, B, W, C) { // word lists -> m[i]: index in B or -1 (patience split at unique words, a run-aware LCS inside small gaps); W: weight per paper word
+function smSplitGrams(A, B, a0, a1, b0, b1, k) { // unique k-grams in both slices -> non-overlapping LIS pairs
+  const ca = new Map(), cb = new Map()
+  const gram = (S, i) => k === 1 ? S[i] : k === 2 ? S[i] + ' ' + S[i + 1] : S[i] + ' ' + S[i + 1] + ' ' + S[i + 2]
+  for (let i = a0; i + k <= a1; i++) { const w = gram(A, i), c = ca.get(w); ca.set(w, c ? [c[0] + 1, c[1]] : [1, i]) }
+  for (let j = b0; j + k <= b1; j++) { const w = gram(B, j), c = cb.get(w); cb.set(w, c ? [c[0] + 1, c[1]] : [1, j]) }
+  const pairs = []
+  for (const [w, c] of ca) { const d = cb.get(w); if (c[0] === 1 && d && d[0] === 1) pairs.push([c[1], d[1]]) }
+  pairs.sort((p, q) => p[0] - q[0])
+  return smLis(pairs)
+}
+function smSplitRepeat(A, B, a0, a1, b0, b1) { // fallback when a huge gap repeats identically: pair the rarest equal-count word in order
+  const ca = new Map(), cb = new Map()
+  for (let i = a0; i < a1; i++) { const arr = ca.get(A[i]); if (arr) arr.push(i); else ca.set(A[i], [i]) }
+  for (let j = b0; j < b1; j++) { const arr = cb.get(B[j]); if (arr) arr.push(j); else cb.set(B[j], [j]) }
+  let best = null
+  for (const [w, ia] of ca) {
+    const ib = cb.get(w)
+    if (ib && ia.length === ib.length && ia.length >= 2 && ia.length <= 32 && (!best || ia.length < best[0].length)) best = [ia, ib]
+  }
+  return best ? best[0].map((i, r) => [i, best[1][r]]) : []
+}
+function smAlign(A, B, W, C) { // word lists -> m[i]: index in B or -1 (patience split at unique 1/2/3-grams, equal-count fallback, then run-aware LCS inside small gaps)
   const m = new Int32Array(A.length).fill(-1), todo = [[0, A.length, 0, B.length]]
   while (todo.length) {
     let [a0, a1, b0, b1] = todo.pop()
@@ -159,15 +180,18 @@ function smAlign(A, B, W, C) { // word lists -> m[i]: index in B or -1 (patience
     while (a0 < a1 && b0 < b1 && A[a0] === B[b0]) m[a0++] = b0++ // big gap: equal ends are certain enough
     while (a0 < a1 && b0 < b1 && A[a1 - 1] === B[b1 - 1]) m[--a1] = --b1
     if (a0 >= a1 || b0 >= b1) continue
-    const ca = new Map(), cb = new Map()
-    for (let i = a0; i < a1; i++) { const c = ca.get(A[i]); ca.set(A[i], c ? [c[0] + 1, c[1]] : [1, i]) }
-    for (let j = b0; j < b1; j++) { const c = cb.get(B[j]); cb.set(B[j], c ? [c[0] + 1, c[1]] : [1, j]) }
-    const pairs = []
-    for (const [w, c] of ca) { const d = cb.get(w); if (c[0] === 1 && d && d[0] === 1) pairs.push([c[1], d[1]]) }
-    pairs.sort((p, q) => p[0] - q[0])
+    let gram = 1, chain = smSplitGrams(A, B, a0, a1, b0, b1, 1)
+    if (!chain.length) { gram = 2; chain = smSplitGrams(A, B, a0, a1, b0, b1, 2) }
+    if (!chain.length) { gram = 3; chain = smSplitGrams(A, B, a0, a1, b0, b1, 3) }
+    if (!chain.length) { gram = 1; chain = smSplitRepeat(A, B, a0, a1, b0, b1) }
     let pa = a0, pb = b0
-    for (const [i, j] of smLis(pairs)) { m[i] = j; todo.push([pa, i, pb, j]); pa = i + 1; pb = j + 1 }
-    if (pa > a0) todo.push([pa, a1, pb, b1]) // no unique word at all: the gap stays unmatched
+    for (const [i, j] of chain) {
+      if (i < pa || j < pb) continue
+      for (let g = 0; g < gram; g++) m[i + g] = j + g
+      todo.push([pa, i, pb, j])
+      pa = i + gram; pb = j + gram
+    }
+    if (pa > a0) todo.push([pa, a1, pb, b1]) // no shared anchor at all: the gap stays unmatched
   }
   return m
 }
@@ -803,8 +827,7 @@ function smScrollEd(off, share, pvTop) { // preview scrollTop -> editor scrollTo
     if (pvS <= 0) return 0
     if (pvS >= pvMax) return edMax
   }
-  const direct = fileTab || dOff !== 0
-  const pvY = direct ? pvS + pvH / 2 + dOff : smPhi(pvS, pvH, pvMax)
+  const pvY = fileTab ? pvS + pvH / 2 + dOff : Math.max(0, Math.min(pvTotal, smPhi(pvS, pvH, pvMax) + dOff)) // smooth transition as syncEdOff eases to 0
   const pr = pv.getBoundingClientRect(), here = smPageAt(pv, pvY, pr)
   if (!pvTextDone[here]) return null // page under reading point still being indexed: fallback retries once it is
   const boxes = new Map()
@@ -841,8 +864,8 @@ function smScrollEd(off, share, pvTop) { // preview scrollTop -> editor scrollTo
     for (let pi = here + 1; pi < L.pages.length && !b; pi++) { if (pvTextDone[pi] === false) return null; scanPage(pi) }
   }
   if (!a && !b) return fileTab ? null : (pvMax > 0 ? (pvS / pvMax) * edMax : 0)
-  const A = a || (direct ? b : { ey: 0, py: 0 })
-  const B = b || (direct ? a : { ey: edTotal, py: pvTotal })
+  const A = a || (fileTab ? b : { ey: 0, py: 0 })
+  const B = b || (fileTab ? a : { ey: edTotal, py: pvTotal })
   const edY = (B.py <= A.py || B.ey < A.ey) ? A.ey : A.ey + Math.max(0, Math.min(1, (pvY - A.py) / (B.py - A.py))) * (B.ey - A.ey)
-  return direct ? edY - edH / 2 : smPhiInv(edY, edH, edMax)
+  return fileTab ? edY - edH / 2 : smPhiInv(edY, edH, edMax)
 }

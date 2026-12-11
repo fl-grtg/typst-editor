@@ -1300,9 +1300,10 @@ function locateNear(t, s, hint) { // nearest whole-word hit to the hint line (sh
   return best
 }
 let syncFlashT = 0
-function cmTop(pos) { // scrollTop that centers the exact spot under pos (linear inside wrapped blocks)
+function cmTop(pos) { // scrollTop matching smScrollEd's exact content-space bijection (centered in interior, smooth at ends)
   const sc = cm.scrollDOM, y = typeof smEdY === 'function' ? smEdY(pos) : (cm.lineBlockAt(pos).top + cm.lineBlockAt(pos).height / 2)
-  return y - sc.clientHeight / 2
+  const max = Math.max(0, sc.scrollHeight - sc.clientHeight)
+  return typeof smPhiInv === 'function' && (!activeFile || !syncEdTab()) ? smPhiInv(y, sc.clientHeight, max) : y - sc.clientHeight / 2
 }
 function cmGlide(pos) { // same rule as the preview: live target tracks CodeMirror height-map measurement
   try {
