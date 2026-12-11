@@ -946,13 +946,16 @@ function paintConn() { // one status: Live / Offline (browser) / Getrennt (WS do
   if (sv && live && !fileLive?.dirty && (!sv.textContent || sv.textContent === t('docs.offlineRetry'))) sv.textContent = t('docs.saved') // back from offline: Yjs already converged, drop the stale retry note quietly
 }
 let clickSaving = false // cloud click save in flight: the observer must not steal the spinner back
-new MutationObserver(() => { // save errors and the local-draft note turn the cloud red; details are in the hover card
+new MutationObserver(() => { // save errors and the local-draft note turn the cloud red and surface on its tooltip
   const dot = $('wsDot'), sv = $('save')
   if (!dot || !sv) return
   const txt = sv.textContent
-  dot.classList.toggle('is-warn', !!txt && txt !== t('docs.saved') && txt !== t('docs.saving') && txt !== t('docs.offlineRetry'))
+  const warn = !!txt && txt !== t('docs.saved') && txt !== t('docs.saving') && txt !== t('docs.offlineRetry')
+  dot.classList.toggle('is-warn', warn)
   dot.classList.toggle('is-unsent', txt === t('docs.offlineRetry')) // file-tab edits with a down live socket: same offline glyph as a down main socket
   if (!clickSaving) dot.classList.toggle('is-saving', txt === t('docs.saving'))
+  if (warn || txt === t('docs.offlineRetry')) dot.title = txt
+  else if (docId && !tplName && !openedTrashed) dot.title = t(navigator.onLine === false ? 'docs.offline' : wsLive() ? 'docs.live' : 'docs.disconnected')
 }).observe($('save'), { childList: true, characterData: true, subtree: true })
 new MutationObserver(() => { updPos(); paintFileInfo() }).observe($('cmWrap'), { attributes: true, attributeFilter: ['hidden'] }) // source hidden/shown: bib source toggle, csv grid toggle, binary tabs
 function updConn() { // calm: live/offline paint at once, getrennt after 1200ms grace (reconnect inside cancels it)

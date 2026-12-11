@@ -109,7 +109,7 @@ function flashRenameRow() { // header-started rename: flash the sidebar row so t
   }
   requestAnimationFrame(look)
 }
-$('renBtn').onclick = async () => { // pencil over the title (owner only, template too) -> renames inline in sidebar
+$('renBtn').onclick = async () => { // pencil left of the title (owner only, template too) -> renames inline in sidebar
   if (renBusy) return; renBusy = true
   try {
   if (document.body.classList.contains('ws') && !tplName) setSide(false) // the row to rename sits in the project panel
@@ -130,16 +130,6 @@ $('renBtn').onclick = async () => { // pencil over the title (owner only, templa
   row?.scrollIntoView({ block: 'nearest' })
   const rp = renameProjectDocument({ id: docId, title: cur }, row); flashRenameRow(); await rp
   } finally { renBusy = false }
-}
-$('docCrumb').onclick = e => { // the whole chip renames like the pencil, except the info card and the trash-restore crumb
-  if (e.target.closest('#renBtn, #docInfo, #crumb.restore')) return
-  const r = $('renBtn'); if (r.style.display !== 'none') r.click()
-}
-$('docCrumb').onkeydown = e => { // keyboard: Enter/Space on the focused chip renames too (renBtn handles its own keys)
-  if (e.key !== 'Enter' && e.key !== ' ') return
-  if (e.target.closest('#renBtn')) return
-  e.preventDefault()
-  const r = $('renBtn'); if (r.style.display !== 'none') r.click()
 }
 $('wsDot').onclick = async () => { // cloud click: save now, but never submit a change package or suggestion (Ctrl+S does that)
   if (window.changeSession || window.suggestionDraft) return
