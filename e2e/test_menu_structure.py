@@ -66,6 +66,16 @@ def test_checkable_rows_keep_the_menu_open(page):
     expect(sub).to_be_visible()
     expect(sub.get_by_role("menuitemcheckbox", name="Dark theme")).to_have_attribute("aria-checked", "true")
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    sub.get_by_role("menuitemcheckbox", name="Paper").click()
+    expect(menu).to_be_visible()
+    expect(sub).to_be_visible()
+    expect(sub.get_by_role("menuitemcheckbox", name="Paper")).to_have_attribute("aria-checked", "true")
+    expect(sub.get_by_role("menuitemcheckbox", name="Default")).to_have_attribute("aria-checked", "false")
+    expect(page.locator("html")).to_have_attribute("data-palette", "paper")
+    assert page.evaluate("localStorage.getItem('typst_palette')") == "paper"
+    sub.get_by_role("menuitemcheckbox", name="Default").click()
+    expect(sub.get_by_role("menuitemcheckbox", name="Default")).to_have_attribute("aria-checked", "true")
+    assert page.evaluate("document.documentElement.getAttribute('data-palette')") is None
 
 
 def test_sidebar_row_stays_open_without_a_tick(page):

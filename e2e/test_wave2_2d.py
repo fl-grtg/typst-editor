@@ -30,12 +30,20 @@ def test_2d_sessions_theme_and_focus(page):
     register(page, "e2e_2d_focus")
     pop = _open_settings(page)
     page.evaluate("() => { window.__noReload2d = 7 }")
-    # theme switch without reload
+    # theme & palette switch without reload
     theme = pop.locator("#themeSel")
     expect(theme).to_be_visible()
     theme.select_option("dark")
     assert page.evaluate("() => document.documentElement.getAttribute('data-theme')") == "dark"
     assert page.evaluate("() => window.__noReload2d") == 7
+    palette = pop.locator("#paletteSel")
+    expect(palette).to_be_visible()
+    palette.select_option("paper")
+    assert page.evaluate("() => document.documentElement.getAttribute('data-palette')") == "paper"
+    assert page.evaluate("() => localStorage.getItem('typst_palette')") == "paper"
+    assert page.evaluate("() => window.__noReload2d") == 7
+    palette.select_option("default")
+    assert page.evaluate("() => document.documentElement.getAttribute('data-palette')") is None
     theme.select_option("system")
     # sessions list lives in its own category now: switch to it, check, switch back
     pop.locator('.setNavItem[data-category="sessions"]').click()

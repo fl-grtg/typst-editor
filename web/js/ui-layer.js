@@ -85,11 +85,20 @@
       it(t('menu.resetZoom'), function () { scRun('zoomReset') }, { kbd: scKey('zoomReset', M + '0'), on: !edit })
     ]
   }
+  var PALETTES = ['paper', 'sage', 'slate', 'teal', 'ink']
   function themeItems() {
+    var p = paletteMode()
     return [
       it(t('menu.sysTheme'), function () { setTheme('system') }, { checked: themeMode() === 'system' }),
       it(t('menu.light'), function () { setTheme('light') }, { checked: themeMode() === 'light' }),
-      it(t('menu.dark'), function () { setTheme('dark') }, { checked: themeMode() === 'dark' })
+      it(t('menu.dark'), function () { setTheme('dark') }, { checked: themeMode() === 'dark' }),
+      SEP,
+      it(t('menu.paletteDefault'), function () { setPalette('default') }, { checked: p === 'default' }),
+      it(t('menu.palettePaper'), function () { setPalette('paper') }, { checked: p === 'paper' }),
+      it(t('menu.paletteSage'), function () { setPalette('sage') }, { checked: p === 'sage' }),
+      it(t('menu.paletteSlate'), function () { setPalette('slate') }, { checked: p === 'slate' }),
+      it(t('menu.paletteTeal'), function () { setPalette('teal') }, { checked: p === 'teal' }),
+      it(t('menu.paletteInk'), function () { setPalette('ink') }, { checked: p === 'ink' })
     ]
   }
   function fontItem() { // same range row as Settings: the editor module owns the value
@@ -559,6 +568,7 @@
   var MOON = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.4 9.6A5.6 5.6 0 0 1 6.4 2.6a5.6 5.6 0 1 0 7 7z"/></svg>'
   var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null
   function themeMode() { var t = root.getAttribute('data-theme'); return t === 'light' || t === 'dark' ? t : 'system' }
+  function paletteMode() { var p = root.getAttribute('data-palette'); return PALETTES.indexOf(p) >= 0 ? p : 'default' }
   function effective() { var m = themeMode(); return m !== 'system' ? m : (mq && mq.matches ? 'dark' : 'light') }
   function paintTheme() {
     var dark = effective() === 'dark', lbl = dark ? t('menu.toLight') : t('menu.toDark')
@@ -569,6 +579,11 @@
   function setTheme(m) {
     if (m === 'light' || m === 'dark') { root.setAttribute('data-theme', m); try { localStorage.setItem('typst_theme', m) } catch (e) {} }
     else { root.removeAttribute('data-theme'); try { localStorage.removeItem('typst_theme') } catch (e) {} }
+    paintTheme()
+  }
+  function setPalette(p) {
+    if (PALETTES.indexOf(p) >= 0) { root.setAttribute('data-palette', p); try { localStorage.setItem('typst_palette', p) } catch (e) {} }
+    else { root.removeAttribute('data-palette'); try { localStorage.removeItem('typst_palette') } catch (e) {} }
     paintTheme()
   }
   if (mq && mq.addEventListener) mq.addEventListener('change', paintTheme)
