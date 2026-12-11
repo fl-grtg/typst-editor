@@ -946,8 +946,9 @@ function paintSaveCloud() { // single source of truth for cloud classes + toolti
   dot.classList.toggle('is-unsent', txt === t('docs.offlineRetry')) // file-tab/module edits while offline: same offline glyph as a down main socket
   if (!clickSaving) dot.classList.toggle('is-saving', txt === t('docs.saving'))
   if (warn || txt === t('docs.offlineRetry')) dot.title = txt
-  else if (docId && !tplName && !openedTrashed) dot.title = t(navigator.onLine === false ? 'docs.offline' : wsLive() ? 'docs.live' : 'docs.disconnected')
-  else if (tplName) { dot.classList.remove('is-off'); dot.title = t('docs.saveNow') }
+  else if (txt === t('docs.saving')) dot.title = txt
+  else if (docId && !tplName && !openedTrashed) dot.title = `${t(navigator.onLine === false ? 'docs.offline' : wsLive() ? 'docs.saved' : 'docs.disconnected')} · ${t('docs.saveNow')}`
+  else if (tplName) { dot.classList.remove('is-off'); dot.title = `${t('docs.saved')} · ${t('docs.saveNow')}` }
 }
 function paintConn() { // one status: Live / Offline (browser) / Getrennt (WS down); #save stays with queueSave/saveNow
   connT = 0

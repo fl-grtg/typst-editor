@@ -100,56 +100,16 @@ $('out').onclick = () => api('POST', '/api/logout').then(() => { // a failed log
   location.reload()
 }).catch(e => toast(e.message))
 let renBusy = false // double-click: no second dialog/POST while one rename flies
-function flashRenameRow() { // header-started rename: flash the sidebar row so the input is easy to spot
-  let tries = 0
-  const look = () => {
-    const row = document.querySelector('aside input.renameInput')?.closest('.doc, .fhd')
-    if (row) { row.classList.add('renameCall'); row.addEventListener('animationend', () => row.classList.remove('renameCall'), { once: true }); return }
-    if (++tries < 20) requestAnimationFrame(look) // the input can appear after an awaited flush
-  }
-  requestAnimationFrame(look)
-}
-$('renBtn').onclick = async () => { // pencil left of the title (owner only, template too) -> renames inline in sidebar
+$('renBtn').onclick = async () => { // rename inline right in the header (owner / editable file / module)
   if (renBusy) return; renBusy = true
   try {
-  if (matchMedia('(max-width:720px)').matches) setSide(true)
-  else if (tplName) setSide(false, false, 'modules')
-  else if (document.body.classList.contains('ws')) setSide(false) // the row to rename sits in the project panel
-  else if (document.body.classList.contains('noside')) setSide(true)
-  if (tplName) {
-    const host = document.querySelector(`aside [data-resource-name="${CSS.escape(tplName)}"]`)
-    host?.scrollIntoView({ block: 'nearest' })
-    const p = renamePersonalResource(tplName, host); flashRenameRow(); await p; return
-  }
-  const revealDir = dir => { // unfold collapsed project/parent folders so the target row exists in the sidebar
-    if (!docProject) return
-    let changed = false
-    if (searchOn()) {
-      if (searchFold.delete('project:' + docProject)) changed = true
-      if (dir) for (const f of folderParents(dir)) if (searchFold.delete('folder:' + docProject + ':' + f)) changed = true
-    } else {
-      if (!document.body.classList.contains('wson') && projectFolded(docProject)) { revealProject(docProject); changed = true }
-      if (dir) for (const f of folderParents(dir)) if (shut.delete('folder:' + docProject + ':' + f)) changed = true
-      if (changed) saveShut()
-    }
-    if (changed) { paintOwn(); paintShared(lastShared) }
-  }
-  if (activeFile) { // file tab: rename the file inline in its project row
-    const fp = projects.find(x => x.id === docProject)
-    revealDir(folderParent(activeFile))
-    const scope = document.body.classList.contains('wson') ? $('wsFiles') : $('nav')?.querySelector(`.project-group[data-project-id="${CSS.escape(docProject)}"]`)
-    const host = scope?.querySelector(`[data-package-key="${CSS.escape('file::' + activeFile)}"]`)
-    host?.scrollIntoView({ block: 'nearest' })
-    const rp = renameProjectEntry(fp, activeFile, host); flashRenameRow(); await rp; return
-  }
-  if (!docId || docRole !== 'owner') return
-  const cur = (typeof docTitle !== 'undefined' && docTitle) || $('title').textContent
-  revealDir(docFolder)
-  const root = document.body.classList.contains('wson') ? $('wsFiles') : $('nav')
-  const row = root?.querySelector(`[data-doc-id="${CSS.escape(docId)}"]`)
-  row?.scrollIntoView({ block: 'nearest' })
-  const rp = renameProjectDocument({ id: docId, title: cur }, row); flashRenameRow(); await rp
-  } finally { renBusy = false }
+    const host = $('docCrumb')
+    if (tplName) { await renamePersonalResource(tplName, host); return }
+    if (activeFile) { await renameProjectEntry(projects.find(x => x.id === docProject), activeFile, host); return }
+    if (!docId || docRole !== 'owner') return
+    const cur = (typeof docTitle !== 'undefined' && docTitle) || $('title').textContent
+    await renameProjectDocument({ id: docId, title: cur }, host)
+  } catch (e) { toast(e.message) } finally { renBusy = false }
 }
 $('wsDot').onclick = async () => { // cloud click: save now, but never submit a change package or suggestion (Ctrl+S does that)
   if (window.changeSession || window.suggestionDraft) return
