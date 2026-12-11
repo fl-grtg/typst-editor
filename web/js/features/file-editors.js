@@ -362,6 +362,10 @@ function paintBib() {
     const type = el('span', 'bibEntryType', entry.type), usageCount = bibUsage.get(entry.key) || 0
     const usage = el('span', 'bibEntryUsage' + (usageCount ? '' : ' zero'), usageCount + '×')
     usage.title = t('editor.citationCount', { count: usageCount })
+    usage.onclick = event => {
+      if (!entry.key || !window.navAvailable('citations')) return
+      event.stopPropagation(); projectTools('citations', entry.key)
+    }
     const title = bibField(entry, 'title')?.value || entry.type
     b.append(el('span', 'bibEntryKey', entry.key || '@' + entry.type), usage, el('span', 'bibEntryTitle', title), type)
     if (!b.title) b.title = title

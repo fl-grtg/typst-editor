@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import posixpath
 import sqlite3
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
-from backend import config, db, deps, sync
+from backend import config, db, deps, render, sync
+from backend.constants import EXPORT_MAX
 from backend.schemas import SnapNew, SnapRename, SnapRestore, VersionSettings
 from backend.services import quota
+from backend.services.locks import _export_lock
 from backend.services.snapshots import prune_snaps
 
 router = APIRouter()
@@ -190,10 +194,50 @@ def get_project_snap(project_id: str, sid: str, req: Request, against: str = "cu
             with project_history.prepared(project_id, user) as (current, _):
                 pass
         changes = project_history.changes(saved, current)
+        documents = {d["id"]: posixpath.join(d.get("folder") or "", d["title"])
+                     for state in (saved, current) for d in state["documents"]}
         return {**dict(row), "content": project_history.diff_text(saved), "current_content": project_history.diff_text(current), "changes": changes,
+                "documents": documents,
                 "against": {"id": against, "label": other["label"] if other else "", "created_at": other["created_at"] if other else ""}}
     finally:
         con.close()
+
+
+@router.get("/api/projects/{project_id}/snapshots/{sid}/pdf/{doc_id}")
+def version_pdf(project_id: str, sid: str, doc_id: str, req: Request, user: str = Depends(deps.me)) -> Response:
+    from backend.services import project_files, project_history, projects
+
+    deps.limited(req, "export_doc", user)
+    deps.check_doc_id(doc_id)
+    lock = _export_lock(user)
+    if not lock.acquire(blocking=False):
+        raise HTTPException(429, "Export already running")
+    try:
+        if sid == "current":
+            with project_history.prepared(project_id, user) as (state, _):
+                pass
+        else:
+            with db.tx() as con:
+                projects.require(con, project_id, user)
+                row = con.execute("SELECT content FROM project_snapshots WHERE project_id=? AND id=?", (project_id, sid)).fetchone()
+                if not row:
+                    raise HTTPException(404, "Version not found")
+            state = project_history.load(row["content"])
+        doc = next((d for d in state["documents"] if d["id"] == doc_id), None)
+        if not doc:
+            return Response(status_code=204)
+        files = [(project_files.entry(doc.get("folder") or ""), doc["content"].encode())]
+        total = len(files[0][1])
+        for path, encoded in state["files"].items():
+            data = base64.b64decode(encoded)
+            total += len(data)
+            if total > EXPORT_MAX:
+                raise HTTPException(413, "Export too large")
+            files.append((path, data))
+        pdf, mime, _ = render._compile_export_doc(doc["content"], files, "pdf")
+        return Response(pdf, media_type=mime, headers={"Cache-Control": "no-store"})
+    finally:
+        lock.release()
 
 
 @router.patch("/api/projects/{project_id}/snapshots/{sid}")

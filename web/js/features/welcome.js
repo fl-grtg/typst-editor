@@ -92,6 +92,14 @@ function paintWelcome() {
   inner.append(head, acts)
   const inbox = welcomeInboxCard()
   if (inbox) inner.append(inbox)
+  const pinned = pinnedIds(), rows = []
+  for (const p of projects) {
+    if (pinned.has(p.id)) rows.push(welcomeRow(projectIcon(p), p.title, t('menu.whatProject'), '', () => openProject(p)))
+    for (const d of projectEntries(p).documents) {
+      if (pinned.has(d.id)) rows.push(welcomeRow(welcomeIcon(wIco('doc')), d.title, [p.title, d.folder].filter(Boolean).join(' / '), '', () => openDoc(d.id)))
+    }
+  }
+  if (rows.length) inner.append(welcomeCard('wPins', t('nav.pinned'), rows))
   const docs = welcomeRecent(6)
   const sec = el('section', 'wSection'); sec.setAttribute('aria-labelledby', 'wRecentH')
   const h = el('h2', 'wCardHead wSecHead', t('docs.wRecent')); h.id = 'wRecentH'

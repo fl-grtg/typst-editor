@@ -148,6 +148,7 @@ def test_11_shortcut_settings_conflict_reset(page):
     save = pop.locator('[data-shortcut-row="save"]')
     categories = page.evaluate("() => Object.fromEntries([...document.querySelectorAll('[data-shortcut-row]')].map(r => [r.dataset.shortcutRow, r.closest('.grp').querySelector('h4').textContent]))")
     assert categories == {
+        "commands": "Navigation", "files": "Navigation", "replace": "Navigation", "definition": "Navigation", "rename": "Navigation", "citations": "Navigation",
         "home": "Navigation", "allProjects": "Navigation", "currentProject": "Navigation", "modules": "Navigation", "trash": "Navigation",
         "search": "Navigation", "nextTab": "Navigation", "prevTab": "Navigation", "settings": "Navigation", "openHelp": "Navigation", "closeLayer": "Navigation",
         "toggleSidebar": "View", "toggleTheme": "View", "cycleView": "View", "viewEditor": "View", "viewSplit": "View", "viewPreview": "View",

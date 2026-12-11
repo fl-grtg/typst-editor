@@ -64,7 +64,20 @@ function scCycleView() {
   return scUse(ids[(ids.indexOf(cur) + 1) % ids.length])
 }
 
+window.navAvailable = id => {
+  if (!scAppOn() || scModalOpen() || document.querySelector('.chgOverlay, dialog[open]')) return false
+  if (id === 'commands' || id === 'files') return true
+  const p = projects.find(p => p.id === docProject)
+  return !!p && p.role !== 'guest' && !openedTrashed && !window.changeSession && !window.suggestionDraft &&
+    (id !== 'rename' || projectEditable(p))
+}
 const SC_ACTIONS = [
+  { id: 'commands', cat: 'nav', label: 'nav.commands', def: 'mod+shift+p', when: () => window.navAvailable('commands'), run: () => commandPalette() },
+  { id: 'files', cat: 'nav', label: 'nav.files', def: 'mod+p', when: () => window.navAvailable('files'), run: () => quickFiles() },
+  { id: 'replace', cat: 'nav', label: 'nav.replace', def: 'mod+shift+f', when: () => window.navAvailable('replace'), run: () => projectTools('replace') },
+  { id: 'definition', cat: 'nav', label: 'nav.definition', def: 'alt+f12', when: () => window.navAvailable('definition'), run: () => projectTools('definition') },
+  { id: 'rename', cat: 'nav', label: 'nav.rename', def: 'f2', when: () => window.navAvailable('rename'), run: () => projectTools('rename') },
+  { id: 'citations', cat: 'nav', label: 'nav.citations', def: '', when: () => window.navAvailable('citations'), run: () => projectTools('citations') },
   // Navigation: sidebar panels, search and settings
   { id: 'home', cat: 'nav', label: 'shortcuts.home', def: 'alt+shift+h', run: () => { if (!scAppOn()) return false; return scClick(document.querySelector('.sbRail>[data-rail="home"]')) } },
   { id: 'allProjects', cat: 'nav', label: 'shortcuts.allProjects', def: 'alt+shift+p', run: () => { if (!scAppOn()) return false; return scClick(document.querySelector('.sbRail>[data-rail="docs"]')) } },
@@ -779,6 +792,7 @@ function shortcutSettingsView() {
 }
 
 document.addEventListener('keydown', e => {
+  if (e.target.closest?.('dialog.navigator')) return
   if (e.defaultPrevented || e.isComposing) return
   if (scAltGr(e)) return // AltGr types characters, never fire a shortcut
   if ($('keySecret')) return // the one-time key dialog owns the modal layer, including Escape

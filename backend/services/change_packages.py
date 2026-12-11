@@ -510,7 +510,7 @@ def csv_cell_content(base: str, proposed: str, row: int, column: int, delimiter:
 
 def accept(
     user: str, project: str, package: str, revision: int, file_id: str = "", change_id: str = "", cell: dict | None = None,
-    field_edit: dict | None = None, include_dependencies: bool = False
+    field_edit: dict | None = None, include_dependencies: bool = False, *, edits: list[dict] | None = None
 ) -> tuple[dict, list, list[str]]:
     updates = []
     deleted_documents: list[str] = []
@@ -520,11 +520,21 @@ def accept(
         con = db.connect()
         try:
             projects.require(con, project, user, edit=True)
-            preliminary = get(con, project, package)
+            # Direct project edits share the atomic writer but never create a proposal or rebase a stale preview.
+            preliminary: dict = get(con, project, package) if edits is None else {"files": edits, "revision": 0, "author": user}
+            if edits:
+                for file in edits:
+                    if file["doc_id"]:
+                        snapshot(con, project, file)  # verify membership before opening a room
         finally:
             con.close()
         documents = sorted({f["doc_id"] for f in preliminary["files"] if f.get("doc_id")})
         locks.enter_context(project_files.lock(project))
+        for file in edits or []:
+            if file["path"]:
+                live_file = sync.rooms.get(f"{sync.FILE_ROOM}{project}/{file['path']}")
+                if live_file:
+                    locks.enter_context(live_file.doc_lock)
         pinned: dict[str, sync.Room] = {}  # the rooms the transaction below reads and writes: pinned, never looked up again inside it
         for document in documents:
             if any(f["kind"] == "document" and f.get("doc_id") == document and f["action"] != "add" for f in preliminary["files"]):
@@ -536,7 +546,7 @@ def accept(
             with db.tx() as con:
                 projects.require(con, project, user, edit=True)
                 owner = con.execute("SELECT owner FROM projects WHERE id=?", (project,)).fetchone()[0]
-                proposal = get(con, project, package)
+                proposal = get(con, project, package) if edits is None else preliminary
                 if proposal["revision"] != revision:
                     raise HTTPException(409, "Proposal changed; reopen the current version")
                 selection: dict[str, set[str] | None] = {
@@ -598,7 +608,7 @@ def accept(
                             if content != file["content"]:
                                 remaining.append({**file, "action": "modify", "base": content, "changes": [{"id": db.new_id("pc_"), "old_string": content, "new_string": file["content"]}]})
                             accepted += 1
-                        elif file["action"] == "modify" and not file.get("binary"):
+                        elif edits is None and file["action"] == "modify" and not file.get("binary"):
                             selected = [c for c in file["changes"] if selected_ids is None or c["id"] in selected_ids]
                             if not selected:
                                 raise HTTPException(409, "Change is no longer pending")
@@ -648,7 +658,7 @@ def accept(
                         break
                     if not writes and not stale_marked:
                         raise HTTPException(409, "No pending changes selected")
-                    required = dependencies(con, project, proposal["files"], writes, include_dependencies) if writes else []
+                    required = dependencies(con, project, proposal["files"], writes, include_dependencies) if writes and edits is None else []
                     if not required:
                         break
                     extended = False
@@ -731,17 +741,19 @@ def accept(
                             project_files.remove(con, project, file["path"], backups)
                         if content is not None:
                             project_files.put(con, project, name, base64.b64decode(content) if binary else content.encode(), backups)
-                con.execute(
-                    "UPDATE suggestion_packages SET files=?,revision=revision+1,accepted=accepted+?,updated_at=? WHERE id=?",
-                    (encode(remaining), accepted, db.now_iso(), package),
-                )
-                # Comment changes land with their document's text, or with the whole package; the package's own discussion stays.
-                open_docs = {f.get("doc_id") for f in remaining if f["kind"] == "document"}
-                accepted_docs = {f.get("doc_id") for f in proposal["files"] if f["id"] in selection}
-                comment_docs = {d for d in _comment_change_docs(con, package) if d not in open_docs and (not file_id or d in accepted_docs)}
-                apply_comment_changes(con, package, comment_docs)
+                comment_docs: set[str] = set()
+                if edits is None:
+                    con.execute(
+                        "UPDATE suggestion_packages SET files=?,revision=revision+1,accepted=accepted+?,updated_at=? WHERE id=?",
+                        (encode(remaining), accepted, db.now_iso(), package),
+                    )
+                    # Comment changes land with their document's text, or with the whole package; the package's own discussion stays.
+                    open_docs = {f.get("doc_id") for f in remaining if f["kind"] == "document"}
+                    accepted_docs = {f.get("doc_id") for f in proposal["files"] if f["id"] in selection}
+                    comment_docs = {d for d in _comment_change_docs(con, package) if d not in open_docs and (not file_id or d in accepted_docs)}
+                    apply_comment_changes(con, package, comment_docs)
                 quota.check_quota(owner, 0, con)
-                result = get(con, project, package)
+                result = get(con, project, package) if edits is None else {"updated": accepted}
         except Exception:
             project_files.undo(backups)
             raise
@@ -759,13 +771,14 @@ def accept(
     notifications.note_writer(project, proposal["author"])  # the proposal's author wrote the accepted change
     for doc_id, before in doc_before.items():
         try:
-            snapsvc.auto_snap(doc_id, before, label="proposal-accept")
+            snapsvc.auto_snap(doc_id, before, label="proposal-accept" if edits is None else "project-edit")
         except (HTTPException, sqlite3.Error, OSError) as e:
             log.warning("proposal accept snap %s: %s", doc_id, e)
     quota.invalidate_quota_cache(owner)
     projects.notify(project)
     for doc_id in comment_docs:
         emit_doc(doc_id, "comment", exclude=user)
-    notifications.notify_reviewed(project, user, proposal["author"], package, proposal["title"],
-                                  "accepted" if not result["open"] else "partly accepted")
+    if edits is None:
+        notifications.notify_reviewed(project, user, proposal["author"], package, proposal["title"],
+                                      "accepted" if not result["open"] else "partly accepted")
     return result, updates, deleted_documents

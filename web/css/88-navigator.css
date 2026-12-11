@@ -1,0 +1,34 @@
+.pinned::after { content: '\2605'; color: var(--acc); margin-left: 5px; }
+.navigator { width: min(620px, 94vw); max-height: 75dvh; margin: 10dvh auto auto; padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card); color: var(--text); box-shadow: var(--sh-modal); }
+.navigator[open] { display: flex; flex-direction: column; }
+.navigator::backdrop { background: rgb(12 16 26 / 32%); }
+.navHead, .navFields, .navRow { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.navHead { justify-content: space-between; border-bottom: 1px solid var(--line); }
+.navigator input:not([type=checkbox]) { min-width: 0; flex: 1; font-size: 16px; }
+.navHead input:not([type]):focus, .navHead input:not([type]) { border: none; background: transparent; box-shadow: none; }
+.navHead button { min-height: 36px; min-width: 36px; }
+.navList { overflow: auto; padding: 6px; overscroll-behavior: contain; }
+.navRow { width: 100%; min-height: 42px; height: auto; justify-content: space-between; font-weight: 450; text-align: left; white-space: normal; overflow-wrap: anywhere; background: none; border: 0; border-radius: var(--r-sm); }
+.navRow:hover { background: var(--hover); }
+.navRow.selected { background: var(--acc-soft); }
+.navRow small, .navFields small { color: var(--sub); }
+.navRow small { max-width: 46%; text-align: right; }
+.navFields { flex-wrap: wrap; }
+.navFields small { flex: 1; }
+.navHit { display: flex; align-items: center; gap: 6px; }
+.navHit input { margin-left: 8px; }
+.navHit:hover { background: var(--hover); border-radius: var(--r-sm); }
+.navHit .navRow { flex: 1; min-width: 0; display: block; }
+.navHit code { display: block; white-space: pre-wrap; }
+.navHit del { background: var(--danger-soft); color: var(--danger); }
+.navHit ins { background: var(--acc-soft); color: var(--acc); text-decoration: none; }
+.chgHead { flex-wrap: wrap; }
+.chgHead .chgSince { max-width: min(22vw, 260px); }
+.chgHead .comparePdf { color: var(--acc); background: var(--acc-soft); border-radius: var(--r-sm); padding: 6px 10px; }
+.pdfCompare { display: flex; flex-direction: column; min-width: 0; flex: 1; min-height: 0; }
+.pdfCompare select { margin-right: auto; max-width: 55%; }
+.pdfCompare button { min-width: 38px; font-size: 20px; padding: 1px 6px; }
+.pdfPanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1; overflow: auto; gap: 14px; padding: 0 14px 16px; background: var(--pv); }
+.pdfPanes section { text-align: center; overflow-wrap: anywhere; }
+.pdfPanes strong { display: block; position: sticky; top: 0; padding: 10px; background: var(--pv); }
+.pdfPanes canvas { width: 100%; box-shadow: var(--sh-1); }

@@ -240,7 +240,9 @@ function revealActiveFolder(p, tree) { // opening a file shows its folder: unfol
 function paintProjects(box, shared, only = '') { // only: the project panel, one project, always unfolded
   const searching = searchOn()
   if (searching && !only && !searchFilters[shared ? 'shared' : 'projects']) return
-  projects.filter(p => only ? p.id === only : (p.role !== 'owner') === shared && p.id !== wsShown).forEach(p => {
+  const pins = pinnedIds()
+  projects.filter(p => only ? p.id === only : (p.role !== 'owner') === shared && p.id !== wsShown)
+    .sort((a, b) => pins.has(b.id) - pins.has(a.id)).forEach(p => {
     const entries = projectEntries(p), tree = projectTree(p, entries)
     const titleHit = searching && searchMatch(p.title)
     const filtering = searching && (!!only || !titleHit) // the panel is its project: its name matches nothing, the area filters only shape the full list
@@ -264,6 +266,7 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
     const title = document.createElement('b')
     title.appendChild(searchFrag(p.title))
     title.title = p.title
+    title.classList.toggle('pinned', pins.has(p.id))
     const expanded = !!only || (searching ? !searchFold.has(key) : shut.has('open:' + p.id)) // folded until opened; search folds per query without touching the saved state
     if (!only) title.setAttribute('role', 'button')
     const toggle = async () => {
@@ -310,7 +313,7 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
       const trash = projectAction(h, ICO_TRASH, t('projects.moveProjectTrash'), () => deleteProject(p))
       trash.dataset.menuDanger = ''; trash.dataset.menuLabel = t('menu.actionTrash'); trash.dataset.menuHint = 'menu.trashHint'
     }
-    compactSidebarActions(h, projectEditable(p) ? 2 : 1, actions => actions.map(button => menuButtonItem(button, 'project')))
+    compactSidebarActions(h, projectEditable(p) ? 2 : 1, actions => [pinItem(p.id), ...actions.map(button => menuButtonItem(button, 'project'))])
     projectDropTarget(h, p) // header = project root; only this row lights up, not the whole group
     only ? $('wsHead').replaceChildren(h) : group.appendChild(h) // the panel's header sits above its search
     if (!expanded) return // collapsed: the header alone, folders stay folded
@@ -357,6 +360,7 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
     const documentRow = (d, level, folder) => {
       const row = docRow({ ...d, project_id: p.id, owner: d.owner || p.owner, role: d.role || p.role }, only ? p.role !== 'owner' : shared, true)
       row.dataset.packageKey = ['document', d.id, ''].join(':')
+      row.querySelector('.t').classList.toggle('pinned', pins.has(d.id))
       row.classList.add('sub'); row.classList.toggle('cur', d.id === docId && !activeFile); row.style.setProperty('--lv', level)
       const first = row.querySelector('button.mini')
       if (projectEditable(p)) {
@@ -413,7 +417,7 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
           group.appendChild(empty)
         }
       }
-      for (const item of tree.items(dir)) {
+      for (const item of tree.items(dir).sort((a, b) => pins.has(b.d?.id) - pins.has(a.d?.id))) {
         if (filtering && !items.has(item)) continue
         item.kind === 'document' ? documentRow(item.d, level, dir) : entryRow(item, level, dir)
       }
@@ -564,6 +568,9 @@ async function uploadToProject(files) {
 
 function projectMenu(p, folder = '', anchor) { // the + on a project/folder opens the same compact menu style as the sidebar actions
   if (!window.showMenuAt) return
+  window.showMenuAt(anchor, projectCreateItems(p, folder, anchor), 'left')
+}
+function projectCreateItems(p, folder, anchor) {
   const run = fn => () => Promise.resolve().then(fn).catch(e => toast(e.message))
   const items = [
     { label: t('docs.newDocTitle'), title: t('docs.pickDocSub'), run: run(() => newProjectDoc(p.id, folder)) },
@@ -585,7 +592,7 @@ function projectMenu(p, folder = '', anchor) { // the + on a project/folder open
     }) },
   )
   if (!window.changeSession) items.push({ label: t('zotero.importMenu'), title: t('zotero.importMenuHint'), run: run(() => window.openZoteroImport?.(p, folder)) })
-  window.showMenuAt(anchor, items, 'left')
+  return items
 }
 async function newProjectFolder(p, parent = '') {
   if (projectFolded(p.id) || (parent && shut.has('folder:' + p.id + ':' + parent))) {
@@ -955,6 +962,7 @@ function entryMenuItems(p, entry, actions) {
   const writable = projectEditable(p) && !session
   const zlink = entry.kind === 'file' ? (p.files || []).find(f => f.path === entry.name)?.zotero : null
   return [
+    entry.kind === 'document' && pinItem(entry.doc_id),
     writable && zlink && { label: t('zotero.title'), submenu: () => window.zoteroMenuItems?.(p.id, entry.name) || [] },
     rename && menuButtonItem(rename, what),
     writable && convertMenuItem(p, entry),

@@ -4,6 +4,29 @@ from conftest import login, put_file, register_user
 from backend import db
 
 
+def test_pdf_comparison_uses_checkpoint_tree_without_restoring(c, monkeypatch):
+    register_user(c, "alice")
+    root = c.post("/api/docs/create", json={"title": "Project"}).json()["id"]
+    pid = c.get(f"/api/docs/{root}").json()["project_id"]
+    did = c.post(f"/api/projects/{pid}/docs", json={"title": "Doc", "folder": "part", "content": "Hello"}).json()["id"]
+    url = f"/api/projects/{pid}/snapshots"
+    version = put_file(c, pid, "image.png", b"before").json()["version"]
+    sid = c.post(url, json={"label": "Old"}).json()["id"]
+    assert put_file(c, pid, "image.png", b"after", version=version).is_success
+    compiled = []
+
+    def compile_pdf(text, files, fmt):
+        compiled.append(dict(files))
+        return b"pdf", "application/pdf", False
+
+    monkeypatch.setattr("backend.render._compile_export_doc", compile_pdf)
+    for snapshot in (sid, "current"):
+        assert c.get(f"{url}/{snapshot}/pdf/{did}").content == b"pdf"
+    assert compiled == [{"part/__doc__.typ": b"Hello", "image.png": image} for image in (b"before", b"after")]
+    register_user(c, "bob")
+    assert c.get(f"{url}/{sid}/pdf/{did}").status_code in (403, 404)
+
+
 def test_checkpoint_restores_documents_and_every_project_file(c):
     register_user(c, 'alice')
     did = c.post('/api/docs/create', json={'title': 'First', 'content': 'first source'}).json()['id']

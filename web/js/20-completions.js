@@ -104,8 +104,9 @@ function typstComplete(ctx) {
   })()
   const at = before.match(/@([\p{ID_Continue}_:.-]*)$/u) // @: keys from all .bib (vendor's label list is document-only)
   const kwm = before.match(/#([\p{ID_Continue}_-]*)$/u)
+  const member = before.match(/#([\p{ID_Continue}_-]+)\.([\p{ID_Continue}_-]*)$/u)
   let blocked = null // ancestor blocking completion (mirror of vendor blockedNodes + Error); one parse shared by the #word branches
-  if ((fc || at || sr || kwm) && typeof typstParser !== 'undefined') {
+  if ((fc || at || sr || kwm || member) && typeof typstParser !== 'undefined') {
     try {
       const doc = ctx.state.doc
       if (doc.length <= 100000) { // huge docs: skip check (vendor turf, no fallback) instead of frame drops
@@ -189,9 +190,14 @@ function typstComplete(ctx) {
       }
     }
   }
+  if (member && (!blocked || blocked === 'Error')) {
+    const options = importedOptions(ctx.state.doc, pos, member[2], member[1])
+    if (options.length) return { from: pos - member[2].length, options }
+  }
   if (kwm && (!blocked || blocked === 'Error')) { // keywords + snippets share one range incl. # (templates carry # or are markup)
     const q = kwm[1].toLowerCase()
     const out = T_KW.filter(k => k.includes(q)).map(k => ({ label: '#' + k, apply: '#' + k, type: 'keyword', boost: 60 }))
+    if (window.__booted) out.unshift(...importedOptions(ctx.state.doc, pos, q))
     for (const s of T_SNIP) if (s.label.toLowerCase().includes('#' + q) || s.label.toLowerCase().includes(q)) out.push(s) // F10 snippets alongside keywords
     if (out.length) return { from: pos - kwm[1].length - 1, filter: false, options: out.slice(0, 50) }
   }

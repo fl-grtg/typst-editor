@@ -84,7 +84,8 @@ async function openChanges({ url, sid, list = [], onClose = null }) { // false: 
   const prev = document.activeElement
   const ov = el('div', 'chgOverlay'), card = el('div', 'chgCard')
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', t('changes.title'))
-  const close = () => { document.removeEventListener('keydown', onKey, true); ov.remove(); prev?.focus?.(); if (onClose) onClose() }
+  let pdfView = null
+  const close = () => { pdfView?.destroy(); document.removeEventListener('keydown', onKey, true); ov.remove(); prev?.focus?.(); if (onClose) onClose() }
   const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }
   document.addEventListener('keydown', onKey, true)
   ov.onmousedown = e => { if (e.target === ov) close() }
@@ -100,17 +101,28 @@ async function openChanges({ url, sid, list = [], onClose = null }) { // false: 
   if (![...sel.options].some(o => o.value === sid)) opt(sid, '…')
   sel.value = sid
   const x = icoBtn(null, ICO_X); x.title = t('common.close'); x.setAttribute('aria-label', t('common.close')); x.onclick = close
-  head.append(el('b', null, t('changes.title')), sum, el('span', 'chgSp'), el('span', 'chgVs', t('changes.since')), sel, x)
+  const toggle = el('button', 'comparePdf', t('nav.pdf')), against = el('select', 'chgSince')
+  against.setAttribute('aria-label', t('nav.pdf'))
+  against.add(new Option(t('nav.current'), 'current'))
+  list.forEach(s => against.add(new Option(verLabel(s), s.id)))
+  head.append(el('b', null, t('changes.title')), sum, el('span', 'chgSp'), toggle, el('span', 'chgVs', t('changes.since')), sel, against, x)
   const body = el('div', 'chgBody'), files = el('div', 'chgFiles'), view = el('div', 'chgView')
   body.append(files, view); card.append(head, body); ov.appendChild(card); document.body.appendChild(ov)
   let loadN = 0
   const load = async () => {
     const n = ++loadN
+    pdfView?.destroy(); pdfView = null
+    body.replaceChildren(files, view)
     files.replaceChildren(); view.replaceChildren(el('div', 'chgEmpty', '…'))
     let s
-    try { s = await api('GET', `${url}/${sel.value}`) }
+    try { s = await api('GET', `${url}/${sel.value}?against=${against.value}`) }
     catch (e) { view.replaceChildren(el('div', 'chgEmpty', e.message)); return }
     if (!ov.isConnected || n !== loadN) return
+    if (toggle.classList.contains('on')) {
+      sum.replaceChildren()
+      pdfView = comparePdf(body, url, [sel, against], s.documents)
+      return
+    }
     const changes = s.changes.map(c => ({ ...c, ops: c.binary ? [] : markInline(lineOps(c.before, c.after)) }))
     const total = changes.reduce((a, c) => { const st = opStats(c.ops); return { add: a.add + st.add, del: a.del + st.del } }, { add: 0, del: 0 })
     sum.replaceChildren(el('span', null, t('changes.files', { n: changes.length })), el('span', 'plus', ' +' + total.add), el('span', 'minus', ' −' + total.del))
@@ -138,7 +150,11 @@ async function openChanges({ url, sid, list = [], onClose = null }) { // false: 
     })
     view.replaceChildren(...cards)
   }
-  sel.onchange = load
+  toggle.onclick = () => {
+    toggle.textContent = toggle.classList.toggle('on') ? t('nav.source') : t('nav.pdf')
+    load()
+  }
+  sel.onchange = against.onchange = load
   load()
   x.focus()
 }
