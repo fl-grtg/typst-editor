@@ -91,8 +91,8 @@ function replacePreview(project, sources, initial, uses = null, names = null) {
   replacement.placeholder = uses ? t('nav.newName') : t('nav.replacement')
   query.spellcheck = replacement.spellcheck = false
   query.setAttribute('aria-label', query.placeholder); replacement.setAttribute('aria-label', replacement.placeholder)
-  const projectName = el('span', 'searchProject', p.title)
-  projectName.prepend(navGlyph(navIcons.files))
+  const projectName = el('span', 'searchProject')
+  projectName.append(navGlyph(navIcons.files), el('span', null, p.title))
   projectName.title = t('nav.scope', { n: sources.length, project: p.title })
   const replaceField = el('label', 'replaceField')
   if (uses) {

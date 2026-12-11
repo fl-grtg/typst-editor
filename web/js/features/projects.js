@@ -422,6 +422,7 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
         paintDir(f, level + 1)
         if (!searching && !tree.folders(f).length && !tree.items(f).length) {
           const empty = el('div', 'folderEmpty', t('docs.folderEmpty'))
+          empty.dataset.pinId = `empty:${p.id}:${f}`
           empty.style.setProperty('--lv', level + 1)
           projectDropTarget(empty, p, f, dropVisual(f)) // the empty hint is a drop area for that folder
           group.appendChild(empty)

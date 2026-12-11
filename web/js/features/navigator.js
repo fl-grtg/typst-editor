@@ -27,16 +27,27 @@ function pinItem(id, pinned = pinnedIds().has(id)) {
       }
     }
     paintOwn(); paintShared(lastShared); paintWelcome()
-    for (const row of document.querySelectorAll(selector)) {
+    const rows = [...document.querySelectorAll(selector)]
+    const target = rows.find(row => (row.dataset.pinId || row.dataset.projectId) === id)
+    if (!target || !positions.has(id)) return
+    const distance = positions.get(id) - target.getBoundingClientRect().top
+    if (!distance) return
+    const duration = Math.min(450, 300 + Math.abs(distance) * .3)
+    for (const row of rows) {
       const key = row.dataset.pinId || row.dataset.projectId
       if (!positions.has(key)) continue
       const dy = positions.get(key) - row.getBoundingClientRect().top
       if (!dy) continue
-      const moving = key === id
-      if (moving) row.classList.add('pinMoving')
-      const motion = row.animate([{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }],
-        { duration: Math.min(600, 340 + Math.abs(dy) * .45), easing: 'cubic-bezier(.4,0,.2,1)' })
-      motion.onfinish = () => row.classList.remove('pinMoving')
+      // The pinned block fades out before its neighbours move, then lands in the gap.
+      const start = `translateY(${dy}px)`
+      const frames = dy * distance > 0
+        ? [{ transform: start, opacity: 1 }, { transform: start, opacity: 0, offset: .22 },
+          { transform: 'none', opacity: 0, offset: .7 }, { transform: 'none', opacity: 1 }]
+        : [{ transform: start, offset: 0 }, { transform: start, offset: .22, easing: 'ease-in-out' },
+          { transform: 'none', offset: .7 }, { transform: 'none' }]
+      row.classList.add('pinMoving')
+      const motion = row.animate(frames, duration)
+      motion.onfinish = motion.oncancel = () => row.classList.remove('pinMoving')
     }
   } }
 }

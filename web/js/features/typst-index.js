@@ -154,8 +154,8 @@ function symbolHover(doc, pos) {
         const entry = parseBib(bibReadSource(path) || '').find(e => e.key === citation.name)
         if (!entry) continue
         const title = bibField(entry, 'title')?.value, year = bibField(entry, 'year')?.value
-        if (title) dom.append(el('strong', null, title))
-        dom.append(el('small', null, [year, path].filter(Boolean).join(' · ')))
+        if (year) heading.append(el('small', null, year))
+        heading.title = [title, path].filter(Boolean).join(' · ')
         break
       }
     }
