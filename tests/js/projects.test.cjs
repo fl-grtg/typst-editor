@@ -331,8 +331,39 @@ test('empty trash sends one bulk request for twelve entries and never opens a do
   const docs = readFileSync('web/js/60-docs.js', 'utf8')
   vm.runInContext(docs.slice(docs.indexOf('let trashEntryId ='), docs.indexOf("$('q').oninput")), c)
   c.paintTrash(Array.from({ length: 12 }, (_, i) => ({ id: 'trash' + i, title: 'Old ' + i })))
-  await nodes.get('trashH').children[1].sideMenuItems()[0].run()
+  const item = nodes.get('trashH').children[1].sideMenuItems()[0]
+  assert.equal(item.disabled, false)
+  await item.run()
   assert.deepEqual(writes, [['DELETE', '/api/trash']])
+})
+
+
+test('empty trash menu stays visible and disabled when trash is empty', async () => {
+  const nodes = new Map(), writes = []
+  let asks = 0
+  const node = () => ({ style: {}, children: [], dataset: {}, setAttribute: () => {}, appendChild(n) { this.children.push(n) },
+    append(...ns) { this.children.push(...ns) }, replaceChildren() { this.children = [] } })
+  const c = vm.createContext({ $: id => { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id) },
+    el: node, icoBtn: node, t: key => key, kb: () => {}, sidebarDropTarget: () => {}, sidebarDrag: () => {},
+    secShut: new Set(), docId: 'active', activeFile: '', ICO_UNDO: '', ICO_X: '', ICO_MORE: '',
+    searchOn: () => false, searchFilters: {}, searchFold: new Set(), searchEmpty: node,
+    searchMatch: () => false, searchContent: () => 0, searchTextEl: (cls, text) => node(cls, text),
+    searchHitBadge: () => {}, searchFindQ: () => '', findWith: () => {},
+    ask: async () => { asks++; return true }, sidebar: async () => {}, reanchorSideMenu: () => {}, closeView: () => {},
+    openDoc: () => assert.fail('deletion must not open a document'), toast: message => assert.fail(message),
+    api: async (method, url) => { writes.push([method, url]); return { documents: [] } } })
+  const docs = readFileSync('web/js/60-docs.js', 'utf8')
+  vm.runInContext(docs.slice(docs.indexOf('let trashEntryId ='), docs.indexOf("$('q').oninput")), c)
+  c.paintTrash([])
+  const more = nodes.get('trashH').children[1]
+  assert.ok(more)
+  const items = more.sideMenuItems()
+  assert.equal(items.length, 1)
+  assert.equal(items[0].danger, true)
+  assert.equal(items[0].disabled, true)
+  await items[0].run()
+  assert.equal(asks, 0)
+  assert.deepEqual(writes, [])
 })
 
 
