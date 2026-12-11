@@ -677,8 +677,11 @@ def accept(
                         payload = base64.b64decode(original or "") if binary else (original or "").encode()
                         trash.archive(con, owner, "file", file["path"], payload, project_id=project)
                     name = file["target"] if file["action"] == "rename" or file["kind"] == "document" and file["action"] == "add" else file["path"]
-                    if file["action"] == "rename" and file["kind"] != "document" and snapshot(con, project, {**file, "path": name}) is not None:
-                        raise HTTPException(409, "Rename target exists")
+                    if file["action"] == "rename" and file["kind"] != "document":
+                        if file_type(name) != file_type(file["path"]):
+                            raise HTTPException(400, "Rename keeps the file extension")
+                        if snapshot(con, project, {**file, "path": name}) is not None:
+                            raise HTTPException(409, "Rename target exists")
                     if file["kind"] == "document":
                         if file["action"] in ("add", "rename"):
                             current = None if file["action"] == "add" else con.execute(

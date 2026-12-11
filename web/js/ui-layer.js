@@ -25,7 +25,7 @@
   function exportItems() {
     var download = $('dlTyp'), file = download && download.dataset.kind === 'file'
     var ext = download ? download.dataset.extension : 'typ'
-    var label = ext ? '.' + ext : (file ? (download.textContent || '') : '.typ')
+    var label = ext ? '.' + ext : ((download && download.textContent) || '.typ')
     var first = it(t('menu.dlFile', { ext: label }), function () { click('dlTyp') }, { on: shown('dlTyp') })
     if (file) return [first, it(t('menu.dlZip'), function () { click('dlZip') }, { on: shown('dlZip') })]
     return [first,

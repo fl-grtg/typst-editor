@@ -546,7 +546,7 @@ test('keepExt always preserves the extension across dotted names, subfolders and
   await r.renameProjectEntry({ id: 'p' }, 'sub/intro.typ')
   assert.equal(moves[0].target, 'sub/kapitel 1.2.typ')
 
-  // Transfer and library pull conflict prompts keep the source extension too.
+  // Transfer keeps the source extension and trims against the combined folder + filename budget.
   const sent = []
   const t = setup({
     ask: async () => 'copy 1.2',
@@ -555,14 +555,26 @@ test('keepExt always preserves the extension across dotted names, subfolders and
   })
   await t.transferEntryTo({ id: 'p1' }, { kind: 'file', name: 'img/fig.png' }, { id: 'p2' }, 'assets', false)
   assert.equal(sent[0][1].target_name, 'assets/copy 1.2.png')
+  const tLong = setup({
+    ask: async () => 'x'.repeat(100),
+    api: async (_m, url, body) => { sent.push([url, body]); return { name: body.target_name || body.name } },
+    queueRender: () => {},
+  })
+  const deepFolder = 'f'.repeat(80) + '/' + 'g'.repeat(80)
+  await tLong.transferEntryTo({ id: 'p1' }, { kind: 'file', name: 'img/fig.png' }, { id: 'p2' }, deepFolder, false)
+  assert.ok(sent[1][1].target_name.length <= 240 && sent[1][1].target_name.endsWith('.png'))
 })
 
-test('export menu shows the bare name when a project file has no extension', () => {
+test('export menu shows the bare name when a project file tab or module has no extension', () => {
   const ui = readFileSync('web/js/ui-layer.js', 'utf8')
   const fn = ui.slice(ui.indexOf('  function exportItems()'), ui.indexOf('  var DEF ='))
-  const button = { dataset: { extension: '', kind: 'file' }, textContent: 'README' }
+  const button = { dataset: { extension: '', kind: 'document' }, textContent: 'README' }
   const c = vm.createContext({ $: () => button, t: (key, params) => key + ':' + (params?.ext || ''),
     it: (label, run, options) => ({ label, run, options }), shown: () => true, click: () => {} })
   vm.runInContext(fn, c)
+  assert.equal(c.exportItems().length, 5)
+  assert.equal(c.exportItems()[0].label, 'menu.dlFile:README')
+  button.dataset.kind = 'file'
+  assert.equal(c.exportItems().length, 2)
   assert.equal(c.exportItems()[0].label, 'menu.dlFile:README')
 })

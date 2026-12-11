@@ -139,8 +139,12 @@ def test_scoped_fence_uses_real_folders_and_file_names(two):
     assert a.fail("move", path="/Thesis/Chapters/Sub/", to="/Thesis/Chapters/Sub2/")["code"] == "forbidden"
     doc(c, pid, "Draft: Notes", "= Draft", folder="Chapters")
     mid = project_files.clean("Chapters/Draft: Notes.typ", new=False)
-    make_agent(c, name="claude")("write", path="/Thesis/Main", content=f'#include "{mid}"', force=True)
+    full = make_agent(c, name="claude")
+    full("write", path="/Thesis/Main", content=f'#include "{mid}"', force=True)
     assert a.fail("move", path="/Thesis/Chapters/Draft: Notes", to="/Thesis/Chapters/notes.typ")["texts"] == ["/Thesis/Main"]
+    doc(c, pid, "Summary.typ", "= Sum", folder="Chapters")
+    full("write", path="/Thesis/Main", content='#include "Chapters/Summary.typ"', force=True)
+    assert a.fail("move", path="/Thesis/Chapters/Summary.typ", to="/Thesis/Chapters/other.typ")["texts"] == ["/Thesis/Main"]
 
 
 def test_scoped_key_cannot_take_over_a_revoked_namesakes_packages(two):

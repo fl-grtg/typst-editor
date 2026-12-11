@@ -405,6 +405,11 @@ async def move(project_id: str, path: str, target: str, user: str, *, version_: 
     return {"path": target, "updated_references": changed}
 
 
+def doc_file_path(folder: str, title: str) -> str:
+    stem = re.sub(r"\.typ$", "", title, flags=re.IGNORECASE) or title
+    return clean(posixpath.join(folder, stem + ".typ"), new=False)
+
+
 async def doc_to_file(project_id: str, doc_id: str, user: str) -> dict:
     """A document becomes <folder>/<Title>.typ; the document goes to the trash."""
     def run() -> tuple[str, str]:
@@ -416,8 +421,7 @@ async def doc_to_file(project_id: str, doc_id: str, user: str) -> dict:
                     d = con.execute("SELECT title,folder,content FROM docs WHERE id=? AND project_id=? AND trashed=0", (doc_id, project_id)).fetchone()
                     if not d:
                         raise HTTPException(404, "Document not found")
-                    stem = re.sub(r"\.typ$", "", d["title"], flags=re.IGNORECASE) or d["title"]
-                    path = clean(posixpath.join(d["folder"], stem + ".typ"), new=False)
+                    path = doc_file_path(d["folder"], d["title"])
                     if con.execute("SELECT 1 FROM project_files WHERE project_id=? AND path=? COLLATE NOCASE", (project_id, path)).fetchone():
                         raise HTTPException(409, f"Name already exists in this project: {path}")
                     put(con, project_id, path, doc_text(doc_id, d["content"]).encode(), backups)

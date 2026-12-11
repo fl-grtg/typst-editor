@@ -1,4 +1,5 @@
 import base64
+import json
 import sqlite3
 
 import pytest
@@ -6,7 +7,7 @@ from conftest import login, make_doc, put_file, register_user
 from fastapi import HTTPException
 from pycrdt import Text
 
-from backend import sync
+from backend import db, sync
 from backend.services import quota
 from backend.services.change_packages import csv_cell_content
 
@@ -431,6 +432,13 @@ def test_delete_and_rename_file_proposals_are_not_applied_until_acceptance(c):
         {"kind": "file", "path": "renamed.bib", "action": "rename", "target": "renamed.txt", "base": "old", "content": "old"}]}).status_code == 400
     assert c.post(f"/api/projects/{project}/proposals", json={"title": "no ext", "files": [
         {"kind": "file", "path": "renamed.bib", "action": "rename", "target": "renamed", "base": "old", "content": "old"}]}).status_code == 400
+    # Pre-existing stored rename proposals with a mismatched extension are also rejected on accept.
+    legacy = submit(c, project, [{"kind": "file", "path": "renamed.bib", "action": "rename", "target": "ok.bib", "base": "old", "content": "old"}])
+    with db.tx() as con:
+        files = json.loads(con.execute("SELECT files FROM suggestion_packages WHERE id=?", (legacy["id"],)).fetchone()[0])
+        files[0]["target"] = "tampered.txt"
+        con.execute("UPDATE suggestion_packages SET files=? WHERE id=?", (json.dumps(files), legacy["id"]))
+    assert accept(c, project, legacy).status_code == 400
     package = submit(c, project, [{"kind": "file", "path": "renamed.bib", "action": "delete", "base": "old"}])
     assert accept(c, project, package).status_code == 200
     assert any(t["title"] == "renamed.bib" for t in c.get("/api/docs").json()["trash"])

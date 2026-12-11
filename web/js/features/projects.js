@@ -920,12 +920,13 @@ async function transferEntryTo(p, entry, target, folder, move, opts = {}) {
       if (input == null || !input.trim()) return null
       name = input.trim()
       if (dir && !name.includes('/')) name = dir + name
-      if (entry.kind !== 'document') {
-        name = keepExt(name, entry.name, 240)
-        if (!name) return null
-      }
     }
-    const targetName = entry.kind === 'document' || name.includes('/') ? name : (destFolder ? destFolder + '/' + name : name)
+    let targetName = entry.kind === 'document' || name.includes('/') ? name : (destFolder ? destFolder + '/' + name : name)
+    if (entry.kind !== 'document' && !duplicate) {
+      targetName = keepExt(targetName, entry.name, 240)
+      if (!targetName) return null
+      if (askName) name = targetName
+    }
     if (entry.kind !== 'document' && targetName.split('/').length - 1 > FOLDER_LEVELS) { toast(t('projects.folderDepth', { n: FOLDER_LEVELS })); return null }
     const body = { kind: entry.kind, doc_id: entry.doc_id || '', name: entry.name, target_project_id: target.id, target_name: targetName, move }
     if (entry.kind === 'document') body.target_folder = destFolder
