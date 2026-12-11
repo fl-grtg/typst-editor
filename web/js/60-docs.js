@@ -403,9 +403,9 @@ function syncWs() { // an open project gets its own panel: the slot shows either
     document.querySelector('.sbRail [data-rail="modules"]')?.setAttribute('aria-pressed', String(view === 'modules'))
     document.querySelector('.sbRail [data-rail="trash"]')?.setAttribute('aria-pressed', String(view === 'trash'))
   }
-  for (const [qid, cid] of SIDE_QUERIES) { // one query: each panel shows its own hits of the same search
-    if ($(qid).value !== $('q').value) $(qid).value = $('q').value
-    $(cid).hidden = !$(qid).value
+  for (const id of ['wsQ', 'modQ']) { // one query: each panel shows its own hits of the same search
+    if ($(id).value !== $('q').value) $(id).value = $('q').value
+    $(id + 'Clear').hidden = !$(id).value
   }
 }
 function paintOwn() { // top-level first, then folders (A-Z); search replaces list
@@ -539,14 +539,13 @@ $('q').onkeydown = e => {
   e.preventDefault(); clearTimeout(findT); runSearch()
 }
 $('qClear').onclick = () => clearSearch(true)
-const SIDE_QUERIES = [['wsQ', 'wsQClear'], ['modQ', 'modQClear']] // panel search boxes mirroring #q
-for (const [qid, cid] of SIDE_QUERIES) {
-  $(qid).oninput = () => { $('q').value = $(qid).value; $(cid).hidden = !$(qid).value; $('q').oninput() }
-  $(qid).onkeydown = e => {
-    if (e.key !== 'Escape' || !$(qid).value) return $('q').onkeydown(e)
-    e.stopPropagation(); clearSearch(); $(qid).focus()
+for (const id of ['wsQ', 'modQ']) { // panel search boxes mirroring #q
+  $(id).oninput = () => { $('q').value = $(id).value; $(id + 'Clear').hidden = !$(id).value; $('q').oninput() }
+  $(id).onkeydown = e => {
+    if (e.key !== 'Escape' || !$(id).value) return $('q').onkeydown(e)
+    e.stopPropagation(); clearSearch(); $(id).focus()
   }
-  $(cid).onclick = () => { clearSearch(); $(qid).focus() }
+  $(id + 'Clear').onclick = () => { clearSearch(); $(id).focus() }
 }
 $('searchInContent').onclick = () => toggleSearchFilter('content')
 for (const id of ['qFilter', 'wsQFilter', 'modQFilter']) $(id).onclick = e => {
