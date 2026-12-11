@@ -1,7 +1,7 @@
 """Sidebar search: filter menu, scoped tree matches, content hits and find handoff."""
 from playwright.sync_api import expect
 
-from e2e.helpers import full_sidebar, put_file, register
+from e2e.helpers import full_sidebar, modules_panel, put_file, register
 
 
 def _setup(page, name):
@@ -291,3 +291,48 @@ def test_content_search_supports_a_single_character(page):
     expect(row).to_be_visible()
     expect(row.locator(".hitN")).to_have_text("1")
     page.click("#qClear")
+
+
+def test_modules_search_filters_categories_and_highlights(page):
+    register(page, "search_modules")
+    assert page.request.post("/api/templates", data={"name": "needle.typ", "content": "#let needlemod = 1"}).ok
+    assert page.request.post("/api/templates", data={"name": "needle.bib", "content": "@book{needlebib, title={x}}"}).ok
+    page.reload()
+    page.wait_for_function("window.__booted === true")
+    modules_panel(page)
+
+    page.fill("#modQ", "needle")
+    expect(page.locator("#tpls .doc", has_text="needle.typ")).to_be_visible()
+    expect(page.locator("#tpls .doc", has_text="needle.bib")).to_be_visible()
+    expect(page.locator("#tpls mark.qhit").first).to_have_text("needle")
+
+    page.click("#modQFilter")
+    menu = page.locator("#searchFilters")
+    expect(menu).to_be_visible()
+    expect(menu.locator('[data-sf="template"]')).to_have_attribute("aria-checked", "true")
+    expect(menu.locator('[data-sf="library"]')).to_have_attribute("aria-checked", "true")
+    expect(menu.locator('[data-act="clear"]')).to_be_visible()  # bulk tools exist on every funnel now
+    menu.locator('[data-sf="library"]').click()
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    expect(page.locator("#tpls .doc", has_text="needle.bib")).to_have_count(0)  # category off: excluded despite the name hit
+    expect(page.locator("#tpls .doc", has_text="needle.typ")).to_be_visible()
+
+    page.click("#modQFilter")
+    menu = page.locator("#searchFilters")
+    menu.locator('[data-act="reset"]').click()
+    page.keyboard.press("Escape")
+    expect(page.locator("#tpls .doc", has_text="needle.bib")).to_be_visible()
+    page.click("#modQClear")
+    expect(page.locator("#tpls .doc")).to_have_count(2)
+
+    # The project funnel has the bulk clear/reset tools too.
+    assert page.request.post("/api/docs/create", data={"title": "Mod doc", "content": "x"}).ok
+    page.reload()
+    page.wait_for_function("window.__booted === true")
+    page.click(".sbRail [data-rail='docs']")
+    page.locator("#nav .fhd.project b", has_text="Mod doc").first.click()
+    page.click("#wsQFilter")
+    expect(page.locator("#searchFilters [data-act='clear']")).to_be_visible()
+    expect(page.locator("#searchFilters [data-act='reset']")).to_be_visible()
+    page.keyboard.press("Escape")
