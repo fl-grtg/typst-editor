@@ -472,11 +472,8 @@ function paintTrash(trash) { // click peeks in (trash view), restore, delete per
     if (rTrash) sidebarDropTarget(rTrash, 'trash')
   }
   const box = $('trash'); box.replaceChildren()
-  if (!trash.length) {
-    box.appendChild(el('div', 'empty', t('docs.trashEmpty')))
-    return
-  }
   const emptyItem = async () => {
+    if (!trash.length) return
     if (!await ask(trash.length === 1 ? t('docs.emptyTrashConfirmOne') : t('docs.emptyTrashConfirmMany', { n: trash.length }), { noInput: true, ok: t('common.delete'), danger: true })) return
     const result = await api('DELETE', '/api/trash')
     if (result.documents.includes(docId) || trashEntryId) closeView()
@@ -487,10 +484,14 @@ function paintTrash(trash) { // click peeks in (trash view), restore, delete per
   empty.setAttribute('aria-haspopup', 'menu'); empty.setAttribute('aria-expanded', 'false')
   empty.dataset.sideMenu = ''
   empty.sideMenuItems = () => [{
-    label: t('docs.emptyTrashItem'), title: t('docs.emptyTrashTitle'), danger: true, run: () => emptyItem().catch(e => toast(e.message)),
+    label: t('docs.emptyTrashItem'), title: t('docs.emptyTrashTitle'), danger: true, disabled: !trash.length, run: () => emptyItem().catch(e => toast(e.message)),
   }]
   h.appendChild(empty)
   reanchorSideMenu()
+  if (!trash.length) {
+    box.appendChild(el('div', 'empty', t('docs.trashEmpty')))
+    return
+  }
   trash.forEach(x => {
     const isEntry = x.kind === 'personal' || x.kind === 'file'
     const isCur = x.id === trashEntryId || (!isEntry && x.id === docId && !activeFile)

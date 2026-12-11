@@ -363,12 +363,18 @@ def test_empty_trash_lives_behind_the_section_three_dot(page):
     expect(menu).to_be_visible()
     expect(menu.locator("button")).to_have_count(1)
     expect(menu.locator("button.danger")).to_have_text("Empty trash")
+    expect(menu.locator("button.danger")).to_be_enabled()
 
     menu.locator("button").click()
     expect(page.locator("#mHead")).to_have_text("1 document delete permanently?")
     page.click("#mYes")
     expect(page.locator("#trash")).to_contain_text("Trash is empty")
-    expect(page.locator("#trashH button[data-side-menu]")).to_have_count(0)
+    expect(more).to_be_visible()
+    more.click()
+    expect(menu).to_be_visible()
+    expect(menu.locator("button")).to_have_count(1)
+    expect(menu.locator("button.danger")).to_have_text("Empty trash")
+    expect(menu.locator("button.danger")).to_be_disabled()
 
 
 def test_module_and_trash_rows_sit_close_to_their_sections(page):
