@@ -98,6 +98,15 @@ function setThemeMode(m) {
   } catch (e) {}
   try { paintThemeBtn() } catch (e) {}
 }
+const PALETTES = ['paper', 'sage', 'slate', 'teal', 'ink']
+function paletteMode() { const p = document.documentElement.getAttribute('data-palette'); return PALETTES.includes(p) ? p : 'default' }
+function setPaletteMode(p) {
+  try {
+    if (PALETTES.includes(p)) { document.documentElement.setAttribute('data-palette', p); lsSet('typst_palette', p) }
+    else { document.documentElement.removeAttribute('data-palette'); try { localStorage.removeItem('typst_palette') } catch (e) {} }
+  } catch (e) {}
+  try { paintThemeBtn() } catch (e) {}
+}
 let sessList = null, sessLoading = false
 function loadSess() {
   if (sessLoading) return; sessLoading = true
@@ -107,6 +116,7 @@ function loadSess() {
 window.setLang = setLang
 window.curLang = () => langCur
 window.setThemeMode = setThemeMode
+window.setPaletteMode = setPaletteMode
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { try { paintThemeBtn() } catch (e) {}
   try { if (langCur !== I18N_LANG) refreshLang() } catch (e) {} })
 else { try { paintThemeBtn() } catch (e) {}
@@ -306,7 +316,12 @@ function renderSettings() {
   ;[['system', t('settings.themeSystem')], ['light', t('settings.themeLight')], ['dark', t('settings.themeDark')]].forEach(([v, lab]) => { const o = el('option', null, lab); o.value = v; if (v === themeMode()) o.selected = true; hs.appendChild(o) })
   hs.onchange = () => { setThemeMode(hs.value); renderSettings(); try { const s = $('themeSel'); if (s) s.focus() } catch (e) {} }
   hr.append(hs)
-  const accountPrefs = grp(t('settings.preferences'), sec(lr, hr))
+  const pr = el('div', 'row settingRow preferenceRow'); pr.append(el('label', null, t('settings.palette')))
+  const ps = el('select'); ps.id = 'paletteSel'; ps.setAttribute('aria-label', t('settings.palette'))
+  ;[['default', t('settings.paletteDefault')], ['paper', t('settings.palettePaper')], ['sage', t('settings.paletteSage')], ['slate', t('settings.paletteSlate')], ['teal', t('settings.paletteTeal')], ['ink', t('settings.paletteInk')]].forEach(([v, lab]) => { const o = el('option', null, lab); o.value = v; if (v === paletteMode()) o.selected = true; ps.appendChild(o) })
+  ps.onchange = () => { setPaletteMode(ps.value); renderSettings(); try { const s = $('paletteSel'); if (s) s.focus() } catch (e) {} }
+  pr.append(ps)
+  const accountPrefs = grp(t('settings.preferences'), sec(lr, hr, pr))
   const tr = el('div', 'row settingRow'); tr.append(el('label', null, t('settings.tabWidth')))
   const ts = el('select'); ts.setAttribute('aria-label', t('settings.tabWidth')); ts.title = t('settings.tabWidthHint')
   ;[2, 4, 8].forEach(n => { const o = el('option', null, t('settings.tabSpaces', { n })); o.value = String(n); if (n === tabW) o.selected = true; ts.appendChild(o) })
