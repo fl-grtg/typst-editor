@@ -771,7 +771,7 @@ def test_14_shortcut_registry_runs_app_actions(page):
 
     type_source(page, "#block[\n  one\n]\nafter")
     page.keyboard.press("Control+Home")
-    page.wait_for_timeout(300)
+    expect(page.locator("#cm .foldMk.fold-open").first).to_be_attached()  # parsed: the block is foldable
     page.keyboard.press("Control+.")
     expect(page.locator("#cm .cm-foldPlaceholder").first).to_be_visible()
     page.keyboard.press("Control+.")
