@@ -112,14 +112,19 @@ function flashRenameRow() { // header-started rename: flash the sidebar row so t
 $('renBtn').onclick = async () => { // pencil left of the title (owner only, template too) -> renames inline in sidebar
   if (renBusy) return; renBusy = true
   try {
-  if (document.body.classList.contains('ws') && !tplName) setSide(false) // the row to rename sits in the project panel
+  if (matchMedia('(max-width:720px)').matches) setSide(true)
   else if (tplName) setSide(false, false, 'modules')
+  else if (document.body.classList.contains('ws')) setSide(false) // the row to rename sits in the project panel
   else if (document.body.classList.contains('noside')) setSide(true)
-  if (tplName) { const p = renamePersonalResource(tplName); flashRenameRow(); await p; return }
+  if (tplName) {
+    const host = document.querySelector(`aside [data-resource-name="${CSS.escape(tplName)}"]`)
+    host?.scrollIntoView({ block: 'nearest' })
+    const p = renamePersonalResource(tplName, host); flashRenameRow(); await p; return
+  }
   if (activeFile) { // file tab: rename the file inline in its project row
     const fp = projects.find(x => x.id === docProject)
-    const root = document.body.classList.contains('wson') ? $('wsFiles') : $('nav')
-    const host = root?.querySelector(`[data-package-key="${CSS.escape('file::' + activeFile)}"]`)
+    const scope = document.body.classList.contains('wson') ? $('wsFiles') : $('nav')?.querySelector(`.project-group[data-project-id="${CSS.escape(docProject)}"]`)
+    const host = scope?.querySelector(`[data-package-key="${CSS.escape('file::' + activeFile)}"]`)
     host?.scrollIntoView({ block: 'nearest' })
     const rp = renameProjectEntry(fp, activeFile, host); flashRenameRow(); await rp; return
   }
@@ -135,7 +140,7 @@ $('wsDot').onclick = async () => { // cloud click: save now, but never submit a 
   if (window.changeSession || window.suggestionDraft) return
   const d = $('wsDot'), t0 = Date.now()
   clickSaving = true; d.classList.add('is-saving')
-  try { await saveNow() } finally { setTimeout(() => { clickSaving = false; d.classList.remove('is-saving') }, Math.max(0, 600 - (Date.now() - t0))) } // min 600ms: the spin stays visible
+  try { await (tplName ? flushTpl() : saveNow()) } finally { setTimeout(() => { clickSaving = false; d.classList.remove('is-saving') }, Math.max(0, 600 - (Date.now() - t0))) } // min 600ms: the spin stays visible
 }
 function askNewDoc(uploadTitle, headTitle) { // one dialog: title + folder radio + gallery grid (not 3 cascades)
   return new Promise(res => {

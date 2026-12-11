@@ -847,8 +847,10 @@ async function openTrashEntry(entry) { // read-only peek for trashed docs, modul
   $('tools').style.display = 'none'; $('pvTools').style.display = 'none'
   const isEntry = entry.kind === 'personal' || entry.kind === 'file'
   const restoreHint = t('docs.trashRestoreTo', { dest: trashRestoreDest(entry) })
-  $('role').textContent = t('docs.trashBadge'); $('role').style.cursor = 'pointer'; $('role').title = restoreHint
-  $('role').onclick = () => {
+  $('role').textContent = t('docs.trashBadge')
+  const cb = $('crumb')
+  cb.textContent = t('docs.trashSec'); cb.title = restoreHint; cb.classList.add('restore')
+  cb.onclick = () => {
     const epoch = openN
     api('POST', trashEntryUrl(entry) + '/restore').then(() => {
       if (epoch === openN && trashEntryId === entry.id) isEntry ? closeView() : openDoc(entry.id)
@@ -916,9 +918,10 @@ async function openTpl(name) {
   } catch (e) {}
   paintOutline() // clear old outline from previous doc (templates have none)
   $('preview').innerHTML = '<p class="empty">' + t('templates.previewNa') + '</p>'
-  $('save').style.display = '' // template: save feedback back (dots stay hidden, no sync)
-  for (const s of ['wsDot', 'wsTxt']) $(s).style.display = 'none' // template: no live sync dots by design
+  $('save').style.display = '' // template: save feedback via cloud (no live sync)
+  $('wsDot').style.display = ''; $('wsTxt').style.display = 'none'
   $('save').textContent = ''
+  paintSaveCloud()
   sidebar()
 }
 function queueTplSave() {
@@ -934,29 +937,31 @@ addEventListener('online', () => { if (tplName && tplDirty) flushTpl() })
 let openN = 0, openingDoc = false, synced = false // sync state ready? Else no empty save to DB
 function wsLive() { return !!(prov && prov.wsconnected) } // Yjs carries the document text; REST autosave would only 409
 let connT = 0 // debounced disconnect paint: brief flaps stay invisible, no flicker
+function paintSaveCloud() { // single source of truth for cloud classes + tooltip (save errors/retry win over connection state)
+  const dot = $('wsDot'), sv = $('save')
+  if (!dot || !sv) return
+  const txt = sv.textContent
+  const warn = !!txt && txt !== t('docs.saved') && txt !== t('docs.saving') && txt !== t('docs.offlineRetry')
+  dot.classList.toggle('is-warn', warn)
+  dot.classList.toggle('is-unsent', txt === t('docs.offlineRetry')) // file-tab/module edits while offline: same offline glyph as a down main socket
+  if (!clickSaving) dot.classList.toggle('is-saving', txt === t('docs.saving'))
+  if (warn || txt === t('docs.offlineRetry')) dot.title = txt
+  else if (docId && !tplName && !openedTrashed) dot.title = t(navigator.onLine === false ? 'docs.offline' : wsLive() ? 'docs.live' : 'docs.disconnected')
+  else if (tplName) { dot.classList.remove('is-off'); dot.title = t('docs.saveNow') }
+}
 function paintConn() { // one status: Live / Offline (browser) / Getrennt (WS down); #save stays with queueSave/saveNow
   connT = 0
   const dot = $('wsDot'), wt = $('wsTxt'), sv = $('save')
   if (!dot || !wt || !docId || tplName || openedTrashed) return
   const off = navigator.onLine === false, live = wsLive()
   const key = off ? 'docs.offline' : live ? 'docs.live' : 'docs.disconnected'
-  dot.title = t(key)
   wt.textContent = t(key) // #wsTxt has role=status: announced once, not per keystroke
   dot.classList.toggle('is-off', !live); wt.classList.toggle('is-off', !live)
   if (sv && live && !fileLive?.dirty && (!sv.textContent || sv.textContent === t('docs.offlineRetry'))) sv.textContent = t('docs.saved') // back from offline: Yjs already converged, drop the stale retry note quietly
+  paintSaveCloud()
 }
 let clickSaving = false // cloud click save in flight: the observer must not steal the spinner back
-new MutationObserver(() => { // save errors and the local-draft note turn the cloud red and surface on its tooltip
-  const dot = $('wsDot'), sv = $('save')
-  if (!dot || !sv) return
-  const txt = sv.textContent
-  const warn = !!txt && txt !== t('docs.saved') && txt !== t('docs.saving') && txt !== t('docs.offlineRetry')
-  dot.classList.toggle('is-warn', warn)
-  dot.classList.toggle('is-unsent', txt === t('docs.offlineRetry')) // file-tab edits with a down live socket: same offline glyph as a down main socket
-  if (!clickSaving) dot.classList.toggle('is-saving', txt === t('docs.saving'))
-  if (warn || txt === t('docs.offlineRetry')) dot.title = txt
-  else if (docId && !tplName && !openedTrashed) dot.title = t(navigator.onLine === false ? 'docs.offline' : wsLive() ? 'docs.live' : 'docs.disconnected')
-}).observe($('save'), { childList: true, characterData: true, subtree: true })
+new MutationObserver(paintSaveCloud).observe($('save'), { childList: true, characterData: true, subtree: true })
 new MutationObserver(() => { updPos(); paintFileInfo() }).observe($('cmWrap'), { attributes: true, attributeFilter: ['hidden'] }) // source hidden/shown: bib source toggle, csv grid toggle, binary tabs
 function updConn() { // calm: live/offline paint at once, getrennt after 1200ms grace (reconnect inside cancels it)
   paintSuggestionControls()
