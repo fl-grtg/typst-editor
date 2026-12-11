@@ -144,7 +144,7 @@ def open_project(page: Page, title: str) -> None:
 def open_settings(page: Page):
     """Open the Settings dialog via the rail account menu on desktop (or the drawer user box on mobile)."""
     if page.locator("#railAv").is_visible():
-        page.click("#railAv")
+        page.hover("#railAv")
         page.locator('#menu[data-name="rail-account"] button').first.click()
     else:
         page.click("#who")

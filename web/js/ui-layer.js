@@ -602,7 +602,8 @@
     set: function (e) {
       var av = $('railAv')
       if (e) e.stopPropagation()
-      if (openFor === av) { close(false); return }
+      if (e && e.pointerType === 'mouse') return // a mouse opens it on hover; click stays for keyboard and touch
+      if (openFor === av) { if (e) close(false); return }
       show(av, [
         it(t('shell.railSet'), function () { click('userMain') }),
         it(t('shell.signOut'), function () { click('out') }, { danger: true })
@@ -627,7 +628,7 @@
         menu.insertBefore(head, menu.firstChild)
       }
       place(av, 'left')
-      focusItem(0)
+      if (e) focusItem(0)
     }
   }
   document.querySelectorAll('[data-rail]').forEach(function (b) {
@@ -640,6 +641,16 @@
   var meDot = $('meDot'), railAv = $('railAv')
   function syncAv() { if (!meDot || !railAv) return; railAv.style.background = meDot.style.background; railAv.textContent = meDot.textContent }
   if (meDot && railAv) { new MutationObserver(syncAv).observe(meDot, { attributes: true, childList: true, characterData: true, subtree: true }); syncAv() }
+
+  /* Account menu opens on hover */
+  var avTimer = 0
+  function avHover(e) {
+    if (e.pointerType !== 'mouse') return
+    clearTimeout(avTimer)
+    if (e.type === 'pointerleave' && openFor === railAv) avTimer = setTimeout(function () { if (openFor === railAv) close(false) }, 400) // forgiving: crossing the gap to the menu must not close it
+    else if (e.type === 'pointerenter' && e.currentTarget === railAv && openFor !== railAv) RAIL.set()
+  }
+  if (railAv) [railAv, menu].forEach(function (n) { n.addEventListener('pointerenter', avHover); n.addEventListener('pointerleave', avHover) })
 
   /* Text colour button mirrors the hidden native picker */
   var cp = $('colPick'), cw = $('colWrap')

@@ -1,4 +1,4 @@
-"""Settings trigger: rail avatar opens the account menu (Settings + Sign out), and Settings has Sign out."""
+"""Settings trigger: hovering the rail avatar opens the account menu (Settings + Sign out), and Settings has Sign out."""
 from helpers import create_doc, open_settings, register
 from playwright.sync_api import expect
 
@@ -15,7 +15,7 @@ def test_rail_avatar_menu_opens_settings_and_has_sign_out(page):
     expect(rail).to_have_attribute("aria-expanded", "false")
     expect(page.locator("#userBox")).to_be_hidden()
 
-    page.click("#railAv")
+    page.hover("#railAv")
     expect(menu).to_be_visible()
     expect(rail).to_have_attribute("aria-expanded", "true")
     expect(menu.locator(".mAcct")).to_contain_text("e2e_settings_rail")
