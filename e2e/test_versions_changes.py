@@ -24,7 +24,7 @@ def test_name_checkpoint_rename_compare_and_delete(page):
     page.click("#histBtn")
     page.click("#histPop .save")
     page.fill("#histPop .histSaveRow input", "Draft one")
-    page.keyboard.press("Enter")
+    page.click("#histPop .histSaveRow button.primary")
     expect(page.locator("#histPop .srow", has_text="Draft one")).to_have_count(1)
     row = page.locator("#histPop .srow", has_text="Draft one")
     row.locator(".histMore").click()

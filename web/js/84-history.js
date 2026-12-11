@@ -31,8 +31,8 @@ async function renderHist() {
     const go = el('button', 'primary', t('common.save')); go.type = 'button'
     const cx = icoBtn(null, ICO_X); cx.type = 'button'; cx.title = t('common.cancel'); cx.setAttribute('aria-label', t('common.cancel'))
     const submit = () => { const v = inp.value.trim(); bar.remove(); doSave(v) }
-    go.onclick = submit
-    cx.onclick = () => { bar.remove(); save.focus() }
+    go.onclick = e => { e.stopPropagation(); submit() } // bar.remove() detaches e.target: outside-click would close histPop
+    cx.onclick = e => { e.stopPropagation(); bar.remove(); save.focus() }
     inp.onkeydown = e => {
       if (e.key === 'Enter') { e.preventDefault(); submit() }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); bar.remove(); save.focus() }
@@ -62,7 +62,7 @@ async function renderHist() {
     const named = !!s.label && s.label !== 'Before restore'
     const tx = el('span', 't'); tx.append(el('span', 'nm' + (named ? '' : ' dim'), versionName(s)))
     row.appendChild(tx)
-    row.onmouseenter = () => showVerCard(row, s, git)
+    row.onmouseenter = () => queueVerCard(row, s, git)
     row.onmouseleave = hideVerCard
     const compare = () => projUrl ? openChanges({ url: historyUrl(doc), sid: s.id, list }) : showDiff(s.id, row, doc)
     const gitRun = async (action, done) => {
@@ -124,7 +124,7 @@ async function renderHist() {
     const more = icoBtn('histMore', ICO_MORE); more.title = t('shell.menuMore'); more.setAttribute('aria-label', versionName(s) + ': ' + more.title)
     more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false')
     more.dataset.sideMenu = ''; more.sideMenuItems = () => items
-    more.onfocus = () => showVerCard(row, s, git); more.onblur = hideVerCard
+    more.onfocus = () => { if (more.matches?.(':focus-visible')) showVerCard(row, s, git) }; more.onblur = hideVerCard
     row.appendChild(more)
     p.appendChild(row)
   })
@@ -141,14 +141,18 @@ function versionInfo(s, git) { // [label key, value] rows of the hover card; doc
   else if (git.git && s.kind) rows.push(['history.infoCommit', t('history.notCommitted')])
   return rows
 }
-let verCard = null
-function hideVerCard() { verCard?.remove(); verCard = null }
+const VER_CARD_DELAY = 500
+let verCard = null, verCardTimer = 0
+function hideVerCard() { clearTimeout(verCardTimer); verCardTimer = 0; verCard?.remove(); verCard = null }
+function queueVerCard(row, s, git) { hideVerCard(); verCardTimer = setTimeout(() => { verCardTimer = 0; showVerCard(row, s, git) }, VER_CARD_DELAY) }
 function showVerCard(row, s, git) { // hover card left of the popover, below the row when there is no room
   hideVerCard()
+  const hist = $('histPop')
+  if (!row.isConnected || !hist || hist.style.display === 'none') return
   const c = el('div', 'verCard'); c.setAttribute('role', 'tooltip')
   for (const [k, v] of versionInfo(s, git)) c.append(el('span', 'k', t(k)), el('span', 'v', v))
   document.body.appendChild(c)
-  const pop = $('histPop').getBoundingClientRect(), r = row.getBoundingClientRect(), w = c.offsetWidth, h = c.offsetHeight
+  const pop = hist.getBoundingClientRect(), r = row.getBoundingClientRect(), w = c.offsetWidth, h = c.offsetHeight
   let left = pop.left - w - 8, top = r.top
   if (left < 8) { left = Math.min(Math.max(8, r.left), innerWidth - w - 8); top = r.bottom + 6 }
   c.style.left = left + 'px'; c.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + 'px'
