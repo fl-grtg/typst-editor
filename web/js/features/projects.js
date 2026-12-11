@@ -95,6 +95,7 @@ function sidebarInlineRename(host, label, value, opts = {}) { // rename in place
   input.value = value; input.maxLength = opts.maxLen || 240
   input.setAttribute('aria-label', opts.label || t('shell.rename'))
   input.spellcheck = false
+  if (host.id === 'docCrumb') { const fit = () => { input.size = Math.max(1, input.value.length) }; fit(); input.addEventListener('input', fit) }
   const wasDraggable = host.draggable // dragging the row would swallow text selection
   host.draggable = false
   label.replaceWith(input)
@@ -667,12 +668,14 @@ async function deleteProject(p) {
 }
 async function renameProjectDocument(d, host) {
   host = sidebarLiveHost(host, ['document', d.id, ''].join(':'))
-  const label = host?.querySelector('.t')
+  const label = host?.querySelector('.t, #title')
   const title = label ? await sidebarInlineRename(host, label, d.title, { label: t('docs.renameDoc') }) : await ask(t('docs.renameDoc'), { value: d.title })
   if (!title?.trim()) return
-  await api('POST', `/api/docs/${d.id}/rename`, { title: title.trim() })
-  if (docId === d.id) { $('title').textContent = title.trim(); docTitle = title.trim(); tabSig = ''; paintTabs(); paintCrumb() }
-  await sidebar()
+  try {
+    await api('POST', `/api/docs/${d.id}/rename`, { title: title.trim() })
+    if (docId === d.id) { $('title').textContent = title.trim(); docTitle = title.trim(); tabSig = ''; paintTabs(); paintCrumb() }
+    await sidebar()
+  } catch (e) { toast(e.message) }
 }
 const keepExt = (typed, oldName, maxLen) => { // a bare stem keeps the old extension, cut so the full name fits maxLen
   const base = oldName.slice(oldName.lastIndexOf('/') + 1), dot = base.lastIndexOf('.')
@@ -686,7 +689,7 @@ async function renameProjectEntry(p, name, host) {
   if (!p) { toast(t('projects.contextGone')); return }
   host = sidebarLiveHost(host, ['file', '', name].join(':'))
   if (!await flushTab() || !await flushTpl()) return
-  const label = host?.querySelector('.t')
+  const label = host?.querySelector('.t, #title')
   const dir = folderParent(name), base = folderBase(name) // the row shows only the name; the folder path stays hidden while renaming
   const next = label ? await sidebarInlineRename(host, label, base, { label: t('docs.renameDoc'), maxLen: 240, stem: true }) : await ask(t('projects.renameWarning'), { value: base, maxLen: 240, stem: true })
   let typed = next?.trim().replace(/^\/+|\/+$/g, '')
@@ -1184,7 +1187,7 @@ async function renamePersonalResource(name, host) {
   const editing = tplName === name
   if (editing && !await flushTpl()) return
   if (host && !host.isConnected) host = [...document.querySelectorAll('.private-module')].find(row => row.querySelector('.t')?.textContent === name) || host
-  const label = host?.querySelector('.t')
+  const label = host?.querySelector('.t, #title')
   const answer = label ? await sidebarInlineRename(host, label, name, { label: t('templates.renameTpl'), maxLen: 100, stem: true }) : await ask(t('templates.renameTpl'), { value: name, maxLen: 100, stem: true })
   const target = answer?.trim() ? keepExt(answer.trim(), name, 100) : answer
   if (!target?.trim() || target.trim() === name) return
