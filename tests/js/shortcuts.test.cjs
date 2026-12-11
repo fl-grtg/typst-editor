@@ -68,3 +68,30 @@ test('shiftless keys match with and without Shift', () => {
   assert.equal(w.scMatch(ev({ key: '+', ctrlKey: true, shiftKey: true }), 'mod+plus'), true)
   assert.equal(w.scCanon('mod+='), 'mod+plus')
 })
+
+test('comma and period bindings parse, record and match', () => {
+  const w = realm(false)
+  assert.equal(w.scCanon('mod+,'), 'mod+,')
+  assert.equal(w.scCanon('mod+.'), 'mod+.')
+  assert.equal(w.scComboFromEvent(ev({ key: ',', ctrlKey: true })), 'mod+,')
+  assert.equal(w.scComboFromEvent(ev({ key: '.', ctrlKey: true })), 'mod+.')
+  assert.equal(w.scMatch(ev({ key: ',', ctrlKey: true }), 'mod+,'), true)
+  assert.equal(w.scMatch(ev({ key: '.', ctrlKey: true }), 'mod+.'), true)
+})
+
+test('Ctrl+Shift+G matches the previous-find binding', () => {
+  const w = realm(false)
+  assert.equal(w.scComboFromEvent(ev({ key: 'G', code: 'KeyG', ctrlKey: true, shiftKey: true })), 'mod+shift+g')
+  assert.equal(w.scMatch(ev({ key: 'G', code: 'KeyG', ctrlKey: true, shiftKey: true }), 'mod+shift+g'), true)
+})
+
+test('Mac letter fallback and arrow bindings match', () => {
+  const w = realm(true)
+  assert.equal(w.scComboFromEvent(ev({ key: 'Ó', code: 'KeyH', altKey: true, shiftKey: true })), 'alt+shift+h')
+  assert.equal(w.scMatch(ev({ key: 'Ó', code: 'KeyH', altKey: true, shiftKey: true }), 'alt+shift+h'), true)
+  for (const combo of ['alt+arrowup', 'alt+shift+arrowup', 'alt+arrowdown', 'alt+shift+arrowdown']) {
+    const shift = combo.includes('shift')
+    const key = combo.includes('up') ? 'ArrowUp' : 'ArrowDown'
+    assert.equal(w.scMatch(ev({ key, altKey: true, shiftKey: shift }), combo), true, combo)
+  }
+})

@@ -59,6 +59,7 @@ function paintThemeBtn() {
   const moon = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.4 9.6A5.6 5.6 0 0 1 6.4 2.6a5.6 5.6 0 1 0 7 7z"/></svg>'
   document.querySelectorAll('[data-rail="theme"]').forEach(b => { b.innerHTML = dark ? sun : moon; b.title = lbl; b.setAttribute('aria-label', lbl) })
   try { const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); if (bg) document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', bg)) } catch (e) {}
+  try { window.scPaintTooltips?.() } catch (e) {}
 }
 function refreshLang() {
   try { document.documentElement.lang = langCur } catch (e) {}
@@ -78,6 +79,7 @@ function refreshLang() {
   if (welcomeOn()) paintWelcome() // the start page is localized too
   window.Present?.relabel()
   try { if (user && typeof sidebar === 'function') sidebar().catch(() => {}) } catch (e) {}
+  try { window.scPaintTooltips?.() } catch (e) {}
 }
 function setLang(lang) {
   if (lang !== 'de' && lang !== 'en') return

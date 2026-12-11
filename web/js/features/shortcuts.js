@@ -2,7 +2,10 @@
 const SC_STORE = 'typst_shortcuts'
 const SC_MAC = /Mac|iPhone|iPad/.test(navigator.platform || '')
 const SC_CATS = [
-  { id: 'general', label: 'shortcuts.catGeneral' },
+  { id: 'nav', label: 'shortcuts.catNav' },
+  { id: 'view', label: 'shortcuts.catView' },
+  { id: 'document', label: 'shortcuts.catDocument' },
+  { id: 'edit', label: 'shortcuts.catEdit' },
   { id: 'editor', label: 'shortcuts.catEditor' },
   { id: 'preview', label: 'shortcuts.catPreview' },
 ]
@@ -41,38 +44,100 @@ const scAltGr = e => !!(e.getModifierState && e.getModifierState('AltGraph')) //
 const scPlain = e => !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey // no modifier at all
 const scModalOpen = () => { const m = $('modal'); return !!m && m.style.display !== 'none' } // shared helper: keeps .style. off the registry lines (the i18n scan skips those whole lines)
 
+const scClick = x => { const b = typeof x === 'string' ? $(x) : x; if (!b) return false; b.click(); return true }
+const scShown = x => { const b = typeof x === 'string' ? $(x) : x; return !!b && b.style.display !== 'none' && !b.disabled && !b.hidden && !b.classList.contains('type-hidden') }
+const scPressed = id => { const b = $(id); return !!b && (b.getAttribute('aria-pressed') === 'true' || b.classList.contains('on')) }
+const scUse = id => { const b = $(id); if (!scShown(b) || !b.getClientRects().length) return false; b.click(); return true }
+function scFocusSidebarSearch() {
+  const project = document.body.classList.contains('wson')
+  if (!project) document.querySelector('.sbRail>[data-rail="docs"]')?.click()
+  const q = $(project ? 'wsQ' : 'q')
+  if (!q) return false
+  const focus = () => { if (!q.getClientRects().length) return; q.focus(); q.select() } // a hidden panel must not steal focus back later
+  focus(); setTimeout(focus, 80) // opening the rail panel can move focus once on mobile
+  return true
+}
+function scCycleView() {
+  const ids = ['vEdit', 'vSplit', 'vRead'].filter(id => scShown(id) && $(id).getClientRects().length)
+  if (!ids.length) return false
+  const cur = ids.find(id => scPressed(id)) || ids[ids.length - 1]
+  return scUse(ids[(ids.indexOf(cur) + 1) % ids.length])
+}
+
 const SC_ACTIONS = [
-  // General: app-wide navigation and dialogs
-  { id: 'nextTab', cat: 'general', label: 'shortcuts.nextTab', def: 'mod+alt+pagedown', run: () => { if (!scAppOn()) return false; cycleTab(1); return true } },
-  { id: 'prevTab', cat: 'general', label: 'shortcuts.prevTab', def: 'mod+alt+pageup', run: () => { if (!scAppOn()) return false; cycleTab(-1); return true } },
-  { id: 'openHelp', cat: 'general', label: 'shortcuts.openHelp', def: '?', when: () => scAppOn() && !scInField() && !cm.hasFocus && !scModalOpen() && !$('keySecret'), run: () => { openHelp(); return true } },
-  { id: 'closeLayer', cat: 'general', label: 'shortcuts.closeLayer', def: 'escape', typing: true, run: () => scCloseLayer() },
-  // Editor: documents, find and formatting
-  { id: 'save', cat: 'editor', label: 'shortcuts.save', def: 'mod+s', run: () => { if (!scAppOn()) return false; saveNow(); return true } },
-  { id: 'find', cat: 'editor', label: 'shortcuts.find', def: 'mod+f', run: () => { if (!scAppOn()) return false; openFind(); return true } },
-  { id: 'findNext', cat: 'editor', label: 'shortcuts.findNext', def: 'enter', typing: true, when: () => findOpen && (document.activeElement === $('fQ') || document.activeElement === $('fR')), run: () => { stepFind(1); return true } },
-  { id: 'findPrev', cat: 'editor', label: 'shortcuts.findPrev', def: 'shift+enter', typing: true, when: () => findOpen && (document.activeElement === $('fQ') || document.activeElement === $('fR')), run: () => { stepFind(-1); return true } },
-  { id: 'bold', cat: 'editor', label: 'shortcuts.bold', def: 'mod+b', typing: true, when: () => cm.hasFocus, run: () => { fmtApply('bold'); return true } },
-  { id: 'italic', cat: 'editor', label: 'shortcuts.italic', def: 'mod+i', typing: true, when: () => cm.hasFocus, run: () => { fmtApply('italic'); return true } },
-  { id: 'underline', cat: 'editor', label: 'shortcuts.underline', def: 'mod+u', typing: true, when: () => cm.hasFocus, run: () => { fmtApply('underline'); return true } },
-  { id: 'format', cat: 'editor', label: 'shortcuts.format', def: 'alt+shift+f', when: () => scAppOn() && !scInField(), run: () => { if (!fmtEditable()) return false; formatDoc(false); return true } },
+  // Navigation: sidebar panels, search and settings
+  { id: 'home', cat: 'nav', label: 'shortcuts.home', def: 'alt+shift+h', run: () => { if (!scAppOn()) return false; return scClick(document.querySelector('.sbRail>[data-rail="home"]')) } },
+  { id: 'allProjects', cat: 'nav', label: 'shortcuts.allProjects', def: 'alt+shift+p', run: () => { if (!scAppOn()) return false; return scClick(document.querySelector('.sbRail>[data-rail="docs"]')) } },
+  { id: 'currentProject', cat: 'nav', label: 'shortcuts.currentProject', def: 'alt+shift+o', run: () => { if (!scAppOn()) return false; return scClick(document.querySelector('.sbRail>[data-rail="ws"]')) } },
+  { id: 'modules', cat: 'nav', label: 'shortcuts.modules', def: 'alt+shift+m', run: () => { if (!scAppOn()) return false; return scClick(document.querySelector('.sbRail>[data-rail="modules"]')) } },
+  { id: 'trash', cat: 'nav', label: 'shortcuts.trash', def: 'alt+shift+t', run: () => { if (!scAppOn()) return false; return scClick(document.querySelector('.sbRail>[data-rail="trash"]')) } },
+  { id: 'search', cat: 'nav', label: 'shortcuts.search', def: 'mod+k', run: () => scAppOn() && scFocusSidebarSearch() },
+  { id: 'nextTab', cat: 'nav', label: 'shortcuts.nextTab', def: 'mod+alt+pagedown', run: () => { if (!scAppOn()) return false; cycleTab(1); return true } },
+  { id: 'prevTab', cat: 'nav', label: 'shortcuts.prevTab', def: 'mod+alt+pageup', run: () => { if (!scAppOn()) return false; cycleTab(-1); return true } },
+  { id: 'settings', cat: 'nav', label: 'shortcuts.settings', def: 'mod+,', run: () => { if (!scAppOn()) return false; return scClick('userMain') } },
+  { id: 'openHelp', cat: 'nav', label: 'shortcuts.openHelp', def: '?', when: () => scAppOn() && !scInField() && !cm.hasFocus && !scModalOpen() && !$('keySecret'), run: () => { scOpenShortcutSettings(); return true } },
+  // View: sidebar, theme, panes and wrapping
+  { id: 'toggleSidebar', cat: 'view', label: 'shortcuts.toggleSidebar', def: 'alt+shift+s', run: () => { if (!scAppOn()) return false; return scClick('navToggle') } },
+  { id: 'toggleTheme', cat: 'view', label: 'shortcuts.toggleTheme', def: 'alt+shift+d', run: () => { if (!scAppOn()) return false; return scClick(document.querySelector('[data-rail="theme"]')) } },
+  { id: 'cycleView', cat: 'view', label: 'shortcuts.cycleView', def: 'alt+shift+v', run: () => scAppOn() && scCycleView() },
+  { id: 'viewEditor', cat: 'view', label: 'shortcuts.viewEditor', def: '', run: () => scAppOn() && scUse('vEdit') },
+  { id: 'viewSplit', cat: 'view', label: 'shortcuts.viewSplit', def: '', run: () => scAppOn() && scUse('vSplit') },
+  { id: 'viewPreview', cat: 'view', label: 'shortcuts.viewPreview', def: '', run: () => scAppOn() && scUse('vRead') },
+  { id: 'presentation', cat: 'view', label: 'shortcuts.presentation', def: '', when: () => scAppOn() && scShown('dlPdf'), run: () => { if (!window.Present) return false; window.Present.toggle(); return true } },
+  { id: 'toggleWrap', cat: 'view', label: 'shortcuts.toggleWrap', def: '', run: () => { if (!scAppOn()) return false; setWrap(!wrapOn); return true } },
+  // Document: project-level actions
+  { id: 'save', cat: 'document', label: 'shortcuts.save', def: 'mod+s', run: () => { if (!scAppOn()) return false; saveNow(); return true } },
+  { id: 'newProject', cat: 'document', label: 'shortcuts.newProject', def: 'alt+shift+n', run: () => { if (!scAppOn()) return false; if (window.newProjectFromMenu) window.newProjectFromMenu(); else scClick('new'); return true } },
+  { id: 'comment', cat: 'document', label: 'shortcuts.comment', def: 'alt+shift+c', when: () => scAppOn() && scShown('cNew'), run: () => scClick('cNew') },
+  { id: 'history', cat: 'document', label: 'shortcuts.history', def: '', when: () => scAppOn() && scShown('histBtn'), run: () => scClick('histBtn') },
+  { id: 'share', cat: 'document', label: 'shortcuts.share', def: '', when: () => scAppOn() && scShown('shareBtn'), run: () => scClick('shareBtn') },
+  { id: 'exportPdf', cat: 'document', label: 'shortcuts.exportPdf', def: '', when: () => scAppOn() && scShown('dlPdf'), run: () => scClick('dlPdf') },
+  // Edit: find and formatting
+  { id: 'find', cat: 'edit', label: 'shortcuts.find', def: 'mod+f', run: () => { if (!scAppOn()) return false; openFind(); return true } },
+  { id: 'findNext', cat: 'edit', label: 'shortcuts.findNext', def: 'mod+g', typing: true, when: () => findOpen, run: () => { stepFind(1); return true } },
+  { id: 'findPrev', cat: 'edit', label: 'shortcuts.findPrev', def: 'mod+shift+g', typing: true, when: () => findOpen, run: () => { stepFind(-1); return true } },
+  { id: 'bold', cat: 'edit', label: 'shortcuts.bold', def: 'mod+b', typing: true, when: () => cm.hasFocus, run: () => { fmtApply('bold'); return true } },
+  { id: 'italic', cat: 'edit', label: 'shortcuts.italic', def: 'mod+i', typing: true, when: () => cm.hasFocus, run: () => { fmtApply('italic'); return true } },
+  { id: 'underline', cat: 'edit', label: 'shortcuts.underline', def: 'mod+u', typing: true, when: () => cm.hasFocus, run: () => { fmtApply('underline'); return true } },
+  { id: 'format', cat: 'edit', label: 'shortcuts.format', def: 'alt+shift+f', when: () => scAppOn() && !scInField(), run: () => { if (!fmtEditable()) return false; formatDoc(false); return true } },
+  // Editor: CodeMirror commands the registry owns
   { id: 'complete', cat: 'editor', label: 'shortcuts.complete', def: 'ctrl+space', typing: true, when: () => cm.hasFocus && !cm.state.readOnly, run: () => startCompletion(cm) },
-  { id: 'accept', cat: 'editor', label: 'shortcuts.accept', def: 'tab', typing: true, when: () => cm.hasFocus && !cm.state.readOnly, run: () => scAccept() },
-  { id: 'dedent', cat: 'editor', label: 'shortcuts.dedent', def: 'shift+tab', typing: true, when: () => cm.hasFocus && !cm.state.readOnly, run: () => prevSnippetField(cm) || indentLess(cm) },
+  { id: 'toggleComment', cat: 'editor', label: 'shortcuts.toggleComment', def: 'mod+/', typing: true, when: () => cm.hasFocus && !cm.state.readOnly, run: () => toggleComment(cm) },
+  { id: 'moveLineUp', cat: 'editor', label: 'shortcuts.moveLineUp', def: 'alt+arrowup', typing: true, when: () => cm.hasFocus && !cm.state.readOnly, run: () => moveLineUp(cm) },
+  { id: 'moveLineDown', cat: 'editor', label: 'shortcuts.moveLineDown', def: 'alt+arrowdown', typing: true, when: () => cm.hasFocus && !cm.state.readOnly, run: () => moveLineDown(cm) },
+  { id: 'copyLineUp', cat: 'editor', label: 'shortcuts.copyLineUp', def: 'alt+shift+arrowup', typing: true, when: () => cm.hasFocus && !cm.state.readOnly, run: () => copyLineUp(cm) },
+  { id: 'copyLineDown', cat: 'editor', label: 'shortcuts.copyLineDown', def: 'alt+shift+arrowdown', typing: true, when: () => cm.hasFocus && !cm.state.readOnly, run: () => copyLineDown(cm) },
+  { id: 'deleteLine', cat: 'editor', label: 'shortcuts.deleteLine', def: 'mod+shift+k', typing: true, when: () => cm.hasFocus && !cm.state.readOnly, run: () => deleteLine(cm) },
+  { id: 'toggleFold', cat: 'editor', label: 'shortcuts.toggleFold', def: 'mod+.', typing: true, when: () => cm.hasFocus, run: () => toggleFold(cm) },
+  { id: 'foldAll', cat: 'editor', label: 'shortcuts.foldAll', def: '', typing: true, when: () => cm.hasFocus, run: () => foldAll(cm) },
+  { id: 'unfoldAll', cat: 'editor', label: 'shortcuts.unfoldAll', def: '', typing: true, when: () => cm.hasFocus, run: () => unfoldAll(cm) },
+  // Preview: zoom and follow helpers
   { id: 'zoomIn', cat: 'preview', label: 'shortcuts.zoomIn', def: 'mod+plus', run: () => { if (!scAppOn()) return false; stepPv(PV_STEP); return true } },
   { id: 'zoomOut', cat: 'preview', label: 'shortcuts.zoomOut', def: 'mod+minus', run: () => { if (!scAppOn()) return false; stepPv(-PV_STEP); return true } },
   { id: 'zoomReset', cat: 'preview', label: 'shortcuts.zoomReset', def: 'mod+0', run: () => {
     if (!scAppOn()) return false
     if (typeof pvModeSet === 'function') pvModeSet('pct')
-    pvZoom = 110; applyPv(); saveSet()
+    pvZoom = PV_DEF; applyPv(); saveSet()
     return true
   } },
+  { id: 'fitPage', cat: 'preview', label: 'shortcuts.fitPage', def: '', when: () => scAppOn() && !scPressed('vEdit'), run: () => scClick('fitPageBtn') },
+  { id: 'follow', cat: 'preview', label: 'shortcuts.follow', def: '', when: () => scAppOn() && !scPressed('vEdit') && !scPressed('vRead'), run: () => scClick('followBtn') },
+]
+
+const SC_FIXED = [
+  { id: 'closeLayer', cat: 'nav', label: 'shortcuts.closeLayer', combo: 'escape' },
+  { id: 'findEnterNext', cat: 'edit', label: 'shortcuts.findNextField', combo: 'enter' },
+  { id: 'findEnterPrev', cat: 'edit', label: 'shortcuts.findPrevField', combo: 'shift+enter' },
+  { id: 'accept', cat: 'editor', label: 'shortcuts.accept', combo: 'tab' },
+  { id: 'dedent', cat: 'editor', label: 'shortcuts.dedent', combo: 'shift+tab' },
+  { id: 'undo', cat: 'editor', label: 'shortcuts.undo', combo: 'mod+z' },
+  { id: 'redo', cat: 'editor', label: 'shortcuts.redo', combo: SC_MAC ? 'mod+shift+z' : 'mod+y' },
 ]
 
 const SC_RESERVED = new Set((SC_MAC
   ? ['mod+w', 'mod+t', 'mod+n', 'mod+q', 'mod+l', 'mod+r', 'mod+shift+w', 'mod+shift+t', 'mod+shift+n', 'mod+shift+r', 'mod+alt+i', 'mod+alt+j', 'mod+alt+c']
   : ['mod+w', 'mod+t', 'mod+n', 'mod+l', 'mod+r', 'mod+shift+w', 'mod+shift+t', 'mod+shift+n', 'mod+shift+r', 'mod+shift+i'])
-  .concat(['alt+left', 'alt+right', 'alt+f4', 'f5', 'shift+f5', 'f11', 'f12', 'mod+pageup', 'mod+pagedown'])) // browser/OS keys a page cannot reliably override; zoom keys (mod+plus/minus/0) stay assignable because they are page-level and the defaults use them
+  .concat(['alt+arrowleft', 'alt+arrowright', 'alt+f4', 'f5', 'shift+f5', 'f11', 'f12', 'mod+pageup', 'mod+pagedown'])) // browser/OS keys a page cannot reliably override; zoom keys (mod+plus/minus/0) stay assignable because they are page-level and the defaults use them
 const SC_NATIVE = new Set(['mod+c', 'mod+v', 'mod+x', 'mod+z', 'mod+y', 'mod+a', 'mod+shift+z', 'mod+shift+v']) // standard editing keys: assignable, but only after a warning (copy/paste/undo would break in the editor and in every field)
 
 function scParse(combo) {
@@ -284,7 +349,7 @@ addEventListener('storage', e => { // another tab changed a binding: reload inst
   if (e.key !== SC_STORE && e.key !== null) return
   scCustom = scLoadCustom()
   if (!scRecordingId && !scNotice && $('setPop').style.display !== 'none' && typeof renderSettings === 'function') renderSettings()
-  scPaintEmpty()
+  scPaintTooltips()
 })
 function scConflict(id, combo) {
   const c = scCanon(combo)
@@ -307,8 +372,36 @@ function scFocusSearch() {
     if (p.style.display !== 'none') p.querySelector('[data-shortcut-search]')?.focus()
   } catch (e) {}
 }
-function scPaintEmpty() { // keep the start page's key hints in sync with custom bindings
-  if (welcomeOn()) paintWelcome()
+const SC_TIPS = [
+  ['.sbRail>[data-rail="toggle"],#navToggle', 'toggleSidebar'],
+  ['.sbRail>[data-rail="ws"]', 'currentProject'],
+  ['.sbRail>[data-rail="docs"]', 'allProjects'],
+  ['.sbRail>[data-rail="modules"]', 'modules'],
+  ['.sbRail>[data-rail="trash"]', 'trash'],
+  ['[data-rail="theme"]', 'toggleTheme'],
+  ['.sbRail>[data-rail="home"]', 'home'],
+  ['#railAv', 'settings'],
+  ['#vEdit', 'viewEditor'],
+  ['#vSplit', 'viewSplit'],
+  ['#vRead', 'viewPreview'],
+  ['#histBtn', 'history'],
+  ['#shareBtn', 'share'],
+]
+const scTipBase = new WeakMap(), scTipLast = new WeakMap()
+function scPaintTooltips() { // bound combos ride along in the static button tooltips
+  for (const [sel, id] of SC_TIPS) {
+    const combo = scBinding(id), keys = combo ? scComboLabel(combo) : ''
+    document.querySelectorAll(sel).forEach(node => {
+      const cur = node.title
+      let base = scTipBase.get(node)
+      if (base === undefined || cur !== scTipLast.get(node)) { base = cur; scTipBase.set(node, base) } // another painter owns the base text
+      const next = keys ? (base ? base + ' (' + keys + ')' : keys) : base
+      if (cur !== next) node.title = next
+      scTipLast.set(node, next)
+      if (combo) node.setAttribute('aria-keyshortcuts', keys)
+      else node.removeAttribute('aria-keyshortcuts')
+    })
+  }
 }
 function scResetRecordingState() { scRecordingId = ''; scNotice = null }
 function scRecordingRow(id) {
@@ -382,11 +475,11 @@ function scApply(id, combo, mode, force) {
     }
     scSaveCustom()
     renderSettings()
-    scPaintEmpty()
+    scPaintTooltips()
     scFocusChange(id)
   }, t('shortcuts.undo'), 8000)
   renderSettings()
-  scPaintEmpty()
+  scPaintTooltips()
   scFocusChange(id)
   return true
 }
@@ -403,11 +496,11 @@ function scClear(id) {
     else delete scCustom[id]
     scSaveCustom()
     renderSettings()
-    scPaintEmpty()
+    scPaintTooltips()
     scFocusChange(id)
   }, t('shortcuts.undo'), 8000)
   renderSettings()
-  scPaintEmpty()
+  scPaintTooltips()
   scFocusChange(id)
 }
 async function scResetAll() {
@@ -419,7 +512,7 @@ async function scResetAll() {
   scNotice = null
   toast(t('shortcuts.resetAllDone'))
   renderSettings()
-  scPaintEmpty()
+  scPaintTooltips()
   scFocusSearch()
 }
 function scDismissNotice() {
@@ -462,7 +555,7 @@ function scAccept() {
   if (/^\s*$/.test(line.text.slice(0, m.head - line.from))) return indentMore(cm)
   return startCompletion(cm)
 }
-function scEditorTab(combo) { // editor keeps Tab/Shift-Tab when the registry binding is cleared or moved away
+function scEditorTab(combo) { // fixed editor keys: completion first, indentation otherwise
   if (!cm.hasFocus || cm.state.readOnly) return false
   if (combo === 'tab') return scAccept()
   return prevSnippetField(cm) || indentLess(cm)
@@ -614,6 +707,27 @@ function shortcutSettingsView() {
       }
       sec.appendChild(row)
     }
+    for (const f of SC_FIXED.filter(x => x.cat === cat.id)) {
+      const row = el('div', 'shortcutRow shortcutFixedRow')
+      row.dataset.shortcutRow = f.id
+      row.dataset.shortcutSearchText = scNormText([t(f.label), t(cat.label), f.id, scComboLabel(f.combo), scSearchCombo(f.combo)].join(' '))
+      row.dataset.shortcutCombo = scNormText(f.combo.replace(/\+/g, ' '))
+      row.dataset.shortcutKeys = scNormText(scComboLabel(f.combo))
+      row.dataset.shortcutUnset = ''
+      row.dataset.shortcutDefaultCombo = scNormText(f.combo)
+      row.dataset.shortcutDefaultKeys = row.dataset.shortcutKeys
+      const main = el('div', 'shortcutMain')
+      const label = el('span', 'shortcutLabel', t(f.label))
+      const keys = el('span', 'shortcutKeys')
+      const field = el('span', 'shortcutKbd shortcutFixed')
+      field.appendChild(scComboNode(f.combo))
+      field.title = t('shortcuts.fixedHint')
+      field.setAttribute('aria-label', field.title + ': ' + t(f.label) + ' (' + scComboLabel(f.combo) + ')')
+      keys.append(el('span', 'shortcutFixedSpace'), field, el('span', 'shortcutFixedSpace'))
+      main.append(label, keys)
+      row.appendChild(main)
+      sec.appendChild(row)
+    }
     grp.appendChild(sec)
     wrap.appendChild(grp)
   }
@@ -690,7 +804,7 @@ document.addEventListener('keydown', e => {
     if (e.ctrlKey || e.altKey || e.metaKey) return // the search input owns modified combos
     if (e.key !== 'Escape') return // plain keys are text and caret input, never shortcuts
   }
-  if (scPlain(e) && e.key === 'Escape' && scCloseLayer()) { // Esc is a reserved escape hatch, even if closeLayer is rebound or cleared
+  if (scPlain(e) && e.key === 'Escape' && scCloseLayer()) { // Esc is the fixed escape hatch
     e.preventDefault(); e.stopPropagation()
     return
   }
@@ -794,5 +908,6 @@ window.scKeyUnbound = id => !!scAction(id) && !scBinding(id)
 window.scRunShortcut = id => { const a = scAction(id); if (!a || (a.when && !a.when())) return false; return a.run() !== false } // menubar proxy: same handler as the key itself
 window.openShortcutSettings = scOpenShortcutSettings
 window.openHelp = openHelp
+window.scPaintTooltips = scPaintTooltips
 $('helpBtn').onclick = () => openHelp()
-scPaintEmpty() // features are loaded now: the boot card can show shortcut hints
+scPaintTooltips()

@@ -312,10 +312,12 @@ body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from t
   border: 1px solid transparent; border-radius: 6px; background: transparent; box-shadow: none;
   color: var(--text); font: 12px/1.3 var(--mono); white-space: nowrap; cursor: pointer;
 }
-#setPop .shortcutKbd:not(.recording):hover { background: var(--hover); border-color: var(--line); }
+#setPop .shortcutKbd:not(.recording):not(.shortcutFixed):hover { background: var(--hover); border-color: var(--line); }
 #setPop .shortcutKbd.recording { background: var(--sel); border-color: var(--line-2); color: var(--sub); font-family: var(--ui); }
 #setPop .shortcutKbd.pending { color: var(--danger); }
 #setPop .shortcutKbd.unset { font-family: var(--ui); }
+#setPop .shortcutKbd.shortcutFixed { cursor: default; color: var(--sub); }
+#setPop .shortcutFixedSpace { width: 28px; min-width: 28px; min-height: 28px; }
 #setPop .shortcutHint { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; margin: 5px -2px 1px; padding: 6px 8px 6px 10px; border-radius: 6px; background: var(--hover); color: var(--text); font-size: 12px; line-height: 1.35; }
 #setPop .shortcutHintText { display: flex; flex: 1 1 190px; min-width: 0; }
 #setPop .shortcutHintText b { font-weight: 600; }
