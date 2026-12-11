@@ -766,10 +766,11 @@ def _dest(ctx: Ctx, node: dict, to: str) -> dict:
     dest = resolve(ctx, to, create=True)
     if dest["kind"] in ("folder", "new_folder") and node["kind"] in ("doc", "file"):
         dest = resolve(ctx, dest["path"] + "/" + (node["title"] if node["kind"] == "doc" else posixpath.basename(node["name"])), create=True)
+    base = {k: dest[k] for k in ("project_id", "owner", "pname", "role", "fenced") if k in dest}
     if dest["kind"] == "doc" and dest["doc_id"] == node.get("doc_id") and to.lower().endswith(".typ"):
-        return _new_file({k: dest[k] for k in ("project_id", "owner", "pname", "role")}, project_files.doc_file_path(dest["folder"], dest["title"]))
+        return _new_file(base, project_files.doc_file_path(dest["folder"], dest["title"]))
     if node["kind"] == "file" and not file_type(node["name"]) and dest["kind"] == "new_doc":
-        return _new_file({k: dest[k] for k in ("project_id", "owner", "pname", "role")}, posixpath.join(dest["folder"], dest["title"]))
+        return _new_file(base, posixpath.join(dest["folder"], dest["title"]))
     return dest
 
 

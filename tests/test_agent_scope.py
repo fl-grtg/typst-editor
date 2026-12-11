@@ -145,6 +145,11 @@ def test_scoped_fence_uses_real_folders_and_file_names(two):
     doc(c, pid, "Summary.typ", "= Sum", folder="Chapters")
     full("write", path="/Thesis/Main", content='#include "Chapters/Summary.typ"', force=True)
     assert a.fail("move", path="/Thesis/Chapters/Summary.typ", to="/Thesis/Chapters/other.typ")["texts"] == ["/Thesis/Main"]
+    # An extensionless file still respects the folder fence for both direct and proposed moves.
+    assert c.put(f"/api/projects/{pid}/files/Chapters/README", content=b"hi").status_code == 200
+    assert a.fail("move", path="/Thesis/Chapters/README", to="/Thesis/LICENSE")["code"] == "forbidden"
+    pk = c.post("/api/keys", json={"name": "prop", "role": "editor", "mode": "propose", "scope": "/Thesis/Chapters"}).json()["key"]
+    assert Agent(c, pk).fail("propose", project="/Thesis", ops=[{"op": "move", "path": "/Thesis/Chapters/README", "to": "/Thesis/LICENSE"}])["code"] == "forbidden"
 
 
 def test_scoped_key_cannot_take_over_a_revoked_namesakes_packages(two):

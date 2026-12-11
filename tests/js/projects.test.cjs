@@ -563,6 +563,9 @@ test('keepExt always preserves the extension across dotted names, subfolders and
   const deepFolder = 'f'.repeat(80) + '/' + 'g'.repeat(80)
   await tLong.transferEntryTo({ id: 'p1' }, { kind: 'file', name: 'img/fig.png' }, { id: 'p2' }, deepFolder, false)
   assert.ok(sent[1][1].target_name.length <= 240 && sent[1][1].target_name.endsWith('.png'))
+  const exact = deepFolder + '/' + 'x'.repeat(100) + '.png'
+  await tLong.transferEntryTo({ id: 'p1' }, { kind: 'file', name: 'img/fig.png' }, { id: 'p2' }, '', false, { askName: false, name: exact })
+  assert.equal(sent[2][1].target_name, exact) // silent exact-path transfers keep their path untouched for rollback/refs
 })
 
 test('export menu shows the bare name when a project file tab or module has no extension', () => {
