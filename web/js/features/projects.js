@@ -460,8 +460,10 @@ async function newProjectResource(id, folder = '', chosenExt = '') {
     ? await sidebarInlineCreate(host.group, 'file' + ext, { after: host.after, level: host.level, ph: t('files.newFilePh', { ext: ext.slice(1) }), label: t('files.newFileHead'), maxLen: 240, stem: true })
     : await ask(t('files.newFileHead'), { value: 'file' + ext, ph: t('files.newFilePh', { ext: ext.slice(1) }), maxLen: 240, stem: true })
   if (!raw?.trim()) return
-  const typed = raw.trim().replace(/^\/+/, ''), file = typed.toLowerCase().endsWith(ext) ? typed : typed + ext
-  const path = folder ? folder + '/' + file : file
+  const typed = raw.trim().replace(/^\/+|\/+$/g, '')
+  if (!typed) return
+  const path = keepExt(folder ? folder + '/' + typed : typed, 'file' + ext, 240)
+  if (!path) return
   const result = await putFile(fileUrl(path, id), fileStart(ext.slice(1)))
   await sidebarFresh() // the pending refresh may have started before the file existed
   const project = projects.find(p => p.id === id) || await api('GET', `/api/projects/${id}`)
@@ -487,10 +489,12 @@ async function pullLibrary(source, target, targetFolder = '') {
       const clashes = files.filter(f => preview.collisions.includes(f.name))
       if (!clashes.length) return null
       for (const file of clashes) {
-        const replacement = await ask(t('projects.copyConflict') + '\n' + file.source, { value: file.name, maxLen: 240, stem: true })
-        if (!replacement?.trim() || !current()) return null
-        if (file.source === source.source) body.name = replacement.trim()
-        else body.renames[file.source] = replacement.trim()
+        const cap = target.scope === 'personal' ? 100 : 240
+        const replacement = await ask(t('projects.copyConflict') + '\n' + file.source, { value: file.name, maxLen: cap, stem: true })
+        const next = replacement?.trim() ? keepExt(replacement.trim(), file.source, cap) : ''
+        if (!next || !current()) return null
+        if (file.source === source.source) body.name = next
+        else body.renames[file.source] = next
       }
       continue
     }
@@ -677,13 +681,17 @@ async function renameProjectDocument(d, host) {
     await sidebar()
   } catch (e) { toast(e.message) }
 }
-const keepExt = (typed, oldName, maxLen) => { // a bare stem keeps the old extension, cut so the full name fits maxLen
+function keepExt(typed, oldName, maxLen = 240) { // always keeps oldName's extension; fits the leaf into 100 chars and the path into maxLen
   const base = oldName.slice(oldName.lastIndexOf('/') + 1), dot = base.lastIndexOf('.')
   const ext = dot > 0 ? base.slice(dot) : ''
-  if (!ext) return typed
-  const tb = typed.slice(typed.lastIndexOf('/') + 1)
-  if (tb.lastIndexOf('.') > 0) return typed // a different extension typed explicitly wins
-  return typed.slice(0, Math.max(1, maxLen - ext.length)) + ext
+  if (!ext) return typed.slice(0, maxLen)
+  const slash = typed.lastIndexOf('/'), dir = slash >= 0 ? typed.slice(0, slash + 1) : '', leaf = typed.slice(slash + 1)
+  const has = leaf.toLowerCase().endsWith(ext.toLowerCase())
+  const stem = has ? leaf.slice(0, -ext.length) : leaf
+  if (!stem.trim()) return ''
+  const kept = has ? leaf.slice(-ext.length) : ext
+  const cap = Math.min(100, Math.max(1, maxLen - dir.length))
+  return dir + stem.slice(0, Math.max(1, cap - kept.length)) + kept
 }
 async function renameProjectEntry(p, name, host) {
   if (!p) { toast(t('projects.contextGone')); return }
@@ -692,11 +700,10 @@ async function renameProjectEntry(p, name, host) {
   const label = host?.querySelector('.t, #title')
   const dir = folderParent(name), base = folderBase(name) // the row shows only the name; the folder path stays hidden while renaming
   const next = label ? await sidebarInlineRename(host, label, base, { label: t('docs.renameDoc'), maxLen: 240, stem: true }) : await ask(t('projects.renameWarning'), { value: base, maxLen: 240, stem: true })
-  let typed = next?.trim().replace(/^\/+|\/+$/g, '')
+  const typed = next?.trim().replace(/^\/+|\/+$/g, '')
   if (!typed) return
-  typed = keepExt(typed, base, 240)
-  const target = typed.includes('/') ? typed : joinFolder(dir, typed) // typing a path still moves as before
-  if (target === name) return
+  const target = keepExt(typed.includes('/') ? typed : joinFolder(dir, typed), base, 240) // typing a path still moves as before
+  if (!target || target === name) return
   await applyEntryRename(p, name, target)
 }
 function renameBody(from, to, changes, move = false) { // old -> new path, then every quoted reference that follows it
@@ -913,6 +920,10 @@ async function transferEntryTo(p, entry, target, folder, move, opts = {}) {
       if (input == null || !input.trim()) return null
       name = input.trim()
       if (dir && !name.includes('/')) name = dir + name
+      if (entry.kind !== 'document') {
+        name = keepExt(name, entry.name, 240)
+        if (!name) return null
+      }
     }
     const targetName = entry.kind === 'document' || name.includes('/') ? name : (destFolder ? destFolder + '/' + name : name)
     if (entry.kind !== 'document' && targetName.split('/').length - 1 > FOLDER_LEVELS) { toast(t('projects.folderDepth', { n: FOLDER_LEVELS })); return null }
@@ -1189,8 +1200,8 @@ async function renamePersonalResource(name, host) {
   if (host && !host.isConnected) host = [...document.querySelectorAll('.private-module')].find(row => row.querySelector('.t')?.textContent === name) || host
   const label = host?.querySelector('.t, #title')
   const answer = label ? await sidebarInlineRename(host, label, name, { label: t('templates.renameTpl'), maxLen: 100, stem: true }) : await ask(t('templates.renameTpl'), { value: name, maxLen: 100, stem: true })
-  const target = answer?.trim() ? keepExt(answer.trim(), name, 100) : answer
-  if (!target?.trim() || target.trim() === name) return
+  const target = answer?.trim() ? keepExt(answer.trim(), name, 100) : ''
+  if (!target || target === name) return
   try {
   await loadTpl()
   const source = myTpl.find(r => r.name === name)

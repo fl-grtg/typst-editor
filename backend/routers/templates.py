@@ -134,8 +134,8 @@ def duplicate_template(name: str, b: TplDuplicate, req: Request, user: str = Dep
     dst = res.res_name(b.name) if b.name else res.copy_name(src, lang=lang)
     if res.is_reserved(dst):
         raise HTTPException(400, "Reserved name")
-    if res.kind_of(src) != res.kind_of(dst):
-        raise HTTPException(400, "Duplicate keeps the file type")
+    if Path(src).suffix.lower() != Path(dst).suffix.lower():
+        raise HTTPException(400, "Duplicate keeps the file extension")
     try:
         _c = db.connect()
         try:
@@ -199,8 +199,8 @@ def duplicate_template(name: str, b: TplDuplicate, req: Request, user: str = Dep
 def rename_template(name: str, b: TplRename, req: Request, user: str = Depends(deps.me)) -> dict:
     deps.limited(req, "templates")
     old, new = _gone_404(name), res.res_name(b.name)
-    if res.is_reserved(new) or res.kind_of(old) != res.kind_of(new):
-        raise HTTPException(400, "Rename keeps the file type and cannot use a reserved name")
+    if res.is_reserved(new) or Path(old).suffix.lower() != Path(new).suffix.lower():
+        raise HTTPException(400, "Rename keeps the file extension and cannot use a reserved name")
     try:
         with db.tx() as con:
             row = con.execute("SELECT updated_at FROM templates WHERE owner=? AND name=?", (user, old)).fetchone()

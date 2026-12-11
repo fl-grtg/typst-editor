@@ -1058,12 +1058,16 @@ renameProjectEntry = async (project, name, host) => {
   if (!s || s.project !== project?.id) return sessionOriginalRenameEntry(project, name, host)
   if (s.original || s.busy) return
   host = sidebarLiveHost(host, ['file', '', name].join(':'))
-  const label = host?.querySelector('.t')
-  const target = label ? await sidebarInlineRename(host, label, name, { label: t('docs.renameDoc'), maxLen: 240, stem: true }) : await ask(t('projects.copyName'), { value: name, maxLen: 240, stem: true })
-  if (!target?.trim() || target.trim() === name) return
+  const label = host?.querySelector('.t, #title')
+  const dir = folderParent(name), base = folderBase(name)
+  const next = label ? await sidebarInlineRename(host, label, base, { label: t('docs.renameDoc'), maxLen: 240, stem: true }) : await ask(t('projects.copyName'), { value: base, maxLen: 240, stem: true })
+  const typed = next?.trim().replace(/^\/+|\/+$/g, '')
+  if (!typed) return
+  const target = keepExt(typed.includes('/') ? typed : joinFolder(dir, typed), base, 240)
+  if (!target || target === name) return
   const f = await sessionEnsure({ kind: 'file', doc_id: '', path: name })
   if (!f || window.changeSession !== s) return
-  f.action = 'rename'; f.target = target.trim(); s.dirty = true; s.previewRevision++; sessionStash(); paintSessionSidebar(); queueRender()
+  f.action = 'rename'; f.target = target; s.dirty = true; s.previewRevision++; sessionStash(); paintSessionSidebar(); queueRender()
 }
 const sessionOriginalNewResource = newProjectResource
 const sessionOriginalNewDocument = newProjectDoc, sessionOriginalRenameDocument = renameProjectDocument
@@ -1099,8 +1103,10 @@ tabName = name => {
 newProjectResource = async (project, folder = '', chosenExt = '') => {
   if (!window.changeSession || window.changeSession.project !== project) return sessionOriginalNewResource(project, folder, chosenExt)
   const ext = chosenExt || await chooseFileType(); if (!ext) return
-  const name = await ask(t('files.newFileHead'), { value: 'file' + ext, maxLen: 240 }); if (!name?.trim()) return
-  const typed = name.trim().endsWith(ext) ? name.trim() : name.trim() + ext, path = folder ? folder + '/' + typed : typed
+  const name = await ask(t('files.newFileHead'), { value: 'file' + ext, maxLen: 240, stem: true }); if (!name?.trim()) return
+  const typed = name.trim().replace(/^\/+|\/+$/g, '')
+  const path = typed ? keepExt(folder ? folder + '/' + typed : typed, 'file' + ext, 240) : ''
+  if (!path) return
   const file = new File([fileStart(ext.slice(1))], path, { type: 'text/plain' })
   const added = await sessionAddFile(file); if (added) await switchTab(added)
 }

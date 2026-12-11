@@ -19,6 +19,7 @@ from pycrdt import Doc, Text
 from backend import config, db, deps, sync
 from backend.constants import MAX_BIB_TXT, MAX_TXT, TITLE_MAX
 from backend.services import project_files, projects, quota, resources, trash
+from backend.services.docfiles import file_type
 from backend.services.locks import _named_lock
 from backend.services.sidebar import emit_doc
 
@@ -144,6 +145,8 @@ def validate_file(file: dict) -> None:
         raise HTTPException(400, "Missing proposed content")
     if file["action"] == "rename" and file["kind"] != "document":
         file["target"] = project_files.clean(file.get("target", ""))
+        if file_type(file["target"]) != file_type(file["path"]):
+            raise HTTPException(400, "Rename keeps the file extension")
 
 
 # Per package row `s`: pending comment changes, and whether anything is left to review

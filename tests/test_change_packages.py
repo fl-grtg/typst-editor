@@ -427,6 +427,10 @@ def test_delete_and_rename_file_proposals_are_not_applied_until_acceptance(c):
     put_file(c, project, "unused.bib", (b"old"))
     package = submit(c, project, [{"kind": "file", "path": "unused.bib", "action": "rename", "target": "renamed.bib", "base": "old", "content": "old"}])
     assert accept(c, project, package).status_code == 200
+    assert c.post(f"/api/projects/{project}/proposals", json={"title": "bad ext", "files": [
+        {"kind": "file", "path": "renamed.bib", "action": "rename", "target": "renamed.txt", "base": "old", "content": "old"}]}).status_code == 400
+    assert c.post(f"/api/projects/{project}/proposals", json={"title": "no ext", "files": [
+        {"kind": "file", "path": "renamed.bib", "action": "rename", "target": "renamed", "base": "old", "content": "old"}]}).status_code == 400
     package = submit(c, project, [{"kind": "file", "path": "renamed.bib", "action": "delete", "base": "old"}])
     assert accept(c, project, package).status_code == 200
     assert any(t["title"] == "renamed.bib" for t in c.get("/api/docs").json()["trash"])

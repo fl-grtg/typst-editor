@@ -320,6 +320,8 @@ def referrers(con: sqlite3.Connection, project_id: str, path: str) -> list[str]:
 def _target(path: str, target: str) -> str:
     t = safe_rename_target(target, path)
     clean(t, new=False)
+    if file_type(t) != file_type(path):
+        raise HTTPException(400, "Rename keeps the file extension")
     return t
 
 
@@ -414,7 +416,8 @@ async def doc_to_file(project_id: str, doc_id: str, user: str) -> dict:
                     d = con.execute("SELECT title,folder,content FROM docs WHERE id=? AND project_id=? AND trashed=0", (doc_id, project_id)).fetchone()
                     if not d:
                         raise HTTPException(404, "Document not found")
-                    path = clean(posixpath.join(d["folder"], d["title"] + ".typ"), new=False)
+                    stem = re.sub(r"\.typ$", "", d["title"], flags=re.IGNORECASE) or d["title"]
+                    path = clean(posixpath.join(d["folder"], stem + ".typ"), new=False)
                     if con.execute("SELECT 1 FROM project_files WHERE project_id=? AND path=? COLLATE NOCASE", (project_id, path)).fetchone():
                         raise HTTPException(409, f"Name already exists in this project: {path}")
                     put(con, project_id, path, doc_text(doc_id, d["content"]).encode(), backups)

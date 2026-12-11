@@ -279,6 +279,7 @@ def test_only_typ_files_and_documents_convert(solo):
     doc(c, pid, "Main", "= M\n")
     a("write", path="/Report/data.csv", content="a,b\n")
     assert a.fail("move", path="/Report/data.csv", to="/Report/Data")["code"] == "bad_path"
+    assert a.fail("move", path="/Report/data.csv", to="/Report/data.typ")["code"] == "bad_path"
     assert a.fail("move", path="/Report/Main", to="/Report/Main.csv")["code"] == "bad_path"
     assert c.post(f"/api/projects/{pid}/convert", json={"path": "data.csv"}).status_code == 400
 

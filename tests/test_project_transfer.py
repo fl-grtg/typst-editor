@@ -251,3 +251,12 @@ def test_move_persists_live_text_and_matching_yjs_before_room_restart(c):
     assert c.get(f'/api/docs/{did}').json()['content'] == 'old live edits'
     sync.rooms.pop(did)
     assert str(sync.room(did).doc.get('typst', type=Text)) == 'old live edits'
+
+
+def test_file_transfer_rejects_extension_change(c):
+    _, (source, target) = setup_projects(c)
+    put_file(c, source, 'photo.png', b'image')
+    url = f'/api/projects/{source}/transfer'
+    for bad in ('photo.typ', 'photo'):
+        r = c.post(url, json={'kind': 'file', 'name': 'photo.png', 'target_project_id': target, 'target_name': bad, 'move': False})
+        assert r.status_code == 400, r.text

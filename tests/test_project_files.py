@@ -324,19 +324,52 @@ def test_document_move_preview_and_move_only(c):
 def test_failed_move_below_itself_keeps_the_file_and_a_file_can_replace_its_folder(c, monkeypatch):
     register_user(c, "alice")
     pid, _ = _project(c)
-    _put(c, pid, "img/a.png", b"png")
+    _put(c, pid, "img.png/a.png", b"png")
 
     def full(*args, **kwargs):
         raise HTTPException(413, "Storage quota exceeded")
 
     with monkeypatch.context() as m:
         m.setattr(project_files.quota, "check_quota", full)
-        r = c.post(f"/api/projects/{pid}/files-move", json={"path": "img/a.png", "target": "img/a.png/b.png", "version": project_files.version(b"png")})
+        r = c.post(f"/api/projects/{pid}/files-move", json={"path": "img.png/a.png", "target": "img.png/a.png/b.png", "version": project_files.version(b"png")})
     assert r.status_code == 413
-    assert c.get(f"/api/projects/{pid}/files/img/a.png").content == b"png"
-    r = c.post(f"/api/projects/{pid}/files-move", json={"path": "img/a.png", "target": "img", "version": project_files.version(b"png")})
+    assert c.get(f"/api/projects/{pid}/files/img.png/a.png").content == b"png"
+    r = c.post(f"/api/projects/{pid}/files-move", json={"path": "img.png/a.png", "target": "img.png", "version": project_files.version(b"png")})
     assert r.status_code == 200, r.text
-    assert c.get(f"/api/projects/{pid}/files/img").content == b"png"
+    assert c.get(f"/api/projects/{pid}/files/img.png").content == b"png"
+
+
+def test_file_rename_keeps_extension_and_truncation_preserves_suffix(c):
+    from backend.services.resources import clean_segment
+
+    register_user(c, "alice")
+    pid, _ = _project(c)
+    _put(c, pid, "img/a.png", b"\x89PNG")
+    _put(c, pid, "notes.typ", b"= Notes")
+    _put(c, pid, "README", b"hello")
+
+    for src, dst in (("img/a.png", "img/a.typ"), ("img/a.png", "img/a"), ("notes.typ", "notes.png"),
+                     ("notes.typ", "notes"), ("README", "README.typ")):
+        assert c.post(f"/api/projects/{pid}/files-move-preview", json={"path": src, "target": dst}).status_code == 400
+        v = c.get(f"/api/projects/{pid}/files/{src}").headers["X-File-Version"]
+        assert c.post(f"/api/projects/{pid}/files-move", json={"path": src, "target": dst, "version": v}).status_code == 400
+
+    # Same extension (case-insensitive) and extensionless -> extensionless still work.
+    v_typ = c.get(f"/api/projects/{pid}/files/notes.typ").headers["X-File-Version"]
+    assert c.post(f"/api/projects/{pid}/files-move", json={"path": "notes.typ", "target": "v1.2.TYP", "version": v_typ}).status_code == 200
+    v_readme = c.get(f"/api/projects/{pid}/files/README").headers["X-File-Version"]
+    assert c.post(f"/api/projects/{pid}/files-move", json={"path": "README", "target": "LICENSE", "version": v_readme}).status_code == 200
+
+    # Long names truncate the stem, never the extension.
+    long_ascii = clean_segment("a" * 120 + ".typ")
+    assert len(long_ascii) == 100 and long_ascii.endswith(".typ")
+    long_utf8 = clean_segment("\U0001f389" * 60 + ".png")
+    assert len(long_utf8.encode()) <= 200 and long_utf8.endswith(".png")
+
+    # Converting a document whose title already ends with .typ does not produce .typ.typ.
+    did = c.post(f"/api/projects/{pid}/docs", json={"title": "Report.typ", "content": "= Hi"}).json()["id"]
+    conv = c.post(f"/api/projects/{pid}/convert", json={"doc_id": did})
+    assert conv.status_code == 200 and conv.json()["path"] == "Report.typ"
 
 
 def test_folder_rename_checks_the_final_quota(c, monkeypatch):

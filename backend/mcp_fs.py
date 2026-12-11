@@ -29,6 +29,7 @@ from backend.constants import MAX_TXT, TITLE_MAX
 from backend.services import apikeys, project_files, projects, quota, resources, trash
 from backend.services import change_packages as packages
 from backend.services import snapshots as snapsvc
+from backend.services.docfiles import file_type
 
 TEXT = deps.TEXT_SUFFIX
 IMAGES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
@@ -774,6 +775,8 @@ def _check_move(node: dict, dest: dict) -> None:
         raise err(400, "bad_path", "A document moves to another document path (no suffix), or to a .typ path to become a file")
     if kind == "file" and dest["kind"] != "new_file":
         raise err(400, "bad_path", "A file moves to another file path")
+    if kind == "file" and file_type(dest["name"]) != file_type(node["name"]):
+        raise err(400, "bad_path", "Rename keeps the file extension")
     if kind not in ("doc", "file"):
         raise err(400, "bad_path", f"{node['path']} cannot be moved")
 
