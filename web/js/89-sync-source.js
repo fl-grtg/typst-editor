@@ -166,10 +166,12 @@ function pvImgHeapPop(h) {
   return top
 }
 function pvImgLineHit(line) { // cursor on an image/figure line -> its rendered box
+  const imgs = pvImgMatch()
+  if (!imgs.length) return null
   const lines = getT().split('\n'), key = activeFile || ''
   const seen = srcViewLine(lines, line), words = seen != null && syncText(seen).length >= 4 // a caption line has its own words on paper: they anchor it, not the picture above
   let best = null, bd = Infinity
-  for (const b of pvImgMatch()) {
+  for (const b of imgs) {
     if ((b.src.key || '') !== key || (words && line !== b.src.line)) continue
     const from = pvFigureStart(lines, b.src.line) || b.src.line
     if (line < from || line > pvCallEnd(lines, from)) continue
@@ -367,9 +369,11 @@ function pvMathAt(pi, x, y, sx, sy) { // click inside a display formula (overlap
   return best
 }
 function pvMathLineHit(line) { // cursor inside a block formula -> its rendered box (all lines of it)
-  const key = activeFile || ''
+  if (!pvTexts.some(p => p && p.some(it => it.fam && /math/i.test(it.fam)))) return null
+  const key = activeFile || '', maths = pvMathMatch()
+  if (!maths.length) return null
   let best = null
-  for (const m of pvMathMatch()) {
+  for (const m of maths) {
     if (m.src.key !== key || line < m.src.line || line > m.src.end) continue
     const L = m.line
     if (!best) best = { page: m.page, x0: L.x0, x1: L.x1, y0: L.y0, y1: L.y1, h: L.y1 - L.y0, vw: L.vw, vh: L.vh }
@@ -397,7 +401,7 @@ async function pvJumpMath(hit) { // clicked formula glyph -> the same line and l
   if (!at) return false // no matching glyph: text anchoring owns the click
   return pvJumpSrc({ ...hit.src, line: at.line }, at.at)
 }
-function pvScrollBox(b) { // cursor on an image/formula line -> center its rendered box
+function pvScrollBox(b, force) { // cursor on an image/formula line -> center its rendered box
   const cv = pvCanvasList()[b.page], pv = $('preview')
   if (!cv) return false
   const pr = pv.getBoundingClientRect(), cr = cv.getBoundingClientRect()
@@ -406,7 +410,7 @@ function pvScrollBox(b) { // cursor on an image/formula line -> center its rende
   syncEdOff = 0
   syncEdX = -1
   const dy = want - pv.scrollTop
-  if (Math.abs(dy) > 300) smoothScroll(pv, want)
+  if (force && Math.abs(dy) > 300) smoothScroll(pv, want)
   else if (Math.abs(dy) > SYNC_PX) smoothFollow(pv, want)
   return true
 }
@@ -1210,7 +1214,7 @@ function syncToPv(force) { // force: explicit navigation (outline/find), works e
   syncView = -1
   const sec = pvSecAtLine(line)
   const obj = pvImgLineHit(line) || pvMathLineHit(line) // image/formula line: its own box beats any nearby text
-  if (obj) { syncMiss = false; pvScrollBox(obj); return }
+  if (obj) { syncMiss = false; pvScrollBox(obj, force); return }
   let hit = smHitAt(at) // the word under the cursor, or the first word its construct printed
   if (!hit) {
     hit = pvFigureHint(lines, line)
@@ -1220,7 +1224,7 @@ function syncToPv(force) { // force: explicit navigation (outline/find), works e
       for (let k = win0; k <= win1; k++) if (!pvTextDone[k]) { pending = true; break }
       const near = pvGuessBetween(syncNearPair(lines, line))
       const guess = near || (pending ? null : (fileTab && !sec ? null : pvGuessLine(line, sec))) // a file line has no ratio on the main document
-      if (guess) { syncMiss = false; pvScrollBox(guess); return }
+      if (guess) { syncMiss = false; pvScrollBox(guess, force); return }
       if (pending) { syncMiss = true; return }
     }
   }
@@ -1238,8 +1242,8 @@ function syncToPv(force) { // force: explicit navigation (outline/find), works e
   syncEdOff = 0 // the preview centers the cursor target: the reading point is the center again
   syncEdX = -1
   const dy = want - pv.scrollTop
-  if (Math.abs(dy) > 300) smoothScroll(pv, want) // a page jump gets the long in-out handles
-  else if (Math.abs(dy) > SYNC_PX) smoothFollow(pv, want) // small steps follow without ever restarting
+  if (force && Math.abs(dy) > 300) smoothScroll(pv, want) // explicit navigation jump gets the fixed in-out glide
+  else if (Math.abs(dy) > SYNC_PX) smoothFollow(pv, want) // continuous cursor moves keep velocity without ever restarting
 }
 async function pvSyncDest(dest) { // internal PDF link: the editor cursor follows the same destination
   if (!syncOn || !docId || tplName || !dest) return // a link click is a click: the eye does not gate it
@@ -1287,25 +1291,26 @@ function locateNear(t, s, hint) { // nearest whole-word hit to the hint line (sh
   return best
 }
 let syncFlashT = 0
-function cmTop(pos) { // scrollTop that centers the line block under pos
-  const b = cm.lineBlockAt(pos), sc = cm.scrollDOM
-  return b.top + b.height / 2 - sc.clientHeight / 2
+function cmTop(pos) { // scrollTop that centers the exact spot under pos (linear inside wrapped blocks)
+  const sc = cm.scrollDOM, y = typeof smEdY === 'function' ? smEdY(pos) : (cm.lineBlockAt(pos).top + cm.lineBlockAt(pos).height / 2)
+  return y - sc.clientHeight / 2
 }
-function cmGlide(pos) { // same rule as the preview: a real jump glides, a small step follows without restart
+function cmGlide(pos) { // same rule as the preview: live target tracks CodeMirror height-map measurement
   try {
-    const sc = cm.scrollDOM, y = cmTop(pos)
-    if (Math.abs(y - sc.scrollTop) > 300) smoothScroll(sc, y)
-    else smoothFollow(sc, y)
+    const sc = cm.scrollDOM, at = Math.max(0, Math.min(cm.state.doc.length, pos)), fn = () => cmTop(at)
+    if (Math.abs(fn() - sc.scrollTop) > 300) smoothScroll(sc, fn)
+    else smoothFollow(sc, fn)
   } catch (e) {}
 }
 function cmJump(pos, holdPv, forcePv) { // smooth editor jump + brief line flash; holdPv: a preview click keeps the preview where it is; forcePv: explicit navigation
-  if (syncT) { clearTimeout(syncT); syncT = 0 } // the jump owns the next sync, no stale cursor target
-  syncEdge = 0
+  cancelSyncPv() // the jump owns the next sync, no stale cursor/scroll target
+  if (holdPv) leadBy('pv') // preview click: CM settling during the editor glide must never pull the preview away
+  else { cancelSyncEd(); leadBy('ed') }
   const line = cm.state.doc.lineAt(Math.max(0, Math.min(cm.state.doc.length, pos)))
   const deco = Decoration.set([Decoration.line({ class: 'cm-syncLine' }).range(line.from)])
   syncSkip = true // this selection is the jump, not a reader cursor move
   try { cm.dispatch({ selection: { anchor: Math.max(line.from, Math.min(line.to, pos)) }, effects: [setSyncLine.of(deco)] }) } finally { syncSkip = false }
-  cm.focus()
+  try { cm.contentDOM.focus({ preventScroll: true }) } catch (e) { cm.focus() }
   cmGlide(pos)
   if (!holdPv) { syncView = -1; syncToPv(forcePv) } // outline/find jump: both panes start their glide in the same frame
   clearTimeout(syncFlashT)
