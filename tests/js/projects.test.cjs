@@ -519,3 +519,65 @@ test('outline chevrons collapse subsections without jumping and stay out of sear
   c.searching = false; c.docId = 'd2'; c.paintOutline() // switching documents resets collapsed state
   assert.deepEqual(titles(), ['Intro', 'Overview', 'Detail', 'Methods', 'Overview', 'Setup'])
 })
+
+test('keepExt always preserves the extension across dotted names, subfolders and long stems', async () => {
+  const c = setup({})
+  assert.equal(c.keepExt('v1.2', 'intro.typ', 240), 'v1.2.typ')
+  assert.equal(c.keepExt('v1.2.typ', 'intro.typ', 240), 'v1.2.typ')
+  assert.equal(c.keepExt('V1.2.TYP', 'intro.typ', 240), 'V1.2.TYP')
+  assert.equal(c.keepExt('fig. 2', 'img/photo.png', 240), 'fig. 2.png')
+  assert.equal(c.keepExt('sub/kapitel 1.2', 'old.typ', 240), 'sub/kapitel 1.2.typ')
+  assert.equal(c.keepExt('.typ', 'old.typ', 240), '')
+  assert.equal(c.keepExt('sub/.typ', 'old.typ', 240), '')
+  const long = c.keepExt('sub/' + 'a'.repeat(120), 'old.typ', 240)
+  assert.equal(long.split('/').pop().length, 100)
+  assert.ok(long.endsWith('.typ'))
+  assert.equal(c.keepExt('LICENSE', 'README', 240), 'LICENSE')
+
+  // Dotted stem in project file rename keeps folder and extension.
+  const moves = []
+  const r = setup({
+    ask: async (_label, opts) => opts?.noInput ? true : 'kapitel 1.2',
+    api: async (_m, url, body) => {
+      if (url.endsWith('-preview')) return { path: body.target, version: 'v1', references: [], changes: [] }
+      moves.push(body); return { path: body.target }
+    }, queueRender: () => {},
+  })
+  await r.renameProjectEntry({ id: 'p' }, 'sub/intro.typ')
+  assert.equal(moves[0].target, 'sub/kapitel 1.2.typ')
+
+  // Transfer keeps the source extension and trims against the combined folder + filename budget.
+  const sent = []
+  const t = setup({
+    ask: async () => 'copy 1.2',
+    api: async (_m, url, body) => { sent.push([url, body]); return { name: body.target_name || body.name } },
+    queueRender: () => {},
+  })
+  await t.transferEntryTo({ id: 'p1' }, { kind: 'file', name: 'img/fig.png' }, { id: 'p2' }, 'assets', false)
+  assert.equal(sent[0][1].target_name, 'assets/copy 1.2.png')
+  const tLong = setup({
+    ask: async () => 'x'.repeat(100),
+    api: async (_m, url, body) => { sent.push([url, body]); return { name: body.target_name || body.name } },
+    queueRender: () => {},
+  })
+  const deepFolder = 'f'.repeat(80) + '/' + 'g'.repeat(80)
+  await tLong.transferEntryTo({ id: 'p1' }, { kind: 'file', name: 'img/fig.png' }, { id: 'p2' }, deepFolder, false)
+  assert.ok(sent[1][1].target_name.length <= 240 && sent[1][1].target_name.endsWith('.png'))
+  const exact = deepFolder + '/' + 'x'.repeat(100) + '.png'
+  await tLong.transferEntryTo({ id: 'p1' }, { kind: 'file', name: 'img/fig.png' }, { id: 'p2' }, '', false, { askName: false, name: exact })
+  assert.equal(sent[2][1].target_name, exact) // silent exact-path transfers keep their path untouched for rollback/refs
+})
+
+test('export menu shows the bare name when a project file tab or module has no extension', () => {
+  const ui = readFileSync('web/js/ui-layer.js', 'utf8')
+  const fn = ui.slice(ui.indexOf('  function exportItems()'), ui.indexOf('  var DEF ='))
+  const button = { dataset: { extension: '', kind: 'document' }, textContent: 'README' }
+  const c = vm.createContext({ $: () => button, t: (key, params) => key + ':' + (params?.ext || ''),
+    it: (label, run, options) => ({ label, run, options }), shown: () => true, click: () => {} })
+  vm.runInContext(fn, c)
+  assert.equal(c.exportItems().length, 5)
+  assert.equal(c.exportItems()[0].label, 'menu.dlFile:README')
+  button.dataset.kind = 'file'
+  assert.equal(c.exportItems().length, 2)
+  assert.equal(c.exportItems()[0].label, 'menu.dlFile:README')
+})

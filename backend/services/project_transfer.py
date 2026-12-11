@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 from backend import config, db, sync
 from backend.services import project_files, projects, quota, resources
-from backend.services.docfiles import safe_name
+from backend.services.docfiles import file_type, safe_name
 
 
 def transfer(source: str, target: str, kind: str, doc_id: str, name: str,
@@ -85,6 +85,8 @@ def transfer(source: str, target: str, kind: str, doc_id: str, name: str,
                             number += 1
                             target_name = resources.copy_name(name, number, lang=lang)
                     target_name = project_files.clean(target_name or name)
+                    if file_type(target_name) != file_type(name):
+                        raise HTTPException(400, 'Keep the file extension')
                     if (source, name) == (target, target_name):
                         raise HTTPException(409, 'Choose another target name')
                     if con.execute('SELECT 1 FROM project_files WHERE project_id=? AND path=? COLLATE NOCASE', (target, target_name)).fetchone():

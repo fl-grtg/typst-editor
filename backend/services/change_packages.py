@@ -19,6 +19,7 @@ from pycrdt import Doc, Text
 from backend import config, db, deps, sync
 from backend.constants import MAX_BIB_TXT, MAX_TXT, TITLE_MAX
 from backend.services import project_files, projects, quota, resources, trash
+from backend.services.docfiles import file_type
 from backend.services.locks import _named_lock
 from backend.services.sidebar import emit_doc
 
@@ -144,6 +145,8 @@ def validate_file(file: dict) -> None:
         raise HTTPException(400, "Missing proposed content")
     if file["action"] == "rename" and file["kind"] != "document":
         file["target"] = project_files.clean(file.get("target", ""))
+        if file_type(file["target"]) != file_type(file["path"]):
+            raise HTTPException(400, "Rename keeps the file extension")
 
 
 # Per package row `s`: pending comment changes, and whether anything is left to review
@@ -674,8 +677,11 @@ def accept(
                         payload = base64.b64decode(original or "") if binary else (original or "").encode()
                         trash.archive(con, owner, "file", file["path"], payload, project_id=project)
                     name = file["target"] if file["action"] == "rename" or file["kind"] == "document" and file["action"] == "add" else file["path"]
-                    if file["action"] == "rename" and file["kind"] != "document" and snapshot(con, project, {**file, "path": name}) is not None:
-                        raise HTTPException(409, "Rename target exists")
+                    if file["action"] == "rename" and file["kind"] != "document":
+                        if file_type(name) != file_type(file["path"]):
+                            raise HTTPException(400, "Rename keeps the file extension")
+                        if snapshot(con, project, {**file, "path": name}) is not None:
+                            raise HTTPException(409, "Rename target exists")
                     if file["kind"] == "document":
                         if file["action"] in ("add", "rename"):
                             current = None if file["action"] == "add" else con.execute(

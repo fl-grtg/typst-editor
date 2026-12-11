@@ -145,6 +145,9 @@ def test_resource_rename_is_atomic_and_preserves_folder(c):
     row = c.get('/api/templates/new.bib').json()
     assert row['content'] == '@book{key,}' and row['folder'] == 'Research'
     assert c.post('/api/templates/new.bib/rename', json={"name": "new.typ"}).status_code == 400
+    assert _res(c, "data.json", "{}").status_code == 200
+    assert c.post('/api/templates/data.json/rename', json={"name": "data.xml"}).status_code == 400
+    assert c.post('/api/templates/data.json/duplicate', json={"name": "data.xml"}).status_code == 400
 
 
 def test_resource_rename_does_not_erase_a_concurrent_edit(c):

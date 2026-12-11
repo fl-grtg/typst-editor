@@ -29,7 +29,15 @@ NAME_MAX_BYTES = 200  # a file system caps a name at 255 bytes, the atomic-write
 
 
 def clean_segment(raw: str) -> str:
-    n = NAME_BAD.sub("_", unicodedata.normalize("NFC", raw.strip().lstrip(".")))[:100]
+    n = NAME_BAD.sub("_", unicodedata.normalize("NFC", raw.strip().lstrip(".")))
+    suffix = Path(n).suffix
+    if suffix and len(suffix) < 100 and len(suffix.encode()) <= NAME_MAX_BYTES - 4:
+        stem = n[:-len(suffix)][:100 - len(suffix)]
+        while stem and len((stem + suffix).encode()) > NAME_MAX_BYTES:
+            stem = stem[:-1]
+        if stem:
+            return stem + suffix
+    n = n[:100]
     while len(n.encode()) > NAME_MAX_BYTES:
         n = n[:-1]
     return n

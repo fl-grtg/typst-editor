@@ -272,6 +272,9 @@ def test_text_file_and_document_convert_into_each_other(solo):
     doc(c, pid, "Layout", "#let x = 1\n")
     assert a("move", path="/Report/Layout", to="/Report/Layout.typ")["converted"] == "document to file"  # in place
     assert a("read", path="/Report/Layout.typ")["kind"] == "file"
+    doc(c, pid, "Summary.typ", "= Summary\n")
+    assert a("move", path="/Report/Summary.typ", to="/Report/Summary.typ")["path"] == "/Report/Summary.typ"
+    assert a("read", path="/Report/Summary.typ")["kind"] == "file"
 
 
 def test_only_typ_files_and_documents_convert(solo):
@@ -279,8 +282,13 @@ def test_only_typ_files_and_documents_convert(solo):
     doc(c, pid, "Main", "= M\n")
     a("write", path="/Report/data.csv", content="a,b\n")
     assert a.fail("move", path="/Report/data.csv", to="/Report/Data")["code"] == "bad_path"
+    assert a.fail("move", path="/Report/data.csv", to="/Report/data.typ")["code"] == "bad_path"
+    assert a.fail("write", path="/Report/data.typ", copy_from="/Report/data.csv")["code"] == "bad_path"
     assert a.fail("move", path="/Report/Main", to="/Report/Main.csv")["code"] == "bad_path"
     assert c.post(f"/api/projects/{pid}/convert", json={"path": "data.csv"}).status_code == 400
+    assert c.put(f"/api/projects/{pid}/files/README", content=b"hi").status_code == 200
+    assert a("move", path="/Report/README", to="/Report/LICENSE")["path"] == "/Report/LICENSE"
+    assert a("move", path="/Report/LICENSE", to="/Report/docs/")["path"] == "/Report/docs/LICENSE"
 
 
 def test_conversions_keep_the_folder(solo):

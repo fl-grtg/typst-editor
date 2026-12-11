@@ -261,7 +261,7 @@ function paintTabs() {
     if (ec) { const e = el('span', 'te', String(ec)); e.title = t('files.tabErrors', { n: ec }); b.appendChild(e) }
     b.setAttribute('aria-label', t('files.editTab', { name: nm }))
     b.onclick = () => switchTab(k)
-    b.ondblclick = () => { if (canEdit) { const p = projects.find(p => p.id === docProject); if (main) renameProjectDocument({ id: entry.document, title }); else if (p) renameProjectEntry(p, entry.name); else toast(t('projects.contextGone')) } }
+    b.ondblclick = tabRun(() => { if (canEdit) { const p = projects.find(p => p.id === docProject); if (main) return renameProjectDocument({ id: entry.document, title }); if (p) return renameProjectEntry(p, entry.name); toast(t('projects.contextGone')) } })
     w.appendChild(b)
     b.onauxclick = e => { if (e.button === 1) { e.preventDefault(); closeTab(k) } }
     b.oncontextmenu = e => { e.preventDefault(); tabMenu(k, nm, b) }
@@ -634,12 +634,12 @@ function updateFileView() {
   pvFor.classList.toggle('on', tab); pvFor.setAttribute('aria-hidden', String(!tab))
   if (tab) pvFor.textContent = t('preview.forDoc', { title: (docTitle || $('title').textContent).replace(/\.typ$/i, '') + '.typ' })
   const filename = tplName || (activeFile ? tabName(activeFile) : (docTitle || 'document').replace(/\.typ$/i, '') + '.typ')
-  const extension = filename.split('.').pop().toLowerCase()
+  const extension = fileExt(filename)
   paintImageFile(filename)
   $('fontBtn').classList.toggle('type-hidden', $('cmWrap').hidden) // font slider belongs to the source view, not the rendered files
   $('dlTyp').dataset.extension = extension
   $('dlTyp').dataset.kind = file ? 'file' : 'document'
-  $('dlTyp').textContent = '.' + extension
+  $('dlTyp').textContent = extension ? '.' + extension : filename.split('/').pop()
   $('dlZip').style.display = docProject && !tplName ? '' : 'none'
   for (const id of ['dlPdf', 'dlPng', 'dlSvg']) $(id).style.display = file || !docId ? 'none' : ''
   if (docId && !openedTrashed) $('histBtn').style.display = ''

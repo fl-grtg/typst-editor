@@ -29,6 +29,7 @@ from backend.constants import MAX_TXT, TITLE_MAX
 from backend.services import apikeys, project_files, projects, quota, resources, trash
 from backend.services import change_packages as packages
 from backend.services import snapshots as snapsvc
+from backend.services.docfiles import file_type
 
 TEXT = deps.TEXT_SUFFIX
 IMAGES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
@@ -186,7 +187,7 @@ def fence_refs(ctx: Ctx, node: dict, dest: dict, fix_refs: bool) -> None:
         elif node["kind"] == "file":
             files, docs = {node["name"]: dest.get("name") or posixpath.join(dest["folder"], dest["title"] + ".typ")}, {}
         elif dest["kind"] == "new_file":  # doc -> file: the doc first becomes <folder>/<Title>.typ, then that file moves
-            mid = project_files.clean(posixpath.join(node["folder"], node["title"] + ".typ"), new=False)  # as doc_to_file names it
+            mid = project_files.doc_file_path(node["folder"], node["title"])  # as doc_to_file names it
             files, docs, extra = {mid: dest["name"]}, {}, frozenset({mid})
         else:
             files, docs = {}, {node["doc_id"]: dest.get("folder", node["folder"])}
@@ -653,6 +654,10 @@ async def write(ctx: Ctx, path: str, content: str | None = None, content_base64:
     data, as_text = source(ctx, content, content_base64, from_path)
     node = resolve(ctx, path, create=True)
     kind = node["kind"]
+    if from_path:
+        src = resolve(ctx, from_path)
+        if src["kind"] in ("file", "template") and kind in ("file", "new_file", "template", "new_template") and file_type(node["name"]) != file_type(src["name"]):
+            raise err(400, "bad_path", "Copy keeps the file extension")
     created = kind.startswith("new_")
     if kind == "new_project":
         need_write({"role": ctx.cap})
@@ -760,9 +765,12 @@ def _dest(ctx: Ctx, node: dict, to: str) -> dict:
     """Move target; a folder path (ending in /) keeps the name, Doc -> Doc.typ next to it is the conversion."""
     dest = resolve(ctx, to, create=True)
     if dest["kind"] in ("folder", "new_folder") and node["kind"] in ("doc", "file"):
-        return resolve(ctx, dest["path"] + "/" + (node["title"] if node["kind"] == "doc" else posixpath.basename(node["name"])), create=True)
+        dest = resolve(ctx, dest["path"] + "/" + (node["title"] if node["kind"] == "doc" else posixpath.basename(node["name"])), create=True)
+    base = {k: dest[k] for k in ("project_id", "owner", "pname", "role", "fenced") if k in dest}
     if dest["kind"] == "doc" and dest["doc_id"] == node.get("doc_id") and to.lower().endswith(".typ"):
-        return _new_file({k: dest[k] for k in ("project_id", "owner", "pname", "role")}, posixpath.join(dest["folder"], dest["title"] + ".typ"))
+        return _new_file(base, project_files.doc_file_path(dest["folder"], dest["title"]))
+    if node["kind"] == "file" and not file_type(node["name"]) and dest["kind"] == "new_doc":
+        return _new_file(base, posixpath.join(dest["folder"], dest["title"]))
     return dest
 
 
@@ -774,6 +782,8 @@ def _check_move(node: dict, dest: dict) -> None:
         raise err(400, "bad_path", "A document moves to another document path (no suffix), or to a .typ path to become a file")
     if kind == "file" and dest["kind"] != "new_file":
         raise err(400, "bad_path", "A file moves to another file path")
+    if kind == "file" and file_type(dest["name"]) != file_type(node["name"]):
+        raise err(400, "bad_path", "Rename keeps the file extension")
     if kind not in ("doc", "file"):
         raise err(400, "bad_path", f"{node['path']} cannot be moved")
 
