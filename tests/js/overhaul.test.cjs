@@ -171,7 +171,7 @@ test('opening a module right after a create asks the server when the list refres
     tplCached: name => c.myTpl.find(x => x.name === name),
     api: async (method, url) => { calls.push([method, url]); return { name: 'numbers.csv', content: 'a,b', version: 'v1' } },
     autoCloseDrawer: () => {}, leaveDoc: () => {}, hidePops: () => {}, setView: () => {},
-    paintSuggestionControls: () => {}, paintOutline: () => {}, sidebar: () => {}, paintCrumb: () => {}, paintFileInfo: () => {},
+    paintSuggestionControls: () => {}, paintOutline: () => {}, sidebar: () => {}, paintCrumb: () => {}, paintFileInfo: () => {}, paintSaveCloud: () => {},
     cm: { state: { facet: () => true }, dispatch: () => {} },
     editableComp: { reconfigure: x => x }, editMode: x => x, gutter: () => {},
     setT: v => { c.text = v }, resourceStashKey: n => n,

@@ -83,7 +83,7 @@ header button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px
 
 #docHead { max-width: 100%; }
 #docHead .l1 { min-height: 22px; }
-#title { line-height: 1; }
+#title { line-height: 1; transform: translateY(1.5px); }
 #wsTxt, #save { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 #histBtn.type-hidden { display: none !important; }

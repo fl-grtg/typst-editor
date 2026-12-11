@@ -422,7 +422,7 @@ function updPos() { // cursor line/column into the hover card (no aria-live: no 
   const src = textish ? cm.state.doc.toString() : ''
   const w = $('words'); if (w) w.textContent = ext === 'typ' || ext === 'txt' ? wc() : ''
   const ls = $('lines'); if (ls) ls.textContent = code && !rendered ? String(cm.state.doc.lines) : ''
-  const rs = $('rows'); if (rs) rs.textContent = csv ? String(typeof parseCsv === 'function' ? parseCsv(src, ext === 'tsv' ? '\t' : ',').length : src.split('\n').filter(l => l.trim()).length) : ''
+  const rs = $('rows'); if (rs) rs.textContent = csv ? (!src ? '0' : String(typeof parseCsv === 'function' ? parseCsv(src, ext === 'tsv' ? '\t' : ',').length : src.split('\n').filter(l => l.trim()).length)) : ''
   const en = $('entries'); if (en) en.textContent = bib ? String((src.match(/^\s*@(?!comment|string|preamble)\w+\s*[{(]/gim) || []).length) : ''
   const fs = $('fsize'); if (fs && textish) fs.textContent = fmtSize(sizeEncoder.encode(src).length) // live byte count of the editor text; binary sizes come from paintFileInfo
 }

@@ -121,8 +121,22 @@ $('renBtn').onclick = async () => { // pencil left of the title (owner only, tem
     host?.scrollIntoView({ block: 'nearest' })
     const p = renamePersonalResource(tplName, host); flashRenameRow(); await p; return
   }
+  const revealDir = dir => { // unfold collapsed project/parent folders so the target row exists in the sidebar
+    if (!docProject) return
+    let changed = false
+    if (searchOn()) {
+      if (searchFold.delete('project:' + docProject)) changed = true
+      if (dir) for (const f of folderParents(dir)) if (searchFold.delete('folder:' + docProject + ':' + f)) changed = true
+    } else {
+      if (!document.body.classList.contains('wson') && projectFolded(docProject)) { revealProject(docProject); changed = true }
+      if (dir) for (const f of folderParents(dir)) if (shut.delete('folder:' + docProject + ':' + f)) changed = true
+      if (changed) saveShut()
+    }
+    if (changed) { paintOwn(); paintShared(lastShared) }
+  }
   if (activeFile) { // file tab: rename the file inline in its project row
     const fp = projects.find(x => x.id === docProject)
+    revealDir(folderParent(activeFile))
     const scope = document.body.classList.contains('wson') ? $('wsFiles') : $('nav')?.querySelector(`.project-group[data-project-id="${CSS.escape(docProject)}"]`)
     const host = scope?.querySelector(`[data-package-key="${CSS.escape('file::' + activeFile)}"]`)
     host?.scrollIntoView({ block: 'nearest' })
@@ -130,6 +144,7 @@ $('renBtn').onclick = async () => { // pencil left of the title (owner only, tem
   }
   if (!docId || docRole !== 'owner') return
   const cur = (typeof docTitle !== 'undefined' && docTitle) || $('title').textContent
+  revealDir(docFolder)
   const root = document.body.classList.contains('wson') ? $('wsFiles') : $('nav')
   const row = root?.querySelector(`[data-doc-id="${CSS.escape(docId)}"]`)
   row?.scrollIntoView({ block: 'nearest' })

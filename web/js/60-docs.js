@@ -957,7 +957,7 @@ function paintConn() { // one status: Live / Offline (browser) / Getrennt (WS do
   const key = off ? 'docs.offline' : live ? 'docs.live' : 'docs.disconnected'
   wt.textContent = t(key) // #wsTxt has role=status: announced once, not per keystroke
   dot.classList.toggle('is-off', !live); wt.classList.toggle('is-off', !live)
-  if (sv && live && !fileLive?.dirty && (!sv.textContent || sv.textContent === t('docs.offlineRetry'))) sv.textContent = t('docs.saved') // back from offline: Yjs already converged, drop the stale retry note quietly
+  if (sv && !off && live && prov?.synced && !tabDirty && !fileLive?.dirty && (!sv.textContent || sv.textContent === t('docs.offlineRetry'))) sv.textContent = t('docs.saved') // back from offline: Yjs already converged, drop the stale retry note quietly
   paintSaveCloud()
 }
 let clickSaving = false // cloud click save in flight: the observer must not steal the spinner back
@@ -1009,6 +1009,7 @@ async function goHome() { // header home button: same guards as opening another 
 }
 window.goHome = goHome
 function paintCrumb() { // header shows only the name; the crumb remains just for trash, where a click restores
+  if (trashEntryId) return // openTrashEntry owns its crumb and restore callback until leaveDoc clears trashEntryId
   const c = $('crumb')
   c.textContent = openedTrashed ? t('docs.trashSec') : ''
   c.title = openedTrashed ? t('docs.clickRestore') : ''; c.onclick = openedTrashed ? restoreOpen : null; c.classList.toggle('restore', openedTrashed)
