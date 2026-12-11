@@ -22,7 +22,7 @@ function edCtx({ text, items, owned, active = '', secAt = {} }) {
     const window = {}, SYNC_MS = 60, pvTexts = [items], pvTextDone = [true], pvPageSize = { height: 842 }
     const document = { body: { classList: { contains: () => false } } }
     const slot = { getBoundingClientRect: () => ({ top: 0, height: 1684 }) }
-    const pv = { clientHeight: 800, getBoundingClientRect: () => ({ top: 0 }), querySelectorAll: () => [slot] }
+    const pv = { scrollTop: 0, scrollHeight: 800, clientHeight: 800, getBoundingClientRect: () => ({ top: 0 }), querySelectorAll: () => [slot] }
     function $() { return pv }
     function pvViewPage() { return 0 }
     function getT() { return text }
@@ -40,6 +40,7 @@ function edCtx({ text, items, owned, active = '', secAt = {} }) {
     function smWordAt(M, ti) { return { key: activeFile, at: owned[items[ti].s] } }
   `, c)
   vm.runInContext(syncSource.slice(syncSource.indexOf('function pvItemDist')), c)
+  vm.runInContext(slice(read('89-sync-map.js'), 'function smPhi(', 'function smScrollEd('), c)
   vm.runInContext(slice(settings, 'function pvBlockLines', 'function pvBlockNeedle'), c)
   vm.runInContext(slice(settings, 'function syncEdTab', "try { $('preview').addEventListener('wheel'"), c)
   return c
