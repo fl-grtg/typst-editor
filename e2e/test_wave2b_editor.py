@@ -9,7 +9,7 @@ lines.
 """
 import re
 
-from helpers import create_doc, open_settings, register, type_source
+from helpers import create_doc, open_project, open_settings, register, type_source
 from playwright.sync_api import expect
 
 PREVIEW_TIMEOUT = 60_000  # first compile loads the WASM compiler
@@ -32,7 +32,7 @@ def test_9_format_shortcut_preview_shortcuts_spell(page):
     expect(page.locator("#tools #spellSel")).to_have_count(0)  # toolbar stays one line: no spell select in it
     page.set_viewport_size({"width": 1920, "height": 900})
     assert page.locator("#tools").evaluate("n => n.getBoundingClientRect().height") < 60
-    page.evaluate("() => window.openHelp()")  # Help = rounded link menu (the `?` shortcut)
+    page.evaluate("() => window.openHelp()")  # Help = rounded link menu (the Help button)
     help = page.locator("#helpOverlay")
     expect(help).to_be_visible()
     assert help.evaluate("n => getComputedStyle(n).backdropFilter") == "none"  # compact anchored popover without fullscreen blur
@@ -148,12 +148,17 @@ def test_11_shortcut_settings_conflict_reset(page):
     save = pop.locator('[data-shortcut-row="save"]')
     categories = page.evaluate("() => Object.fromEntries([...document.querySelectorAll('[data-shortcut-row]')].map(r => [r.dataset.shortcutRow, r.closest('.grp').querySelector('h4').textContent]))")
     assert categories == {
-        "nextTab": "General", "prevTab": "General", "openHelp": "General", "closeLayer": "General",
-        "save": "Editor", "find": "Editor", "findNext": "Editor", "findPrev": "Editor",
-        "bold": "Editor", "italic": "Editor", "underline": "Editor", "format": "Editor",
-        "complete": "Editor", "accept": "Editor", "dedent": "Editor",
-        "zoomIn": "Preview", "zoomOut": "Preview", "zoomReset": "Preview",
-    }  # only three categories, every action sorted by scope
+        "home": "Navigation", "allProjects": "Navigation", "currentProject": "Navigation", "modules": "Navigation", "trash": "Navigation",
+        "search": "Navigation", "nextTab": "Navigation", "prevTab": "Navigation", "settings": "Navigation", "openHelp": "Navigation", "closeLayer": "Navigation",
+        "toggleSidebar": "View", "toggleTheme": "View", "cycleView": "View", "viewEditor": "View", "viewSplit": "View", "viewPreview": "View",
+        "presentation": "View", "toggleWrap": "View",
+        "save": "Document", "newProject": "Document", "comment": "Document", "history": "Document", "share": "Document", "exportPdf": "Document",
+        "find": "Edit", "findNext": "Edit", "findPrev": "Edit", "bold": "Edit", "italic": "Edit", "underline": "Edit", "format": "Edit",
+        "findEnterNext": "Edit", "findEnterPrev": "Edit",
+        "complete": "Editor", "toggleComment": "Editor", "moveLineUp": "Editor", "moveLineDown": "Editor", "copyLineUp": "Editor", "copyLineDown": "Editor",
+        "deleteLine": "Editor", "toggleFold": "Editor", "foldAll": "Editor", "unfoldAll": "Editor", "accept": "Editor", "dedent": "Editor", "undo": "Editor", "redo": "Editor",
+        "zoomIn": "Preview", "zoomOut": "Preview", "zoomReset": "Preview", "fitPage": "Preview", "follow": "Preview",
+    }  # six categories, editable actions plus the fixed rows in their scope
     reset_all = pop.locator("[data-shortcut-reset-all]")
     expect(reset_all).to_be_visible()
     expect(reset_all).to_be_disabled()
@@ -315,15 +320,16 @@ def test_11_shortcut_settings_conflict_reset(page):
     zoom.locator('[data-shortcut-change="zoomReset"]').click()  # clicking the field cancels recording
     expect(zoom.locator(".shortcutKbd")).to_have_text("Ctrl+0")
     close_layer = pop.locator('[data-shortcut-row="closeLayer"]')
-    close_layer.locator('[data-shortcut-clear="closeLayer"]').click()
-    expect(close_layer.locator(".shortcutUnset")).to_have_text("Not set")
-    close_layer.locator('[data-shortcut-reset="closeLayer"]').click()
     expect(close_layer.locator(".shortcutKbd")).to_have_text("Esc")
+    expect(close_layer.locator(".shortcutFixed")).to_have_attribute("title", "Fixed key")
+    expect(close_layer.locator("[data-shortcut-clear]")).to_have_count(0)
+    expect(close_layer.locator("[data-shortcut-reset]")).to_have_count(0)
+    expect(close_layer.locator("[data-shortcut-change]")).to_have_count(0)
     zoom.locator('[data-shortcut-change="zoomReset"]').click()
-    page.keyboard.press("Escape")  # Esc is recorded like any other key
-    notice = zoom.locator(".shortcutNotice")
-    expect(notice).to_contain_text("Esc is already used by “Close dialog, popover or find bar, or clear a search”.")
-    notice.locator("[data-shortcut-discard]").click()
+    page.keyboard.press("Escape")  # fixed rows do not conflict: Esc can be recorded, then reset away
+    expect(zoom.locator(".shortcutNotice")).to_have_count(0)
+    expect(zoom.locator(".shortcutKbd")).to_have_text("Esc")
+    zoom.locator('[data-shortcut-reset="zoomReset"]').click()
     expect(zoom.locator(".shortcutKbd")).to_have_text("Ctrl+0")
     expect(zoom.locator(".shortcutKbd.recording")).to_have_count(0)
     expect(zoom.locator(".shortcutHint")).to_have_count(0)
@@ -404,8 +410,8 @@ def test_11_shortcut_settings_conflict_reset(page):
     page.select_option("#langSel", "de")
     pop.locator('.setNavItem[data-category="shortcuts"]').click()
     expect(pop.locator('[data-shortcut-row="save"] .shortcutKbd')).to_have_text("Strg+S")
-    expect(pop.locator('[data-shortcut-row="findNext"] .shortcutKbd')).to_have_text("↵")  # keys show their glyph, not a word
-    expect(pop.locator('[data-shortcut-row="findPrev"] .shortcutKbd')).to_have_text("Umschalt+↵")
+    expect(pop.locator('[data-shortcut-row="findEnterNext"] .shortcutKbd')).to_have_text("↵")  # keys show their glyph, not a word
+    expect(pop.locator('[data-shortcut-row="findEnterPrev"] .shortcutKbd')).to_have_text("Umschalt+↵")
     expect(pop.locator('[data-shortcut-row="accept"] .shortcutKbd')).to_have_text("⇥")
     expect(pop.locator('[data-shortcut-row="dedent"] .shortcutKbd')).to_have_text("Umschalt+⇥")
     expect(pop.locator('[data-shortcut-row="complete"] .shortcutKbd')).to_have_text("Strg+␣")
@@ -415,7 +421,7 @@ def test_11_shortcut_settings_conflict_reset(page):
     expect(prev_tab).to_have_text("Strg+Alt+Bild↑")
     expect(next_tab.locator(".shortcutKeyWithArrow .shortcutArrow svg")).to_have_count(1)  # the arrow is the same icon as on arrow keys
     expect(prev_tab.locator(".shortcutKeyWithArrow .shortcutArrow svg")).to_have_count(1)
-    for row_id in ("findNext", "findPrev", "accept", "dedent", "complete", "zoomIn", "zoomOut"):
+    for row_id in ("findEnterNext", "findEnterPrev", "accept", "dedent", "complete", "zoomIn", "zoomOut"):
         expect(pop.locator(f'[data-shortcut-row="{row_id}"] .shortcutIcon svg')).to_have_count(1)
     expect(pop.locator('[data-shortcut-row="zoomIn"] .shortcutKbd')).to_have_text("Strg++")
     expect(pop.locator('[data-shortcut-row="zoomOut"] .shortcutKbd')).to_have_text("Strg+−")
@@ -427,7 +433,7 @@ def test_11_shortcut_settings_conflict_reset(page):
     expect(pop.locator('[data-shortcut-row="nextTab"]')).to_be_visible()
     expect(pop.locator('[data-shortcut-row="save"]')).to_be_hidden()
     search.fill("Eingabe")  # spelled-out key names still find glyph bindings
-    expect(pop.locator('[data-shortcut-row="findNext"]')).to_be_visible()
+    expect(pop.locator('[data-shortcut-row="findEnterNext"]')).to_be_visible()
     expect(pop.locator('[data-shortcut-row="nextTab"]')).to_be_hidden()
     search.fill("")
     search.click()
@@ -515,13 +521,13 @@ def test_12_shortcut_safety_and_behavior(page):
     expect(fmt.locator(".shortcutKbd")).to_have_text("Alt+Shift+F")
     search.fill("")
 
-    # Esc is recorded like any other key; the hint says so.
+    # Esc is recordable even though its fixed row stays read-only; reset restores the format default.
     fmt.locator('[data-shortcut-change="format"]').click()
     expect(fmt.locator(".shortcutHint")).to_contain_text("Press the shortcut you want.")
     page.keyboard.press("Escape")
-    notice = fmt.locator(".shortcutNotice")
-    expect(notice).to_contain_text("Esc is already used by “Close dialog, popover or find bar, or clear a search”.")
-    notice.locator("[data-shortcut-discard]").click()
+    expect(fmt.locator(".shortcutNotice")).to_have_count(0)
+    expect(fmt.locator(".shortcutKbd")).to_have_text("Esc")
+    fmt.locator('[data-shortcut-reset="format"]').click()
     expect(fmt.locator(".shortcutKbd.recording")).to_have_count(0)
     expect(fmt.locator(".shortcutKbd")).to_have_text("Alt+Shift+F")
 
@@ -609,7 +615,7 @@ def test_12_shortcut_safety_and_behavior(page):
     page.locator("#navToggle").focus()
     page.evaluate("() => window.openHelp()")
     expect(page.locator("#helpOverlay")).to_be_visible()
-    page.keyboard.press("Shift+/")
+    page.evaluate("() => window.openHelp()")
     page.wait_for_timeout(60)
     expect(page.locator("#helpOverlay")).to_be_visible()
     page.keyboard.press("Escape")
@@ -630,31 +636,32 @@ def test_12_shortcut_safety_and_behavior(page):
     expect(pop.locator('[data-shortcut-row="save"] .shortcutKbd')).to_have_text("Strg+S")
 
 
-def test_13_shortcut_fallbacks_and_recorded_tab(page):
+def test_13_shortcut_fallbacks_and_fixed_rows(page):
     register(page, "e2e_sc_fallback")
     create_doc(page, "Shortcut fallbacks")
     type_source(page, "abc")
 
-    # Tab is a recordable shortcut now; it no longer only cancels recording.
+    # Tab is recordable, while the fixed Tab row itself stays read-only.
     pop = open_settings(page)
     pop.locator('.setNavItem[data-category="shortcuts"]').click()
+    accept = pop.locator('[data-shortcut-row="accept"]')
+    expect(accept.locator(".shortcutFixed")).to_have_attribute("title", "Fixed key")
+    expect(accept.locator("[data-shortcut-change]")).to_have_count(0)
+    expect(accept.locator("[data-shortcut-clear]")).to_have_count(0)
     zoom = pop.locator('[data-shortcut-row="zoomReset"]')
     zoom.locator('[data-shortcut-change="zoomReset"]').click()
     page.keyboard.press("Tab")
-    notice = zoom.locator(".shortcutNotice")
-    expect(notice).to_contain_text("Accept completion or indent")
-    notice.locator("[data-shortcut-discard]").click()
+    expect(zoom.locator(".shortcutNotice")).to_have_count(0)
+    expect(zoom.locator(".shortcutKbd")).to_have_text("⇥")
+    zoom.locator('[data-shortcut-reset="zoomReset"]').click()
     expect(zoom.locator(".shortcutKbd")).to_have_text("Ctrl+0")
-
-    # Clearing accept/dedent still keeps the editor's Tab fallback.
-    for row in ("accept", "dedent"):
-        pop.locator(f'[data-shortcut-clear="{row}"]').click()
-        expect(pop.locator(f'[data-shortcut-row="{row}"] .shortcutUnset')).to_have_text("Not set")
     page.locator(".sTop button").nth(0).click()
+
+    # The fixed editor binding still indents and dedents.
     page.click("#cm .cm-content")
     page.keyboard.press("Control+Home")
     page.keyboard.press("Tab")
-    assert page.evaluate("() => /^\\s+abc/.test(document.querySelector('#cm .cm-line').textContent)")
+    assert page.evaluate(r"() => /^\s+abc/.test(document.querySelector('#cm .cm-line').textContent)")
     assert page.evaluate("() => document.querySelector('#cm').contains(document.activeElement)")
     page.keyboard.press("Shift+Tab")
     assert page.evaluate("() => /^abc/.test(document.querySelector('#cm .cm-line').textContent)")
@@ -672,12 +679,9 @@ def test_13_shortcut_fallbacks_and_recorded_tab(page):
     for bit in ("#let x = 1", "#let y = 2", "= Title"):
         expect(page.locator("#cm .cm-content")).to_contain_text(bit)
 
-    # Escape closes a layer even when closeLayer has been cleared.
+    # Escape is fixed and still closes Settings.
     pop = open_settings(page)
-    pop.locator('.setNavItem[data-category="shortcuts"]').click()
-    close_layer = pop.locator('[data-shortcut-row="closeLayer"]')
-    close_layer.locator('[data-shortcut-clear="closeLayer"]').click()
-    expect(close_layer.locator(".shortcutUnset")).to_have_text("Not set")
+    expect(pop).to_be_visible()
     page.keyboard.press("Escape")
     expect(pop).not_to_be_visible()
 
@@ -685,3 +689,126 @@ def test_13_shortcut_fallbacks_and_recorded_tab(page):
     page.click("#cm .cm-content")
     assert page.evaluate("() => window.scRunShortcut('openHelp')") is False
     expect(page.locator("#helpOverlay")).not_to_be_visible()
+
+
+def test_14_shortcut_registry_runs_app_actions(page):
+    register(page, "e2e_sc_actions")
+    create_doc(page, "Shortcut actions")
+
+    # Rail tooltips carry the live combo, and the menu shows the same key.
+    expect(page.locator('.sbRail [data-rail="trash"]')).to_have_attribute("title", "Trash (Alt+Shift+T)")
+    expect(page.locator('.sbRail [data-rail="trash"]')).to_have_attribute("aria-keyshortcuts", "Alt+Shift+T")
+    page.locator('#menubar [data-menu="view"]').click()
+    toggle_item = page.locator("#menu button").filter(has_text="Toggle sidebar")
+    expect(toggle_item.locator(".kbd")).to_have_text("Alt+Shift+S")
+    page.keyboard.press("Escape")
+
+    # Navigation and view actions run without touching the mouse.
+    page.keyboard.press("Alt+Shift+T")
+    expect(page.locator("#trashSide")).to_be_visible()
+    page.keyboard.press("Alt+Shift+H")
+    expect(page.locator("#title")).to_have_text("Welcome")
+    expect(page.locator("#welcome")).to_be_visible()
+    open_project(page, "Shortcut actions")
+
+    page.keyboard.press("Alt+Shift+D")
+    first_theme = page.evaluate("() => document.documentElement.getAttribute('data-theme')")
+    page.keyboard.press("Alt+Shift+D")
+    second_theme = page.evaluate("() => document.documentElement.getAttribute('data-theme')")
+    assert first_theme in ("light", "dark")
+    assert second_theme in ("light", "dark")
+    assert first_theme != second_theme
+
+    expect(page.locator("#navToggle")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Alt+Shift+S")
+    expect(page.locator("#navToggle")).to_have_attribute("aria-pressed", "false")
+    page.keyboard.press("Alt+Shift+S")
+    expect(page.locator("#navToggle")).to_have_attribute("aria-pressed", "true")
+
+    page.keyboard.press("Alt+Shift+V")
+    expect(page.locator("#vRead")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Alt+Shift+V")
+    expect(page.locator("#vEdit")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Alt+Shift+V")
+    expect(page.locator("#vSplit")).to_have_attribute("aria-pressed", "true")
+
+    # Ctrl+K focuses the project search when that panel is open, and opens the full search from the collapsed rail.
+    page.keyboard.press("Control+K")
+    assert page.evaluate("() => document.activeElement && document.activeElement.id") == "wsQ"
+    assert page.evaluate("() => document.getElementById('wsQ').selectionStart === 0 && document.getElementById('wsQ').selectionEnd === document.getElementById('wsQ').value.length")
+    page.keyboard.press("Alt+Shift+S")
+    expect(page.locator("#navToggle")).to_have_attribute("aria-pressed", "false")
+    page.keyboard.press("Control+K")
+    expect(page.locator("#side .sbPanel")).to_be_visible()
+    expect(page.locator("#navToggle")).to_have_attribute("aria-pressed", "true")
+    page.wait_for_function("document.activeElement && document.activeElement.id === 'q'")
+
+    # Ctrl+, toggles Settings; ? jumps straight to the shortcut pane.
+    page.keyboard.press("Control+,")
+    pop = page.locator("#setPop")
+    expect(pop).to_be_visible()
+    page.keyboard.press("Control+,")
+    expect(pop).not_to_be_visible()
+    page.locator("#navToggle").focus()
+    page.keyboard.press("?")
+    expect(pop).to_be_visible()
+    expect(pop.locator('.setNavItem[data-category="shortcuts"]')).to_have_class(re.compile(r"\bactive\b"))
+    page.keyboard.press("Escape")
+    expect(pop).not_to_be_visible()
+
+    # CodeMirror line commands now come from the registry.
+    type_source(page, "one\ntwo\nthree")
+    page.keyboard.press("Control+Home")
+    page.keyboard.press("Alt+ArrowDown")
+    assert page.evaluate("() => [...document.querySelectorAll('#cm .cm-line')].map(n => n.textContent).slice(0, 3)") == ["two", "one", "three"]
+
+    type_source(page, "alpha\nbeta")
+    page.keyboard.press("Control+Home")
+    page.keyboard.press("Control+/")
+    assert page.evaluate("() => document.querySelector('#cm .cm-line').textContent") == "// alpha"
+    page.keyboard.press("Control+/")
+    assert page.evaluate("() => document.querySelector('#cm .cm-line').textContent") == "alpha"
+
+    type_source(page, "#block[\n  one\n]\nafter")
+    page.keyboard.press("Control+Home")
+    page.wait_for_timeout(300)
+    page.keyboard.press("Control+.")
+    expect(page.locator("#cm .cm-foldPlaceholder").first).to_be_visible()
+    page.keyboard.press("Control+.")
+    expect(page.locator("#cm .cm-foldPlaceholder")).to_have_count(0)
+
+    # Clearing moveLineDown really clears it: no hidden CodeMirror fallback remains.
+    pop = open_settings(page)
+    pop.locator('.setNavItem[data-category="shortcuts"]').click()
+    row = pop.locator('[data-shortcut-row="moveLineDown"]')
+    row.locator('[data-shortcut-clear="moveLineDown"]').click()
+    expect(row.locator(".shortcutUnset")).to_have_text("Not set")
+    page.keyboard.press("Escape")
+    expect(pop).not_to_be_visible()
+    type_source(page, "one\ntwo\nthree")
+    page.keyboard.press("Control+Home")
+    page.keyboard.press("Alt+ArrowDown")
+    assert page.evaluate("() => [...document.querySelectorAll('#cm .cm-line')].map(n => n.textContent).slice(0, 3)") == ["one", "two", "three"]
+
+    # Ctrl+G and Enter both step through find hits.
+    type_source(page, "alpha beta alpha beta")
+    page.keyboard.press("Control+F")
+    expect(page.locator("#find")).to_be_visible()
+    page.fill("#fQ", "alpha")
+    expect(page.locator("#fN")).to_have_text("1/2")
+    page.keyboard.press("Control+G")
+    expect(page.locator("#fN")).to_have_text("2/2")
+    page.keyboard.press("Enter")
+    expect(page.locator("#fN")).to_have_text("1/2")
+    page.keyboard.press("Escape")
+
+    # Tab still indents through the fixed CodeMirror keymap.
+    type_source(page, "abc")
+    page.keyboard.press("Control+Home")
+    page.keyboard.press("Tab")
+    assert page.evaluate(r"() => /^\s+abc/.test(document.querySelector('#cm .cm-line').textContent)")
+
+    # Reset zoom lands on 100 percent.
+    page.click("#zPlus")
+    page.keyboard.press("Control+0")
+    expect(page.locator("#zoomV")).to_have_text("100%")

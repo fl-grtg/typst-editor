@@ -278,7 +278,7 @@ test('file download menu follows the active extension and omits document exports
   const fn = ui.slice(ui.indexOf('  function exportItems()'), ui.indexOf('  var DEF ='))
   const button = { dataset: { extension: 'png', kind: 'file' } }
   const c = vm.createContext({ $: () => button, t: (key, params) => key + (params?.ext || ''),
-    it: (label, run, options) => ({ label, run, options }), shown: () => true, click: () => {} })
+    it: (label, run, options) => ({ label, run, options }), shown: () => true, click: () => {}, scKey: () => '' })
   vm.runInContext(fn, c)
   assert.equal(c.exportItems().length, 2)
   assert.equal(c.exportItems()[0].label, 'menu.dlFile.png')
@@ -604,7 +604,7 @@ test('export menu shows the bare name when a project file tab or module has no e
   const fn = ui.slice(ui.indexOf('  function exportItems()'), ui.indexOf('  var DEF ='))
   const button = { dataset: { extension: '', kind: 'document' }, textContent: 'README' }
   const c = vm.createContext({ $: () => button, t: (key, params) => key + ':' + (params?.ext || ''),
-    it: (label, run, options) => ({ label, run, options }), shown: () => true, click: () => {} })
+    it: (label, run, options) => ({ label, run, options }), shown: () => true, click: () => {}, scKey: () => '' })
   vm.runInContext(fn, c)
   assert.equal(c.exportItems().length, 5)
   assert.equal(c.exportItems()[0].label, 'menu.dlFile:README')

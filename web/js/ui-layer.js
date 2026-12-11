@@ -29,7 +29,7 @@
     var first = it(t('menu.dlFile', { ext: label }), function () { click('dlTyp') }, { on: shown('dlTyp') })
     if (file) return [first, it(t('menu.dlZip'), function () { click('dlZip') }, { on: shown('dlZip') })]
     return [first,
-      it(t('menu.dlPdf'), function () { click('dlPdf') }, { on: shown('dlPdf') }),
+      it(t('menu.dlPdf'), function () { click('dlPdf') }, { kbd: scKey('exportPdf'), on: shown('dlPdf') }),
       it(t('menu.dlPng'), function () { click('dlPng') }, { on: shown('dlPng') }),
       it(t('menu.dlSvg'), function () { click('dlSvg') }, { on: shown('dlSvg') }),
       it(t('menu.dlZip'), function () { click('dlZip') }, { on: shown('dlZip') })
@@ -61,11 +61,11 @@
   function viewModeItems() {
     var edit = pressed('vEdit'), read = pressed('vRead')
     return [
-      it(t('menu.edOnly'), function () { click('vEdit') }, { checked: edit }),
-      it(t('menu.edSplit'), function () { click('vSplit') }, { checked: !edit && !read }),
-      it(t('menu.pvOnly'), function () { click('vRead') }, { checked: read }),
+      it(t('menu.edOnly'), function () { click('vEdit') }, { kbd: scKey('viewEditor'), checked: edit }),
+      it(t('menu.edSplit'), function () { click('vSplit') }, { kbd: scKey('viewSplit'), checked: !edit && !read }),
+      it(t('menu.pvOnly'), function () { click('vRead') }, { kbd: scKey('viewPreview'), checked: read }),
       SEP,
-      it(t('presentation.enter'), function () { if (window.Present) window.Present.toggle() }, { on: shown('dlPdf'), close: true })
+      it(t('presentation.enter'), function () { if (window.Present) window.Present.toggle() }, { kbd: scKey('presentation'), on: shown('dlPdf'), close: true })
     ]
   }
   function zoomItem() { // same range row as the font slider, backed by the settings zoom
@@ -79,11 +79,11 @@
   function previewItems() {
     var edit = pressed('vEdit'), read = pressed('vRead')
     return [
-      it(t('menu.follow'), function () { click('followBtn') }, { checked: pressed('followBtn'), on: !edit && !read }),
+      it(t('menu.follow'), function () { click('followBtn') }, { kbd: scKey('follow'), checked: pressed('followBtn'), on: !edit && !read }),
       it(t('menu.clickSync'), function () { click('syncBtn') }, { checked: pressed('syncBtn'), on: !edit && !read }),
       SEP,
       zoomItem(),
-      it(t('menu.fitPage'), function () { click('fitPageBtn') }, { on: !edit }),
+      it(t('menu.fitPage'), function () { click('fitPageBtn') }, { kbd: scKey('fitPage'), on: !edit }),
       it(t('menu.resetZoom'), function () { scRun('zoomReset') }, { kbd: scKey('zoomReset', M + '0'), on: !edit })
     ]
   }
@@ -121,12 +121,12 @@
     },
     file: function () {
       return [
-        it(t('menu.newDoc'), function () { if (window.newProjectFromMenu) window.newProjectFromMenu(); else click('new') }),
+        it(t('menu.newDoc'), function () { if (window.newProjectFromMenu) window.newProjectFromMenu(); else click('new') }, { kbd: scKey('newProject') }),
         it(t('menu.upload'), function () { click('upDoc') }, { title: t('docs.pickUpSub') }),
         SEP,
         it(t('menu.rename'), function () { click('renBtn') }, { on: shown('renBtn') }),
-        it(t('menu.share'), function () { click('shareBtn') }, { on: shown('shareBtn') }),
-        it(t('menu.history'), function () { click('histBtn') }, { on: shown('histBtn') }),
+        it(t('menu.share'), function () { click('shareBtn') }, { kbd: scKey('share'), on: shown('shareBtn') }),
+        it(t('menu.history'), function () { click('histBtn') }, { kbd: scKey('history'), on: shown('histBtn') }),
         it(t('menu.saveNow'), function () { scRun('save') }, { kbd: scKey('save', M + 'S') }),
         SEP,
         it(t('menu.export'), null, { submenu: exportItems, on: shown('dlTyp') }),
@@ -142,7 +142,7 @@
         it(t('menu.formatting'), null, { submenu: formatItems, on: formats.some(function (d) { return !d.sep && d.on !== false }) }),
         it(t('shell.fmtIns'), null, { submenu: insertItems, on: inserts.some(function (d) { return d.on !== false }) }),
         SEP,
-        it(t('menu.comment'), function () { click('cNew') }, { on: shown('cNew') })
+        it(t('menu.comment'), function () { click('cNew') }, { kbd: scKey('comment'), on: shown('cNew') })
       ]
     },
     view: function () {
@@ -151,7 +151,7 @@
         it(t('menu.viewMode'), null, { submenu: viewModeItems, on: modes.some(function (d) { return !d.sep && d.on !== false }) }),
         it(t('menu.preview'), null, { submenu: previewItems, on: previews.some(function (d) { return !d.sep && d.on !== false }) }),
         SEP,
-        it(t('menu.toggleSidebar'), function () { click('navToggle') }, { keepOpen: true }),
+        it(t('menu.toggleSidebar'), function () { click('navToggle') }, { kbd: scKey('toggleSidebar'), keepOpen: true }),
         SEP,
         it(t('menu.appearance'), null, { submenu: themeItems }),
         it(t('menu.fontSize'), null, { submenu: fontItems, on: !pressed('vRead') })
@@ -159,7 +159,7 @@
     },
     help: function () {
       return [
-        it(t('menu.shortcuts'), function () { if (window.openShortcutSettings) window.openShortcutSettings(); else click('helpBtn') }),
+        it(t('menu.shortcuts'), function () { if (window.openShortcutSettings) window.openShortcutSettings(); else click('helpBtn') }, { kbd: scKey('openHelp') }),
         it(t('menu.agent'), function () { if (window.openSettingsCategory) window.openSettingsCategory('api'); else click('userMain') }),
         SEP,
         it(t('menu.source'), null, { href: 'https://github.com/fl-grtg/typst-editor', ext: true }),
@@ -577,6 +577,7 @@
     document.querySelectorAll('[data-rail="theme"]').forEach(function (b) { b.innerHTML = dark ? SUN : MOON; b.title = lbl; b.setAttribute('aria-label', lbl) })
     var bg = getComputedStyle(root).getPropertyValue('--bg').trim()
     if (bg) document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.setAttribute('content', bg) })
+    if (window.scPaintTooltips) window.scPaintTooltips()
   }
   function setTheme(m) {
     if (m === 'light' || m === 'dark') { root.setAttribute('data-theme', m); try { localStorage.setItem('typst_theme', m) } catch (e) {} }
@@ -621,7 +622,7 @@
       if (e) e.stopPropagation()
       if (openFor === av) { close(false); return }
       show(av, [
-        it(t('shell.railSet'), function () { click('userMain') }),
+        it(t('shell.railSet'), function () { click('userMain') }, { kbd: scKey('settings') }),
         it(t('shell.signOut'), function () { click('out') }, { danger: true })
       ], 'rail-account', 'left')
       var ico = [

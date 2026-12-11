@@ -92,6 +92,10 @@ function doRep(all) {
   markFind() // onEdit recounts anyway, here at once for counter
 }
 $('fQ').oninput = () => markFind(true)
+for (const id of ['fQ', 'fR']) $(id).addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return
+  e.preventDefault(); stepFind(e.shiftKey ? -1 : 1)
+})
 $('fCase').onclick = () => { findCase = !findCase; $('fCase').classList.toggle('on', findCase); $('fCase').setAttribute('aria-pressed', findCase); markFind(); $('fQ').focus() }
 $('fRe').onclick = () => { findRe = !findRe; $('fRe').classList.toggle('on', findRe); $('fRe').setAttribute('aria-pressed', findRe); markFind(); $('fQ').focus() }
 $('fPrev').onclick = () => stepFind(-1)
