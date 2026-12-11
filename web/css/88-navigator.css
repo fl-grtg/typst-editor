@@ -114,3 +114,7 @@ aside .pinBtn.pinned svg { fill: var(--acc-soft); }
   .chgPair select { max-width: none; }
   .chgModes .navIcon { display: none; }
 }
+@media (max-width: 520px) {
+  .pdfPanes { grid-template-columns: 1fr; }
+  .pdfPager button { min-width: 40px; min-height: 40px; }
+}

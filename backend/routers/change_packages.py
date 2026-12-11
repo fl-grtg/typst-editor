@@ -126,6 +126,8 @@ async def edit_sources(project_id: str, req: Request, user: str = Depends(deps.m
                       "id": str(len(files)), "action": "modify"})
     result, updates, _ = await asyncio.to_thread(packages.accept, user, project_id, "", 0, edits=files)
     await _broadcast(updates)
+    if any(edit.path for edit in body.edits):
+        await sync.sync_file_rooms(f"{sync.FILE_ROOM}{project_id}/")
     return result
 
 

@@ -25,8 +25,8 @@ function typstIndex(sources, cursor = null, pos = 0) {
       to: file === cursor ? pos : text.length,
       enter(node) {
         const n = node.node, parent = n.parent, scope = scopes.at(-1)
-        if (file === cursor && n.from <= pos && pos <= n.to) visible = scope
         if (scoped.test(n.name)) scopes.push(new Map(scope))
+        if (file === cursor && n.from <= pos && pos <= n.to) visible = scopes.at(-1)
         if (n.name === 'ModuleImport' || n.name === 'ModuleInclude') {
           const str = n.getChild('Str')
           if (!str || word(str).startsWith('"@')) return false

@@ -2,16 +2,18 @@
 import shutil
 
 import pytest
-from helpers import doc_project, put_file, register
+from helpers import doc_project, hover_click, put_file, register
 from playwright.sync_api import expect
 
 
-def _open(page, name):
+def _open(page, name, files=()):
     register(page, name)
     source = '#import "lib.typ": badge\n#badge(1)\nPlain badge'
     did = page.request.post("/api/docs/create", data={"title": "Guide", "content": source}).json()["id"]
     pid = doc_project(page.request, did)
     assert put_file(page.request, pid, "lib.typ", "#let badge(n) = [Item #n]").ok
+    for path in files:
+        assert put_file(page.request, pid, path, "Example").ok
     page.reload()
     page.wait_for_function("window.__booted === true")
     page.locator("#nav .fhd.project b", has_text="Guide").first.click()
@@ -62,6 +64,7 @@ def test_symbol_jump_rename_and_selected_replace(page):
     expect(page.locator(".navHit")).to_have_count(3)
     page.locator(".navigator").get_by_placeholder("New name").fill("sticker")
     page.locator(".navigator .primary").click()
+    expect(page.locator(".projectSearch")).to_have_count(0)
     expect(page.locator("#cm .cm-content")).to_contain_text("#let sticker")
     _pick(page, "Control+p", "Guide")
     expect(page.locator("#cm .cm-content")).to_contain_text("#sticker(1)")
@@ -83,7 +86,7 @@ def test_symbol_jump_rename_and_selected_replace(page):
 
 
 def test_palette_pointer_and_folder_pin(page):
-    pid = _open(page, "nav_folder")
+    _open(page, "nav_folder", ("parts/a.typ", "parts/zebra.typ"))
     page.keyboard.press("Control+Shift+p")
     palette = page.locator(".navPicker")
     palette.locator(".navRow").nth(1).hover()
@@ -93,13 +96,9 @@ def test_palette_pointer_and_folder_pin(page):
     page.keyboard.press("ArrowDown")
     expect(palette.locator(".navRow").first).to_have_class("navRow selected")
     page.keyboard.press("Escape")
-    for name in ("a.typ", "zebra.typ"):
-        assert put_file(page.request, pid, "parts/" + name, "Example").ok
-    page.reload()
     files = page.locator("#wsFiles .doc")
     second = files.filter(has_text="zebra.typ")
-    second.hover()
-    second.locator(".pinBtn").click()
+    hover_click(second, second.locator(".pinBtn"))
     expect(page.locator("#wsFiles .folder + .doc")).to_contain_text("zebra.typ")
     page.locator("#wsFiles .folder b").click()
     expect(second).to_have_count(0)

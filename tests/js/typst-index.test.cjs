@@ -22,4 +22,8 @@ test('symbol uses follow imports, aliases and lexical scopes, not text matches',
   assert.deepEqual(Array.from(symbol.uses, hit => hit.file), [lib, doc, doc, doc, doc, alias, qualified])
   assert.deepEqual(Array.from(index.citations, c => c.name), ['paper', 'book'])
   assert.equal(index.links.find(l => l.file === alias && l.from === alias.text.lastIndexOf('b')).target, symbol.def)
+  const nested = { doc_id: 'nested', text: '#let f() = {\n import "lib.typ": badge\n  \n}\nOutside' }
+  const inside = ctx.typstIndex([nested, lib], nested, nested.text.indexOf('  ') + 1)
+  assert.equal(inside.visible.get('badge').def.file, lib)
+  assert.equal(ctx.typstIndex([nested, lib], nested, nested.text.length).visible.has('badge'), false)
 })

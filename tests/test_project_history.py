@@ -23,6 +23,11 @@ def test_pdf_comparison_uses_checkpoint_tree_without_restoring(c, monkeypatch):
     for snapshot in (sid, "current"):
         assert c.get(f"{url}/{snapshot}/pdf/{did}").content == b"pdf"
     assert compiled == [{"part/__doc__.typ": b"Hello", "image.png": image} for image in (b"before", b"after")]
+    newer = c.post(f"/api/projects/{pid}/docs", json={"title": "Later"}).json()["id"]
+    assert c.get(f"{url}/{sid}/pdf/{newer}").status_code == 204
+    # Typst paths can be computed dynamically: the cap covers even indirectly referenced assets.
+    monkeypatch.setattr("backend.routers.snapshots.EXPORT_MAX", 6)
+    assert c.get(f"{url}/{sid}/pdf/{did}").status_code == 413
     register_user(c, "bob")
     assert c.get(f"{url}/{sid}/pdf/{did}").status_code in (403, 404)
 

@@ -164,8 +164,8 @@ def test_11_shortcut_settings_conflict_reset(page):
     expect(reset_all).to_be_visible()
     expect(reset_all).to_be_disabled()
     expect(reset_all).to_have_attribute("title", "Reset all shortcuts")
-    search_box = pop.locator("[data-shortcut-search]").bounding_box()
-    reset_box = reset_all.bounding_box()
+    search_box, reset_box = pop.evaluate("""el => ['[data-shortcut-search]', '[data-shortcut-reset-all]']
+        .map(selector => el.querySelector(selector).getBoundingClientRect().toJSON())""")
     assert abs(search_box["height"] - reset_box["height"]) <= 1  # square button matches the search height
     assert reset_box["x"] >= search_box["x"] + search_box["width"] + 4  # sits right of the shortened search
     expect(fmt.locator(".shortcutKbd")).to_have_text("Alt+Shift+F")
