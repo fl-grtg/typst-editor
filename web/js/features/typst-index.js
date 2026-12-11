@@ -8,7 +8,7 @@ function typstIndex(sources, cursor = null, pos = 0) {
     if (visited.has(file)) return visited.get(file)
     const exports = new Map(), scopes = [exports]
     visited.set(file, exports)
-    const text = file.text ?? bibReadSource(file.path)
+    const text = file.text ??= bibReadSource(file.path)
     if (!text) return exports
     const word = n => text.slice(n.from, n.to)
     const span = n => ({ file, from: n.from, to: n.to, name: word(n) })
@@ -103,16 +103,20 @@ function typstIndex(sources, cursor = null, pos = 0) {
   return { symbols, citations, links, names, visible }
 }
 
-function importedOptions(doc, pos, prefix, qualifier = '') {
-  const text = doc.toString()
-  if (!text.includes('import') || tplName) return []
+function editorIndex(text, pos) {
   const current = { doc_id: docId, text, tree: pcTree, folder: activeFile ? splitEntryPath(activeFile).dir : docFolder }
   const sources = [current]
   for (const { path } of lastFiles) {
     if (path === activeFile || !/\.typ$/i.test(path)) continue
     sources.push({ path, folder: splitEntryPath(path).dir })
   }
-  const { visible } = typstIndex(sources, current, pos)
+  return typstIndex(sources, current, pos)
+}
+
+function importedOptions(doc, pos, prefix, qualifier = '') {
+  const text = doc.toString()
+  if (!text.includes('import') || tplName) return []
+  const { visible } = editorIndex(text, pos)
   const options = []
   for (const [name, sym] of (qualifier ? visible.get(qualifier)?.members || [] : visible)) {
     if (!sym?.def?.file.path || !name.toLowerCase().includes(prefix.toLowerCase())) continue
@@ -121,4 +125,54 @@ function importedOptions(doc, pos, prefix, qualifier = '') {
       ...(sym.signature && { apply: parenApply }) })
   }
   return options
+}
+
+function symbolHover(doc, pos) {
+  if (doc.length > 100000) return null
+  if (pcDoc !== doc) { pcTree = typstParser.parse(doc.toString()); pcDoc = doc }
+  const node = pcTree.resolveInner(pos, -1)
+  if (!['Ident', 'RefMarker', 'Label'].includes(node.name)) return null
+  const index = editorIndex(doc.toString(), pos)
+  const at = hit => hit.file.doc_id && hit.from <= pos && pos <= hit.to
+  const citation = index.citations.find(at)
+  const link = index.links.find(at)
+  const sym = link && index.symbols.find(s => s.def === link.target)
+  if (!sym && !(citation && bibKeys.includes(citation.name))) return null
+  const hit = citation || link
+  return { pos: hit.from, end: hit.to, above: true, create() {
+    const dom = el('div', 'typ-hover navSymbol')
+    const heading = el('div', 'symbolName')
+    heading.append(navGlyph(sym ? navIcons.editor : navIcons.citations),
+      el('code', null, sym ? '#let ' + sym.def.name + sym.signature : '@' + citation.name))
+    dom.append(heading)
+    if (sym) {
+      const { file, from } = sym.def
+      dom.append(el('small', null, (file.path || activeFile || docTitle) + ':' + file.text.slice(0, from).split('\n').length))
+    } else {
+      for (const { path } of lastFiles) {
+        if (!/\.bib$/i.test(path)) continue
+        const entry = parseBib(bibReadSource(path) || '').find(e => e.key === citation.name)
+        if (!entry) continue
+        const title = bibField(entry, 'title')?.value, year = bibField(entry, 'year')?.value
+        if (title) dom.append(el('strong', null, title))
+        dom.append(el('small', null, [year, path].filter(Boolean).join(' · ')))
+        break
+      }
+    }
+    const actions = el('div', 'symbolActions')
+    const action = (mode, label) => {
+      const button = el('button', 'ibtn', label)
+      button.prepend(navGlyph(mode === 'citations' ? navIcons.search : navIcons[mode]))
+      button.onmousedown = e => e.preventDefault()
+      button.onclick = () => {
+        if (cm.state.doc === doc) projectTools(mode, '', pos)
+      }
+      actions.append(button)
+    }
+    action('definition', citation ? t('nav.openEntry') : t('nav.definition'))
+    if (citation) action('citations', t('nav.usage'))
+    else if (window.navAvailable('rename')) action('rename', t('nav.rename'))
+    dom.append(actions)
+    return { dom }
+  } }
 }

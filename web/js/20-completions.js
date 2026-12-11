@@ -283,6 +283,10 @@ function typstHover(view, pos) {
   if (urlAt(view.state.doc, pos)) return null // words inside web links: the link preview owns the hover
   const w = view.state.wordAt(pos)
   if (!w) return null
+  if (!tplName && (!activeFile || /\.typ$/i.test(activeFile)) && window.navAvailable('definition')) {
+    const hover = symbolHover(view.state.doc, pos)
+    if (hover) return hover
+  }
   const d = T_DOC[view.state.doc.sliceString(w.from, w.to)]
   if (!d) return null
   return { pos: w.from, end: w.to, above: false, create: () => {

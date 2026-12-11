@@ -27,7 +27,7 @@ async function sourceJump(project, hit) {
   cm.focus()
 }
 
-async function projectTools(mode, key = '') {
+async function projectTools(mode, key = '', pos = cm.state.selection.main.head) {
   const project = docProject, doc = docId, tab = activeFile, sel = cm.state.selection.main
   const url = `/api/projects/${project}/sources`
   try {
@@ -42,7 +42,7 @@ async function projectTools(mode, key = '') {
     if (current && current.text.replace(/\r\n?/g, '\n') !== getT()) return toast(t('nav.stale'))
     if (mode === 'replace') return replacePreview(project, sources, getT().slice(sel.from, sel.to))
     const index = typstIndex(sources)
-    const cursor = /\r\n/.test(current?.text) ? sel.head + cm.state.doc.lineAt(sel.head).number - 1 : sel.head
+    const cursor = /\r\n/.test(current?.text) ? pos + cm.state.doc.lineAt(pos).number - 1 : pos
     const at = hit => hit.file === current && hit.from <= cursor && cursor <= hit.to
     const link = index.links.find(at)
     if (mode === 'definition' && link) return await sourceJump(project, link.target)
@@ -66,35 +66,70 @@ async function projectTools(mode, key = '') {
     }
     const keys = new Set(entries.map(e => e.name))
     const hits = entries.concat(index.citations.filter(c => keys.has(c.name)))
-    const items = hits.map(hit => ({
-      label: (/\.bib$/i.test(hit.file.path) ? '' : '@') + hit.name,
-      detail: sourceLocation(hit), run: () => sourceJump(project, hit),
-    }))
+    const items = hits.map(hit => {
+      const entry = /\.bib$/i.test(hit.file.path)
+      return { label: (entry ? '' : '@') + hit.name, group: entry ? t('nav.entries') : t('nav.usage'),
+        icon: entry ? navIcons.citations : navIcons.definition, detail: sourceLocation(hit), run: () => sourceJump(project, hit) }
+    })
     navPick(t('nav.citations'), items, selected || '')
   } catch (e) { toast(e.message) }
 }
 
 function replacePreview(project, sources, initial, uses = null, names = null) {
-  const { dialog, head, list } = navDialog(uses ? t('nav.rename') : t('nav.replace'))
-  const fields = el('div', 'navFields'), foot = el('div', 'navFields')
+  const { dialog, head, list, fade } = navDialog(uses ? t('nav.rename') : t('nav.replace'))
+  dialog.classList.add('projectSearch')
+  const foot = el('div', 'navFoot')
   const query = el('input'), replacement = el('input'), count = el('small'), apply = el('button', 'save primary', t('nav.apply'))
-  const writable = projectEditable(projects.find(p => p.id === project))
-  query.placeholder = t('nav.query'); query.value = initial; query.readOnly = !!uses
-  replacement.placeholder = t('nav.replacement'); replacement.hidden = !writable
-  for (const input of [query, replacement]) input.setAttribute('aria-label', input.placeholder)
-  fields.append(query, replacement); head.after(fields); foot.append(count, apply); dialog.append(foot)
-  apply.hidden = !writable
+  const p = projects.find(p => p.id === project), writable = projectEditable(p)
+  const all = el('input'); all.type = 'checkbox'; all.setAttribute('aria-label', t('nav.all')); all.title = t('nav.all')
+  count.setAttribute('role', 'status')
+  const replace = el('button', 'searchToggle', t('nav.expand'))
+  replace.prepend(navGlyph(navIcons.replace))
+  let editing = !!uses
+  replace.hidden = !writable; replace.setAttribute('aria-expanded', 'false')
+  query.placeholder = t('nav.query'); query.value = initial
+  replacement.placeholder = uses ? t('nav.newName') : t('nav.replacement')
+  query.spellcheck = replacement.spellcheck = false
+  query.setAttribute('aria-label', query.placeholder); replacement.setAttribute('aria-label', replacement.placeholder)
+  const projectName = el('span', 'searchProject', p.title)
+  projectName.prepend(navGlyph(navIcons.files))
+  projectName.title = t('nav.scope', { n: sources.length, project: p.title })
+  const replaceField = el('label', 'replaceField')
+  if (uses) {
+    const before = el('code', 'oldSymbol', initial)
+    before.title = initial
+    head.firstChild.replaceWith(navGlyph(ICO_EDIT), before, navGlyph(navIcons.definition), replacement)
+  } else {
+    head.firstChild.replaceWith(navGlyph(navIcons.search), query, replace)
+    replaceField.append(navGlyph(navIcons.replace), replacement)
+    replaceField.hidden = true; head.after(replaceField)
+  }
+  foot.append(all, projectName, count, apply); dialog.append(foot)
   let hits = [], busy = false
+  const groups = new Map()
+  function syncCheck(check, matches) {
+    check.checked = matches.every(h => h.checked)
+    check.indeterminate = !check.checked && matches.some(h => h.checked)
+  }
   const update = () => {
     const name = replacement.value
     const invalid = uses && (!/^[\p{ID_Start}_][\p{ID_Continue}_-]*$/u.test(name) || names.has(name) || T_KW.includes(name) ||
       ['_', 'none', 'auto', 'true', 'false'].includes(name))
     const selected = hits.filter(h => h.checked).length
-    count.textContent = invalid && name ? t('nav.invalid') : t('nav.count', { selected, total: hits.length })
+    all.hidden = !editing || !!uses || !hits.length
+    syncCheck(all, hits)
+    for (const { check, matches } of groups.values()) if (check) syncCheck(check, matches)
+    dialog.classList.toggle('hasReplacement', editing && !!name && !invalid)
+    count.textContent = invalid && name && name !== initial ? t('nav.invalid') : editing && !uses
+      ? t('nav.count', { selected, total: hits.length }) : t('nav.matches', { total: hits.length })
+    foot.hidden = !hits.length
+    apply.hidden = !editing || !hits.length
+    apply.textContent = uses ? t('nav.rename') : hits.length && !name ? t('nav.remove') : t('nav.apply')
+    apply.classList.toggle('remove', !uses && !!hits.length && !name)
     apply.disabled = busy || !selected || invalid || name === query.value
   }
   function paint() {
-    list.replaceChildren()
+    list.replaceChildren(); groups.clear()
     const needle = query.value
     hits = uses ? uses.map(h => ({ ...h, checked: true })) : []
     if (!uses && needle) {
@@ -107,36 +142,80 @@ function replacePreview(project, sources, initial, uses = null, names = null) {
         }
       }
     }
+    for (const hit of hits) {
+      if (!groups.has(hit.file)) groups.set(hit.file, { matches: [] })
+      groups.get(hit.file).matches.push(hit)
+    }
     let drawn = 0
+    if (needle && !hits.length) list.append(searchEmpty())
+    list.hidden = !needle; list.scrollTop = 0
     function draw() {
       for (const hit of hits.slice(drawn, drawn + 100)) {
         const { file, from, to } = hit, text = file.text
+        const group = groups.get(file)
+        if (!group.body) {
+          const section = el('section', 'searchGroup'), header = el('div', 'searchGroupHead')
+          const check = el('input'), fold = el('button')
+          group.check = check; group.body = el('div')
+          check.type = 'checkbox'; check.hidden = !editing || !!uses
+          check.setAttribute('aria-label', file.label)
+          check.onchange = () => {
+            for (const match of group.matches) match.checked = check.checked
+            group.body.querySelectorAll('input').forEach(input => { input.checked = check.checked })
+            update()
+          }
+          fold.append(navGlyph(ICO_NEXT), navGlyph(navIcons.document), el('span', 'searchFile', file.label), el('small', null, String(group.matches.length)))
+          fold.setAttribute('aria-expanded', 'true')
+          fold.onclick = () => {
+            group.body.hidden = !group.body.hidden
+            fold.setAttribute('aria-expanded', String(!group.body.hidden)); fade()
+          }
+          header.append(check, fold); section.append(header, group.body); list.append(section)
+        }
         const row = el('div', 'navHit'), check = el('input'), jump = el('button', 'navRow')
-        check.type = 'checkbox'; check.checked = hit.checked; check.hidden = !writable || !!uses
+        check.type = 'checkbox'; check.checked = hit.checked; check.hidden = !editing || !!uses
         check.setAttribute('aria-label', sourceLocation(hit))
         check.onchange = () => { hit.checked = check.checked; update() }
         const line = el('code')
-        line.append(text.slice(Math.max(0, from - 45), from).split('\n').pop(),
-          el(writable ? 'del' : 'mark', null, needle), el('ins', null, replacement.value), text.slice(to, to + 55).split('\n')[0])
-        jump.append(el('small', null, sourceLocation(hit)), line)
+        line.append(text.slice(Math.max(0, from - 45), from).split('\n').pop(), el('mark', null, needle))
+        if (editing) line.append(el('ins', null, replacement.value))
+        line.append(text.slice(to, to + 55).split('\n')[0])
+        jump.append(el('small', null, sourceLocation(hit).split(':').pop()), line)
         jump.onclick = () => { dialog.close(); sourceJump(project, hit).catch(e => toast(e.message)) }
-        row.append(check, jump); list.append(row)
+        row.append(check, jump); group.body.append(row)
         drawn++
       }
       if (drawn < hits.length) {
         const more = el('button', 'navRow', t('changes.expand', { n: Math.min(100, hits.length - drawn) }))
-        more.onclick = () => { more.remove(); draw() }; list.append(more)
+        more.onclick = () => { more.remove(); draw(); update(); fade() }; list.append(more)
       }
     }
-    draw(); update()
+    draw(); update(); fade()
   }
-  query.oninput = paint
-  replacement.oninput = () => {
-    list.querySelectorAll('ins').forEach(node => { node.textContent = replacement.value })
+  replace.onclick = () => {
+    editing = !editing
+    replace.setAttribute('aria-expanded', String(editing))
+    replaceField.hidden = !editing
+    paint(); (editing ? replacement : query).focus()
+  }
+  all.onchange = () => {
+    for (const hit of hits) hit.checked = all.checked
+    list.querySelectorAll('input').forEach(check => { check.checked = all.checked })
     update()
   }
+  query.oninput = paint
+  query.onkeydown = e => {
+    if (e.isComposing || e.key !== 'Enter') return
+    e.preventDefault()
+    if (editing) replacement.focus()
+    else list.querySelector('.navHit .navRow')?.click()
+  }
+  replacement.oninput = () => {
+    list.querySelectorAll('ins').forEach(node => { node.textContent = replacement.value })
+    update(); fade()
+  }
   apply.onclick = async () => {
-    if (busy || project !== docProject || bibStaged() || openedTrashed) return
+    if (!editing || busy || project !== docProject || bibStaged() || openedTrashed) return
     const chosen = new Map()
     for (const hit of hits) if (hit.checked) {
       if (!chosen.has(hit.file)) chosen.set(hit.file, [])

@@ -40,15 +40,27 @@ def test_import_completion_uses_module_signature(page):
     expect(page.locator("#cm .cm-content")).to_contain_text("Plain badge #badge()")
 
 
+def test_symbol_hover_links_to_definition_without_moving_caret(page):
+    _open(page, "nav_hover")
+    expect(page.locator("#preview .pvPage[data-done]").first).to_be_visible(timeout=60_000)
+    page.locator("#cm .cm-line").nth(1).get_by_text("badge", exact=True).hover()
+    tip = page.locator(".navSymbol")
+    expect(tip).to_contain_text("#let badge(n)")
+    expect(tip).to_contain_text("lib.typ:1")
+    tip.get_by_role("button", name="Go to definition").click()
+    expect(page.locator("#cm .cm-content")).to_contain_text("#let badge")
+
+
 def test_symbol_jump_rename_and_selected_replace(page):
     pid = _open(page, "nav_rename")
+    expect(page.locator("#cm .cm-content")).to_contain_text("#badge(1)")
     page.locator("#cm .cm-content").click()
     for key in ("Control+Home", "ArrowDown", "ArrowRight", "ArrowRight", "Alt+F12"):
         page.keyboard.press(key)
     expect(page.locator("#cm .cm-content")).to_contain_text("#let badge")
     page.keyboard.press("F2")
     expect(page.locator(".navHit")).to_have_count(3)
-    page.locator(".navigator").get_by_placeholder("Replace with").fill("sticker")
+    page.locator(".navigator").get_by_placeholder("New name").fill("sticker")
     page.locator(".navigator .primary").click()
     expect(page.locator("#cm .cm-content")).to_contain_text("#let sticker")
     _pick(page, "Control+p", "Guide")
@@ -56,12 +68,41 @@ def test_symbol_jump_rename_and_selected_replace(page):
     expect(page.locator("#cm .cm-content")).to_contain_text("Plain badge")
     _pick(page, "Control+Shift+p", "Find and replace in project")
     page.get_by_placeholder("Find exact text").fill("sticker")
+    expect(page.locator(".navHit mark")).to_have_count(3)
+    expect(page.locator(".navigator .primary")).to_be_hidden()
+    page.locator(".navigator").get_by_role("button", name="Replace", exact=True).click()
     page.locator(".navigator").get_by_placeholder("Replace with").fill("sample")
     expect(page.locator(".navHit ins")).to_have_count(3)
-    page.locator(".navHit input").last.uncheck()
+    page.locator(".searchGroupHead", has_text="lib.typ").locator("input").uncheck()
+    expect(page.locator(".navHit input").last).not_to_be_checked()
+    expect(page.locator(".navHit mark").last).to_be_visible()
+    expect(page.locator(".navHit ins").last).to_be_hidden()
     page.locator(".navigator .primary").click()
     expect(page.locator("#cm .cm-content")).to_contain_text("#sample(1)")
     assert "#let sticker" in page.request.get(f"/api/projects/{pid}/files/lib.typ").text()
+
+
+def test_palette_pointer_and_folder_pin(page):
+    pid = _open(page, "nav_folder")
+    page.keyboard.press("Control+Shift+p")
+    palette = page.locator(".navPicker")
+    palette.locator(".navRow").nth(1).hover()
+    expect(palette.locator(".selected")).to_have_count(1)
+    palette.locator(".navHead button").hover()
+    expect(palette.locator(".selected")).to_have_count(0)
+    page.keyboard.press("ArrowDown")
+    expect(palette.locator(".navRow").first).to_have_class("navRow selected")
+    page.keyboard.press("Escape")
+    for name in ("a.typ", "zebra.typ"):
+        assert put_file(page.request, pid, "parts/" + name, "Example").ok
+    page.reload()
+    files = page.locator("#wsFiles .doc")
+    second = files.filter(has_text="zebra.typ")
+    second.hover()
+    second.locator(".pinBtn").click()
+    expect(page.locator("#wsFiles .folder + .doc")).to_contain_text("zebra.typ")
+    page.locator("#wsFiles .folder b").click()
+    expect(second).to_have_count(0)
 
 
 def test_pins_citations_and_tablet_orientation(page):
@@ -71,19 +112,22 @@ def test_pins_citations_and_tablet_orientation(page):
     assert page.locator("#rightCol").bounding_box()["y"] > page.locator("#leftCol").bounding_box()["y"]
     page.set_viewport_size({"width": 1180, "height": 820})
     expect(page.locator("#split")).to_be_visible()
-    for selector in ("#wsHead .project", "#wsFiles .doc.cur"):
+    assert put_file(page.request, pid, "parts/example.typ", "Example").ok
+    for selector in ("#wsHead .project", "#wsFiles .doc.cur", "#wsFiles .folder"):
         row = page.locator(selector)
         row.hover()
-        row.locator(".mini[data-side-menu]").click()
-        page.get_by_role("menuitem", name="Pin", exact=True).click()
+        row.get_by_role("button", name="Pin", exact=True).click()
         expect(row.locator(".pinned")).to_be_visible()
     assert put_file(page.request, pid, "refs.bib", "@book{abc, title={Book}}").ok
     assert put_file(page.request, pid, "notes.typ", "See @abc and #cite(<abc>)").ok
     page.reload()
     expect(page.locator("#wsHead .pinned")).to_be_visible()
-    expect(page.locator("#wsFiles .pinned")).to_be_visible()
+    expect(page.locator("#wsFiles .pinned")).to_have_count(2)
     page.locator('.sbRail [data-rail="home"]').click()
-    expect(page.locator('[aria-labelledby="wPins"] .wRow')).to_have_count(2)
+    expect(page.locator('[aria-labelledby="wPins"] .wRow')).to_have_count(3)
+    page.locator('[aria-labelledby="wPins"] .wRow', has_text="parts").click()
+    expect(page.locator("#wsFiles .folder b")).to_have_attribute("aria-expanded", "true")
+    page.locator('.sbRail [data-rail="home"]').click()
     page.locator('[aria-labelledby="wPins"] .wRow').last.click()
     expect(page.locator("#wsTxt")).to_contain_text("Live")
     _pick(page, "Control+Shift+p", "Citations and usages")
@@ -119,8 +163,12 @@ def test_pdf_checkpoint_comparison(page):
     page.click("#histBtn")
     page.locator("#histPop .srow", has_text="Draft").locator(".histMore").click()
     page.get_by_role("menuitem", name="Compare").click()
-    page.locator(".comparePdf").click()
+    page.locator(".chgModes button", has_text="PDF").click()
+    expect(page.locator(".chgAgainst")).to_have_value("current")
     expect(page.locator(".pdfPanes canvas")).to_have_count(2)
     page.wait_for_function("Array.from(document.querySelectorAll('.pdfPanes canvas')).every(c => c.height > 150)")
-    page.locator(".comparePdf").click()
+    page.locator(".chgModes button", has_text="Source").click()
     expect(page.locator(".chgView")).to_be_visible()
+    expect(page.locator(".pdfCompare")).to_be_hidden()
+    page.keyboard.press("Escape")
+    expect(page.locator(".pdfCompare")).to_have_count(0)

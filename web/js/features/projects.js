@@ -266,7 +266,6 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
     const title = document.createElement('b')
     title.appendChild(searchFrag(p.title))
     title.title = p.title
-    title.classList.toggle('pinned', pins.has(p.id))
     const expanded = !!only || (searching ? !searchFold.has(key) : shut.has('open:' + p.id)) // folded until opened; search folds per query without touching the saved state
     if (!only) title.setAttribute('role', 'button')
     const toggle = async () => {
@@ -313,7 +312,8 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
       const trash = projectAction(h, ICO_TRASH, t('projects.moveProjectTrash'), () => deleteProject(p))
       trash.dataset.menuDanger = ''; trash.dataset.menuLabel = t('menu.actionTrash'); trash.dataset.menuHint = 'menu.trashHint'
     }
-    compactSidebarActions(h, projectEditable(p) ? 2 : 1, actions => [pinItem(p.id), ...actions.map(button => menuButtonItem(button, 'project'))])
+    compactSidebarActions(h, projectEditable(p) ? 2 : 1, actions => actions.map(button => menuButtonItem(button, 'project')))
+    pinButton(h, p.id, pins)
     projectDropTarget(h, p) // header = project root; only this row lights up, not the whole group
     only ? $('wsHead').replaceChildren(h) : group.appendChild(h) // the panel's header sits above its search
     if (!expanded) return // collapsed: the header alone, folders stay folded
@@ -354,13 +354,13 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
         trash.dataset.menuDanger = ''; trash.dataset.menuKey = 'trash'; trash.dataset.menuLabel = t('menu.actionTrash'); trash.dataset.menuHint = 'menu.trashHint'
       }
       compactSidebarActions(row, 0, actions => entryMenuItems(p, entry, actions))
+      pinButton(row, `file:${p.id}:${name}`, pins)
       searchHitBadge(row, hitKey)
       group.appendChild(row)
     }
     const documentRow = (d, level, folder) => {
       const row = docRow({ ...d, project_id: p.id, owner: d.owner || p.owner, role: d.role || p.role }, only ? p.role !== 'owner' : shared, true)
       row.dataset.packageKey = ['document', d.id, ''].join(':')
-      row.querySelector('.t').classList.toggle('pinned', pins.has(d.id))
       row.classList.add('sub'); row.classList.toggle('cur', d.id === docId && !activeFile); row.style.setProperty('--lv', level)
       const first = row.querySelector('button.mini')
       if (projectEditable(p)) {
@@ -371,6 +371,7 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
       const trash = row.querySelector('button[data-menu-danger]')
       if (trash) { trash.dataset.menuKey = 'trash'; trash.dataset.menuLabel = t('menu.actionTrash'); trash.dataset.menuHint = 'menu.trashHint' }
       compactSidebarActions(row, 0, actions => entryMenuItems(p, { kind: 'document', doc_id: d.id, name: d.title, folder: d.folder || '' }, actions))
+      pinButton(row, d.id, pins)
       projectDropTarget(row, p, folder, dropVisual(folder)) // dropping on a document targets the folder it lives in
       const entry = { kind: 'document', doc_id: d.id, name: d.title, folder: d.folder || '' }
       projectDrag(row, p, entry); sidebarSelectable(row, p, entry); group.appendChild(row)
@@ -399,6 +400,7 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
         trash.dataset.menuDanger = ''; trash.dataset.menuKey = 'trash'; trash.dataset.menuLabel = t('menu.actionTrash'); trash.dataset.menuHint = 'menu.trashHint'
       }
       compactSidebarActions(row, 1, actions => folderMenuItems(p, path, actions))
+      pinButton(row, fkey, pins)
       projectDrag(row, p, { kind: 'folder', name: path }) // folders move/copy like entries; the drop target rejects descendants
       sidebarSelectable(row, p, { kind: 'folder', name: path })
       projectDropTarget(row, p, path)
@@ -406,7 +408,15 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
       return open
     }
     const paintDir = (dir, level) => {
-      for (const f of tree.folders(dir)) {
+      const children = [...tree.folders(dir).map(name => ({ kind: 'folder', name })), ...tree.items(dir)]
+      const pinned = item => pins.has(item.d?.id || `${item.kind}:${p.id}:${item.name}`)
+      for (const item of children.sort((a, b) => pinned(b) - pinned(a))) {
+        if (item.kind !== 'folder') {
+          if (filtering && !items.has(item)) continue
+          item.kind === 'document' ? documentRow(item.d, level, dir) : entryRow(item, level, dir)
+          continue
+        }
+        const f = item.name
         if (filtering && !folders.has(f)) continue
         if (!folderRow(f, level)) continue
         paintDir(f, level + 1)
@@ -416,10 +426,6 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
           projectDropTarget(empty, p, f, dropVisual(f)) // the empty hint is a drop area for that folder
           group.appendChild(empty)
         }
-      }
-      for (const item of tree.items(dir).sort((a, b) => pins.has(b.d?.id) - pins.has(a.d?.id))) {
-        if (filtering && !items.has(item)) continue
-        item.kind === 'document' ? documentRow(item.d, level, dir) : entryRow(item, level, dir)
       }
     }
     if (!searching) revealActiveFolder(p, tree)
@@ -637,6 +643,7 @@ async function afterFolderRename(p, path, target) {
   const doc = docId, epoch = openN, was = activeFile
   const mapped = was && insideFolder(was, path) ? target + was.slice(path.length) : ''
   tabRemapPrefix(p.id, path, target)
+  movePins(p.id, path, target)
   filesDirty = true
   if (mapped && docId === doc && openN === epoch) await switchTab('', true)
   if (docId === doc && openN === epoch && docProject === p.id) { await loadProjectFiles(true); tabSig = ''; queueRender() }
@@ -744,6 +751,7 @@ async function applyEntryRename(p, name, target, move = false) { // rename or mo
   if (doc !== docId || epoch !== openN) return
   const result = await api('POST', `/api/projects/${p.id}/files-move`, { path: name, target: preview.path, version: preview.version, fix_refs: choice !== 'alt' })
   tabRemapEntry(p.id, 'f:' + name, 'f:' + result.path)
+  movePins(p.id, name, result.path)
   const reopen = docId === doc && openN === epoch && docProject === p.id && activeFile === name
   if (reopen) await switchTab('', true) // the moved text may carry rewritten references: load it fresh under its new path
   if (docId === doc && openN === epoch && docProject === p.id) { filesDirty = true; await loadProjectFiles(true); tabSig = ''; queueRender() }
@@ -962,7 +970,6 @@ function entryMenuItems(p, entry, actions) {
   const writable = projectEditable(p) && !session
   const zlink = entry.kind === 'file' ? (p.files || []).find(f => f.path === entry.name)?.zotero : null
   return [
-    entry.kind === 'document' && pinItem(entry.doc_id),
     writable && zlink && { label: t('zotero.title'), submenu: () => window.zoteroMenuItems?.(p.id, entry.name) || [] },
     rename && menuButtonItem(rename, what),
     writable && convertMenuItem(p, entry),

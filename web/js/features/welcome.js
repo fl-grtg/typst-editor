@@ -95,8 +95,14 @@ function paintWelcome() {
   const pinned = pinnedIds(), rows = []
   for (const p of projects) {
     if (pinned.has(p.id)) rows.push(welcomeRow(projectIcon(p), p.title, t('menu.whatProject'), '', () => openProject(p)))
+    if (pinned.size) for (const path of projectFolderPaths(p)) {
+      if (pinned.has(`folder:${p.id}:${path}`)) rows.push(welcomeRow(projectIcon(p), path, p.title, '', () => showPinnedFolder(p, path)))
+    }
     for (const d of projectEntries(p).documents) {
       if (pinned.has(d.id)) rows.push(welcomeRow(welcomeIcon(wIco('doc')), d.title, [p.title, d.folder].filter(Boolean).join(' / '), '', () => openDoc(d.id)))
+    }
+    for (const f of projectEntries(p).files) {
+      if (pinned.has(`file:${p.id}:${f.path}`)) rows.push(welcomeRow(navIcons.document, f.path, p.title, '', () => openProjectEntry(p, fileHost(p), f.path)))
     }
   }
   if (rows.length) inner.append(welcomeCard('wPins', t('nav.pinned'), rows))

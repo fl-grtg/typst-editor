@@ -1,10 +1,9 @@
-function comparePdf(body, url, versions, documents) {
-  const box = el('div', 'pdfCompare'), bar = el('div', 'navFields'), panes = el('div', 'pdfPanes')
-  const select = el('select'), back = el('button', 'btn', '‹'), next = el('button', 'btn', '›'), status = el('span')
-  select.setAttribute('aria-label', t('menu.whatDocument'))
-  for (const [id, title] of Object.entries(documents)) select.add(new Option(title, id))
-  if (documents[docId]) select.value = docId
-  bar.append(select, back, status, next); box.append(bar, panes); body.replaceChildren(box)
+function comparePdf(box, url, versions, documents) {
+  const side = el('div', 'chgFiles'), docs = el('div', 'pdfDocs'), panes = el('div', 'pdfPanes')
+  const bar = el('div', 'pdfPager'), back = icoBtn('ibtn', ICO_PREV), next = icoBtn('ibtn', ICO_NEXT), status = el('span')
+  back.setAttribute('aria-label', t('nav.prev')); next.setAttribute('aria-label', t('nav.next'))
+  bar.append(back, status, next); side.append(docs, bar); box.replaceChildren(side, panes)
+  const selected = box.dataset.doc || docId
   let page = 1, pages = 0, jobs = [], generation = 0
   function destroy() {
     generation++
@@ -15,9 +14,10 @@ function comparePdf(body, url, versions, documents) {
     page = n
     back.disabled = n <= 1; next.disabled = n >= pages
     status.textContent = t('nav.page', { n, total: pages })
+    bar.hidden = pages < 2 && jobs.every(job => job.pdf)
     const views = jobs.map((job, i) => {
       const side = el('section'), label = versions[i].selectedOptions[0].text
-      side.append(el('strong', null, label))
+      side.setAttribute('aria-label', label)
       if (!job.pdf || n > job.pdf.numPages) side.append(el('p', null, job.error || t('nav.absent')))
       else {
         const canvas = el('canvas')
@@ -35,17 +35,26 @@ function comparePdf(body, url, versions, documents) {
     })
     panes.replaceChildren(...views); panes.scrollTop = 0
   }
-  async function load() {
+  for (const [key, title] of Object.entries(documents)) {
+    const button = el('button', 'chgItem')
+    button.append(navGlyph(navIcons.document), el('span', 'nm', title))
+    button.title = title; button.value = key
+    button.onclick = () => load(key)
+    docs.append(button)
+  }
+  async function load(key) {
     destroy()
     const id = generation
-    back.disabled = next.disabled = true; status.textContent = '…'; panes.replaceChildren()
-    if (!select.value) { status.textContent = t('docs.noDocs'); return }
+    box.dataset.doc = key
+    for (const button of docs.children) button.setAttribute('aria-pressed', String(button.value === key))
+    bar.hidden = true
+    panes.replaceChildren(...versions.map(() => el('div', 'pdfLoading', t('nav.rendering'))))
     // The server serializes exports per user. Don't race the second compile against the first.
     for (const version of versions) {
       const job = { destroy: () => job.task?.destroy() }
       jobs.push(job)
       try {
-        const response = await fetch(`${url}/${version.value}/pdf/${select.value}`)
+        const response = await fetch(`${url}/${version.value}/pdf/${key}`)
         if (!response.ok) throw Error((await response.json()).detail || response.statusText)
         if (response.status !== 204) {
           const data = await response.arrayBuffer()
@@ -59,8 +68,9 @@ function comparePdf(body, url, versions, documents) {
     pages = Math.max(1, ...jobs.map(job => job.pdf?.numPages || 0))
     show(1)
   }
-  select.onchange = load
   back.onclick = () => show(page - 1); next.onclick = () => show(page + 1)
-  load()
+  bar.hidden = true
+  if (docs.childElementCount) load(documents[selected] ? selected : docs.firstChild.value)
+  else panes.append(el('div', 'chgEmpty', t('docs.noDocs')))
   return { destroy }
 }
