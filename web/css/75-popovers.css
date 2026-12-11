@@ -33,6 +33,11 @@
   padding: 4px 8px; border: 0; border-radius: var(--r-xs); background: transparent; box-shadow: none;
   color: var(--text); text-align: left; font: 450 13px/1.35 var(--ui); cursor: pointer;
 }
+#pickPop .pkRow.with-ico { flex-direction: row; align-items: center; gap: 7px; }
+#pickPop .pkIco { display: inline-flex; flex: none; width: 14px; height: 14px; align-items: center; justify-content: center; color: var(--faint); }
+#pickPop .pkIco svg { width: 14px; height: 14px; }
+#pickPop .pkRow:hover .pkIco, #pickPop .pkRow:focus-visible .pkIco { color: var(--sub); }
+#pickPop .pkTxt { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; flex: 1; }
 #pickPop .pkRow:hover, #pickPop .pkRow:focus-visible { background: var(--hover); outline: none; }
 #pickPop .pkRow:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
 #pickPop .pkRow:active { background: var(--press); }
@@ -282,6 +287,9 @@ body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from t
 #setPop .setNavItem:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 #setPop .setNavItem:hover { background: var(--hover); color: var(--text); }
 #setPop .setNavItem.active { color: var(--text); background: var(--sel); font-weight: 600; }
+#setPop .setOut { display: flex; align-items: center; margin-top: auto; gap: 8px; line-height: 1; color: var(--sub); }
+#setPop .setOut svg { flex: none; display: block; transform: translateY(1px); }
+#setPop .setOut:hover { background: var(--danger-soft); color: var(--danger); }
 #setPop .setContent { position: relative; min-width: 0; overflow: auto; padding: 16px 22px 22px; background: var(--card); }
 #setPop .setView { display: none; max-width: 760px; }
 #setPop .setView.active { display: block; }

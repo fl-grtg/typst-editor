@@ -2,7 +2,8 @@
 let lastOwn = [], lastShared = [], lastTrash = [], findQ = '', findT = 0
 let contentHits = new Map(), contentHitQ = '', searchN = 0
 let searchFold = new Set() // folders collapsed during this search; the saved state stays untouched
-const SEARCH_DEFAULTS = Object.freeze({ projects: true, modules: true, shared: true, trash: true, outline: false, content: true })
+const SEARCH_AREAS = ['projects', 'shared', 'content'] // the projects list's areas; outline and file-name toggles live in the project panel
+const SEARCH_DEFAULTS = Object.freeze({ projects: true, shared: true, outline: true, content: true, files: true }) // files: entry names inside projects
 const SEARCH_FILTER_KEY = 'typst_search_filters'
 const LAST_DOC_KEY = 'typst_last_doc' // per tab: a reload reopens the document, a new tab starts on the welcome page
 const bootDoc = (() => { try { return JSON.parse(sessionStorage.getItem(LAST_DOC_KEY) || 'null') } catch (e) { return null } })() // read before the boot closeView() clears it
@@ -51,16 +52,17 @@ function searchHitBadge(row, key) { // content hits are an optional extra: hidde
 }
 let hitBadgeRaf = 0
 function positionHitBadges() { // black hit tabs: fixed to the sidebar edge, centered on their row
-  const side = $('side'), nav = $('nav')
-  if (!side || !nav) return
-  const sr = side.getBoundingClientRect(), nr = nav.getBoundingClientRect()
-  const live = $('app').classList.contains('on') && !document.body.classList.contains('noside') &&
-    sr.width > 40 && nr.height > 0 && nr.right > 0
-  for (const b of document.querySelectorAll('#nav .doc > .hitN')) {
-    if (!live || b.getClientRects().length === 0) { b.style.visibility = 'hidden'; continue }
+  const side = $('side'), ws = document.body.classList.contains('wson')
+  const box = ws ? $('wsFiles') : $('nav')
+  if (!side || !box) return
+  const sr = side.getBoundingClientRect(), br = box.getBoundingClientRect()
+  const live = $('app').classList.contains('on') && (!document.body.classList.contains('noside') || ws) &&
+    sr.width > 60 && br.height > 0 && br.right > 0
+  for (const b of document.querySelectorAll('#nav .doc > .hitN, #wsFiles .doc > .hitN')) {
+    if (!live || !box.contains(b) || b.getClientRects().length === 0) { b.style.visibility = 'hidden'; continue }
     const rr = b.parentElement.getBoundingClientRect()
     const mid = rr.top + rr.height / 2
-    if (!rr.height || mid - 10 < nr.top || mid + 10 > nr.bottom) { b.style.visibility = 'hidden'; continue }
+    if (!rr.height || mid - 10 < br.top || mid + 10 > br.bottom) { b.style.visibility = 'hidden'; continue }
     b.style.left = (sr.right - 1) + 'px'
     b.style.top = mid + 'px'
     b.style.visibility = 'visible'
@@ -73,17 +75,21 @@ function queueHitBadges() {
 function watchHitBadges() { // repaints, scrolling, resizing and the sidebar drag all move the rows under the tabs
   if (window.__hitBadgesArmed) { queueHitBadges(); return }
   window.__hitBadgesArmed = true
-  const nav = $('nav'), side = $('side')
+  const nav = $('nav'), wsFiles = $('wsFiles'), side = $('side')
   nav.addEventListener('scroll', queueHitBadges, { passive: true })
+  if (wsFiles) wsFiles.addEventListener('scroll', queueHitBadges, { passive: true })
   addEventListener('resize', queueHitBadges)
   addEventListener('scroll', queueHitBadges, true)
   if (window.ResizeObserver) {
     const ro = new ResizeObserver(queueHitBadges)
     ro.observe(nav); ro.observe(side)
+    if (wsFiles) ro.observe(wsFiles)
     window.__hitBadgeRO = ro
   }
   if (window.MutationObserver) {
-    new MutationObserver(queueHitBadges).observe(nav, { childList: true, subtree: true, characterData: true })
+    const mo = new MutationObserver(queueHitBadges)
+    mo.observe(nav, { childList: true, subtree: true, characterData: true })
+    if (wsFiles) mo.observe(wsFiles, { childList: true, subtree: true, characterData: true })
   }
   queueHitBadges()
 }
@@ -94,7 +100,7 @@ function announceSearch() {
   const searching = searchOn()
   const rows = document.querySelectorAll('#nav .doc').length
   const hits = document.querySelectorAll('#nav .doc, #nav .fhd').length // folder/project hits count too
-  const areas = Object.keys(SEARCH_DEFAULTS).some(k => searchFilters[k])
+  const areas = SEARCH_AREAS.some(k => searchFilters[k])
   const empty = searching && areas && !hits && !searchPending()
   const se = $('searchEmpty')
   if (se) se.hidden = !empty
@@ -125,17 +131,16 @@ const saveShut = () => lsSet('typst_shut', JSON.stringify([...shut]))
 let secShut = new Set() // collapsed sidebar sections (header IDs)
 try { secShut = new Set(JSON.parse(localStorage.getItem('typst_sec') || '[]')) } catch (e) {}
 const saveSec = () => lsSet('typst_sec', JSON.stringify([...secShut]))
-const SECS = [['ownH', 'own', 'docs.secDocs', 'doc'], ['tplH', 'tpls', 'docs.secFiles', 'resource'], ['libH', 'libs', 'docs.secLibraries', 'library'], ['tblH', 'tbls', 'docs.secTables', 'table'], ['sharedH', 'shared', 'docs.secShared'], ['olH', 'ol', 'docs.secOutline']]
-const SEARCH_SECS = { ownH: 'projects', tplH: 'modules', sharedH: 'shared', trashH: 'trash', olH: 'outline' }
-function paintSecs() { // all sections collapsible, + creates folder directly
+const SECS = [['ownH', 'own', 'docs.secDocs', 'doc'], ['sharedH', 'shared', 'docs.secShared']]
+const SEARCH_SECS = { ownH: 'projects', sharedH: 'shared' }
+function paintSecs() { // all sections collapsible, + creates directly
   const searching = searchOn()
-  const none = searching && !Object.keys(SEARCH_DEFAULTS).some(k => searchFilters[k])
+  const none = searching && !SEARCH_AREAS.some(k => searchFilters[k])
   const noneEl = $('searchNone')
   if (noneEl) noneEl.hidden = !none
   for (const [h, box, labelKey, plus] of SECS) {
     const H = $(h), B = $(box)
     if (!H || !B) continue
-    if (['libH', 'tblH'].includes(h)) { H.hidden = true; B.hidden = true; continue }
     const area = SEARCH_SECS[h]
     const visible = !searching || !area || searchFilters[area]
     H.hidden = !visible
@@ -153,21 +158,29 @@ function paintSecs() { // all sections collapsible, + creates folder directly
     kb(H, togSec) // h3 is the button (Enter/Space), aria-expanded see below
     H.appendChild(l)
     if (plus) {
-      const plusTitle = plus === 'doc' ? t('shell.newDoc') : plus === 'resource' ? t('projects.newResource') : t('templates.newResource', { kind: resLabel(plus) })
-      const p = icoBtn('mini', ICO_PLUS); p.title = plusTitle; p.setAttribute('aria-label', p.title)
-      p.onclick = e => { e.stopPropagation(); plus === 'doc' ? openNewMenu(p) : openNewResourceMenu(p) }
+      const p = icoBtn('mini', ICO_PLUS); p.title = t('shell.newDoc'); p.setAttribute('aria-label', p.title)
+      p.onclick = e => { e.stopPropagation(); openNewMenu(p) }
       H.appendChild(p)
-
     }
     const expanded = searching ? !searchFold.has(h) : !secShut.has(h) // search folds per query without touching saved state
     B.style.display = expanded ? '' : 'none'
     H.setAttribute('aria-expanded', String(expanded))
-    if (h === 'tplH') sidebarDropTarget($('moduleDrop'), 'modules')
     if (h === 'ownH') { sidebarDropTarget(H, 'documents'); sidebarDropTarget(B, 'documents') }
   }
-  for (const [id, area] of [['moduleDrop', 'modules'], ['trashDrop', 'trash']]) {
-    const w = $(id)
-    if (w) w.hidden = searching && !searchFilters[area]
+  const tplH = $('tplH')
+  if (tplH) {
+    tplH.replaceChildren()
+    tplH.appendChild(el('span', 'name', t('docs.secFiles')))
+    const addMod = icoBtn('mini', ICO_PLUS); addMod.title = t('projects.newResource'); addMod.setAttribute('aria-label', addMod.title)
+    addMod.onclick = e => { e.stopPropagation(); openNewResourceMenu(addMod) }
+    tplH.appendChild(addMod)
+  }
+  if ($('moduleDrop')) sidebarDropTarget($('moduleDrop'), 'modules')
+  if (typeof document !== 'undefined' && document.querySelector) {
+    const rMod = document.querySelector('.sbRail [data-rail="modules"]')
+    if (rMod) sidebarDropTarget(rMod, 'modules')
+    const rDocs = document.querySelector('.sbRail [data-rail="docs"]')
+    if (rDocs) sidebarDropTarget(rDocs, 'documents')
   }
   updNavFade() // content height changed
 }
@@ -314,7 +327,7 @@ function docRow(x, shared, bare) { // row: click opens, duplicate, trash (own), 
   div.setAttribute('role', 'button')
   div.appendChild(searchTextEl('t', shared && !bare ? t('docs.sharedRow', { owner: x.owner, title: x.title }) : x.title))
   const roleName = ({ owner: t('common.roleOwner'), editor: t('common.roleEditor'), reviewer: t('common.roleReviewer') })[x.role] || x.role
-  div.title = shared ? t('docs.sharedTitle', { owner: x.owner, title: x.title, role: roleName }) : x.title
+  div.title = shared && x.owner ? t('docs.sharedTitle', { owner: x.owner, title: x.title, role: roleName }) : x.title
   const open = async () => {
     const q = searchFindQ('d:' + x.id)
     if (x.id !== docId || activeFile || tplName || openingDoc) await openDoc(x.id) // the shown text stays: a reopen would drop its live room and a suggestion session being started
@@ -350,8 +363,41 @@ function sidebarRenaming() { // an in-flight or direct repaint must not wipe the
 function reanchorSideMenu() { // an open row menu moves to the new row instead of hiding its actions
   if (window.reanchorSidebarMenu) window.reanchorSidebarMenu()
 }
+let wsShown = '', wsAt = '', wsLast = '', lastSideView = 'all' // project panel: the project it shows, the doc/file it last followed, the project a module or trash peek keeps, last open slot view
+function syncWs() { // an open project gets its own panel: the slot shows either the open project, all projects, or nothing (rail only)
+  const b = document.body.classList
+  const mobile = matchMedia('(max-width:720px)').matches // phones keep the drawer with the full tree
+  const aside = !docProject && !!(tplName || trashEntryId) // modules and trash peeks are their own context: the open project stays loaded
+  wsLast = docProject || (aside ? wsLast : '')
+  const p = !mobile && wsLast && projects.some(x => x.id === wsLast) ? wsLast : ''
+  const at = aside ? wsAt : p && p + '/' + docId + '/' + activeFile
+  const sub = b.contains('modon') ? 'modules' : b.contains('trashon') ? 'trash' : ''
+  if (at !== wsAt) {
+    if (p && !wsAt && b.contains('noside') && !sub) b.add('wsoff') // entered a project while sidebar was already closed: stay closed
+    else if (p && !searchOn() && (!b.contains('noside') || sub)) { b.add('noside'); b.remove('wsoff'); b.remove('modon'); b.remove('trashon') } // opened from all projects / modules / trash: switch to project panel
+    if (!p && wsAt && !mobile && !b.contains('wsoff') && !sub) b.remove('noside') // back home from an open project panel: show all projects again
+    wsAt = at
+  }
+  const activeSub = !mobile && b.contains('noside') ? (b.contains('modon') ? 'modules' : b.contains('trashon') ? 'trash' : '') : ''
+  wsShown = p && b.contains('noside') && !b.contains('wsoff') && !activeSub ? p : ''
+  b.toggle('ws', !!p); b.toggle('wson', !!wsShown)
+  if (!p) { $('wsHead').replaceChildren(); $('wsFiles').replaceChildren() }
+  const view = !b.contains('noside') ? 'all' : activeSub || (wsShown ? 'ws' : '')
+  if (view) lastSideView = view
+  $('navToggle').setAttribute('aria-pressed', String(!!view)); $('navToggle').setAttribute('aria-expanded', String(!!view))
+  if (document.querySelector) {
+    document.querySelector('.sbRail [data-rail="docs"]')?.setAttribute('aria-pressed', String(view === 'all'))
+    document.querySelector('.sbRail [data-rail="ws"]')?.setAttribute('aria-pressed', String(view === 'ws'))
+    document.querySelector('.sbRail [data-rail="modules"]')?.setAttribute('aria-pressed', String(view === 'modules'))
+    document.querySelector('.sbRail [data-rail="trash"]')?.setAttribute('aria-pressed', String(view === 'trash'))
+  }
+  if ($('wsQ').value !== $('q').value) $('wsQ').value = $('q').value // one query: the panel shows its project's hits, the full list all
+  $('wsQClear').hidden = !$('wsQ').value
+}
 function paintOwn() { // top-level first, then folders (A-Z); search replaces list
+  syncWs()
   if (sidebarRenaming()) return
+  if (wsShown) { $('wsFiles').replaceChildren(); paintProjects($('wsFiles'), false, wsShown) }
   const box = $('own'); box.replaceChildren()
   if (searchOn()) {
     if (!searchFilters.projects) return
@@ -400,38 +446,34 @@ function paintShared(list) { // one folder per person; one file = user/file like
   if (!box.hasChildNodes() && !searchPending()) box.appendChild(searching ? searchEmpty() : el('div', 'empty', t('docs.noShared')))
   reanchorSideMenu()
 }
+let trashEntryId = '' // trashed personal module or project file currently open read-only
+function trashRestoreDest(x) {
+  if (x.kind === 'personal') return x.folder ? t('docs.secFiles') + '/' + x.folder : t('docs.secFiles')
+  const base = x.project_title || t('docs.secDocs')
+  const sub = x.folder || (x.kind === 'file' && String(x.title || '').includes('/') ? x.title.slice(0, x.title.lastIndexOf('/')) : '')
+  return sub ? base + '/' + sub : base
+}
 function paintTrash(trash) { // click peeks in (trash view), restore, delete permanently
   const h = $('trashH')
-  const searching = searchOn()
-  if (searching && !searchFilters.trash) { $('trash').replaceChildren(); return }
   h.replaceChildren()
-  const open = searching ? !searchFold.has('trashH') : !secShut.has('trashH')
-  const togTrash = () => {
-    if (searchOn()) searchFold.has('trashH') ? searchFold.delete('trashH') : searchFold.add('trashH')
-    else { secShut.has('trashH') ? secShut.delete('trashH') : secShut.add('trashH'); saveSec() }
-    paintTrash(trash)
+  h.appendChild(el('span', 'name', t('docs.trashSec')))
+  if ($('trashDrop')) sidebarDropTarget($('trashDrop'), 'trash')
+  if (typeof document !== 'undefined' && document.querySelector) {
+    const rTrash = document.querySelector('.sbRail [data-rail="trash"]')
+    if (rTrash) sidebarDropTarget(rTrash, 'trash')
   }
-  const l = el('span', 'lbl', t('docs.trashSec'))
-  l.title = t('docs.expandCollapse')
-  l.onclick = togTrash
-  kb(h, togTrash)
-  h.setAttribute('aria-expanded', String(open))
-  h.appendChild(l)
-  sidebarDropTarget($('trashDrop'), 'trash')
-  $('trash').style.display = open ? '' : 'none'
-  const rows = searching ? trash.filter(x => searchMatch(x.title) || searchContent((x.kind ? 'tr:' : 'td:') + x.id) > 0) : trash
-  if (!rows.length) {
-    $('trash').replaceChildren()
-    if (!searchPending()) $('trash').appendChild(searching ? searchEmpty() : el('div', 'empty', t('docs.trashEmpty')))
+  const box = $('trash'); box.replaceChildren()
+  if (!trash.length) {
+    box.appendChild(el('div', 'empty', t('docs.trashEmpty')))
     return
   }
   const emptyItem = async () => {
     if (!await ask(trash.length === 1 ? t('docs.emptyTrashConfirmOne') : t('docs.emptyTrashConfirmMany', { n: trash.length }), { noInput: true, ok: t('common.delete'), danger: true })) return
     const result = await api('DELETE', '/api/trash')
-    if (result.documents.includes(docId)) closeView()
+    if (result.documents.includes(docId) || trashEntryId) closeView()
     await sidebar()
   }
-  const empty = icoBtn('mini', ICO_MORE) // trash actions live behind the three-dot like every other section row
+  const empty = icoBtn('mini', ICO_MORE) // trash actions live behind the three-dot like every other header
   empty.title = t('shell.menuMore'); empty.setAttribute('aria-label', empty.title)
   empty.setAttribute('aria-haspopup', 'menu'); empty.setAttribute('aria-expanded', 'false')
   empty.dataset.sideMenu = ''
@@ -440,35 +482,36 @@ function paintTrash(trash) { // click peeks in (trash view), restore, delete per
   }]
   h.appendChild(empty)
   reanchorSideMenu()
-  const box = $('trash'); box.replaceChildren()
-  box.style.display = open ? '' : 'none'
-  rows.forEach(x => {
-    const div = el('div', 'doc sub' + (x.id === docId && !activeFile ? ' cur' : ''))
-    div.setAttribute('role', 'button')
-    div.appendChild(searchTextEl('t', x.title))
-    div.title = x.title + t('docs.trashViewSuffix')
+  trash.forEach(x => {
     const isEntry = x.kind === 'personal' || x.kind === 'file'
-    const hitKey = (isEntry ? 'tr:' : 'td:') + x.id
+    const isCur = x.id === trashEntryId || (!isEntry && x.id === docId && !activeFile)
+    const div = el('div', 'doc' + (isCur ? ' cur' : ''))
+    div.setAttribute('role', 'button')
+    div.appendChild(el('span', 't', x.title))
+    const restoreHint = t('docs.trashRestoreTo', { dest: trashRestoreDest(x) })
+    div.title = x.title + t('docs.trashViewSuffix') + ' · ' + restoreHint
     sidebarDrag(div, { trashed: true, trashId: isEntry ? x.id : '', project: x.project_id || '', entry: { kind: x.kind || 'document', doc_id: x.doc_id || x.id, name: x.title } }, 'move')
-    if (!isEntry) {
-      const openTrash = () => {
-        const q = searchFindQ(hitKey)
-        return openDoc(x.id).then(() => { if (q && docId === x.id) findWith(q) })
-      }
-      div.onclick = openTrash; kb(div, openTrash)
+    const openTrash = () => openTrashEntry(x)
+    div.onclick = openTrash; kb(div, openTrash)
+    const back = icoBtn('mini', ICO_UNDO); back.title = restoreHint; back.setAttribute('aria-label', restoreHint)
+    back.onclick = e => {
+      e.stopPropagation()
+      const epoch = openN
+      api('POST', trashEntryUrl(x) + '/restore').then(() => {
+        if (epoch === openN && x.id === trashEntryId) isEntry ? closeView() : openDoc(x.id)
+        sidebar()
+        if (epoch === openN && !isEntry && x.id === docId) openDoc(x.id)
+      }).catch(e => toast(e.message))
     }
-    const back = icoBtn('mini', ICO_UNDO); back.title = t('docs.restore'); back.setAttribute('aria-label', back.title)
-    back.onclick = e => { e.stopPropagation(); api('POST', trashEntryUrl(x) + '/restore').then(() => { sidebar(); if (!isEntry && x.id === docId) openDoc(x.id) }).catch(e => toast(e.message)) }
     const kill = icoBtn('mini', ICO_X); kill.title = t('docs.delPermBtn'); kill.setAttribute('aria-label', kill.title)
     kill.onclick = async e => {
       e.stopPropagation()
       if (!await ask(t('docs.delPermConfirm', { title: x.title }), { noInput: true, ok: t('common.delete'), danger: true })) return
       try { await api('DELETE', trashEntryUrl(x)) } catch (err) { toast(err.message); return }
-      if (x.id === docId) closeView()
+      if (x.id === docId || x.id === trashEntryId) closeView()
       sidebar()
     }
     div.append(back, kill)
-    searchHitBadge(div, hitKey)
     box.appendChild(div)
   })
 }
@@ -481,10 +524,16 @@ $('q').onkeydown = e => {
   e.preventDefault(); clearTimeout(findT); runSearch()
 }
 $('qClear').onclick = () => clearSearch(true)
+$('wsQ').oninput = () => { $('q').value = $('wsQ').value; $('wsQClear').hidden = !$('wsQ').value; $('q').oninput() }
+$('wsQ').onkeydown = e => {
+  if (e.key !== 'Escape' || !$('wsQ').value) return $('q').onkeydown(e)
+  e.stopPropagation(); clearSearch(); $('wsQ').focus()
+}
+$('wsQClear').onclick = () => { clearSearch(); $('wsQ').focus() }
 $('searchInContent').onclick = () => toggleSearchFilter('content')
-$('qFilter').onclick = e => {
+for (const id of ['qFilter', 'wsQFilter']) $(id).onclick = e => {
   e.stopPropagation()
-  document.getElementById('searchFilters') ? closeSearchFilters() : openSearchFilters()
+  document.getElementById('searchFilters') && sfFor === id ? closeSearchFilters() : openSearchFilters(id)
 }
 function searchEntryKey(e) {
   const doc = e.doc_id || ''
@@ -528,32 +577,35 @@ function queueContentRefresh() { // counts follow edits: re-ask once typing and 
   clearTimeout(contentRefreshT)
   contentRefreshT = setTimeout(() => { if (searchOn() && searchFilters.content && contentHitQ === findQ) runSearch() }, 3000)
 }
-function searchFiltersDirty() {
-  return Object.keys(SEARCH_DEFAULTS).some(k => searchFilters[k] !== SEARCH_DEFAULTS[k])
+const WS_FILTERS = ['outline', 'files', 'content'] // what means something inside one project
+function searchFiltersDirty(keys = SEARCH_AREAS) {
+  return keys.some(k => searchFilters[k] !== SEARCH_DEFAULTS[k])
 }
+let sfFor = 'qFilter' // the funnel the filter menu belongs to: full list or project panel
 function updateSearchFilterButton() {
-  const b = $('qFilter')
-  if (!b) return
-  b.classList.toggle('has-filters', searchFiltersDirty())
-  b.title = t('docs.sfTitle') // keep the tooltip stable; the filled funnel shows non-default settings
+  for (const b of [$('qFilter'), $('wsQFilter')]) {
+    if (!b) continue
+    b.classList.toggle('has-filters', searchFiltersDirty(b.id === 'wsQFilter' ? WS_FILTERS : undefined))
+    b.title = t('docs.sfTitle') // keep the tooltip stable; the filled funnel shows non-default settings
+  }
 }
 function closeSearchFilters() {
   const box = document.getElementById('searchFilters')
   if (!box) return
   box.remove()
-  $('qFilter').setAttribute('aria-expanded', 'false')
+  $(sfFor).setAttribute('aria-expanded', 'false')
   document.removeEventListener('pointerdown', searchFiltersOutside, true)
   document.removeEventListener('keydown', searchFiltersEsc, true)
 }
 function searchFiltersOutside(e) {
-  if ($('qFilter').contains(e.target)) return
+  if ($(sfFor).contains(e.target)) return
   const box = document.getElementById('searchFilters')
   if (box && !box.contains(e.target)) closeSearchFilters()
 }
 function searchFiltersEsc(e) {
   if (e.key !== 'Escape') return
   e.preventDefault(); e.stopPropagation()
-  closeSearchFilters(); $('qFilter').focus()
+  closeSearchFilters(); $(sfFor).focus()
 }
 function toggleSearchFilter(key) {
   searchFilters[key] = !searchFilters[key]
@@ -589,11 +641,12 @@ function applySearchFilters(next) {
 function resetSearchFilters() { applySearchFilters(SEARCH_DEFAULTS) }
 function clearSearchSelection() { // uncheck every area; the query stays
   const none = {}
-  for (const k of Object.keys(SEARCH_DEFAULTS)) none[k] = false
+  for (const k of SEARCH_AREAS) none[k] = false
   applySearchFilters(none)
 }
-function openSearchFilters() {
+function openSearchFilters(id = 'qFilter') {
   closeSearchFilters()
+  sfFor = id
   const box = el('div'); box.id = 'searchFilters'; box.setAttribute('role', 'menu')
   box.setAttribute('aria-label', t('docs.sfTitle'))
   const head = el('div', 'mhRow')
@@ -611,7 +664,7 @@ function openSearchFilters() {
   tool('reset', ICO_RESET, t('docs.sfReset')).onclick = e => {
     e.stopPropagation(); resetSearchFilters()
   }
-  head.appendChild(tools)
+  if (id !== 'wsQFilter') head.appendChild(tools) // two toggles need no bulk clear/reset
   box.appendChild(head)
   const addItem = (key, labelKey) => {
     const b = el('button', 'sfItem'); b.type = 'button'; b.dataset.sf = key
@@ -622,17 +675,16 @@ function openSearchFilters() {
     b.onclick = e => { e.stopPropagation(); toggleSearchFilter(key) }
     box.appendChild(b)
   }
-  ;[['projects', 'docs.secDocs'], ['modules', 'docs.secFiles'], ['shared', 'docs.secShared'],
-    ['trash', 'docs.trashSec'], ['outline', 'docs.secOutline']].forEach(([k, label]) => addItem(k, label))
+  ;(id === 'wsQFilter' ? [['outline', 'docs.secOutline'], ['files', 'docs.sfFiles']] : [['projects', 'docs.secDocs'], ['shared', 'docs.secShared']]).forEach(([k, label]) => addItem(k, label))
   box.appendChild(el('hr'))
   addItem('content', 'docs.sfContent')
   document.body.appendChild(box)
-  const r = $('qFilter').getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, gap = 6
+  const r = $(sfFor).getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, gap = 6
   let left = r.right + gap // open to the right of the button, over the editor
   if (left + w > innerWidth - 8) left = Math.max(8, r.left - w - gap) // narrow viewport: flip back into the sidebar
   box.style.top = Math.max(8, Math.min(r.top, innerHeight - h - 8)) + 'px'
   box.style.left = left + 'px'
-  $('qFilter').setAttribute('aria-expanded', 'true')
+  $(sfFor).setAttribute('aria-expanded', 'true')
   setTimeout(() => {
     document.addEventListener('pointerdown', searchFiltersOutside, true)
     document.addEventListener('keydown', searchFiltersEsc, true)
@@ -640,16 +692,13 @@ function openSearchFilters() {
   box.querySelector('.sfItem')?.focus()
 }
 updateSearchFilterButton()
-function resRow(tpl) { // click opens in editor, drag sorts into folder (all three resource kinds share this row)
+function resRow(tpl) { // click opens in editor, drag copies into a project
   const div = document.createElement('div')
-  div.className = 'doc private-module sub' + (tpl.name === tplName ? ' cur' : '')
+  div.className = 'doc private-module' + (tpl.name === tplName ? ' cur' : '')
   div.dataset.resourceName = tpl.name // stable across sidebar repaints: an open row menu can refocus its new button
   div.setAttribute('role', 'button')
-  div.appendChild(searchTextEl('t', tpl.name)); div.title = tpl.name
-  const open = () => {
-    const q = searchFindQ('t:' + tpl.name)
-    return openTpl(tpl.name).then(() => { if (q && tplName === tpl.name) findWith(q) })
-  }
+  div.appendChild(el('span', 't', tpl.name)); div.title = tpl.name
+  const open = () => openTpl(tpl.name)
   div.onclick = open
   kb(div, open)
   sidebarDrag(div, { personal: true, entry: { kind: 'resource', name: tpl.name, folder: tpl.folder || '' } }, 'copyMove')
@@ -674,20 +723,12 @@ function resRow(tpl) { // click opens in editor, drag sorts into folder (all thr
   searchHitBadge(div, 't:' + tpl.name)
   return div
 }
-function paintKind(boxId, kind, emptyKey, key) { // one resource section (.typ/.bib/.csv) from the shared myTpl shelf
-  const box = $(boxId); if (!box) return
-  box.replaceChildren()
-  if (searchOn() && (kind !== 'resource' || !searchFilters.modules)) return
-  let rows = resOf(kind)
-  if (searchOn()) rows = rows.filter(t => searchMatch(t.name) || searchContent('t:' + t.name) > 0)
-  rows.forEach(t => box.appendChild(resRow(t)))
-  if (!box.hasChildNodes() && !searchPending()) box.appendChild(el('div', 'empty', searchOn() ? t('docs.noHits') : t(emptyKey))) // create via + New above (type + folder step)
-}
-function paintTpls() { // templates + libraries + tables sections: click opens in editor
+function paintTpls() { // personal modules: click opens in editor
   if (sidebarRenaming()) return
-  paintKind('tpls', 'resource', 'templates.noTpls', 'tpl:')
-  paintKind('libs', 'library', 'templates.noLibs', 'lib:')
-  paintKind('tbls', 'table', 'templates.noTbls', 'tbl:')
+  const box = $('tpls'); if (!box) return
+  box.replaceChildren()
+  resOf('resource').forEach(t => box.appendChild(resRow(t)))
+  if (!box.hasChildNodes()) box.appendChild(el('div', 'empty', t('templates.noTpls'))) // create via + in header
   reanchorSideMenu()
 }
 let tplName = '' // resource in editor (no doc): preview n/a, no read mode
@@ -743,6 +784,7 @@ async function resSync() { // SSE follow-up: fresh list first, open resource fol
   }
 }
 function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
+  trashEntryId = ''
   window.__docSynced = false
   setWelcome(false)
   clearTimeout(scrollT)
@@ -777,6 +819,48 @@ function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
   clearPeerEdges()
   $('cBadge').style.display = 'none'
   const eb = $('eBadge'); if (eb) eb.style.display = 'none'
+}
+async function openTrashEntry(entry) { // read-only peek for trashed docs, modules, and project files
+  if (window.changeSession && typeof endChangeSession === 'function' && !await endChangeSession()) return
+  if (window.suggestionDraft && !await leaveSuggestionDraft()) return
+  const n = ++openN
+  if (!(await flushTpl())) return
+  if (n !== openN || !await flushTab(true) || n !== openN) return
+  let data
+  try { data = await api('GET', '/api/trash/' + encodeURIComponent(entry.id)) } catch (e) { toast(e.message); return }
+  if (n !== openN || tplDirty || tabDirty) return // stale or unsaved edits while loading
+  autoCloseDrawer()
+  leaveDoc()
+  docId = ''; tplName = ''; trashEntryId = entry.id; docRole = ''; window.__docSynced = true
+  hidePops()
+  setView('split')
+  $('title').textContent = data.name || entry.title; $('title').classList.remove('is-empty')
+  $('tools').style.display = 'none'; $('pvTools').style.display = 'none'
+  const isEntry = entry.kind === 'personal' || entry.kind === 'file'
+  const restoreHint = t('docs.trashRestoreTo', { dest: trashRestoreDest(entry) })
+  $('role').textContent = t('docs.trashBadge'); $('role').style.cursor = 'pointer'; $('role').title = restoreHint
+  $('role').onclick = () => {
+    const epoch = openN
+    api('POST', trashEntryUrl(entry) + '/restore').then(() => {
+      if (epoch === openN && trashEntryId === entry.id) isEntry ? closeView() : openDoc(entry.id)
+      sidebar()
+    }).catch(e => toast(e.message))
+  }
+  $('roBanner').style.display = ''; $('renBtn').style.display = 'none'
+  $('viewSeg').style.display = 'none'; $('cNew').style.display = 'none'
+  $('shareBtn').style.display = 'none'; $('imgBtn').style.display = 'none'; $('mediaBtn').style.display = 'none'
+  $('del').style.display = 'none'; $('dlPdf').style.display = 'none'; $('dlPng').style.display = 'none'; $('dlSvg').style.display = 'none'; $('dlZip').style.display = 'none'
+  $('dlTyp').style.display = 'none'; $('tplBtn').style.display = 'none'
+  $('histBtn').style.display = 'none'; $('symBtn').style.display = 'none'; $('colWrap').hidden = true
+  paintSuggestionControls()
+  cm.dispatch({ effects: editableComp.reconfigure(editMode(false)) })
+  gutter()
+  setT(data.binary ? '' : data.content)
+  paintOutline()
+  $('preview').innerHTML = '<p class="empty">' + (data.binary ? t('docs.trashBinary') : t('templates.previewNa')) + '</p>'
+  $('save').style.display = 'none'
+  for (const s of ['wsDot', 'wsTxt']) $(s).style.display = 'none'
+  syncWs(); paintTrash(lastTrash)
 }
 async function openTpl(name) {
   if (window.suggestionDraft && !await leaveSuggestionDraft()) return
@@ -917,7 +1001,8 @@ async function openDoc(id, opts) {
     scrollRestore = scrollRead(id)
     if (scrollRestore) scrollRestore.epoch = n
     openedTrashed = !!d.trashed
-    if (docProject && !openedTrashed) shut.delete('project:' + docProject)
+    if (docProject && !openedTrashed && matchMedia('(max-width:720px)').matches) shut.add('open:' + docProject) // phones: the drawer tree shows the open file; desktop has the project panel
+    paintOwn(); paintShared(lastShared) // the project panel opens at once, not after the list refresh
     const ro = d.role === 'reviewer' || openedTrashed // trash: read yes, write no
     $('title').textContent = d.title; $('title').classList.remove('is-empty'); docTitle = d.title
     $('tools').style.display = ''; $('pvTools').style.display = ''

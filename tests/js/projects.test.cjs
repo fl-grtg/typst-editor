@@ -8,7 +8,7 @@ function node(tag, cls, text) { // just enough DOM for structured dialog bodies
     all: function () { return [this.text, ...this.children.map(k => k.all())].filter(Boolean).join(' ') } }
 }
 function setup(extra = {}) {
-  const c = vm.createContext({ el: node, lastOwn: [], lastShared: [], docId: 'd', docProject: 'p', openN: 1, openingDoc: false, activeFile: '', docResReadonly: false,
+  const c = vm.createContext({ el: node, wsShown: '', lastOwn: [], lastShared: [], docId: 'd', docProject: 'p', openN: 1, openingDoc: false, activeFile: '', docResReadonly: false,
     flushTab: async () => true, flushTpl: async () => true, loadTpl: async () => {},
     loadProjectFiles: async () => true, fileUrl: (path, project = 'p') => '/api/projects/' + project + '/files/' + path, docFolder: '',
     refTo: path => path, sidebar: async () => {}, sidebarFresh: async () => {}, t: x => x, toast: () => {}, tabRemapEntry: () => {}, tabRemapPrefix: () => {}, ...extra })
@@ -329,23 +329,193 @@ test('empty trash sends one bulk request for twelve entries and never opens a do
     openDoc: () => assert.fail('deletion must not open a document'), toast: message => assert.fail(message),
     api: async (method, url) => { writes.push([method, url]); return { documents: [] } } })
   const docs = readFileSync('web/js/60-docs.js', 'utf8')
-  vm.runInContext(docs.slice(docs.indexOf('function paintTrash('), docs.indexOf("$('q').oninput")), c)
+  vm.runInContext(docs.slice(docs.indexOf('let trashEntryId ='), docs.indexOf("$('q').oninput")), c)
   c.paintTrash(Array.from({ length: 12 }, (_, i) => ({ id: 'trash' + i, title: 'Old ' + i })))
   await nodes.get('trashH').children[1].sideMenuItems()[0].run()
   assert.deepEqual(writes, [['DELETE', '/api/trash']])
 })
 
 
-test('expanding a project from welcome opens its first document without replacing an open editor', async () => {
-  const fn = source.slice(source.indexOf('    const toggle = async () =>'), source.indexOf('    title.onclick = toggle'))
+test('expanding a project chevron unfolds it in place without opening a document', async () => {
+  const fn = source.slice(source.indexOf('    const toggle = async () =>'), source.indexOf('    if (only) {'))
   const opened = []
-  const c = vm.createContext({ key: 'project:p', shut: new Set(['project:p']), entries: { documents: [{ id: 'first' }, { id: 'second' }] },
+  const c = vm.createContext({ key: 'project:p', p: { id: 'p' }, shut: new Set(), entries: { documents: [{ id: 'first' }, { id: 'second' }] },
     searching: false, searchFold: new Set(), docId: '', tplName: '', saveShut: () => {}, paintOwn: () => {}, paintShared: () => {},
-    lastShared: [], openDoc: async id => opened.push(id) })
+    lastShared: [], openDoc: async id => opened.push(id), matchMedia: () => ({ matches: false }) })
   vm.runInContext(fn + '; globalThis.toggleProject = toggle', c)
   await c.toggleProject()
-  assert.deepEqual(opened, ['first'])
-  c.docId = 'already-open'; c.shut.add('project:p')
-  await c.toggleProject()
-  assert.deepEqual(opened, ['first'])
+  assert.deepEqual(opened, [])
+  assert.equal(c.shut.has('open:p'), true)
+})
+
+test('opening a project swaps the full sidebar for its panel, going home brings it back', () => {
+  const docs = readFileSync('web/js/60-docs.js', 'utf8')
+  const fn = docs.slice(docs.indexOf('let wsShown ='), docs.indexOf('function paintOwn()'))
+  const cls = new Set(), attrs = {}, cleared = []
+  const c = vm.createContext({ docId: '', docProject: '', activeFile: '', tplName: '', trashEntryId: '', projects: [{ id: 'p' }, { id: 'q' }], mobile: false, searching: false,
+    document: { body: { classList: { contains: k => cls.has(k), add: k => cls.add(k), remove: k => cls.delete(k), toggle: (k, on) => on ? cls.add(k) : cls.delete(k) } } },
+    $: id => id === 'navToggle' ? { setAttribute: (k, v) => { attrs[k] = v } } : { replaceChildren() { cleared.push(id) }, setAttribute() {}, value: '' } })
+  c.matchMedia = () => ({ get matches() { return c.mobile } })
+  c.t = k => k
+  c.setTimeout = f => f()
+  c.requestAnimationFrame = f => f()
+  c.searchOn = () => c.searching
+  vm.runInContext(fn + '; globalThis.sync = syncWs; globalThis.shown = () => wsShown', c)
+  const open = (doc, project, file = '') => { c.docId = doc; c.docProject = project; c.activeFile = file; c.sync() }
+
+  c.sync(); assert.equal(cls.has('noside'), false) // start page: the full sidebar
+  open('d1', 'p'); assert.equal(cls.has('noside'), true); assert.equal(c.shown(), 'p'); assert.equal(attrs['aria-pressed'], 'true')
+  cls.add('wsoff'); open('d1', 'p', 'refs.bib'); assert.equal(c.shown(), '') // a tab switch keeps a folded panel folded
+  cls.delete('noside'); open('d2', 'p'); assert.equal(c.shown(), 'p') // opened from the full list: back to the panel
+  cls.delete('noside'); c.searching = true; open('d3', 'q'); assert.equal(cls.has('noside'), false) // a search keeps its hits in view
+  c.searching = false; open('', ''); assert.equal(cls.has('noside'), false); assert.equal(cls.has('ws'), false); assert.deepEqual(cleared.slice(-2), ['wsHead', 'wsFiles'])
+  open('', 'q'); assert.equal(cls.has('ws'), true); assert.equal(c.shown(), 'q') // empty project (no doc yet) still opens its panel
+  // clicking an empty project from All projects: closeView() resets wsAt, then setSide(false, true) opens the panel (must not collapse)
+  open('', ''); assert.equal(cls.has('noside'), false)
+  c.docId = ''; c.docProject = 'q'; c.activeFile = ''
+  cls.add('noside'); cls.delete('wsoff'); vm.runInContext("wsAt = docProject + '/' + docId + '/' + activeFile", c); c.sync()
+  assert.equal(cls.has('wsoff'), false); assert.equal(cls.has('wson'), true); assert.equal(c.shown(), 'q')
+  open('', ''); cls.add('noside'); open('d1', 'p'); assert.equal(c.shown(), ''); open('', ''); assert.equal(cls.has('noside'), true) // a sidebar folded before stays folded
+  cls.delete('noside'); cls.delete('wsoff'); open('d1', 'p'); assert.equal(c.shown(), 'p')
+  cls.add('wsoff'); cls.add('modon'); c.tplName = 'm.typ'; open('', '') // a module is its own context: the modules panel stays, the project stays loaded
+  assert.equal(cls.has('modon'), true); assert.equal(cls.has('ws'), true); assert.equal(c.shown(), '')
+  cls.delete('wsoff'); cls.delete('modon'); c.sync(); assert.equal(c.shown(), 'p') // the rail brings the project panel back
+  c.tplName = ''; c.trashEntryId = 't1'; cls.add('wsoff'); cls.add('trashon'); open('', ''); assert.equal(cls.has('ws'), true) // same for a trash peek
+  c.trashEntryId = ''; open('', ''); assert.equal(cls.has('ws'), false); assert.equal(cls.has('trashon'), true) // home unloads it, the trash panel stays
+  cls.delete('trashon')
+  cls.delete('noside'); cls.delete('wsoff'); open('d1', 'p'); c.mobile = true; c.sync(); assert.equal(cls.has('noside'), true) // phones: no panel and the drawer stays shut
+})
+
+test('the full list keeps projects folded until opened; the panel project is never unfolded there', () => {
+  const c = setup({ wsShown: 'p', shut: new Set() })
+  c.revealProject('p'); assert.equal(c.shut.has('open:p'), false) // shown in the project panel already
+  const folded = id => vm.runInContext(`projectFolded(${JSON.stringify(id)})`, c) // const: not a context property
+  assert.equal(folded('q'), true)
+  c.revealProject('q'); assert.equal(c.shut.has('open:q'), true); assert.equal(folded('q'), false)
+})
+
+test('rail view buttons open/switch without collapsing; only toggle collapses and restores', () => {
+  const ui = readFileSync('web/js/ui-layer.js', 'utf8')
+  const railCode = ui.slice(ui.indexOf('  var RAIL ='), ui.indexOf('  document.querySelectorAll(\'[data-rail]\')'))
+  const calls = []
+  const cls = new Set(['ws'])
+  const c = vm.createContext({
+    body: { classList: { contains: k => cls.has(k), add: k => cls.add(k) } },
+    window: { setSide: (m, w, s) => calls.push(['setSide', m, w, s]), goHome: () => calls.push(['home']), toast: m => calls.push(['toast', m]) },
+    t: k => k,
+    click: id => calls.push(['click', id]),
+    section: id => calls.push(['section', id]),
+    expand: () => calls.push(['expand']),
+    $: () => null,
+    setTimeout: f => f(),
+    setTheme: m => calls.push(['theme', m]),
+    effective: () => 'light',
+  })
+  vm.runInContext(railCode + '; globalThis.RAIL = RAIL', c)
+  assert.equal('search' in c.RAIL, false)
+  c.RAIL.toggle(); assert.deepEqual(calls.pop(), ['click', 'navToggle'])
+  c.RAIL.ws(); assert.deepEqual(calls.pop(), ['setSide', false, true, undefined])
+  c.RAIL.docs(); assert.deepEqual(calls.pop(), ['section', 'ownH'])
+  c.RAIL.modules(); assert.deepEqual(calls.pop(), ['setSide', false, false, 'modules'])
+  c.RAIL.trash(); assert.deepEqual(calls.pop(), ['setSide', false, false, 'trash'])
+  c.RAIL.home(); assert.deepEqual(calls.pop(), ['home'])
+  cls.delete('ws'); c.RAIL.ws(); assert.deepEqual(calls.pop(), ['toast', 'shell.wsNone']) // on home: ws button shows a message instead of opening an empty panel
+})
+
+test('project switcher gives own and shared projects distinct icons', () => {
+  const src = readFileSync('web/js/features/projects.js', 'utf8')
+  const helper = src.slice(src.indexOf('function projectIcon'), src.indexOf('function projectEditable'))
+  const start = src.indexOf('const pick = icoBtn(\'wsPick\'')
+  const end = src.indexOf('const name = el(\'span\', \'wsName\')')
+  const snippet = helper + '\n' + src.slice(start, end)
+  const p = { id: 'p1', title: 'Current', role: 'owner' }
+  const projects = [
+    p,
+    { id: 'p2', title: 'Own B', role: 'owner', owner: 'me' },
+    { id: 'p3', title: 'Shared C', role: 'editor', owner: 'alice' },
+  ]
+  const pick = { title: '', dataset: {}, setAttribute() {} }
+  const c = vm.createContext({
+    p, projects,
+    svgI: d => `<svg>${d}</svg>`,
+    icoBtn: () => pick,
+    t: k => k,
+    lastEdited: () => '',
+    openProject: () => {},
+  })
+  vm.runInContext(snippet, c)
+  const items = pick.sideMenuItems()
+  assert.equal(items.length, 2)
+  assert.equal(items[0].label, 'Own B')
+  assert.match(items[0].icon, /^<svg>/)
+  assert.equal(items[1].label, 'Shared C')
+  assert.match(items[1].icon, /^<svg>/)
+  assert.notEqual(items[0].icon, items[1].icon)
+  assert.equal(items[1].title, 'Shared C (alice)')
+})
+
+test('outline chevrons collapse subsections without jumping and stay out of search hits', () => {
+  const src = readFileSync('web/js/70-comments-popovers.js', 'utf8')
+  const code = src.slice(src.indexOf('const olShut ='), src.indexOf('function wc()'))
+  const node = (tag, cls = '', text = '') => ({
+    tag, className: cls, textContent: text, children: [], attrs: {},
+    setAttribute(k, v) { this.attrs[k] = v },
+    getAttribute(k) { return this.attrs[k] },
+    hasAttribute(k) { return k in this.attrs },
+    appendChild(n) { this.children.push(n); return n },
+    replaceChildren() { this.children = [] },
+    hasChildNodes() { return this.children.length > 0 },
+  })
+  const box = node('div', '', ''), jumps = []
+  const headings = [
+    { level: 1, title: 'Intro', line: 1 },
+    { level: 2, title: 'Overview', line: 3 },
+    { level: 3, title: 'Detail', line: 5 },
+    { level: 1, title: 'Methods', line: 10 },
+    { level: 2, title: 'Overview', line: 12 },
+    { level: 3, title: 'Setup', line: 14 },
+  ]
+  const c = vm.createContext({
+    $: id => id === 'ol' ? box : null,
+    document: { createElement: tag => node(tag) },
+    el: (tag, cls, text) => node(tag, cls, text),
+    searchTextEl: (cls, text) => node('span', cls, text),
+    t: k => k,
+    kb: () => {},
+    docId: 'd1', activeFile: '', tplName: '', searching: false,
+    searchOn: () => c.searching,
+    searchFilters: { outline: true },
+    searchMatch: text => text.includes('Detail'),
+    getT: () => '',
+    srcHeadings: () => headings,
+    syncShow: s => s,
+    pvOlMatch: (_t, at) => at,
+    pvOutline: headings.map((_, i) => ({ page: i })),
+    posOfLine: (_t, line) => line,
+    cmJump: pos => jumps.push(pos),
+  })
+  vm.runInContext(code + '; globalThis.paintOutline = paintOutline', c)
+  const titles = () => box.children.map(r => r.children.find(x => x.className === 't').textContent)
+  const foldOf = i => box.children[i].children.find(x => x.className === 'olFold')
+
+  c.paintOutline()
+  assert.deepEqual(titles(), ['Intro', 'Overview', 'Detail', 'Methods', 'Overview', 'Setup'])
+  assert.ok(foldOf(0) && foldOf(1) && !foldOf(2)) // only parents get chevrons
+
+  let stopped = false
+  foldOf(4).onclick({ stopPropagation() { stopped = true } }) // collapse Methods -> Overview
+  assert.equal(stopped, true); assert.deepEqual(jumps, [])
+  assert.deepEqual(titles(), ['Intro', 'Overview', 'Detail', 'Methods', 'Overview'])
+
+  foldOf(0).onclick({ stopPropagation() {} }) // collapse Intro; duplicate Overview under Methods stays collapsed
+  assert.deepEqual(titles(), ['Intro', 'Methods', 'Overview'])
+  assert.equal(foldOf(0).attrs['aria-expanded'], 'false')
+  assert.equal(box.children[1].children.find(x => x.className === 'pg').textContent, '4') // page number preserved
+
+  c.searching = true; c.paintOutline() // search still reveals hits inside collapsed sections
+  assert.deepEqual(titles(), ['Detail'])
+  assert.equal(foldOf(0), undefined)
+
+  c.searching = false; c.docId = 'd2'; c.paintOutline() // switching documents resets collapsed state
+  assert.deepEqual(titles(), ['Intro', 'Overview', 'Detail', 'Methods', 'Overview', 'Setup'])
 })

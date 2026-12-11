@@ -103,11 +103,13 @@ let renBusy = false // double-click: no second dialog/POST while one rename flie
 $('renBtn').onclick = async () => { // pencil behind title (owner only, template too) -> renames inline in sidebar
   if (renBusy) return; renBusy = true
   try {
-  if (document.body.classList.contains('noside')) $('navToggle')?.click()
+  if (document.body.classList.contains('ws') && !tplName) setSide(false) // the row to rename sits in the project panel
+  else if (document.body.classList.contains('noside')) setSide(true)
   if (tplName) { await renamePersonalResource(tplName); return }
   if (!docId || docRole !== 'owner') return
   const cur = (typeof docTitle !== 'undefined' && docTitle) || $('title').textContent
-  const row = document.querySelector(`aside [data-doc-id="${CSS.escape(docId)}"]`)
+  const root = document.body.classList.contains('wson') ? $('wsFiles') : $('nav')
+  const row = root?.querySelector(`[data-doc-id="${CSS.escape(docId)}"]`)
   row?.scrollIntoView({ block: 'nearest' })
   await renameProjectDocument({ id: docId, title: cur }, row)
   } finally { renBusy = false }
@@ -162,7 +164,7 @@ function openNewMenu(anchor) {
   window.showMenuAt(anchor, [
     { label: t('docs.newProject'), title: t('docs.pickDocSub'), run: newProjectFromMenu },
     { label: t('docs.pickUp'), title: t('docs.pickUpSub'), run: () => $('docPick').click() },
-  ], 'left', { matchWidth: true })
+  ], 'left', { matchWidth: anchor === $('new') })
 }
 function openNewResourceMenu(anchor) {
   if (!window.showMenuAt) { newResource('resource'); return }
@@ -223,7 +225,7 @@ async function importUpload(f) {
       if (!response.ok) throw new Error(expMsg(await response.text()))
       const result = await response.json()
       upBusy = false // the import is done: opening and repainting must not swallow the next upload
-      shut.delete('project:' + result.project_id); saveShut()
+      revealProject(result.project_id); saveShut()
       if (result.id) await openDoc(result.id)
       await sidebar(); return
     }
