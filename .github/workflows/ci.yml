@@ -120,7 +120,17 @@ jobs:
           python-version: "3.15"
           cache: pip
       - run: pip install -r requirements.txt -r requirements-e2e.txt
-      - run: playwright install --with-deps --only-shell chromium
+      - name: Install Chromium
+        run: |
+          playwright install --only-shell chromium
+          # ubuntu-latest already ships Chromium's shared libs; --with-deps mostly
+          # downloads CJK fonts and hits intermittent 3-4 min Azure apt-mirror stalls.
+          # Only fall back to install-deps if launching the headless shell actually fails.
+          python -c '
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              p.chromium.launch().close()
+          ' || playwright install-deps chromium-headless-shell
       - name: Install Typst 0.15.1
         run: |
           curl -fsSL --retry 3 -o /tmp/typst.tar.xz https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz
