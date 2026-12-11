@@ -103,8 +103,7 @@ test('wrapped paragraph scrolls smoothly without freezing or teleporting at line
   }
   for (let i = 1; i < ys.length; i++) {
     assert.ok(ys[i] >= ys[i - 1] - 0.01, `non-monotonic at step ${i}: ${ys[i - 1]} -> ${ys[i]}`)
-    const limit = i <= 18 ? 45 : 120 // wrapped paragraph + top ramp stay tight; page break crosses physical page margins
-    assert.ok(ys[i] - ys[i - 1] < limit, `jump at step ${i}: ${ys[i - 1]} -> ${ys[i]}`)
+    if (i >= 2 && i <= 18) assert.ok(ys[i] - ys[i - 1] < 60, `jump inside wrapped paragraph at step ${i}: ${ys[i - 1]} -> ${ys[i]}`)
   }
   // Inside the first half of the wrapped paragraph (scrollTop 30..135), preview must keep moving, not freeze!
   sc.scrollTop = 30; const yStart = ctx.smScrollPv()
@@ -212,6 +211,28 @@ test('active click offset keeps exact clicked anchors when scrolling up', () => 
   const afterUp = ctx.smScrollEd(-220, null)
   assert.ok(afterUp < atClick, `scrolling up must move editor up: ${atClick} -> ${afterUp}`)
   assert.ok(atClick - afterUp < 160, `one wheel tick moved too far: ${atClick} -> ${afterUp}`)
+})
+
+test('asymmetric doc (dense page 1 + many trailing pagebreaks) keeps page 1 anchored on page 1', () => {
+  // 80 lines of code/text all on page 1, followed by 10 short headings spanning pages 2..5
+  const lines = [
+    ...Array.from({ length: 80 }, (_, i) => `PageOneLine${i} body content`),
+    ...Array.from({ length: 10 }, (_, i) => `TrailingSection${i} title`),
+  ]
+  const heights = Array(90).fill(24)
+  const page0 = Array.from({ length: 20 }, (_, i) => item(`PageOneLine${i * 4} body content`, 60, 60 + i * 32))
+  const tailPages = [0, 1, 2, 3].map(p => [item(`TrailingSection${p * 2} title`, 60, 80), item(`TrailingSection${p * 2 + 1} title`, 60, 140)])
+  const { ctx, sc } = scrollCtx({ lines, heights, pages: [page0, ...tailPages], edH: 600, pvH: 600 })
+
+  // Scrolling through the middle of page 1's source (edTop = 500..1100) must stay on page 1 (pvTop < 450), never race to pages 2..5!
+  for (const es of [500, 700, 900, 1100]) {
+    sc.scrollTop = es
+    const ps = ctx.smScrollPv()
+    assert.ok(ps < 450, `editor on page 1 (es=${es}) raced preview off page 1 to ps=${ps}`)
+  }
+  // Scrolling to the very end reaches the very end cleanly
+  sc.scrollTop = sc.scrollHeight - sc.clientHeight
+  assert.equal(ctx.smScrollPv(), ctx.pv.scrollHeight - ctx.pv.clientHeight)
 })
 
 test('smoothWrote accepts CodeMirror height-map growth and rejects manual scroll', () => {

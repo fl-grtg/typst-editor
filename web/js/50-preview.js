@@ -922,6 +922,7 @@ function smoothScroll(el, y) { // jump: quintic in-out, one fixed duration so ed
     el.scrollTop = nx
     a.v = (nx - prev) / dt
     pvSelfWrite(el)
+    if (typeof cm !== 'undefined' && cm && el === cm.scrollDOM && typeof cmSelT === 'number') cmSelT = Date.now() // explicit editor jump glide must not trigger linkPv mid-flight
     if (k < 1) a.raf = requestAnimationFrame(step)
     else {
       scrollAnims.delete(el)
@@ -1012,7 +1013,7 @@ async function pvLoadOutline(doc, id) { // bookmarks with pages: the honest anch
         if (gone()) return
         target = await pvDestTarget(doc, it.dest)
       }
-      if (target) out.push({ title: String((it && it.title) || ''), page: target.page, depth })
+      if (target) out.push({ title: String((it && it.title) || ''), page: target.page, top: target.top, depth })
       if (it && it.items && it.items.length) await walk(it.items, depth + 1)
     }
   }
@@ -1093,7 +1094,7 @@ function pvSections() { // source heading line -> PDF page, in document order (t
     const k = pvOlMatch(h.title, at)
     if (k < 0) continue
     at = k + 1
-    out.push({ line: h.line, page: pvOutline[k].page, title: h.title })
+    out.push({ line: h.line, page: pvOutline[k].page, top: pvOutline[k].top, title: h.title })
   }
   if (doc) pvSecMemo = { doc, outline: pvOutline, gen: pvOutlineGen, out }
   return out

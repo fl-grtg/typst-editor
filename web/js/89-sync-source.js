@@ -1216,12 +1216,21 @@ function syncToPv(force) { // force: explicit navigation (outline/find), works e
   const obj = pvImgLineHit(line) || pvMathLineHit(line) // image/formula line: its own box beats any nearby text
   if (obj) { syncMiss = false; pvScrollBox(obj, force); return }
   let hit = smHitAt(at) // the word under the cursor, or the first word its construct printed
+  if (hit && sec && (hit.pi < sec.page || hit.pi > sec.endPage)) hit = null // never let an #outline() entry or header on another page hijack this section
+  if (sec && sec.line === line && (!hit || hit.pi !== sec.page)) { // heading line: PDF outline owns its exact page and Y even before text indexing finishes
+    syncMiss = !pvTextDone[sec.page]
+    syncEdOff = 0; syncEdX = -1
+    pvGotoTarget({ page: sec.page, top: sec.top != null ? sec.top : null })
+    return
+  }
   if (!hit) {
     hit = pvFigureHint(lines, line)
+    if (hit && sec && (hit.pi < sec.page || hit.pi > sec.endPage)) hit = null
     if (!hit) { // blank/command line: the spot between its neighbours, else a proportional estimate
       const win0 = sec ? Math.max(0, sec.page) : 0, win1 = sec ? Math.min(pvTexts.length - 1, sec.endPage) : pvTexts.length - 1
       let pending = false // a render is still indexing its pages: no proportional jump now, the retry in pvTextAll follows with real text
       for (let k = win0; k <= win1; k++) if (!pvTextDone[k]) { pending = true; break }
+      if (force && sec && pending) { syncMiss = true; syncEdOff = 0; syncEdX = -1; pvGotoTarget({ page: sec.page, top: sec.top != null ? sec.top : null }); return }
       const near = pvGuessBetween(syncNearPair(lines, line))
       const guess = near || (pending ? null : (fileTab && !sec ? null : pvGuessLine(line, sec))) // a file line has no ratio on the main document
       if (guess) { syncMiss = false; pvScrollBox(guess, force); return }
