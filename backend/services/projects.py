@@ -154,5 +154,8 @@ def payload(con, project_id: str, user: str) -> dict:
                 entry["zotero"] = links[f["path"]]
             files.append(entry)
     folders = [x[0] for x in con.execute("SELECT path FROM project_folders WHERE project_id=? ORDER BY path", (project_id,))] if r != "guest" else []
-    return {**dict(p), "role": r, "can_edit_library": r in ("owner", "editor"),
+    shared = r != "owner" or bool(con.execute(
+        "SELECT EXISTS(SELECT 1 FROM project_members WHERE project_id=?) OR EXISTS(SELECT 1 FROM shares s JOIN docs d ON d.id=s.doc_id WHERE d.project_id=? AND d.trashed=0)",
+        (project_id, project_id)).fetchone()[0])
+    return {**dict(p), "role": r, "can_edit_library": r in ("owner", "editor"), "shared": shared,
             "folders": folders, "documents": docs, "files": files}

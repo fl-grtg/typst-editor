@@ -1,7 +1,8 @@
 """Project inheritance, template snapshots into the project tree, isolation and quota."""
 from conftest import login, put_file, register_user
+from pycrdt import Doc
 
-from backend import db
+from backend import db, sync
 from backend.services import project_files
 
 
@@ -251,3 +252,44 @@ def test_editor_document_never_publishes_owner_private_templates(c):
     r = c.post(f"/api/projects/{pid}/docs", json={"title": "Probe", "content": '#include "private.typ"'})
     assert r.status_code == 200, r.text
     assert _paths(c, pid) == ["layout.typ"]
+
+
+def test_projects_online_and_shared_flag(c):
+    pid, did = setup_project(c)
+    register_user(c, "bob")
+    register_user(c, "carol")
+    login(c, "alice")
+
+    def mine():
+        return {p["id"]: p for p in c.get("/api/projects").json()["projects"]}
+
+    assert mine()[pid]["shared"] is False
+    assert c.post(f"/api/projects/{pid}/members", json={"username": "bob", "role": "editor"}).status_code == 200
+    assert mine()[pid]["shared"] is True
+    sync.rooms[did] = sync.Room(doc=Doc(), users={object(): "alice"})
+    assert c.get("/api/projects/online").json()["online"] == {}
+    sync.rooms[did].users[object()] = "bob"
+    sync.rooms[f"f:{pid}/layout.typ"] = sync.Room(doc=Doc(), users={object(): "bob"})
+    assert c.get("/api/projects/online").json()["online"] == {pid: ["bob"]}
+    login(c, "bob")  # login signs alice out, which kicks her rooms: fake them again
+    sync.rooms[did] = sync.Room(doc=Doc(), users={object(): "bob", object(): "alice"})
+    sync.rooms[f"f:{pid}/layout.typ"] = sync.Room(doc=Doc(), users={object(): "bob"})
+    assert mine()[pid]["shared"] is True
+    assert c.get("/api/projects/online").json()["online"].get(pid) == ["alice"]
+    login(c, "carol")
+    assert pid not in c.get("/api/projects/online").json()["online"]
+
+
+def test_project_online_for_document_guest_only_counts_visible_rooms(c):
+    pid, did = setup_project(c)
+    register_user(c, "bob")
+    login(c, "alice")
+    other = c.post(f"/api/projects/{pid}/docs", json={"title": "Other"}).json()["id"]
+    assert put_file(c, pid, "other.typ", b"Other").is_success
+    assert c.post(f"/api/docs/{did}/share", json={"username": "bob", "role": "reviewer"}).is_success
+    login(c, "bob")
+    for key in (other, f"f:{pid}/other.typ"):
+        sync.rooms[key] = sync.Room(doc=Doc(), users={object(): "alice"})
+    assert c.get("/api/projects/online").json()["online"] == {}
+    sync.rooms[f"f:{pid}/layout.typ"] = sync.Room(doc=Doc(), users={object(): "alice"})
+    assert c.get("/api/projects/online").json()["online"] == {pid: ["alice"]}
