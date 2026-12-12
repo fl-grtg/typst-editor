@@ -109,7 +109,7 @@ def test_unclosed_call_does_not_mark_subsequent_markup(page):
     page.wait_for_function("window.__pvIdle()")
     expect(lines).to_have_text(["#ref(<que"])
     expect(lines.locator(".cm-errMark").first).to_have_attribute("data-line", "1")
-    put_source(page, '#ref(form: \n// note\n\n#include "a.typ"\n#bibliography("b.bib")')
+    put_source(page, '#ref(form: \n// note\n\n/* Chapter */ #include "a.typ" #bibliography("b.bib")')
     page.wait_for_function("window.__pvIdle()")
     expect(lines).to_have_text(["#ref(form:"])
     expect(badge).to_have_text("1 error")

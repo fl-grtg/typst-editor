@@ -1448,33 +1448,50 @@ function isCascade(state, from, to) {
   // An unclosed call absorbs later markup. Ignore only the stray hash and recovery
   // points in that same group, not syntax errors inside the following commands.
   const line = state.doc.lineAt(from)
-  const hash = line.text.search(/\S/)
-  if (line.text[hash] !== '#' || (from !== to && from !== line.from + hash)) return false
   const tree = CMV.syntaxTree(state)
-  const token = tree.resolveInner(line.from + hash, 1)
-  const open = token.parent?.firstChild
-  if (token.name !== 'Error' || open?.name !== 'Error' || open.from >= line.from || state.sliceDoc(open.from, open.to) !== '(') return false
-  if (from === token.from) return true
-  for (let n = token.nextSibling; n && n.from <= from; n = n.nextSibling) {
-    if (n.name === 'Error' && n.from === from && n.to === to) return true
+  let token = tree.resolveInner(from, from === to ? -1 : 1)
+  if (from === to) {
+    while (token.parent && !token.nextSibling) token = token.parent
+    if (token.parent?.name !== 'Args' || token.nextSibling?.from !== from || token.nextSibling.to !== to) return false
+    while (token && token.from >= line.from && (token.name !== 'Error' || token.from === token.to)) token = token.prevSibling
   }
-  return false
+  if (!token || token.from < line.from || state.sliceDoc(token.from, token.to) !== '#') return false
+  const open = token.parent?.firstChild
+  return token.name === 'Error' && open?.name === 'Error' && open.from < line.from && state.sliceDoc(open.from, open.to) === '('
 }
 function syntaxErrors(state) {
   return CMV.typstLezerDiagnostics(state).filter(d => !isCascade(state, d.from, d.to))
 }
+// Unimported tabs have no compiler feedback. Reuse syntax results only for the same file bytes.
+const moduleErrors = new WeakMap()
+function openModuleErrors() {
+  const errors = []
+  for (const file of tabItems()) {
+    if (!/\.typ$/i.test(file)) continue
+    const path = tabPath(file)
+    if (cmpDiags.some(d => d.path === path)) continue
+    const source = file === activeFile ? cm.state.doc : fileCache.get(file)?.bytes
+    if (!source) continue
+    let entries = moduleErrors.get(source)
+    if (!entries) {
+      const state = file === activeFile ? cm.state : EditorState.create({ doc: cachedText(file), extensions: typstSupport.language })
+      entries = syntaxErrors(state).map(d => ({ ...d, line: state.doc.lineAt(d.from).number - 1, range: { from: d.from, to: d.to } }))
+      moduleErrors.set(source, entries)
+    }
+    for (const entry of entries) errors.push({ ...entry, path })
+  }
+  return errors
+}
 function paintErr() {
   const doc = cm.state.doc, diags = [], byLine = new Map(), general = new Map()
   const path = tabPath(activeFile)
-  const key = JSON.stringify([path, cmpDiags])
+  const diagnostics = cmpDiags.concat(openModuleErrors())
+  const key = JSON.stringify([path, diagnostics])
   if (key === errKey) return
   errKey = key
   errTipHide()
-  // A module outside the main document's import tree has no compiler diagnostics.
-  const fallback = activeFile && /\.typ$/i.test(activeFile) && !cmpDiags.some(d => d.path === path)
-    ? syntaxErrors(cm.state).map(d => ({ ...d, path, range: { from: d.from, to: d.to } })) : []
   const hints = d => [...new Set(d?.hints || [])].map(h => '\n→ ' + h).join('')
-  for (const d of cmpDiags.concat(fallback)) {
+  for (const d of diagnostics) {
     const r = d.path === path ? diagRange(d, doc) : null
     if (d.severity === 'warning') {
       if (r) diags.push({ from: r.from, to: r.to, severity: 'warning', message: (d.message || '') + hints(d), source: 'typst' })

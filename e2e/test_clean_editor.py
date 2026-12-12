@@ -591,7 +591,7 @@ def test_upload_in_proposal_is_submitted_without_writing_source(page):
     page.fill('#mInp', 'Review upload')
     page.click('#mYes')
     expect(page.locator('#suggestionToggle')).to_have_attribute('aria-pressed', 'false')
-    docs = page.request.get('/api/docs').json()['own']
+    docs = page.request.get('/api/docs', max_retries=1).json()['own']
     document = next(d for d in docs if d['title'] == 'Proposal')
     assert 'draft.csv' not in file_paths(page.request, document['project_id'])
     url = f'/api/projects/{document["project_id"]}/proposals'

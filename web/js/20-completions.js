@@ -81,14 +81,23 @@ function typstComplete(ctx) {
     const ext = { import: /\.typ$/, include: /\.typ$/, image: /\.(png|jpe?g|gif|svg|webp|pdf)$/, bibliography: /\.(bib|ya?ml)$/, csv: /\.csv$/, json: /\.json$/, yaml: /\.ya?ml$/, toml: /\.toml$/, xml: /\.xml$/ }
     const files = ranked(fileRefs(), imp[2], ext[imp[1]])
     const after = doc.sliceString(pos, pos + 1024)
-    const suffix = quoted ? after.match(/^[^"\n]*(?=")/)?.[0] : undefined
+    // A missing closing quote must not consume the next command's opening quote.
+    const from = pos - imp[2].length
+    const start = quoted ? from - 1 : from
+    const token = tree.resolveInner(start, 1)
+    const suffix = token?.name === 'Str' && token.from === start && token.to >= pos ? doc.sliceString(pos, token.to) : ''
+    const recovery = token?.nextSibling || token?.parent?.nextSibling
+    const borrowedQuote = /\/\/|\/\*/.test(suffix) || (recovery?.name === 'Error' && recovery.from === token.to &&
+      (/#[\p{ID_Start}_][\p{ID_Continue}.-]*(?:\s|\(|\[)/u.test(suffix) || /(?:,\s*(?:[\w-]+\s*:\s*)?|[)\]}]\s*\+\s*)"$/.test(suffix)))
+    const to = suffix && !borrowedQuote ? token.to : pos + after.match(/^"?(?:[\p{ID_Continue}.-]|\/(?![/*]))*/u)[0].length
     const options = files.map(label => {
       const path = typstStr(label)
-      return { label, type: 'file', apply: quoted ? path.slice(1, suffix == null ? undefined : -1) : path }
+      return { label, type: 'file', apply: quoted ? path.slice(1) : path }
     })
     if (!quoted && !imp[2] && !options.length) options.push(snippetCompletion('"${}"', { label: '"..."', type: 'file' }))
-    return options.length ? { from: pos - imp[2].length, to: pos + (suffix?.length || 0), filter: false, options } : null
+    return options.length ? { from, to, filter: false, options } : null
   }
+  const labelEnd = () => pos + doc.sliceString(pos, pos + 1024).match(/^[\p{ID_Continue}:.-]*>?/u)[0].length
   const rf = before.match(/#ref\s*\(\s*(<?)([\p{ID_Continue}_:.-]*)$/u)
   if (rf) { // after #ref(: labels from doc (vendor covers @label, not the #ref( form)
     const labels = [], out = []
@@ -99,23 +108,14 @@ function typstComplete(ctx) {
       const recovered = parent.name === 'Args' && parent.from < pos && n.from > pos && parent.firstChild?.name === 'Error'
       if (recovered || parent.name === 'Typst' || parent.name === 'Markup') labels.push(doc.sliceString(n.from + 1, n.to - 1))
     } })
-    for (const name of ranked(labels, rf[2])) {
-      const ins = '<' + name + '>'
-      out.push({ label: ins, type: 'label', apply: (view, completion, from, to) => {
-        const end = view.state.sliceDoc(to, to + 1) === '>' ? to + 1 : to
-        view.dispatch({ changes: { from, to: end, insert: ins }, selection: { anchor: from + ins.length }, userEvent: 'input.complete' })
-      } })
-    }
-    return out.length ? { from: pos - rf[2].length - rf[1].length, filter: false, options: out } : null
+    for (const name of ranked(labels, rf[2])) out.push({ label: '<' + name + '>', type: 'label' })
+    return out.length ? { from: pos - rf[2].length - rf[1].length, to: labelEnd(), filter: false, options: out } : null
   }
   const ct = before.match(/#cite\w*\(\s*<([^>\s]*)$/) // #cite(<: keys from all .bib (see shadowAll; vendor has no .bib view)
   if (ct) {
     if (!bibKeys.length) return null
-    const out = ranked(bibKeys, ct[1]).map(k => ({ label: k, type: 'citation', detail: t('editor.citation'), apply: (view, completion, from, to) => { // close the label, consume an existing `>`
-      const end = view.state.sliceDoc(to, to + 1) === '>' ? to + 1 : to
-      view.dispatch({ changes: { from, to: end, insert: k + '>' }, selection: { anchor: from + k.length + 1 }, userEvent: 'input.complete' })
-    } }))
-    return out.length ? { from: pos - ct[1].length, filter: false, options: out.slice(0, 50) } : null
+    const out = ranked(bibKeys, ct[1]).map(k => ({ label: k, type: 'citation', detail: t('editor.citation'), apply: k + '>' }))
+    return out.length ? { from: pos - ct[1].length, to: labelEnd(), filter: false, options: out } : null
   }
   const fc = matchFontContext(before, pos)
   const sr = (() => { // innermost unclosed `#set FUNC(` (nesting-aware; parens in strings ignored)
@@ -168,7 +168,7 @@ function typstComplete(ctx) {
   }
   if (at && (!blocked || blocked === 'Ref') && bibKeys.length) { // refs and citations share .bib keys; vendor adds the document's <labels>
     const out = ranked(bibKeys, at[1]).map(k => ({ label: k, type: 'citation', detail: t('editor.citation') }))
-    if (out.length) return { from: pos - at[1].length, filter: false, options: out.slice(0, 50) }
+    if (out.length) return { from: pos - at[1].length, filter: false, options: out }
   }
   if (sr && typeof typstBuiltinSignatures !== 'undefined') { // set-rule gaps: vendor hides non-settable flags (paper, gutter, radius...) although valid
     const sig = typstBuiltinSignatures[sr.name]
@@ -594,12 +594,34 @@ function refreshHl() {
 let threads = [], marks = new Set(), markStyle = '', popAnchor = null // null = closed (anchors are 1-based)
 let applying = false // remote sync writes: triggers no push
 const typstSupport = typst_lezer()
+// Both vendor labels and bibliography keys filter on the prefix, but replace the entire @reference.
+const replaceReference = CMV.EditorState.transactionFilter.of(tr => {
+  if (!tr.isUserEvent('input.complete') || !tr.docChanged) return tr
+  const { startState, changes } = tr
+  const suffixes = []
+  changes.iterChangedRanges((from, to, newFrom, newTo) => {
+    const marker = CMV.syntaxTree(startState).resolveInner(to, -1)
+    if (marker.name === 'RefMarker' && marker.from + 1 === from && to < marker.to)
+      suffixes.push({ from: newTo, to: changes.mapPos(marker.to) })
+  })
+  return suffixes.length ? [tr, { changes: suffixes, sequential: true }] : tr
+})
 // At the exact end of a closed group the vendor still aligns to its first argument.
 const afterTypstGroup = CMV.indentService.of((context, pos) => {
   if (context.simulatedBreak !== pos) return
   const token = CMV.syntaxTree(context.state).resolveInner(pos, -1)
-  if (/^Right(Paren|Bracket|Brace)$/.test(token.name)) return context.lineIndent(token.parent.from, -1)
+  if (!/^Right(Paren|Bracket|Brace)$/.test(token.name)) return
+  for (let group = token.parent.parent; group; group = group.parent) {
+    if (group.name === 'Args' && group.lastChild?.name === 'ContentBlock' && group.lastChild.to === pos) continue
+    if (!/^(CodeBlock|ContentBlock|Args|Array|Dict|Parenthesized|Params|Destructuring)$/.test(group.name)) continue
+    const base = context.lineIndent(group.from, -1)
+    const close = { '(': ')', '[': ']', '{': '}' }[context.state.sliceDoc(group.from, group.from + 1)]
+    if (close && context.textAfterPos(pos).trimStart().startsWith(close)) return base
+    if (context.state.doc.lineAt(group.from).to >= pos) return base + context.unit
+    break
+  }
+  return context.lineIndent(token.parent.from, -1)
 })
 // The bundled delayed linter replaces all compiler diagnostics, including warnings.
-const projectTypst = [typstSupport.language, afterTypstGroup, ...typstSupport.support.filter(ext => ext !== CMV.typstLezerLinter)]
+const projectTypst = [typstSupport.language, afterTypstGroup, replaceReference, ...typstSupport.support.filter(ext => ext !== CMV.typstLezerLinter)]
 const standaloneTypst = [projectTypst, linter(view => syntaxErrors(view.state))]

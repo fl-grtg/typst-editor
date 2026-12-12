@@ -72,13 +72,14 @@ def test_ref_supplement_opens_values_without_manual_trigger(page, accept_name):
         page.keyboard.insert_text("supp")
         expect(labels.first).to_have_text("supplement")
         page.keyboard.press("Tab")
+        expect(page.locator("#cm .cm-content")).to_have_text("#ref(supplement: )")
     else:
         page.keyboard.type(":")
         expect(page.locator("#cm .cm-content")).to_have_text("#ref(supplement:)")
-        page.keyboard.press("Space")
-    expect(page.locator("#cm .cm-content")).to_have_text("#ref(supplement: )")
     expect(labels).to_have_text(["auto", "content", "function", "none"])
     expect(page.locator(".typ-hover.err")).to_have_count(0)
+    if not accept_name:
+        page.keyboard.press("Space")  # Tab during refresh must accept the new result
     page.keyboard.press("Tab")
     expect(page.locator("#cm .cm-content")).to_have_text("#ref(supplement: auto)")
 

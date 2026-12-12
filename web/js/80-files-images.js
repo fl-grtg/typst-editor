@@ -174,11 +174,11 @@ async function closeTab(k) { // closing only hides the tab; the file stays in th
     }
     if (!await switchTab(next)) return
   }
-  openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; paintTabs()
+  openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; paintTabs(); paintErr()
 }
 async function closeOtherTabs(k) {
   if (k !== activeFile && !await switchTab(k)) return
-  openTabs = openTabs.filter(x => x === tabAbs(k)); tabStoreSave(); tabSig = ''; paintTabs()
+  openTabs = openTabs.filter(x => x === tabAbs(k)); tabStoreSave(); tabSig = ''; paintTabs(); paintErr()
 }
 async function closeAllTabs() {
   if (!await flushTab()) return

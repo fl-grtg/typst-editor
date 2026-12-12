@@ -32,7 +32,7 @@ test('paths rank relevant files before the limit, replace the suffix, and ignore
   c.fileRefs = () => [...Array.from({ length: 60 }, (_, i) => `plot-${i}.typ`), 'plots/plot.svg', 'plots/plot.svg']
   const result = c.typstComplete(editor('#image( "plot-old.png")', 13))
   assert.equal(result.options[0].label, 'plots/plot.svg')
-  assert.equal(result.to, 21)
+  assert.equal(result.to, 22)
   assert.equal(c.typstComplete(editor('#image("plsvg')).options.length, 1)
   assert.equal(c.typstComplete(editor('// #image("pl')), null)
   assert.equal(c.typstComplete(editor('`#image("pl`', 11)), null)
@@ -59,6 +59,47 @@ test('@ stays quiet without bibliography keys or inside comments', () => {
   assert.equal(completionContext(['smith2020'], { parse: () => tree('LineComment') }).typstComplete(editor('// @')), null)
 })
 
+test('completing inside a path or label replaces only that token', () => {
+  const c = completionContext(['smith2020'])
+  c.fileRefs = () => ['intro.typ', 'img.png']
+  for (const [input, expected] of [
+    ['#include |"old.typ"', '#include "intro.typ"'],
+    ['#include in|tro.typ', '#include "intro.typ"'],
+    ['#include "in|tro #draft notes.typ"', '#include "intro.typ"'],
+    ['#image("im|age #draft notes.png", width: 1cm)', '#image("img.png", width: 1cm)'],
+    ['#include "in|tro.typ // "draft"', '#include "intro.typ" // "draft"'],
+    ['#include "in|tro.typ #text("hi")', '#include "intro.typ" #text("hi")'],
+    ['#include "in|tro.typ #text( "hi")', '#include "intro.typ" #text( "hi")'],
+    ['#include "in|tro.typ #text(fill: red, "hi")', '#include "intro.typ" #text(fill: red, "hi")'],
+    ['#include "in|tro.typ #let x = "foo"', '#include "intro.typ" #let x = "foo"'],
+    ['#import "in|tro.typ/* "draft" */', '#import "intro.typ"/* "draft" */'],
+    ['#image("im|) #text("hi")', '#image("img.png") #text("hi")'],
+    ['#image("im|age.png) // " draft"', '#image("img.png") // " draft"'],
+    ['#image("im|age, draft.png")', '#image("img.png")'],
+    ['#image("im|age, draft.png" width: 1cm)', '#image("img.png" width: 1cm)'],
+    ['#image("im|, "alt")', '#image("img.png", "alt")'],
+    ['#image("im|, alt: "")', '#image("img.png", alt: "")'],
+    ['#image("im| old.png", width: 1cm)', '#image("img.png", width: 1cm)'],
+    ['<quellen>\n#ref(<que|llen>)', '<quellen>\n#ref(<quellen>)'],
+    ['#cite(<sm|ith>)', '#cite(<smith2020>)'],
+  ]) {
+    const text = input.replace('|', '')
+    const { from, to, options } = c.typstComplete(editor(text, input.indexOf('|')))
+    assert.equal(text.slice(0, from) + (options[0].apply || options[0].label) + text.slice(to), expected)
+  }
+})
+
+test('accepting a citation or a document label replaces the marker without its sentence punctuation', () => {
+  const filter = vm.runInNewContext(source.slice(source.indexOf('const replaceReference'), source.indexOf('const afterTypstGroup')) + '\nreplaceReference', { CMV })
+  for (const [input, value] of [['sm|ith', 'smith2020'], ['que|lln', 'quellen'], ['|old', 'new']]) {
+    const doc = `See @${input}. Next.`
+    const head = doc.indexOf('|')
+    const state = CMV.EditorState.create({ doc: doc.replace('|', ''), selection: { anchor: head }, extensions: [CMV.typst_lezer(), filter] })
+    const tr = state.update({ changes: { from: 5, to: head, insert: value }, userEvent: 'input.complete' })
+    assert.equal(tr.newDoc.toString(), `See @${value}. Next.`)
+  }
+})
+
 test('#cite(< completes a label and consumes an existing closing angle bracket', () => {
   const c = completionContext(['smith2020'])
   const result = c.typstComplete(editor('#cite(<smi'))
@@ -67,11 +108,7 @@ test('#cite(< completes a label and consumes an existing closing angle bracket',
   assert.equal(result.options[0].type, 'citation')
   assert.equal(result.options[0].detail, 'editor.citation')
 
-  const changes = []
-  const view = { state: { sliceDoc: (from, to) => '#cite(<smi>'.slice(from, to) }, dispatch: tr => changes.push(tr) }
-  result.options[0].apply(view, result.options[0], result.from, 10)
-  assert.equal(changes.length, 1)
-  assert.deepEqual(JSON.parse(JSON.stringify(changes[0])), { changes: { from: 7, to: 11, insert: 'smith2020>' }, selection: { anchor: 17 }, userEvent: 'input.complete' })
+  assert.equal(result.options[0].apply, 'smith2020>')
 })
 
 test('#cite(" does not offer bibliography keys for the invalid string form', () => {
