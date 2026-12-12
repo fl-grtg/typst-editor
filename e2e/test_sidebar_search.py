@@ -193,13 +193,16 @@ def test_content_search_badges_and_opens_find_in_document(page):
     expect(badge).to_have_attribute("title", "1 content hits – click to open")
     assert badge.get_attribute("aria-label") == badge.get_attribute("title")
 
-    # The resize splitter rises above the tabs while its blue line is visible, so it is never cut.
+    # Only the highlight crosses the badge. The wider drag target must stay behind it.
     page.hover("#sideSplit")
-    expect(page.locator("#sideSplit")).to_have_css("z-index", "7")
-    assert badge.evaluate("b => getComputedStyle(b).zIndex") == "6"
+    assert badge.evaluate("""b => {
+      const splitter = document.getElementById('sideSplit')
+      const line = getComputedStyle(splitter, '::after')
+      const r = b.getBoundingClientRect()
+      return Number(line.zIndex) > Number(getComputedStyle(b).zIndex)
+        && document.elementFromPoint(r.left + 4, r.top + r.height / 2) === b
+    }""")
     page.mouse.move(900, 600)
-    page.wait_for_timeout(200)
-    expect(page.locator("#sideSplit")).to_have_css("z-index", "5")
 
     # Clicking the blob opens the file, just like clicking the row (the event bubbles).
     badge.click(position={"x": 15, "y": 10})
