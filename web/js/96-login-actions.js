@@ -138,7 +138,7 @@ function askNewDoc(uploadTitle, headTitle, template = 'blank') {
     askRes = () => done(null)
     $('mNo').onclick = () => done(null)
     yes.onclick = () => { done({ title: inp.value, tpl: selT }) }
-    inp.onkeydown = e => { if (e.key === 'Enter') yes.onclick() }
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); yes.onclick() } }
     setTimeout(() => { if (ov.style.display !== 'none') { inp.focus(); inp.select() } }, 30)
   })
 }
@@ -157,7 +157,7 @@ function askNewTpl(uploadName, headTitle) { // one dialog: name + folder radio (
     askRes = () => done(null)
     $('mNo').onclick = () => done(null)
     yes.onclick = () => { done({ name: inp.value, folder: '' }) }
-    inp.onkeydown = e => { if (e.key === 'Enter') yes.onclick() }
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); yes.onclick() } }
     inp.focus()
     if (inp.value) inp.setSelectionRange(nameStemStart(inp.value), nameStemEnd(inp.value)) // suggested name selected, extension stays out
   })

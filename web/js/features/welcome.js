@@ -131,37 +131,8 @@ function paintWelcome() {
   const work = el('div', 'wWork')
   const inbox = welcomeInboxCard()
   if (inbox) work.append(inbox)
-  const rows = []
-  for (const p of projects) {
-    if (pinned.has(p.id)) rows.push(welcomeRow(projectFolderIcon(), p.title, '', '', () => openProject(p), p.owner))
-    if (pinned.size) for (const path of projectFolderPaths(p)) {
-      if (pinned.has(`folder:${p.id}:${path}`)) rows.push(welcomeRow(projectFolderIcon(), path, p.title, '', () => showPinnedFolder(p, path), p.owner))
-    }
-    for (const d of projectEntries(p).documents) {
-      if (pinned.has(d.id)) rows.push(welcomeRow(welcomeIcon(wIco('doc')), d.title, [p.title, d.folder].filter(Boolean).join(' / '), '', () => openDoc(d.id), p.owner))
-    }
-    for (const f of projectEntries(p).files) {
-      if (pinned.has(`file:${p.id}:${f.path}`)) rows.push(welcomeRow(navIcons.document, f.path, p.title, '', () => openProjectEntry(p, fileHost(p), f.path), p.owner))
-    }
-  }
   const recent = recentProjects.length ? recentProjects.map(welcomeProjectTile) : [el('p', 'wEmpty', t('docs.wEmpty'))]
-  const list = welcomeCard('wRecentH', t('docs.wRecent'), recent)
-  if (rows.length) {
-    const toggle = el('button', 'wPinned', t('nav.pinned'))
-    toggle.insertAdjacentHTML('afterbegin', navPinIcon)
-    const pins = el('div', 'wPins'); pins.id = 'wPins'; pins.append(...rows)
-    toggle.setAttribute('aria-controls', pins.id)
-    const showPins = on => {
-      toggle.setAttribute('aria-pressed', String(on))
-      pins.hidden = !on
-      for (const row of recent) row.hidden = on
-    }
-    showPins(box.querySelector('.wPinned')?.getAttribute('aria-pressed') === 'true')
-    toggle.onclick = () => showPins(pins.hidden)
-    list.firstChild.append(toggle)
-    list.append(pins)
-  }
-  work.append(list)
+  work.append(welcomeCard('wRecentH', t('docs.wRecent'), recent))
   inner.append(work, welcomeTemplates())
   box.onkeydown = welcomeKeys
   box.replaceChildren(inner)

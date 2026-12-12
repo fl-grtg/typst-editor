@@ -71,10 +71,11 @@ def test_name_checkpoint_rename_compare_and_delete(page):
     fold.click()  # hidden context opens
     expect(card.locator(".chgFold")).to_have_count(0)
     expect(card.locator(".chgLine.ctx", has_text="line 10 of")).to_have_count(1)
+    card.locator(".chgSince").click()
+    page.locator("#menu button").first.click()
     page.keyboard.press("Escape")
     expect(page.locator(".chgOverlay")).to_have_count(0)
-    if not page.locator("#histPop").is_visible():
-        page.click("#histBtn")
+    expect(page.locator("#histPop")).to_be_visible()
     # delete again
     page.locator("#histPop .srow", has_text="Release").locator(".histMore").click()
     page.get_by_role("menuitem", name="Delete version").click()

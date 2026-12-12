@@ -18,13 +18,29 @@ async function sourceJump(project, hit) {
     if (provider !== prov || activeFile) return
   }
   if (getT() !== file.text.replace(/\r\n?/g, '\n')) return toast(t('nav.stale'))
-  if (/\.bib$/i.test(activeFile) && !bibRaw) bibSwitch.click()
   if (/\.[ct]sv$/i.test(activeFile) && !csvRaw) gridSwitch.click()
   if (document.body.classList.contains('read')) setView('split')
   const offset = pos => file.text.slice(0, pos).replace(/\r\n?/g, '\n').length
-  const anchor = offset(from)
-  cm.dispatch({ selection: { anchor, head: offset(to) }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) })
+  const anchor = offset(from), head = offset(to)
+  if (/\.bib$/i.test(activeFile) && !bibRaw) {
+    const entries = parseBib(getT())
+    let idx = entries.findIndex(e => e.from <= anchor && anchor <= e.to)
+    if (idx < 0 && hit.name) idx = entries.findIndex(e => e.key === hit.name)
+    if (idx >= 0) {
+      bibSelected = idx; bibQuery = ''; bibSource = null; paintBib()
+      const btn = bibPanel.querySelectorAll('.bibEntry')[idx]
+      btn?.scrollIntoView({ block: 'nearest' }); btn?.focus()
+      return
+    }
+    bibSwitch.click()
+  }
+  const deco = head > anchor
+    ? Decoration.set([Decoration.mark({ class: 'cm-syncMark' }).range(anchor, head)])
+    : Decoration.set([Decoration.line({ class: 'cm-syncLine' }).range(cm.state.doc.lineAt(anchor).from)])
+  cm.dispatch({ selection: { anchor }, effects: [EditorView.scrollIntoView(anchor, { y: 'center' }), setSyncLine.of(deco)] })
   cm.focus()
+  clearTimeout(syncFlashT)
+  syncFlashT = setTimeout(() => { try { cm.dispatch({ effects: setSyncLine.of(Decoration.none) }) } catch (e) {} }, 850)
 }
 
 async function projectTools(mode, key = '', pos = cm.state.selection.main.head) {
@@ -67,14 +83,16 @@ async function projectTools(mode, key = '', pos = cm.state.selection.main.head) 
       const matches = entries.filter(e => e.name === selected)
       if (matches.length === 1) return await sourceJump(project, matches[0])
       if (!matches.length) return toast(t('nav.missing'))
+      return navPick(t('nav.openEntry'), matches.map(hit => ({
+        label: hit.name, group: t('nav.entries'), icon: navIcons.citations,
+        detail: sourceLocation(hit), run: () => sourceJump(project, hit),
+      })), selected || '')
     }
     const keys = new Set(entries.map(e => e.name))
-    const hits = entries.concat(index.citations.filter(c => keys.has(c.name)))
-    const items = hits.map(hit => {
-      const entry = /\.bib$/i.test(hit.file.path)
-      return { label: (entry ? '' : '@') + hit.name, group: entry ? t('nav.entries') : t('nav.usage'),
-        icon: entry ? navIcons.citations : navIcons.definition, detail: sourceLocation(hit), run: () => sourceJump(project, hit) }
-    })
+    const items = index.citations.filter(c => keys.has(c.name)).map(hit => ({
+      label: '@' + hit.name, group: t('nav.usage'), icon: navIcons.definition,
+      detail: sourceLocation(hit), run: () => sourceJump(project, hit),
+    }))
     navPick(t('nav.citations'), items, selected || '')
   } catch (e) { toast(e.message) }
 }
