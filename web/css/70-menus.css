@@ -25,7 +25,7 @@
 #menu button:disabled, #submenu button:disabled { opacity: .4; }
 #menu button.danger, #submenu button.danger { color: var(--danger); }
 #menu button.danger:hover:not(:disabled), #menu button.danger:focus-visible, #submenu button.danger:hover:not(:disabled), #submenu button.danger:focus-visible { background: var(--danger-soft); color: var(--danger); }
-#menu .chk, #submenu .chk, #watchBox .ck, #searchFilters .ck { width: 14px; flex: none; font-size: 12px; text-align: center; color: var(--acc); }
+#menu .chk, #submenu .chk, #watchBox .ck, #searchFilters .ck { width: 14px; flex: none; font-size: 12px; text-align: center; color: var(--active-fg); }
 #menu .lb, #submenu .lb { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #menu[data-name="versions"] .lb { white-space: normal; overflow-wrap: anywhere; }
 #menu .kbd, #submenu .kbd { flex: none; font: 12px var(--ui); color: var(--sub); letter-spacing: .02em; }

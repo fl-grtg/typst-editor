@@ -24,7 +24,7 @@ body.noside:not(.wson, .modon, .trashon) .sbRail { border-right-color: transpare
 body:not(.noside) .sbRail [data-rail="docs"],
 body.wson .sbRail [data-rail="ws"],
 body.modon .sbRail [data-rail="modules"],
-body.trashon .sbRail [data-rail="trash"] { background: var(--acc-soft); color: var(--acc); }
+body.trashon .sbRail [data-rail="trash"] { background: var(--active-bg); color: var(--active-fg); }
 body:not(.ws) .sbRail [data-rail="ws"] { opacity: .4; }
 .sbRail .avBtn { width: 28px; height: 28px; margin-top: 4px; border-radius: 50%; color: #fff !important; font: 700 9.5px/1 var(--ui); letter-spacing: -.02em; }
 .sbRail .avBtn:is(:hover, [aria-expanded="true"]) { box-shadow: 0 0 0 4px var(--hover); }
