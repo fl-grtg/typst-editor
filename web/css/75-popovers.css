@@ -154,7 +154,7 @@
 #histPop .histList.moreBelow { --fadeBottom: 22px; }
 #histPop .histList:is(.moreAbove, .moreBelow) { mask-image: linear-gradient(transparent, #000 var(--fadeTop, 0px), #000 calc(100% - var(--fadeBottom, 0px)), transparent); }
 #histPop .save { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; line-height: 1; color: var(--acc); background: transparent; border: 0; box-shadow: none; }
-#histPop .save svg { display: block; flex: none; }
+#histPop .save svg { display: block; flex: none; transform: translateY(1px); }
 #histPop .save:hover { background: var(--acc-soft); }
 @media (max-width: 370px) {
   #histPop .save { order: 1; flex-basis: 100%; }
