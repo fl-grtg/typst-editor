@@ -67,7 +67,7 @@ Downgrading a member from editor to reviewer takes effect immediately, including
 
 ## Versions
 
-A version is a saved state of the whole project, including its files. Select a version to compare it with the current project. The list shows when each version was saved, whether by hand or automatically, and the changed files when available. Hover over ⋯ for details about editors and Git commits. Open the ⋯ menu to rename, restore or delete a version.
+A version is a saved state of the whole project, including its files. Choose **Save version**, enter an optional name in the timeline and press Enter or select the check mark. Select a saved version to compare it with the current project. Hover over ⋯ or choose **Version details** from that menu to see how it was saved, who edited the project, changed files and Git commits when available. The same menu lets you rename, restore or delete a version.
 
 - Versions you save yourself are kept until you delete them. Naming an automatic version keeps it too.
 - Automatic versions are saved while you edit, but only when something changed since the last version. The project owner can turn them off. The project owner sets the minimum interval between two automatic versions (from *Immediately* to 7 days, default 30 minutes) and how many of them are kept (default 15) under **Version settings** (the slider icon in the version history). The first version of a project is always kept.

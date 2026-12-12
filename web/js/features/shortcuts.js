@@ -835,7 +835,7 @@ document.addEventListener('keydown', e => {
     if (e.ctrlKey || e.altKey || e.metaKey) return // the search input owns modified combos
     if (e.key !== 'Escape') return // plain keys are text and caret input, never shortcuts
   }
-  if (e.key === 'Escape' && e.target.closest?.('.histSaveRow')) return // cancel version creation before closing history
+  if (e.key === 'Escape' && e.target.closest?.('.histDraft')) return // cancel the draft before closing history
   if (scPlain(e) && e.key === 'Escape' && scCloseLayer()) { // Esc is the fixed escape hatch
     e.preventDefault(); e.stopPropagation()
     return

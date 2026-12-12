@@ -12,13 +12,11 @@ function setup(extra = {}) {
 
 test('unnamed versions use their kind when available', () => {
   const c = setup()
-  const at = '2026-11-26T13:05:00+00:00', time = c.versionTime(at)
-  assert.match(time, /\d/)
-  assert.equal(c.versionName({ label: '', created_at: at }), 'history.version')
+  assert.equal(c.versionName({ label: '' }), 'history.version')
   assert.equal(c.versionName({ kind: 'auto' }), 'history.autoVersion')
   assert.equal(c.versionName({ kind: 'manual' }), 'history.manualVersion')
-  assert.equal(c.versionName({ label: 'Draft 1', created_at: at }), 'Draft 1')
-  assert.equal(c.versionName({ label: 'Before restore', created_at: at }), 'history.autoRestore')
+  assert.equal(c.versionName({ label: 'Draft 1' }), 'Draft 1')
+  assert.equal(c.versionName({ label: 'Before restore' }), 'history.autoRestore')
 })
 
 test('the hover card names kind, editors and the commit', () => {

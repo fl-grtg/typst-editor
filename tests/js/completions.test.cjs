@@ -27,6 +27,17 @@ function editor(text, pos = text.length) {
   }
 }
 
+test('positional gaps stay quiet in math and incomplete calls, but named options continue', () => {
+  const c = completionContext([])
+  for (const [source, quiet] of [
+    ['$mat(a,|)$', true], ['#grid([A], [B], |', true], ['#grid([A], /* next */ |', true],
+    ['$mat(delim: "[", |)$', false], ['#set text(size: 12pt, |', false], ['#grid([A], al|)', false],
+  ]) {
+    const { state, pos } = editor(source.replace('|', ''), source.indexOf('|'))
+    assert.equal(c.afterPositionalComma(state, pos), quiet, source)
+  }
+})
+
 test('paths rank relevant files before the limit, replace the suffix, and ignore raw text', () => {
   const c = completionContext([])
   c.fileRefs = () => [...Array.from({ length: 60 }, (_, i) => `plot-${i}.typ`), 'plots/plot.svg', 'plots/plot.svg']

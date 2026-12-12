@@ -246,12 +246,14 @@ function typstComplete(ctx) {
 }
 // Continue a list of named options, but don't interrupt positional data with parameter names.
 function afterPositionalComma(state, pos) {
-  const skipTrivia = node => {
-    while (node && /^(Space|LineComment|BlockComment)$/.test(node.name)) node = node.prevSibling
-    return node
-  }
-  const token = skipTrivia(CMV.syntaxTree(state).resolveInner(pos, -1))
-  return token?.name === 'Comma' && token.parent.name === 'Args' && skipTrivia(token.prevSibling)?.name !== 'Named'
+  const tree = CMV.syntaxTree(state), trivia = /^(Space|LineComment|BlockComment)$/
+  let token = tree.resolveInner(pos, -1)
+  // In incomplete calls the parser places trailing whitespace outside the argument list.
+  while (token.from > 0 && trivia.test(token.name)) token = tree.resolveInner(token.from, -1)
+  if (token.name !== 'Comma' || !/^(Args|MathArgs)$/.test(token.parent.name)) return false
+  let arg = token.prevSibling
+  while (arg && trivia.test(arg.name)) arg = arg.prevSibling
+  return arg?.name !== 'Named'
 }
 function emptyTypstArgument(state, pos) {
   const left = state.doc.sliceString(Math.max(0, pos - 256), pos)
@@ -426,11 +428,11 @@ function caretErrorLine() {
 }
 function errTipLeave() {
   if (!errTipHover || errTipLeaveTimer) return
-  if (!errTipEl) { errTipHide(); return }
+  if (!errTipEl) { scheduleErrTip(); return }
   // Let the pointer cross the gap. A caret-anchored error stays until the user moves or edits.
   errTipLeaveTimer = setTimeout(() => {
     errTipLeaveTimer = null
-    if (!errTipEl?.matches(':hover') && errTipHover !== caretErrorLine()) errTipHide()
+    if (!errTipEl?.matches(':hover') && errTipHover !== caretErrorLine()) scheduleErrTip()
   }, 300)
 }
 function scheduleErrTip(line = null) {

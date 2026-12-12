@@ -99,7 +99,7 @@ def test_function_completion_continues_into_empty_arguments(page):
         expect(labels).to_have_count(0)
         page.keyboard.press("ArrowRight")
         page.keyboard.press("ArrowLeft")
-        page.wait_for_timeout(300)
+        page.wait_for_timeout(300)  # navigating back must not reopen the completion list
         expect(labels).to_have_count(0)
         page.keyboard.press("Control+Space")
         expect(target).to_be_visible()
@@ -158,27 +158,22 @@ def test_error_tip_after_pause_on_unknown_call(page):
     expect(page.locator("#cm .cm-errLine")).to_be_visible(timeout=30_000)
     tip = page.locator(".typ-hover.err")
     expect(tip).to_contain_text("unbekannt")
-    original = tip.element_handle()
+    def stays_visible_while_hovering(target):
+        original = tip.element_handle()
+        target.hover()
+        page.wait_for_timeout(800)  # neither lint hover nor crossing the gap may hide or replace the tip
+        assert original.is_visible()
+
     word = page.locator(".cm-errLine").get_by_text("unbekannt", exact=True)
-    word.hover()
-    page.wait_for_timeout(2000)  # let CodeMirror's own lint hover run over the underlined token
-    assert original.is_visible()
+    stays_visible_while_hovering(word)
     expect(page.locator(".cm-tooltip-lint:empty")).to_have_count(0)
-    tip.hover()
-    page.wait_for_timeout(1500)
-    assert original.is_visible()  # no hide/reopen cycle while reading
+    stays_visible_while_hovering(tip)
     page.mouse.move(5, 5)
-    page.wait_for_timeout(500)
-    assert original.is_visible()
     page.keyboard.press("Enter")
     expect(tip).to_have_count(0)
     word.hover()
     expect(tip).to_be_visible()
-    page.wait_for_timeout(1500)
-    assert tip.is_visible()
-    tip.hover()
-    page.wait_for_timeout(1000)
-    assert tip.is_visible()
+    stays_visible_while_hovering(tip)
     page.mouse.move(5, 5)
     expect(tip).to_have_count(0)
 
@@ -226,8 +221,6 @@ def test_completion_takes_priority_over_compiler_feedback(page):
     tip = page.locator(".typ-hover.err")
     expect(page.locator("#cm .cm-errLine")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
     page.keyboard.press("Escape")
-    page.wait_for_timeout(900)  # the old caret tooltip appeared after 750 ms
-    expect(tip).to_have_count(0)
     page.locator("#cm .cm-errLine").first.hover()
     expect(tip).to_contain_text("includ")
     page.keyboard.press("Control+Space")

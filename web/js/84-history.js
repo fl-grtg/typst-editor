@@ -3,7 +3,7 @@ function historyUrl(doc = docId) {
   return docProject && project?.role !== 'guest' ? `/api/projects/${docProject}/snapshots` : `/api/docs/${doc}/snapshots`
 }
 // --- History: save state, view diff, restore ---
-let histSeq = 0, histOpening = false
+let histSeq = 0, histOpening = false, histComparing = false
 function cancelHistOpen() {
   if (!histOpening) return
   histOpening = false; histSeq++
@@ -45,37 +45,42 @@ async function renderHist(open = false) {
   save.append(saveLabel)
   top.append(el('b', null, t('history.title')))
   const doSave = async label => {
-    if (doc !== docId || epoch !== openN) return
+    if (doc !== docId || epoch !== openN || save.disabled) return
     save.disabled = true; saveLabel.textContent = t('history.saving')
     try {
       if (!await flushTab() || !await flushTpl() || doc !== docId || epoch !== openN) return
       await api('POST', historyUrl(doc), label ? { label } : {})
-      if (doc === docId && epoch === openN) renderHist()
+      if (doc === docId && epoch === openN) await renderHist()
     } catch (e) { toast(e.message) }
     finally { save.disabled = false; saveLabel.textContent = t('history.saveSnap') }
   }
-  save.onclick = event => {
-    if (doc !== docId || epoch !== openN) return
-    if (!historyUrl(doc).includes('/projects/')) { doSave(''); return }
-    event.stopPropagation() // replacing the header would make this look like an outside click
-    const bar = el('div', 'sTop histSaveRow')
-    const inp = el('input'); inp.placeholder = t('history.namePh'); inp.setAttribute('aria-label', inp.placeholder); inp.maxLength = 100
-    const go = el('button', 'primary', t('common.save')); go.type = 'button'
-    const cx = icoBtn(null, ICO_X); cx.type = 'button'; cx.title = t('common.cancel'); cx.setAttribute('aria-label', t('common.cancel'))
-    const finish = (e, submit) => {
-      e.preventDefault(); e.stopPropagation()
-      bar.replaceWith(top)
-      if (submit) doSave(inp.value.trim())
-      else save.focus()
+  save.onclick = () => {
+    if (!historyUrl(doc).includes('/projects/')) return doSave('')
+    const now = new Date(), today = dayLabel(now)
+    const heading = p.querySelector('.hDay')
+    const newDay = heading?.textContent !== today ? el('div', 'hDay', today) : null
+    if (newDay) top.after(newDay)
+    const row = el('form', 'srow histDraft'), fields = el('div', 'histCompare')
+    const inp = el('input')
+    inp.placeholder = t('history.namePh'); inp.maxLength = 100; inp.setAttribute('aria-label', inp.placeholder)
+    fields.append(el('time', null, versionTime(now)), inp)
+    const go = icoBtn('histMore', ICO_CHECK), cancel = icoBtn('histMore', ICO_X)
+    go.type = 'submit'; go.title = t('common.save'); go.setAttribute('aria-label', go.title)
+    cancel.type = 'button'; cancel.title = t('common.cancel'); cancel.setAttribute('aria-label', cancel.title)
+    cancel.onclick = e => {
+      e.stopPropagation()
+      row.remove(); newDay?.remove(); save.focus()
     }
-    go.onclick = e => finish(e, true)
-    cx.onclick = e => finish(e, false)
-    bar.onkeydown = e => {
-      if (e.key === 'Enter' && e.target === inp) finish(e, true)
-      else if (e.key === 'Escape') finish(e, false)
+    row.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); cancel.click() } }
+    row.onsubmit = async e => {
+      e.preventDefault()
+      go.disabled = cancel.disabled = inp.disabled = true
+      await doSave(inp.value.trim())
+      go.disabled = cancel.disabled = inp.disabled = false
     }
-    bar.append(inp, cx, go)
-    top.replaceWith(bar)
+    row.append(fields, go, cancel)
+    const day = newDay || heading
+    day.after(row)
     inp.focus()
   }
   if (canEdit) top.appendChild(save)
@@ -98,14 +103,19 @@ async function renderHist(open = false) {
     if (day !== lastDay) { frag.appendChild(el('div', 'hDay', day)); lastDay = day }
     const projUrl = historyUrl(doc).includes('/projects/')
     const row = el('div', 'srow')
-    const compare = () => projUrl ? openChanges({ url: historyUrl(doc), sid: s.id, list }) : showDiff(s.id, row, doc)
+    const compare = async () => {
+      if (histComparing) return
+      histComparing = true
+      try {
+        if (projUrl) await openChanges({ url: historyUrl(doc), sid: s.id, list })
+        else await showDiff(s.id, row, doc)
+      } finally { histComparing = false }
+    }
     const tx = el('button', 'histCompare')
     const time = versionTime(s.created_at)
     const name = versionName(s)
-    const meta = [s.label && versionKind(s), s.author || versionEditors(s)].filter(Boolean).join(' · ')
     tx.append(el('time', null, time), el('span', 'nm', name))
-    if (meta) tx.append(el('span', 'meta', meta))
-    tx.setAttribute('aria-label', [t('history.compare'), name, day, time, meta, s.summary].filter(Boolean).join(', '))
+    tx.setAttribute('aria-label', [t('history.compare'), name, day, time, s.label && versionKind(s), s.summary].filter(Boolean).join(', '))
     tx.onclick = compare
     row.appendChild(tx)
     const gitRun = async (action, done) => {
