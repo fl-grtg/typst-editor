@@ -37,9 +37,6 @@ body.welcome header .hr { grid-column: 3; }
 .wRow:hover .wGo, .wRow:focus-visible .wGo { opacity: 1; }
 .wCardHead { margin: 0; font-size: 15px; font-weight: 640; }
 .wCardHeadRow, .wTemplates > .wCardHead { min-height: 36px; padding-bottom: 13px; border-bottom: 1px solid var(--line-2); }
-#welcome .wPinned { display: inline-flex; gap: 5px; align-items: center; margin: -4px 0; padding: 4px 7px; font-size: 12px; border: none; border-radius: var(--r-xs); color: var(--sub); background: none; }
-#welcome .wPinned:hover { background: var(--hover); }
-#welcome .wPinned[aria-pressed="true"] { color: var(--active-fg); background: var(--active-bg); }
 .wShared, .wPin { display: inline-flex; flex: none; color: var(--sub); }
 .wPin { color: var(--active-fg); }
 .wRow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 7px 14px; border: 0; border-radius: var(--r-sm); background: none; }
@@ -52,7 +49,7 @@ body.welcome header .hr { grid-column: 3; }
 .wRowWhen { flex: none; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .wEmpty { margin: 0; padding: 14px 18px 16px; font-size: 13px; color: var(--sub); }
 
-.wDocTile, .wPins .wRow { min-height: 54px; padding-inline: 8px; border-radius: 0; border-bottom: 1px solid var(--line); }
+.wDocTile { min-height: 54px; padding-inline: 8px; border-radius: 0; border-bottom: 1px solid var(--line); }
 .wDocTile .wIco { color: var(--active-fg); background: var(--active-bg); }
 .wDocTile .wRowSub { margin-left: auto; flex: 0 0 29%; }
 .wDocTile .wRowWhen { width: 90px; text-align: right; }

@@ -38,8 +38,14 @@ async function renderHist(open = false) {
   const p = $('histPop')
   if (!shouldOpen && p.style.display === 'none') return
   const frag = document.createDocumentFragment()
+  const body = el('div', 'histList')
+  const fade = () => {
+    const top = body.scrollTop || 0, bottom = (body.scrollHeight || 0) - (body.clientHeight || 0) - top
+    body.classList?.toggle?.('moreAbove', top > 1)
+    body.classList?.toggle?.('moreBelow', bottom > 1)
+  }
   hideVerCard()
-  p.onscroll = hideVerCard
+  body.onscroll = () => { hideVerCard(); fade() }
   const top = el('div', 'sTop'), save = icoBtn('save', ICO_PLUS)
   const saveLabel = el('span', null, t('history.saveSnap'))
   save.append(saveLabel)
@@ -57,9 +63,9 @@ async function renderHist(open = false) {
   save.onclick = () => {
     if (!historyUrl(doc).includes('/projects/')) return doSave('')
     const now = new Date(), today = dayLabel(now)
-    const heading = p.querySelector('.hDay')
+    const heading = body.querySelector('.hDay')
     const newDay = heading?.textContent !== today ? el('div', 'hDay', today) : null
-    if (newDay) top.after(newDay)
+    if (newDay) body.prepend(newDay)
     const row = el('form', 'srow histDraft'), fields = el('div', 'histCompare')
     const inp = el('input')
     inp.placeholder = t('history.namePh'); inp.maxLength = 100; inp.setAttribute('aria-label', inp.placeholder)
@@ -69,7 +75,7 @@ async function renderHist(open = false) {
     cancel.type = 'button'; cancel.title = t('common.cancel'); cancel.setAttribute('aria-label', cancel.title)
     cancel.onclick = e => {
       e.stopPropagation()
-      row.remove(); newDay?.remove(); save.focus()
+      row.remove(); newDay?.remove(); fade(); save.focus()
     }
     row.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); cancel.click() } }
     row.onsubmit = async e => {
@@ -81,6 +87,7 @@ async function renderHist(open = false) {
     row.append(fields, go, cancel)
     const day = newDay || heading
     day.after(row)
+    body.scrollTop = 0; fade()
     inp.focus()
   }
   if (canEdit) top.appendChild(save)
@@ -91,16 +98,18 @@ async function renderHist(open = false) {
   }
   frag.appendChild(top)
   if (loadErr) {
-    frag.appendChild(el('div', 'srow', t('history.loadError', { msg: loadErr })))
+    body.appendChild(el('div', 'srow', t('history.loadError', { msg: loadErr })))
+    frag.appendChild(body)
     p.replaceChildren(frag)
     if (shouldOpen) showPop('histPop')
+    fade()
     return
   }
-  if (!list.length) { const em = el('div', 'histEmpty'); em.textContent = t('history.autoHint'); frag.appendChild(em) }
+  if (!list.length) { const em = el('div', 'histEmpty'); em.textContent = t('history.autoHint'); body.appendChild(em) }
   let lastDay = ''
   list.forEach(s => {
     const day = dayLabel(s.created_at)
-    if (day !== lastDay) { frag.appendChild(el('div', 'hDay', day)); lastDay = day }
+    if (day !== lastDay) { body.appendChild(el('div', 'hDay', day)); lastDay = day }
     const projUrl = historyUrl(doc).includes('/projects/')
     const row = el('div', 'srow')
     const compare = async () => {
@@ -183,10 +192,12 @@ async function renderHist(open = false) {
     more.onmouseleave = hideVerCard
     more.onfocus = () => { if (more.matches?.(':focus-visible')) showVerCard(row, s, git) }; more.onblur = hideVerCard
     row.appendChild(more)
-    frag.appendChild(row)
+    body.appendChild(row)
   })
+  frag.appendChild(body)
   p.replaceChildren(frag)
   if (shouldOpen) showPop('histPop')
+  fade()
 }
 const ICO_SLIDERS = svgI('<path d="M2.5 4.5h2M7.5 4.5h6M2.5 11.5h6.5M12 11.5h1.5"/><circle cx="6" cy="4.5" r="1.5"/><circle cx="10.5" cy="11.5" r="1.5"/>')
 function versionTime(iso) { return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) }

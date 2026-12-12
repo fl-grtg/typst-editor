@@ -105,7 +105,7 @@ test('version popover fetches and renders all entries before opening in one step
   finish({ snapshots: [{ id: 's1', label: 'v1', created_at: '2026-11-26T13:05:00+00:00' }], git: false, remote: false })
   await new Promise(r => setImmediate(r))
   assert.equal(histPop.style.display, '')
-  assert.deepEqual(events, [['hidePops'], ['replace', 3], ['showPop', 'histPop', 1]])
+  assert.deepEqual(events, [['hidePops'], ['replace', 2], ['showPop', 'histPop', 1]])
 
   // Second click while loading cancels the pending open without starting another request
   histPop.style.display = 'none'; events.length = 0; finish = null
@@ -127,5 +127,5 @@ test('version popover fetches and renders all entries before opening in one step
   second({ snapshots: [{ id: 's2', label: 'v2', created_at: '2026-11-26T13:05:00+00:00' }], git: false, remote: false })
   await new Promise(r => setImmediate(r))
   assert.equal(histPop.style.display, '')
-  assert.deepEqual(events, [['hidePops'], ['replace', 3], ['showPop', 'histPop', 1]])
+  assert.deepEqual(events, [['hidePops'], ['replace', 2], ['showPop', 'histPop', 1]])
 })

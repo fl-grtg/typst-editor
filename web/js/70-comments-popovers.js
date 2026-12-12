@@ -192,7 +192,7 @@ function ask(head, o = {}) { // custom modal not prompt/confirm (string|null, no
     $('mNo').onclick = () => done(noInput ? false : null)
     if (alt) alt.onclick = () => done('alt')
     yes.onclick = () => done(noInput ? true : inp.value)
-    inp.onkeydown = e => { if (e.key === 'Enter') yes.onclick() }
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); yes.onclick() } }
     if (noInput) yes.focus()
     else {
       inp.focus()

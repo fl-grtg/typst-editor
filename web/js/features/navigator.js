@@ -95,17 +95,6 @@ function pinButton(row, id, pins) {
   b.classList.add('pinBtn'); b.classList.toggle('pinned', pinned)
   b.setAttribute('aria-pressed', String(pinned))
 }
-async function showPinnedFolder(p, path) {
-  await openProject(p)
-  if (docProject !== p.id) return
-  clearSearch()
-  revealProject(p.id)
-  for (const dir of folderParents(path)) shut.delete(`folder:${p.id}:${dir}`)
-  saveShut(); setSide(matchMedia('(max-width:720px)').matches)
-  const root = wsShown ? $('wsFiles') : $('nav')
-  const row = root.querySelector(`[data-project-id="${CSS.escape(p.id)}"] [data-folder-path="${CSS.escape(path)}"]`)
-  row?.scrollIntoView({ block: 'nearest' }); row?.querySelector('b')?.focus()
-}
 
 function navDialog(title) {
   const dialog = el('dialog', 'navigator'), head = el('div', 'navHead'), list = el('div', 'navList')

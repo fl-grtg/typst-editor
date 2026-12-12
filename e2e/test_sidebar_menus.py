@@ -506,8 +506,9 @@ def test_read_only_member_can_still_copy_entries_out_of_a_shared_project(page, b
         project = peer.locator("#shared .fhd.project", has_text="Shared source").first
         project.hover()
         project.locator(".pinBtn").click()
-        recent.get_by_role("button", name="Pinned", exact=True).click()
-        expect(recent.locator("#wPins .wShared")).to_have_accessible_name("shared by e2e_ro_owner")
+        expect(recent.get_by_role("button", name="Pinned", exact=True)).to_have_count(0)
+        expect(recent.locator(".wDocTile").first.locator(".wPin")).to_be_visible()
+        expect(recent.locator(".wDocTile").first.locator(".wShared")).to_have_accessible_name("shared by e2e_ro_owner")
         project.locator("button.fold").click()
         for name in ("Shared source", "layout.typ"):
             row = peer.locator("#shared .doc").filter(has=peer.locator(".t", has_text=name)).first
