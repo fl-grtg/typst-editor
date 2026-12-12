@@ -61,7 +61,7 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       { key: 'ArrowUp', run: v => { if (currentCompletions(v.state).length) return moveCompletionSelection(false)(v); return false } },
       { key: 'PageDown', run: moveCompletionSelection(true, 'page') },
       { key: 'PageUp', run: moveCompletionSelection(false, 'page') },
-      { key: 'Escape', run: closeCompletion }, // cancel pending queries too, before the popup appears
+      { key: 'Escape', run: v => { if (errTipEl) { errTipHide(); return true } return closeCompletion(v) } },
       { key: 'ArrowLeft', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } }, // box closes, cursor moves on
       { key: 'ArrowRight', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } },
       { key: 'Home', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } },
@@ -119,7 +119,7 @@ cm.scrollDOM.addEventListener('scroll', () => {
   errTipHide() // error tooltip is error-anchored: never stale after scroll
 })
 $('cm').addEventListener('mousemove', errTipMove) // full-line error tooltip: any spot on a red line, no aim needed
-$('cm').addEventListener('mouseleave', errTipHide)
+$('cm').addEventListener('mouseleave', errTipLeave)
 $('cm').addEventListener('mousedown', e => {
   if (findOpen && findI >= 0) { findI = -1; paintFind(false) } // manual click drops the current hit: all blue, typing stays where clicked
   const g = e.target.closest('.cm-lineNumbers .cm-gutterElement')

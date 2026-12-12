@@ -409,12 +409,29 @@ function commentHover(view, pos) { // full comment view + command docs below, cl
     div.style.cursor = 'pointer'; div.onclick = () => openThreadCard(view.state.doc.lineAt(a).number, list[0])
     return { dom: div } } }
 }
-let errTipEl = null, errTipTimer, errTipHover = null
+let errTipEl = null, errTipTimer, errTipLeaveTimer, errTipHover = null
 function errTipHide() {
   clearTimeout(errTipTimer)
+  clearTimeout(errTipLeaveTimer)
+  errTipLeaveTimer = null
   errTipHover = null
   errTipEl?.remove()
   errTipEl = null
+}
+function caretErrorLine() {
+  const { head } = cm.state.selection.main
+  if (!cm.hasFocus || head < cm.viewport.from || head > cm.viewport.to) return null
+  const { node } = cm.domAtPos(head)
+  return node.closest?.('.cm-errLine') || node.parentElement?.closest('.cm-errLine')
+}
+function errTipLeave() {
+  if (!errTipHover || errTipLeaveTimer) return
+  if (!errTipEl) { errTipHide(); return }
+  // Let the pointer cross the gap. A caret-anchored error stays until the user moves or edits.
+  errTipLeaveTimer = setTimeout(() => {
+    errTipLeaveTimer = null
+    if (!errTipEl?.matches(':hover') && errTipHover !== caretErrorLine()) errTipHide()
+  }, 300)
 }
 function scheduleErrTip(line = null) {
   errTipHide()
@@ -423,18 +440,15 @@ function scheduleErrTip(line = null) {
   errTipHover = line
   errTipTimer = setTimeout(() => {
     if ($('cmWrap').hidden || $('pop').style.display !== 'none' || CMV.completionStatus(cm.state)) return
-    if (!line) {
-      const { head } = cm.state.selection.main
-      if (!cm.hasFocus || head < cm.viewport.from || head > cm.viewport.to) return
-      const { node } = cm.domAtPos(head)
-      line = node.closest?.('.cm-errLine') || node.parentElement?.closest('.cm-errLine')
-    }
+    if (!line) line = caretErrorLine()
     const mark = line?.querySelector('.cm-errMark')
     if (!mark?.isConnected) return
     const anchor = line.querySelector('.cm-lintRange-error, .cm-lintPoint-error') || mark
     const r = anchor.getBoundingClientRect(), bounds = cm.scrollDOM.getBoundingClientRect()
     if (r.bottom < bounds.top || r.top > bounds.bottom) return
+    errTipHover = line
     const tip = errTipEl = el('div', 'typ-hover err', mark.dataset.err)
+    tip.onmouseleave = errTipLeave
     document.body.appendChild(tip)
     tip.style.left = Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8)) + 'px'
     const below = r.bottom + 6
@@ -443,7 +457,9 @@ function scheduleErrTip(line = null) {
 }
 function errTipMove(ev) {
   const line = ev.target.closest('.cm-errLine')
+  if (!line) { errTipLeave(); return }
   if (line !== errTipHover) scheduleErrTip(line)
+  else { clearTimeout(errTipLeaveTimer); errTipLeaveTimer = null }
 }
 const hoverAll = (v, p) => CMV.completionStatus(v.state) || $('pop').style.display !== 'none' ? null : commentHover(v, p) || typstHover(v, p)
 const editableComp = new Compartment(), hlComp = new Compartment()

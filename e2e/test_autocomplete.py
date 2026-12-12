@@ -156,9 +156,25 @@ def test_error_tip_after_pause_on_unknown_call(page):
     type_source(page, "#unbekannt()")
     page.mouse.move(5, 5)
     expect(page.locator("#cm .cm-errLine")).to_be_visible(timeout=30_000)
-    expect(page.locator(".typ-hover.err")).to_contain_text("unbekannt")
+    tip = page.locator(".typ-hover.err")
+    expect(tip).to_contain_text("unbekannt")
+    original = tip.element_handle()
+    page.locator(".cm-errLine").hover()
+    tip.hover()
+    page.wait_for_timeout(1500)
+    assert original.is_visible()  # no hide/reopen cycle while reading
+    page.mouse.move(5, 5)
+    page.wait_for_timeout(500)
+    assert original.is_visible()
     page.keyboard.press("Enter")
-    expect(page.locator(".typ-hover.err")).to_have_count(0)
+    expect(tip).to_have_count(0)
+    page.locator(".cm-errLine").hover()
+    expect(tip).to_be_visible()
+    tip.hover()
+    page.wait_for_timeout(1000)
+    assert tip.is_visible()
+    page.mouse.move(5, 5)
+    expect(tip).to_have_count(0)
 
 
 def test_selection_takes_priority_over_error_lines(page):
