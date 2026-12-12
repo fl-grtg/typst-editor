@@ -42,7 +42,9 @@ def list_projects(req: Request, user: str = Depends(deps.me)) -> dict:
 @router.get("/api/projects/online")
 def projects_online(req: Request, user: str = Depends(deps.me)) -> dict:
     deps.limited(req, "sidebar")
-    online = sync.online_users()
+    online = sync.online_users(user)
+    if not online:
+        return {"online": {}}
     con = db.connect()
     try:
         want = set(_project_ids(con, user))
@@ -51,45 +53,27 @@ def projects_online(req: Request, user: str = Depends(deps.me)) -> dict:
         if doc_keys:
             doc_projects = {r["id"]: r["project_id"] for r in con.execute(
                 f"SELECT id,project_id FROM docs WHERE id IN ({','.join('?' * len(doc_keys))}) AND trashed=0", doc_keys) if r["project_id"] in want}
-        roles: dict[str, str] = {}
-        guests: dict[str, set[str] | None] = {}
-
-        def access(pid: str) -> tuple[str, set[str] | None]:
-            if pid not in roles:
-                try:
-                    roles[pid] = projects.role(con, pid, user)
-                except HTTPException:
-                    roles[pid] = "guest"
-            if roles[pid] != "guest":
-                return roles[pid], None
-            if pid not in guests:
-                try:
-                    guests[pid] = project_files.visible(con, pid, user)
-                except HTTPException:
-                    guests[pid] = set()
-            return roles[pid], guests[pid]
-
+        visible: dict[str, set[str] | None] = {}
         out: dict[str, set[str]] = {}
-        for key, users in online.items():
-            names = {u for u in users if u != user}
-            if not names:
-                continue
+        for key, names in online.items():
             if key.startswith(sync.FILE_ROOM):
                 pid, _, path = key[len(sync.FILE_ROOM):].partition("/")
                 if pid not in want:
                     continue
-                r, allowed = access(pid)
-                if r == "guest" and allowed is not None and path not in allowed:
+                if pid not in visible:
+                    try:
+                        visible[pid] = project_files.visible(con, pid, user)
+                    except HTTPException:
+                        visible[pid] = set()
+                allowed = visible[pid]
+                if allowed is not None and path not in allowed:
                     continue
             else:
                 pid = doc_projects.get(key, "")
-                if not pid:
-                    continue
-                r, _ = access(pid)
-                if r == "guest" and not db.role_on(con, user, key):
+                if not pid or not db.role_on(con, user, key):
                     continue
             out.setdefault(pid, set()).update(names)
-        return {"online": {pid: sorted(names) for pid, names in out.items() if names}}
+        return {"online": {pid: sorted(names) for pid, names in out.items()}}
     finally:
         con.close()
 

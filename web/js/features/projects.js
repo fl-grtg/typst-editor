@@ -1,8 +1,7 @@
 // Projects own documents and one file tree (every other file at a project path).
-const ICO_SHARED = '<circle cx="5.8" cy="5.5" r="2.2"/><path d="M1.8 13c.3-2 1.8-3.2 4-3.2s3.7 1.2 4 3.2"/><circle cx="11.4" cy="6.2" r="1.6"/><path d="M11.4 9.8c1.3.2 2.3 1.1 2.5 2.7"/>'
 function projectIcon(p) {
   return p.role !== 'owner'
-    ? svgI(ICO_SHARED)
+    ? svgI('<circle cx="5.8" cy="5.5" r="2.2"/><path d="M1.8 13c.3-2 1.8-3.2 4-3.2s3.7 1.2 4 3.2"/><circle cx="11.4" cy="6.2" r="1.6"/><path d="M11.4 9.8c1.3.2 2.3 1.1 2.5 2.7"/>')
     : svgI('<path d="M2.2 4.5A1.3 1.3 0 0 1 3.5 3.2h2.8l1.4 1.5h4.8a1.3 1.3 0 0 1 1.3 1.3v5.5a1.3 1.3 0 0 1-1.3 1.3h-9a1.3 1.3 0 0 1-1.3-1.3z"/>')
 }
 function projectPickOpt(p) {
@@ -243,35 +242,45 @@ function projectSwitch(cur, anchor) { // the panel's project switcher: search on
   if (projPopClose) { projPopClose(); return } // clicking the arrow again toggles it shut
   window.closeFloatPanels?.()
   const pop = el('div'); pop.id = 'projPop'
-  pop.setAttribute('role', 'menu'); pop.setAttribute('aria-label', t('shell.wsSwitch'))
+  pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', t('shell.wsSwitch'))
   const box = el('div', 'ppSearch')
-  box.innerHTML = '<svg class="qIco" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>'
   const q = el('input'); q.placeholder = t('shell.wsSearchProjects'); q.setAttribute('aria-label', q.placeholder); q.autocomplete = 'off'
-  box.appendChild(q)
+  box.append(navGlyph(navIcons.search), q)
   const list = el('div', 'ppList')
+  list.id = 'ppList'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', t('shell.wsSwitch'))
+  q.setAttribute('role', 'combobox'); q.setAttribute('aria-controls', list.id); q.setAttribute('aria-expanded', 'true')
+  const edges = () => {
+    list.classList.toggle('moreAbove', list.scrollTop > 1)
+    list.classList.toggle('moreBelow', list.scrollHeight - list.clientHeight - list.scrollTop > 1)
+  }
+  list.onscroll = edges
   const rows = [...projects]
-    .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })) // fixed order: switching must not reshuffle the list
-    .map(x => {
-      const b = el('button', 'ppRow' + (x.id === cur.id ? ' cur' : '')); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.title = x.title
+    .sort((a, b) => (b.role === 'owner') - (a.role === 'owner') || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+    .map((x, i) => {
+      const b = el('button', 'ppRow' + (x.id === cur.id ? ' cur' : '')); b.type = 'button'; b.title = x.title
+      b.id = 'ppChoice' + i; b.tabIndex = -1; b.setAttribute('role', 'option')
       if (x.id === cur.id) b.setAttribute('aria-current', 'true')
-      b.appendChild(el('span', 'ppName', x.title))
-      if (x.shared) {
-        const sh = el('span', 'ppShared'); sh.innerHTML = svgI(ICO_SHARED)
-        sh.title = x.role !== 'owner' && x.owner ? t('docs.wSharedBy', { owner: x.owner }) : t('projects.sharedOwn')
-        b.appendChild(sh)
-      }
+      const icon = navGlyph(projectIcon(x))
+      if (x.shared) icon.title = x.role !== 'owner' && x.owner ? t('docs.wSharedBy', { owner: x.owner }) : t('projects.sharedOwn')
+      if (x.role !== 'owner' && x.owner) b.title = `${x.title} (${x.owner})`
       const avs = el('span', 'ppAvs')
-      b.appendChild(avs)
+      b.append(icon, el('span', 'ppName', x.title), avs)
       const row = { x, b, avs }
       b.onclick = () => choose(x)
-      b.onmouseenter = () => setAct(row)
+      b.onpointermove = e => { if (e.pointerType !== 'touch') setAct(row) }
       return row
     })
   rows.forEach(row => list.appendChild(row.b))
+  const shared = rows.find(row => row.x.role !== 'owner')
+  const divider = el('hr')
+  divider.setAttribute('role', 'presentation')
+  if (shared && shared !== rows[0]) shared.b.before(divider)
   const emptyRow = el('div', 'ppEmpty', t('docs.noHits')); emptyRow.hidden = true
   list.appendChild(emptyRow)
   pop.append(box, list)
   document.body.appendChild(pop)
+  const resize = new ResizeObserver(edges)
+  resize.observe(list)
   anchor.setAttribute('aria-expanded', 'true')
   const ref = anchor.closest('.wsName') || anchor
   const rc = ref.getBoundingClientRect()
@@ -279,51 +288,62 @@ function projectSwitch(cur, anchor) { // the panel's project switcher: search on
   pop.style.left = Math.max(8, Math.min(rc.left, innerWidth - w - 8)) + 'px'
   pop.style.top = (rc.bottom + 6 + h <= innerHeight - 8 ? rc.bottom + 6 : Math.max(8, rc.top - h - 6)) + 'px'
   const vis = () => rows.filter(row => !row.b.hidden)
-  const setAct = row => rows.forEach(r => r.b.classList.toggle('act', r === row))
+  let active = null
+  const setAct = row => {
+    if (row === active) return
+    active?.b.classList.remove('act')
+    active = row
+    if (!row) { q.removeAttribute('aria-activedescendant'); return }
+    row.b.classList.add('act')
+    q.setAttribute('aria-activedescendant', row.b.id)
+  }
   const refill = () => {
     const n = q.value.trim().toLowerCase()
     for (const row of rows) row.b.hidden = !!n && !row.x.title.toLowerCase().includes(n) && !(row.x.owner || '').toLowerCase().includes(n)
-    emptyRow.hidden = vis().length > 0
+    const visible = vis()
+    emptyRow.hidden = visible.length > 0
+    divider.hidden = !visible.some(row => row.x.role === 'owner') || !visible.some(row => row.x.role !== 'owner')
     setAct(null)
+    list.scrollTop = 0
+    edges()
   }
   q.oninput = refill
   let closed = false
-  const close = esc => {
+  const close = restoreFocus => {
     if (closed) return; closed = true
     projPopClose = null
-    document.removeEventListener('mousedown', onDown, true)
-    document.removeEventListener('keydown', onKey, true)
+    resize.disconnect()
+    document.removeEventListener('pointerdown', onDown, true)
     window.removeEventListener('blur', onBlur)
     document.removeEventListener('visibilitychange', onVis)
     pop.remove()
-    anchor.setAttribute('aria-expanded', 'false')
-    if (esc && document.contains(anchor)) try { anchor.focus() } catch (e) {}
+    const pick = document.querySelector('#wsHead .wsPick') // a sidebar refresh can replace the anchor
+    pick?.setAttribute('aria-expanded', 'false')
+    if (restoreFocus) pick?.focus()
   }
   const choose = x => {
     const other = x.id !== cur.id
-    close()
+    close(!other)
     if (other) openProject(x)
   }
   const onDown = e => { if (!pop.contains(e.target) && !e.target.closest?.('.wsName')) close() }
-  const onKey = e => {
-    if (!pop.isConnected) return
+  pop.onkeydown = e => {
+    if (e.isComposing) return
+    if (e.key === 'Tab') { close(true); return }
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return }
+    if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return
+    e.preventDefault()
     const v = vis()
     if (!v.length) return
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault()
-      const i = v.findIndex(row => row.b.classList.contains('act'))
-      setAct(v[e.key === 'ArrowDown' ? (i + 1) % v.length : (i <= 0 ? v.length : i) - 1])
-    } else if (e.key === 'Enter') {
-      e.preventDefault()
-      choose((v.find(row => row.b.classList.contains('act')) || v[0]).x)
-    }
+    if (e.key === 'Enter') { choose((active || v[0]).x); return }
+    const i = v.indexOf(active)
+    setAct(v[e.key === 'ArrowDown' ? (i + 1) % v.length : (i <= 0 ? v.length : i) - 1])
+    active.b.scrollIntoView({ block: 'nearest' })
   }
   const onBlur = () => close()
   const onVis = () => { if (document.hidden) close() }
   projPopClose = close
-  document.addEventListener('mousedown', onDown, true)
-  document.addEventListener('keydown', onKey, true)
+  document.addEventListener('pointerdown', onDown, true)
   window.addEventListener('blur', onBlur)
   document.addEventListener('visibilitychange', onVis)
   api('GET', '/api/projects/online').then(r => { // late answer: rows keep their empty avatar group
@@ -340,7 +360,7 @@ function projectSwitch(cur, anchor) { // the panel's project switcher: search on
       row.avs.title = names.join(', '); row.avs.setAttribute('aria-label', row.avs.title)
     }
   }).catch(() => {})
-  setTimeout(() => q.focus({ preventScroll: true }), 10)
+  q.focus({ preventScroll: true })
 }
 function paintProjects(box, shared, only = '') { // only: the project panel, one project, always unfolded
   const searching = searchOn()
@@ -384,8 +404,8 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
     }
     if (only) {
       const pick = icoBtn('wsPick', svgI('<path d="M4.5 6.5L8 10l3.5-3.5"/>')); pick.title = t('shell.wsSwitch'); pick.setAttribute('aria-label', pick.title)
-      pick.setAttribute('aria-haspopup', 'menu'); pick.setAttribute('aria-expanded', 'false')
-      pick.onclick = e => { e.stopPropagation(); projectSwitch(p, pick) } // stop: the document click would close the popover it just opened
+      pick.setAttribute('aria-haspopup', 'dialog'); pick.setAttribute('aria-expanded', String(!!projPopClose))
+      pick.onclick = e => { e.stopPropagation(); projectSwitch(p, pick) }
       const name = el('span', 'wsName') // name and arrow are one control
       name.onclick = e => { if (e.target.closest('.wsPick')) return; e.stopPropagation(); pick.click() }
       name.append(title, pick); h.append(name)

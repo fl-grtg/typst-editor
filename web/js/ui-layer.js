@@ -443,10 +443,6 @@
     }
     menu.style.left = left + 'px'; menu.style.top = top + 'px'
   }
-  function menuFade() { // capped menus: the rows fade out while more follow below, the box stays
-    var s = menu.querySelector('.mScroll')
-    if (s) s.classList.toggle('more', s.scrollHeight - s.scrollTop - s.clientHeight > 2)
-  }
   function show(anchor, list, name, align, opts) {
     var r = anchor.getBoundingClientRect() // before closing a parent popover: its child would otherwise measure 0x0
     close(false)
@@ -457,17 +453,13 @@
     })
     var width = MENUBAR[name] ? sharedMenubarWidth() : 0
     menu.replaceChildren()
-    var capped = !!(anchor.dataset && anchor.dataset.menuCapped !== undefined), host = menu
-    menu.classList.toggle('capped', capped)
-    if (capped) { host = document.createElement('div'); host.className = 'mScroll'; host.addEventListener('scroll', menuFade); menu.appendChild(host) }
-    list.forEach(function (d) { paintMenuItem(host, d) })
+    list.forEach(function (d) { paintMenuItem(menu, d) })
     menu.hidden = false
     menu.dataset.name = name
     if (width) menu.style.width = width + 'px'
     else if (opts && opts.matchWidth && r.width) menu.style.width = Math.round(r.width) + 'px'
     else menu.style.removeProperty('width')
     place(anchor, align, r)
-    menuFade()
     anchor.setAttribute('aria-expanded', 'true')
     var row = anchor.closest && anchor.closest('aside .doc, aside .fhd, aside h3')
     if (row) row.classList.add('menu-open') // the whole row keeps the hover while its menu is open

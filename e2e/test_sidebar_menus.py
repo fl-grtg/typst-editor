@@ -2,7 +2,7 @@
 import io
 import zipfile
 
-from helpers import create_doc, file_paths, modules_panel, put_file, register, trash_panel
+from helpers import create_doc, file_paths, modules_panel, open_project, put_file, register, trash_panel
 from playwright.sync_api import expect
 
 
@@ -140,6 +140,53 @@ def test_sidebar_project_menu_opens_anchored(page):
     page.keyboard.press("Escape")
     expect(page.locator(".fhd.project input.renameInput")).to_have_count(0)
     expect(page.locator(".project-group .fhd.project b", has_text="Sidebar project")).to_be_visible()
+
+
+def test_project_switcher_icons_scroll_and_search(page):
+    api = page.request
+    assert api.post("/api/register", data={"username": "switch_owner", "password": "pass1234pass"}).ok
+    assert api.post("/api/register", data={"username": "switch_peer", "password": "pass1234pass"}).ok
+    shared = api.post("/api/projects", data={"title": "Atlas"}).json()["id"]
+    assert api.post(f"/api/projects/{shared}/members", data={"username": "switch_owner", "role": "editor"}).ok
+    assert api.post("/api/login", data={"username": "switch_owner", "password": "pass1234pass"}).ok
+    for i in range(10):
+        assert api.post("/api/projects", data={"title": f"Folder {i}"}).ok
+    pid = api.post("/api/projects", data={"title": "Team"}).json()["id"]
+    assert api.post(f"/api/projects/{pid}/members", data={"username": "switch_peer", "role": "editor"}).ok
+    page.goto("/")
+    page.wait_for_function("window.__booted === true")
+    open_project(page, "Folder 0")
+    page.locator("#wsHead .wsName").click()
+    pop = page.locator("#projPop")
+    search = pop.get_by_role("combobox")
+    expect(search).to_be_focused()
+    expect(pop.locator(".ppRow.cur > :first-child svg")).to_be_visible()
+    expect(pop.locator(".ppRow.cur svg circle")).to_have_count(0)
+    expect(pop.locator(".ppRow", has_text="Team").locator(":scope > :first-child svg circle")).to_have_count(0)
+    expect(pop.locator(".ppRow", has_text="Atlas").locator(":scope > :first-child svg circle")).to_have_count(2)
+    expect(pop.locator("hr ~ .ppRow")).to_have_text(["Atlas"])
+    expect(pop.locator(".moreBelow")).to_be_visible()
+    search.press("ArrowUp")
+    expect(pop.locator(".ppRow.act")).to_have_text("Atlas")
+    expect(pop.locator(".ppRow.act")).to_be_in_viewport(ratio=1)
+    expect(pop.locator(".moreAbove")).to_be_visible()
+    expect(pop.locator(".moreBelow")).to_have_count(0)
+    search.fill("Folder")
+    expect(pop.locator("hr")).to_be_hidden()
+    expect(pop.locator(".moreAbove")).to_have_count(0)
+    expect(pop.locator(".moreBelow")).to_be_visible()
+    search.fill("Atlas")
+    expect(pop.locator("hr")).to_be_hidden()
+    search.fill("a")
+    expect(pop.locator("hr")).to_be_visible()
+    expect(pop.get_by_role("option").first).to_have_text("Team")
+    expect(pop.get_by_role("option").last).to_have_text("Atlas")
+    search.fill("Team")
+    expect(pop.get_by_role("option")).to_have_text("Team")
+    expect(pop.locator(".moreAbove, .moreBelow")).to_have_count(0)
+    search.press("Enter")
+    expect(pop).to_be_hidden()
+    expect(page.locator("#wsHead .wsName")).to_have_text("Team")
 
 
 def test_project_and_folder_plus_open_the_same_compact_menu(page):

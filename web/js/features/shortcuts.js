@@ -794,7 +794,7 @@ function shortcutSettingsView() {
 }
 
 document.addEventListener('keydown', e => {
-  if (e.target.closest?.('dialog.navigator')) return
+  if (e.target.closest?.('dialog.navigator,#projPop')) return
   if (e.defaultPrevented || e.isComposing) return
   if (scAltGr(e)) return // AltGr types characters, never fire a shortcut
   if ($('keySecret')) return // the one-time key dialog owns the modal layer, including Escape

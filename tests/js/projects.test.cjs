@@ -454,11 +454,8 @@ test('rail view buttons open/switch without collapsing; only toggle collapses an
 })
 
 test('project pick options give own and shared projects distinct icons', () => {
-  const src = readFileSync('web/js/features/projects.js', 'utf8')
-  const helper = src.slice(src.indexOf('const ICO_SHARED'), src.indexOf('function projectEditable'))
-  const c = vm.createContext({ svgI: d => `<svg>${d}</svg>` })
-  vm.runInContext(helper, c)
-  const own = c.projectPickOpt({ id: 'p2', title: 'Own B', role: 'owner', owner: 'me' })
+  const c = setup({ svgI: d => `<svg>${d}</svg>` })
+  const own = c.projectPickOpt({ id: 'p2', title: 'Own B', role: 'owner', owner: 'me', shared: true })
   const shared = c.projectPickOpt({ id: 'p3', title: 'Shared C', role: 'editor', owner: 'alice' })
   assert.match(own[2], /^<svg>/)
   assert.match(shared[2], /^<svg>/)

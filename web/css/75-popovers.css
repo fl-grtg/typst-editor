@@ -50,21 +50,28 @@
   background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--sh-pop); color: var(--text); font-size: 13px;
 }
 #projPop .ppSearch { position: relative; display: flex; align-items: center; margin: 2px 2px 4px; }
-#projPop .ppSearch .qIco { position: absolute; left: 9px; color: var(--faint); pointer-events: none; display: inline-flex; }
+#projPop .ppSearch .navIcon { position: absolute; left: 9px; color: var(--faint); pointer-events: none; }
+#projPop .navIcon svg { width: 14px; height: 14px; }
 #projPop .ppSearch input { width: 100%; min-width: 0; min-height: 30px; padding: 0 10px 0 29px; font-size: 12.5px; color: var(--text); background: var(--hover); border: 0; border-radius: var(--r-xs); box-shadow: none; }
 #projPop .ppSearch input:focus { outline: none; box-shadow: none; }
-#projPop .ppList { max-height: min(50vh, 340px); overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+#projPop .ppList {
+  max-height: min(33.33dvh - 16px, 212px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  display: flex; flex-direction: column; gap: 1px; scroll-padding-block: 16px;
+}
+#projPop hr { flex: none; border: 0; border-top: 1px solid var(--line); margin: 4px 3px; }
+#projPop .moreAbove { --fadeTop: 16px; }
+#projPop .moreBelow { --fadeBottom: 16px; }
+#projPop .ppList:is(.moreAbove,.moreBelow) { mask-image: linear-gradient(transparent, #000 var(--fadeTop, 0px), #000 calc(100% - var(--fadeBottom, 0px)), transparent); }
+@media (prefers-reduced-transparency: reduce) { #projPop .ppList:is(.moreAbove,.moreBelow) { mask-image: none; } }
 #projPop .ppRow {
   display: flex; align-items: center; gap: 6px; width: 100%; min-height: 30px;
   padding: 3px 8px; border: 0; border-radius: var(--r-xs); background: transparent; box-shadow: none;
   color: var(--text); text-align: left; font: 450 13px/1.35 var(--ui); cursor: pointer;
 }
-#projPop .ppRow:hover, #projPop .ppRow.act { background: var(--hover); outline: none; }
+#projPop .ppRow.act { background: var(--hover); }
 #projPop .ppRow.cur { background: var(--acc-soft); }
-#projPop .ppRow.cur:hover, #projPop .ppRow.cur.act { background: var(--acc-soft); }
+#projPop .ppRow.cur.act { box-shadow: inset 0 0 0 1px var(--acc); }
 #projPop .ppName { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-#projPop .ppShared { flex: none; display: inline-flex; align-items: center; color: var(--faint); }
-#projPop .ppShared svg { width: 13px; height: 13px; }
 #projPop .ppAvs { margin-left: auto; flex: none; display: inline-flex; align-items: center; }
 #projPop .ppAvs .dot { width: 20px; height: 20px; font-size: 8px; font-weight: 700; color: #fff; display: inline-flex; align-items: center; justify-content: center; margin-left: -4px; box-shadow: 0 0 0 2px var(--card); }
 #projPop .ppAvs .dot:first-child { margin-left: 0; }
