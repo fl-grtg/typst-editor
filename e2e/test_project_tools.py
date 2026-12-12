@@ -2,7 +2,7 @@
 import shutil
 
 import pytest
-from helpers import doc_project, hover_click, put_file, register
+from helpers import doc_project, hover_click, put_file, register, wait_doc_sync
 from playwright.sync_api import expect
 
 
@@ -18,7 +18,7 @@ def _open(page, name, files=(), prefix=""):
     page.wait_for_function("window.__booted === true")
     page.locator("#nav .fhd.project b", has_text="Guide").first.click()
     expect(page.locator("#title")).to_have_text("Guide")
-    expect(page.locator("#wsTxt")).to_contain_text("Live")
+    wait_doc_sync(page)
     return pid
 
 
@@ -63,6 +63,8 @@ def test_symbol_jump_rename_and_selected_replace(page):
     page.keyboard.press("F2")
     expect(page.locator(".navHit")).to_have_count(3)
     page.locator(".navigator").get_by_placeholder("New name").fill("sticker")
+    expect(page.locator(".navHit mark").first).to_be_visible()
+    expect(page.locator(".navHit ins").first).to_have_text("sticker")
     page.locator(".navigator .primary").click()
     expect(page.locator(".projectSearch")).to_have_count(0)
     expect(page.locator("#cm .cm-content")).to_contain_text("#let sticker")
@@ -83,6 +85,31 @@ def test_symbol_jump_rename_and_selected_replace(page):
     page.locator(".navigator .primary").click()
     expect(page.locator("#cm .cm-content")).to_contain_text("#sample(1)")
     assert "#let sticker" in page.request.get(f"/api/projects/{pid}/files/lib.typ").text()
+
+
+def test_project_search_takes_sidebar_query_without_changing_the_filter(page):
+    _open(page, "nav_sidebar")
+    sidebar = page.locator("#wsQ")
+    sidebar.fill("badge")
+    sidebar.press("Control+Shift+f")
+    query = page.get_by_placeholder("Find exact text")
+    expect(query).to_have_value("badge")
+    expect(page.locator(".navHit")).to_have_count(4)
+    query.fill("Plain")
+    expect(page.locator(".navHit")).to_have_count(1)
+    page.keyboard.press("Escape")
+    expect(sidebar).to_have_value("badge")
+    expect(sidebar).to_be_focused()
+    details = page.get_by_role("button", name="Open exact project search")
+    sidebar.fill("Plain")
+    details.click()
+    expect(query).to_have_value("Plain")
+    page.locator(".searchToggle").click()
+    page.locator(".projectSearch").get_by_placeholder("Replace with").fill("New")
+    expect(page.locator(".navHit ins")).to_have_text("New")
+    page.keyboard.press("Escape")
+    expect(sidebar).to_have_value("Plain")
+    expect(details).to_be_focused()
 
 
 def test_palette_pointer_and_folder_pin(page):
@@ -148,10 +175,22 @@ def test_pins_citations_and_tablet_orientation(page):
 def test_tablet_touch_opens_commands_and_resizes_split(browser, base_url):
     with browser.new_context(base_url=base_url, has_touch=True, viewport={"width": 1024, "height": 768}) as ctx:
         page = ctx.new_page()
-        _open(page, "nav_tablet")
+        pid = _open(page, "nav_tablet")
+        assert page.request.post(f"/api/projects/{pid}/snapshots", data={"label": "Tablet"}).ok
+        page.locator("#histBtn").tap()
+        page.get_by_role("button", name="Version details: Tablet").tap()
+        expect(page.locator(".verCard")).to_contain_text("Tablet")
+        page.keyboard.press("Escape")
         page.locator("#menuMore").tap()
         page.locator("#menu button", has_text="Command palette").tap()
         expect(page.locator(".navigator")).to_be_visible()
+        page.evaluate("""() => {
+          Object.defineProperty(visualViewport, 'height', {value: 320, configurable: true})
+          visualViewport.dispatchEvent(new Event('resize'))
+        }""")
+        box = page.locator(".navigator").bounding_box()
+        assert box["y"] + box["height"] <= 320
+        page.evaluate("delete visualViewport.height; visualViewport.dispatchEvent(new Event('resize'))")
         page.keyboard.press("Escape")
         split = page.locator("#split").bounding_box()
         assert split["width"] >= 16

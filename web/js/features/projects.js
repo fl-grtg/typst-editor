@@ -417,6 +417,7 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
       opening ? shut.add('open:' + p.id) : shut.delete('open:' + p.id); saveShut(); paintOwn(); paintShared(lastShared)
     }
     if (only) {
+      $('wsQDetails').hidden = p.id !== docProject || p.role === 'guest' || openedTrashed
       const pick = icoBtn('wsPick', svgI('<path d="M4.5 6.5L8 10l3.5-3.5"/>')); pick.title = t('shell.wsSwitch'); pick.setAttribute('aria-label', pick.title)
       pick.setAttribute('aria-haspopup', 'dialog'); pick.setAttribute('aria-expanded', String(!!projPopClose))
       pick.onclick = e => { e.stopPropagation(); projectSwitch(p, pick) }

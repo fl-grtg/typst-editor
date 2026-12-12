@@ -3,6 +3,11 @@ function historyUrl(doc = docId) {
   return docProject && project?.role !== 'guest' ? `/api/projects/${docProject}/snapshots` : `/api/docs/${doc}/snapshots`
 }
 // --- History: save state, view diff, restore ---
+function histMarker() {
+  const marker = el('span', 'histMarker')
+  marker.innerHTML = svgI('<circle cx="8" cy="8" r="6.8" stroke-width="2.4"/>')
+  return marker
+}
 let histSeq = 0, histOpening = false, histComparing = false
 function cancelHistOpen() {
   if (!histOpening) return
@@ -80,7 +85,7 @@ async function renderHist(open = false) {
       await doSave(inp.value.trim())
       go.disabled = cancel.disabled = inp.disabled = false
     }
-    row.append(fields, go, cancel)
+    row.append(histMarker(), fields, go, cancel)
     body.prepend(row)
     body.scrollTop = 0; fade()
     inp.focus()
@@ -118,7 +123,7 @@ async function renderHist(open = false) {
     tx.append(el('span', 'nm', name), el('time', null, when))
     tx.setAttribute('aria-label', [t('history.compare'), name, when, s.label && versionKind(s), s.summary].filter(Boolean).join(', '))
     tx.onclick = compare
-    row.appendChild(tx)
+    row.append(histMarker(), tx)
     const gitRun = async (action, done) => {
       try { await api('POST', `${historyUrl(doc)}/${s.id}/${action}`); toast(t(done)); if (doc === docId && epoch === openN) renderHist() }
       catch (e) { toast(e.message) }
@@ -168,10 +173,6 @@ async function renderHist(open = false) {
     }
     const canDel = projUrl ? (projects.find(p => p.id === project)?.role === 'owner' || (s.author && s.author === user)) : docRole === 'owner'
     const items = [{ label: t('history.compare'), title: t('history.compareTitle'), run: compare }]
-    items.push({ label: t('history.details'), run: async () => {
-      const body = versionDetails(s, git, 'mBody')
-      if (await ask(t('history.details'), { body, noInput: true, ok: t('history.compare') }) && doc === docId && epoch === openN) compare()
-    } })
     if (canEdit && projUrl) items.push({ label: t('history.renameSnap'), run: rename })
     if (canEdit) items.push({ label: t('docs.restore'), title: t('history.restoreTitle'), run: doRestore0 })
     if (projUrl && isOwner && git.git && !s.commit_hash) items.push({ label: t('history.commitVer'), run: () => gitRun('commit', 'history.committed') })
@@ -179,10 +180,17 @@ async function renderHist(open = false) {
     if (canDel) items.push({ label: t('history.delSnap'), danger: true, run: del })
     const more = icoBtn('histMore', ICO_MORE); more.title = t('shell.menuMore'); more.setAttribute('aria-label', `${name}, ${when}: ${more.title}`)
     more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false')
-    more.dataset.sideMenu = ''; more.sideMenuItems = () => items
-    more.onmouseenter = () => queueVerCard(row, s, git)
-    more.onmouseleave = hideVerCard
-    more.onfocus = () => { if (more.matches?.(':focus-visible')) showVerCard(row, s, git) }; more.onblur = hideVerCard
+    more.dataset.sideMenu = ''; more.sideMenuItems = () => { hideVerCard(); return items }
+    row.onpointerenter = e => { if (e.pointerType !== 'touch' && tx.isConnected && more.getAttribute('aria-expanded') !== 'true') queueVerCard(row, s, git) }
+    row.onpointerleave = e => { if (e.pointerType !== 'touch') hideVerCard() }
+    tx.onfocus = () => { if (tx.matches(':focus-visible')) queueVerCard(row, s, git) }
+    tx.onblur = hideVerCard
+    if (window.matchMedia('(any-pointer: coarse)').matches) {
+      const info = icoBtn('histInfo', svgI('<circle cx="8" cy="8" r="6.5"/><path d="M8 7.5v4M8 4.5v.3"/>'))
+      info.setAttribute('aria-label', `${t('history.details')}: ${name}`)
+      info.onclick = () => showVerCard(row, s, git)
+      row.appendChild(info)
+    }
     row.appendChild(more)
     body.appendChild(row)
   })
@@ -200,17 +208,24 @@ function versionName(s) {
 }
 function versionKind(s) { return s.kind ? t(s.kind === 'auto' ? 'history.autoName' : 'history.kindManual') : '' }
 function versionEditors(s) { return [...new Set((s.editors || '').split(',').filter(Boolean))].join(', ') }
-function versionInfo(s, git) { // [label key, value] rows of the hover card; document versions have no kind, editors or commit
-  const rows = [['history.infoName', versionName(s)], ['history.infoWhen', new Date(s.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })]]
-  if (s.kind) rows.push(['history.infoKind', versionKind(s)], ['history.infoEditors', versionEditors(s) || t('history.nobody')])
+function versionInfo(s, git) {
+  const rows = [], editors = versionEditors(s)
+  if (s.kind && s.label) rows.push(['history.infoKind', versionKind(s)])
+  if (editors) rows.push(['history.infoEditors', editors])
   if (s.summary) rows.push(['changes.title', s.summary])
   if (s.commit_hash) rows.push(['history.infoCommit', s.commit_hash.slice(0, 7) + (git.remote ? ' · ' + t(s.pushed ? 'history.pushed' : 'history.notPushed') : '')])
   else if (git.git && s.kind) rows.push(['history.infoCommit', t('history.notCommitted')])
   return rows
 }
-function versionDetails(s, git, cls) {
-  const c = el('div', 'verDetails ' + cls)
-  for (const [k, v] of versionInfo(s, git)) c.append(el('span', 'k', t(k)), el('span', 'v', v))
+function versionDetails(s, git) {
+  const c = el('div', 'verCard')
+  const time = new Date(s.created_at).toLocaleString(document.documentElement.lang || undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  c.append(el('strong', null, versionName(s)), el('time', null, time))
+  for (const [k, v] of versionInfo(s, git)) {
+    const line = el('div')
+    line.append(el('span', null, t(k) + (k === 'history.infoEditors' ? ' ' : ': ')), el('b', null, v))
+    c.append(line)
+  }
   return c
 }
 const VER_CARD_DELAY = 500
@@ -221,10 +236,10 @@ function showVerCard(row, s, git) { // hover card left of the popover, below the
   hideVerCard()
   const hist = $('histPop')
   if (!row.isConnected || !hist || hist.style.display === 'none') return
-  const c = versionDetails(s, git, 'verCard'); c.setAttribute('role', 'tooltip')
+  const c = versionDetails(s, git); c.setAttribute('role', 'tooltip')
   document.body.appendChild(c)
   const pop = hist.getBoundingClientRect(), r = row.getBoundingClientRect(), w = c.offsetWidth, h = c.offsetHeight
-  let left = pop.left - w - 8, top = r.top
+  let left = pop.left - w - 10, top = (r.top + r.bottom - h) / 2
   if (left < 8) { left = Math.min(Math.max(8, r.left), innerWidth - w - 8); top = r.bottom + 6 }
   c.style.left = left + 'px'; c.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + 'px'
   verCard = c

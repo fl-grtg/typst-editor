@@ -548,6 +548,9 @@ for (const id of ['wsQ', 'modQ']) { // panel search boxes mirroring #q
   $(id + 'Clear').onclick = () => { clearSearch(); $(id).focus() }
 }
 $('searchInContent').onclick = () => toggleSearchFilter('content')
+$('wsQDetails').onclick = () => {
+  if (window.navAvailable('replace')) projectTools('replace', $('wsQ').value.trim())
+}
 for (const id of ['qFilter', 'wsQFilter', 'modQFilter']) $(id).onclick = e => {
   e.stopPropagation()
   document.getElementById('searchFilters') && sfFor === id ? closeSearchFilters() : openSearchFilters(id)

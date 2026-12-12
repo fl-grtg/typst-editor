@@ -76,7 +76,7 @@ window.navAvailable = id => {
 const SC_ACTIONS = [
   { id: 'commands', cat: 'nav', label: 'nav.commands', def: 'mod+shift+p', when: () => window.navAvailable('commands'), run: () => commandPalette() },
   { id: 'files', cat: 'nav', label: 'nav.files', def: 'mod+p', when: () => window.navAvailable('files'), run: () => quickFiles() },
-  { id: 'replace', cat: 'nav', label: 'nav.replace', def: 'mod+shift+f', when: () => window.navAvailable('replace'), run: () => projectTools('replace') },
+  { id: 'replace', cat: 'nav', label: 'nav.replace', def: 'mod+shift+f', when: () => window.navAvailable('replace'), run: () => $('wsSearch').contains(document.activeElement) ? scClick('wsQDetails') : projectTools('replace') },
   { id: 'definition', cat: 'nav', label: 'nav.definition', def: 'alt+f12', when: () => window.navAvailable('definition'), run: () => projectTools('definition') },
   { id: 'rename', cat: 'nav', label: 'nav.rename', def: 'f2', when: () => window.navAvailable('rename'), run: () => projectTools('rename') },
   { id: 'citations', cat: 'nav', label: 'nav.citations', def: '', when: () => window.navAvailable('citations'), run: () => projectTools('citations') },
@@ -399,6 +399,7 @@ const SC_TIPS = [
   ['#vSplit', 'viewSplit'],
   ['#vRead', 'viewPreview'],
   ['#histBtn', 'history'],
+  ['#wsQDetails', 'replace'],
   ['#shareBtn', 'share'],
 ]
 const scTipBase = new WeakMap(), scTipLast = new WeakMap()
