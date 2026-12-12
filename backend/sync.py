@@ -113,6 +113,12 @@ _ROOMS_LOCK = threading.RLock()
 FILE_ROOM = "f:"  # room key of a project text file: f:<project_id>/<path> (services/file_rooms.py)
 
 
+def online_users() -> dict[str, set[str]]:
+    """Room key -> connected usernames, a snapshot under the rooms lock."""
+    with _ROOMS_LOCK:
+        return {key: users for key, r in rooms.items() if (users := {u for u in r.users.values() if u})}
+
+
 def _is_file(key: str) -> bool:
     return key.startswith(FILE_ROOM)
 

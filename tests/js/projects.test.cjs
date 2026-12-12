@@ -453,36 +453,18 @@ test('rail view buttons open/switch without collapsing; only toggle collapses an
   cls.delete('ws'); c.RAIL.ws(); assert.deepEqual(calls.pop(), ['toast', 'shell.wsNone']) // on home: ws button shows a message instead of opening an empty panel
 })
 
-test('project switcher gives own and shared projects distinct icons', () => {
+test('project pick options give own and shared projects distinct icons', () => {
   const src = readFileSync('web/js/features/projects.js', 'utf8')
-  const helper = src.slice(src.indexOf('function projectIcon'), src.indexOf('function projectEditable'))
-  const start = src.indexOf('const pick = icoBtn(\'wsPick\'')
-  const end = src.indexOf('const name = el(\'span\', \'wsName\')')
-  const snippet = helper + '\n' + src.slice(start, end)
-  const p = { id: 'p1', title: 'Current', role: 'owner' }
-  const projects = [
-    p,
-    { id: 'p2', title: 'Own B', role: 'owner', owner: 'me' },
-    { id: 'p3', title: 'Shared C', role: 'editor', owner: 'alice' },
-  ]
-  const pick = { title: '', dataset: {}, setAttribute() {} }
-  const c = vm.createContext({
-    p, projects,
-    svgI: d => `<svg>${d}</svg>`,
-    icoBtn: () => pick,
-    t: k => k,
-    lastEdited: () => '',
-    openProject: () => {},
-  })
-  vm.runInContext(snippet, c)
-  const items = pick.sideMenuItems()
-  assert.equal(items.length, 2)
-  assert.equal(items[0].label, 'Own B')
-  assert.match(items[0].icon, /^<svg>/)
-  assert.equal(items[1].label, 'Shared C')
-  assert.match(items[1].icon, /^<svg>/)
-  assert.notEqual(items[0].icon, items[1].icon)
-  assert.equal(items[1].title, 'Shared C (alice)')
+  const helper = src.slice(src.indexOf('const ICO_SHARED'), src.indexOf('function projectEditable'))
+  const c = vm.createContext({ svgI: d => `<svg>${d}</svg>` })
+  vm.runInContext(helper, c)
+  const own = c.projectPickOpt({ id: 'p2', title: 'Own B', role: 'owner', owner: 'me' })
+  const shared = c.projectPickOpt({ id: 'p3', title: 'Shared C', role: 'editor', owner: 'alice' })
+  assert.match(own[2], /^<svg>/)
+  assert.match(shared[2], /^<svg>/)
+  assert.notEqual(own[2], shared[2])
+  assert.equal(shared[3], 'Shared C (alice)')
+  assert.equal(own[3], '')
 })
 
 test('outline chevrons collapse subsections without jumping and stay out of search hits', () => {

@@ -251,3 +251,31 @@ def test_editor_document_never_publishes_owner_private_templates(c):
     r = c.post(f"/api/projects/{pid}/docs", json={"title": "Probe", "content": '#include "private.typ"'})
     assert r.status_code == 200, r.text
     assert _paths(c, pid) == ["layout.typ"]
+
+
+def test_projects_online_and_shared_flag(c):
+    from pycrdt import Doc
+
+    from backend import sync
+
+    pid, did = setup_project(c)
+    register_user(c, "bob")
+    register_user(c, "carol")
+    login(c, "alice")
+    def mine():
+        return {p["id"]: p for p in c.get("/api/projects").json()["projects"]}
+    assert mine()[pid]["shared"] is False
+    assert c.post(f"/api/projects/{pid}/members", json={"username": "bob", "role": "editor"}).status_code == 200
+    assert mine()[pid]["shared"] is True
+    sync.rooms[did] = sync.Room(doc=Doc(), users={object(): "bob", object(): "alice"})
+    sync.rooms[f"f:{pid}/layout.typ"] = sync.Room(doc=Doc(), users={object(): "bob"})
+    assert c.get("/api/projects/online").json()["online"] == {pid: ["bob"]}
+    login(c, "bob")  # login signs alice out, which kicks her rooms: fake them again
+    sync.rooms[did] = sync.Room(doc=Doc(), users={object(): "bob", object(): "alice"})
+    sync.rooms[f"f:{pid}/layout.typ"] = sync.Room(doc=Doc(), users={object(): "bob"})
+    assert mine()[pid]["shared"] is True
+    assert c.get("/api/projects/online").json()["online"].get(pid) == ["alice"]
+    login(c, "carol")
+    assert pid not in c.get("/api/projects/online").json()["online"]
+    sync.rooms.pop(did, None)
+    sync.rooms.pop(f"f:{pid}/layout.typ", None)
