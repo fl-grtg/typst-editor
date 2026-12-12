@@ -5,7 +5,7 @@ test_1: identical headings and body lines in three sections — the cursor in th
 test_2: a line that only matches the paper through a word run (`#emph[…]` hides
     source words) still finds its page.
 """
-from helpers import create_doc, register, type_source
+from helpers import create_doc, register, still, type_source
 from playwright.sync_api import expect
 
 PREVIEW_TIMEOUT = 60_000
@@ -94,8 +94,10 @@ def test_2_word_run_fallback_finds_the_page(page):
     expect(page.locator("#preview .pvPage")).to_have_count(2)
 
     page.wait_for_function(PAGE_IN_VIEW, arg=2, timeout=PREVIEW_TIMEOUT)  # cursor at the end: page 2
+    still(page, n=2)  # page 2 can peek into view before the initial cursor-follow glide finishes
     page.keyboard.press("ControlOrMeta+Home")
     page.wait_for_function(PAGE_IN_VIEW, arg=1, timeout=PREVIEW_TIMEOUT)
+    still(page, n=1)
 
     page.locator("#cm .cm-line", has_text="#emph").click()
     page.wait_for_function(PAGE_IN_VIEW, arg=2, timeout=PREVIEW_TIMEOUT)
