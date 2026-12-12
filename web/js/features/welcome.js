@@ -26,10 +26,21 @@ function welcomeButton(label, icon, run, cls) {
   b.onclick = () => Promise.resolve().then(run).catch(e => toast(e.message))
   return b
 }
-function welcomeRecent(n) { // newest first across own and shared documents
-  const seen = new Set(), all = []
-  for (const x of [...lastOwn, ...lastShared]) if (!seen.has(x.id)) { seen.add(x.id); all.push(x) }
-  return all.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || ''))).slice(0, n)
+function welcomeProjectUpdated(p) {
+  let latest = String(p.updated_at || p.created_at || '')
+  for (const x of [...lastOwn, ...lastShared]) {
+    if (x.project_id === p.id) {
+      const at = String(x.updated_at || '')
+      if (at > latest) latest = at
+    }
+  }
+  return latest
+}
+function welcomeRecent(n, pinned = pinnedIds()) { // pinned projects first, then newest projects across own and shared
+  const all = projects.map(p => ({ p, at: welcomeProjectUpdated(p), pin: pinned.has(p.id) }))
+  all.sort((a, b) => (b.pin - a.pin) || b.at.localeCompare(a.at))
+  const pinnedCount = all.filter(x => x.pin).length
+  return all.slice(0, Math.max(n, pinnedCount))
 }
 function welcomeRow(icon, title, sub, when, open, owner, pinned = false) {
   const row = el('button', 'wRow'); row.type = 'button'
@@ -80,12 +91,10 @@ function welcomeKeys(e) { // arrows walk the rows like a list
   e.preventDefault()
   rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus()
 }
-function welcomeDocTile(x, pinned) {
-  const p = x.project_id && projects.find(q => q.id === x.project_id)
-  const place = [p && p.title !== x.title ? p.title : '', x.folder].filter(Boolean).join(' / ')
-  const b = welcomeRow(welcomeIcon(wIco('doc'), 17), x.title, place, x.updated_at ? ago(x.updated_at) : '',
-    () => openDoc(x.id), p?.owner || x.owner, pinned.has(x.id) || pinned.has(x.project_id))
+function welcomeProjectTile({ p, at, pin }) {
+  const b = welcomeRow(projectFolderIcon(), p.title, '', at ? ago(at) : '', () => openProject(p), p.owner, pin)
   b.classList.add('wDocTile')
+  b.dataset.projectId = p.id
   return b
 }
 function welcomeTemplates() {
@@ -118,16 +127,17 @@ function paintWelcome() {
   const acts = el('div', 'wActs')
   const create = welcomeButton(t('docs.wNew'), 'new', () => newProjectFromMenu(), 'wBtn'); create.classList.add('wPrimary')
   acts.append(create, welcomeButton(t('docs.wImport'), 'upload', () => $('docPick').click(), 'wBtn'))
+  const pinned = pinnedIds()
   const tut = lastOwn.find(x => x.title === 'Tutorial')
-  const docs = welcomeRecent(6)
-  if (tut && !docs.includes(tut)) acts.append(welcomeButton(t('docs.wTutorial'), 'book', () => openDoc(tut.id), 'wLink'))
+  const recentProjects = welcomeRecent(6, pinned)
+  if (tut && !recentProjects.some(x => x.p.id === tut.project_id)) acts.append(welcomeButton(t('docs.wTutorial'), 'book', () => openDoc(tut.id), 'wLink'))
   greeting.append(acts)
   head.append(greeting, $('welcomeOrnament').content.cloneNode(true))
   inner.append(head)
   const work = el('div', 'wWork')
   const inbox = welcomeInboxCard()
   if (inbox) work.append(inbox)
-  const pinned = pinnedIds(), rows = []
+  const rows = []
   for (const p of projects) {
     if (pinned.has(p.id)) rows.push(welcomeRow(projectFolderIcon(), p.title, '', '', () => openProject(p), p.owner))
     if (pinned.size) for (const path of projectFolderPaths(p)) {
@@ -140,7 +150,7 @@ function paintWelcome() {
       if (pinned.has(`file:${p.id}:${f.path}`)) rows.push(welcomeRow(navIcons.document, f.path, p.title, '', () => openProjectEntry(p, fileHost(p), f.path), p.owner))
     }
   }
-  const recent = docs.length ? docs.map(x => welcomeDocTile(x, pinned)) : [el('p', 'wEmpty', t('docs.wEmpty'))]
+  const recent = recentProjects.length ? recentProjects.map(welcomeProjectTile) : [el('p', 'wEmpty', t('docs.wEmpty'))]
   const list = welcomeCard('wRecentH', t('docs.wRecent'), recent)
   if (rows.length) {
     const toggle = el('button', 'wPinned', t('nav.pinned'))

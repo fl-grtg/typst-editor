@@ -13,54 +13,79 @@ function movePins(project, from, to) {
     return key
   })))
 }
-function pinItem(id, pinned = pinnedIds().has(id)) {
-  return { label: pinned ? t('nav.unpin') : t('nav.pin'), run() {
-    const pins = pinnedIds()
-    if (pins.has(id)) pins.delete(id); else pins.add(id)
-    lsSet('typst_pins:' + user, JSON.stringify([...pins]))
-    const project = projects.some(p => p.id === id)
-    const key = project ? 'projectId' : 'pinId'
-    const selector = project ? '.project-group' : '[data-pin-id]'
-    const target = project ? `#nav .project-group[data-project-id="${CSS.escape(id)}"]` : `#side [data-pin-id="${CSS.escape(id)}"]`
-    const before = !matchMedia('(prefers-reduced-motion: reduce)').matches && document.querySelector(target)
-    const positions = new Map()
-    if (before?.offsetHeight) {
-      for (const row of before.parentElement.querySelectorAll(':scope > ' + selector)) {
-        positions.set(row.dataset[key], row.getBoundingClientRect().top)
-      }
+function pinPositions(before, selector, key) {
+  const positions = new Map()
+  if (before?.offsetHeight) {
+    for (const row of before.parentElement.querySelectorAll(':scope > ' + selector)) {
+      positions.set(row.dataset[key], row.getBoundingClientRect().top)
     }
-    paintOwn(); paintShared(lastShared); paintWelcome()
-    if (!positions.has(id)) return
-    const after = document.querySelector(target)
-    if (!after) return
-    const parent = after.parentElement, box = after.getBoundingClientRect()
-    const distance = positions.get(id) - box.top
-    if (!distance) return
-    // Measure the whole reorder before starting any transforms. A folder and its
-    // expanded descendants are flat siblings travelling the same distance.
-    const bounds = parent.getBoundingClientRect(), moves = []
-    let bottom = box.bottom
-    for (const row of parent.querySelectorAll(':scope > ' + selector)) {
-      const rect = row.getBoundingClientRect(), dy = positions.get(row.dataset[key]) - rect.top
-      if (!dy) continue
-      const lifted = dy * distance > 0
-      if (lifted) bottom = Math.max(bottom, rect.bottom)
-      moves.push({ row, dy, lifted })
-    }
-    const timing = { duration: Math.min(380, 210 + Math.abs(distance) * .45), easing: 'cubic-bezier(.22,.68,.22,1)' }
-    const slide = dy => [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }]
+  }
+  return positions
+}
+function animatePinMove(target, selector, key, id, positions) {
+  if (!positions.size) return
+  const after = document.querySelector(target)
+  const parent = after?.parentElement || [...document.querySelectorAll(selector)].find(row => positions.has(row.dataset[key]))?.parentElement
+  if (!parent) return
+  const box = after?.getBoundingClientRect()
+  const distance = after && positions.has(id) ? positions.get(id) - box.top : 0
+  // Measure the whole reorder before starting any transforms. A folder and its
+  // expanded descendants are flat siblings travelling the same distance.
+  const bounds = parent.getBoundingClientRect(), moves = []
+  let bottom = box?.bottom || 0
+  for (const row of parent.querySelectorAll(':scope > ' + selector)) {
+    const prev = positions.get(row.dataset[key])
+    if (prev == null) continue
+    const rect = row.getBoundingClientRect(), dy = prev - rect.top
+    if (!dy) continue
+    const lifted = distance !== 0 && dy * distance > 0
+    if (lifted) bottom = Math.max(bottom, rect.bottom)
+    moves.push({ row, dy, lifted })
+  }
+  if (!moves.length && !(after && !positions.has(id))) return
+  const maxDistance = Math.abs(distance) || Math.max(0, ...moves.map(m => Math.abs(m.dy)))
+  const timing = { duration: Math.min(380, 210 + maxDistance * .45), easing: 'cubic-bezier(.22,.68,.22,1)' }
+  const slide = dy => [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }]
+  if (after && !positions.has(id)) {
+    after.classList.add('pinMoving')
+    const enter = after.animate([{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'translateY(0)' }], timing)
+    enter.onfinish = enter.oncancel = () => after.classList.remove('pinMoving')
+  }
+  if (distance && box) {
     const lift = el('div', 'pinLift')
     Object.assign(lift.style, { left: box.left - bounds.left + 'px', top: box.top - bounds.top + 'px',
       width: box.width + 'px', height: bottom - box.top + 'px' })
     parent.append(lift)
     const motion = lift.animate(slide(distance), timing)
     motion.onfinish = motion.oncancel = () => lift.remove()
-    for (const { row, dy, lifted } of moves) {
-      row.classList.add('pinMoving')
-      if (lifted) row.classList.add('pinRaised')
-      const animation = row.animate(slide(dy), timing)
-      animation.onfinish = animation.oncancel = () => row.classList.remove('pinMoving', 'pinRaised')
-    }
+  }
+  for (const { row, dy, lifted } of moves) {
+    row.classList.add('pinMoving')
+    if (lifted) row.classList.add('pinRaised')
+    const animation = row.animate(slide(dy), timing)
+    animation.onfinish = animation.oncancel = () => row.classList.remove('pinMoving', 'pinRaised')
+  }
+}
+function pinItem(id, pinned = pinnedIds().has(id)) {
+  return { label: pinned ? t('nav.unpin') : t('nav.pin'), run() {
+    const pins = pinnedIds()
+    if (pins.has(id)) pins.delete(id); else pins.add(id)
+    lsSet('typst_pins:' + user, JSON.stringify([...pins]))
+    const esc = CSS.escape(id)
+    const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches
+    const project = projects.some(p => p.id === id)
+    const key = project ? 'projectId' : 'pinId'
+    const selector = project ? '.project-group' : '[data-pin-id]'
+    const target = project ? `#nav .project-group[data-project-id="${esc}"]` : `#side [data-pin-id="${esc}"]`
+    const positions = motion ? pinPositions(document.querySelector(target), selector, key) : new Map()
+    const wSel = '.wDocTile[data-project-id]'
+    const wTarget = `#welcome .wDocTile[data-project-id="${esc}"]`
+    const wPositions = motion && project && welcomeOn()
+      ? pinPositions(document.querySelector(wTarget) || document.querySelector(`#welcome ${wSel}`), wSel, 'projectId')
+      : new Map()
+    paintOwn(); paintShared(lastShared); paintWelcome()
+    animatePinMove(target, selector, key, id, positions)
+    animatePinMove(wTarget, wSel, 'projectId', id, wPositions)
   } }
 }
 function pinButton(row, id, pins) {

@@ -67,3 +67,65 @@ test('the hover card waits 500 ms on the same version before showing', () => {
   hist.style.display = ''; b.isConnected = false; c.queueVerCard(b, { label: 'B', created_at: at }, git); timer.fn()
   assert.equal(cards.length, 0)
 })
+
+test('version popover fetches and renders all entries before opening in one step', async () => {
+  const events = []
+  let finish
+  const mk = (tag, cls = '', text = '') => ({
+    tag, cls, textContent: text, children: [], dataset: {}, style: {},
+    classList: { add() {} },
+    setAttribute() {},
+    append(...xs) { this.children.push(...xs) },
+    appendChild(x) { this.children.push(x); return x },
+    replaceChildren(...xs) { this.children = xs; events.push(['replace', xs.reduce((n, x) => n + (x.children ? x.children.length : 1), 0)]) },
+    get childElementCount() { return this.children.length },
+  })
+  const histPop = mk('div'), histBtn = mk('button')
+  histPop.style.display = 'none'
+  const c = vm.createContext({
+    $: id => ({ histPop, histBtn }[id]),
+    el: mk,
+    icoBtn: (cls) => mk('button', cls),
+    svgI: d => d,
+    ICO_MORE: '', ICO_X: '',
+    t: k => k,
+    user: 'me', docId: 'd1', docProject: 'p1', docRole: 'owner', openN: 1,
+    projects: [{ id: 'p1', role: 'owner' }],
+    document: { addEventListener() {}, createDocumentFragment: () => mk('frag') },
+    hidePops: () => events.push(['hidePops']),
+    closePop: () => {},
+    clearTimeout: () => {},
+    showPop: id => { events.push(['showPop', id, histPop.children.length]); histPop.style.display = histPop.style.display === 'none' ? '' : 'none'; return histPop.style.display === '' },
+    api: () => new Promise(r => { finish = r }),
+  })
+  vm.runInContext(history, c)
+  histBtn.onclick({ stopPropagation() {} })
+  assert.equal(histPop.style.display, 'none')
+  assert.deepEqual(events, [['hidePops']])
+  finish({ snapshots: [{ id: 's1', label: 'v1', created_at: '2026-11-26T13:05:00+00:00' }], git: false, remote: false })
+  await new Promise(r => setImmediate(r))
+  assert.equal(histPop.style.display, '')
+  assert.deepEqual(events, [['hidePops'], ['replace', 3], ['showPop', 'histPop', 1]])
+
+  // Second click while loading cancels the pending open without starting another request
+  histPop.style.display = 'none'; events.length = 0; finish = null
+  histBtn.onclick({ stopPropagation() {} })
+  const pending = finish
+  histBtn.onclick({ stopPropagation() {} })
+  pending({ snapshots: [], git: false, remote: false })
+  await new Promise(r => setImmediate(r))
+  assert.equal(histPop.style.display, 'none')
+  assert.deepEqual(events, [['hidePops']])
+
+  // A refresh superseding an in-flight open still opens the popover
+  events.length = 0; finish = null
+  histBtn.onclick({ stopPropagation() {} })
+  const first = finish
+  c.renderHist()
+  const second = finish
+  first({ snapshots: [], git: false, remote: false })
+  second({ snapshots: [{ id: 's2', label: 'v2', created_at: '2026-11-26T13:05:00+00:00' }], git: false, remote: false })
+  await new Promise(r => setImmediate(r))
+  assert.equal(histPop.style.display, '')
+  assert.deepEqual(events, [['hidePops'], ['replace', 3], ['showPop', 'histPop', 1]])
+})
