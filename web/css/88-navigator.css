@@ -9,13 +9,14 @@
 aside .mini.pinBtn:not(.pinned) svg { transform: rotate(35deg); }
 aside .mini.pinBtn.pinned { visibility: visible; color: var(--acc); }
 aside .pinBtn.pinned svg { fill: var(--acc-soft); }
-#side .pinMoving { pointer-events: none; }
-#side :has(> .pinLift) { position: relative; }
-#side .pinLift {
+:is(#side, #welcome) .pinMoving { pointer-events: none; }
+:is(#side, #welcome) :has(> .pinLift) { position: relative; }
+:is(#side, #welcome) .pinLift {
   position: absolute; z-index: 1; pointer-events: none; border-radius: var(--r-sm);
   background: var(--panel);
 }
-#side .pinRaised { position: relative; z-index: 2; }
+#welcome .pinLift { background: var(--bg); }
+:is(#side, #welcome) .pinRaised { position: relative; z-index: 2; }
 .navigator { width: min(620px, 94vw); max-height: 75dvh; margin: auto; padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card); color: var(--text); box-shadow: var(--sh-modal); }
 .navigator[open] { display: flex; flex-direction: column; }
 .navigator::backdrop { background: rgb(12 16 26 / 30%); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }

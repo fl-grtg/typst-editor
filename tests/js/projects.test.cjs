@@ -613,3 +613,40 @@ test('export menu shows the bare name when a project file tab or module has no e
   assert.equal(c.exportItems().length, 2)
   assert.equal(c.exportItems()[0].label, 'menu.dlFile:README')
 })
+
+test('welcome recent lists projects only and pins whole projects above newer ones, never file pins', () => {
+  const welcome = readFileSync('web/js/features/welcome.js', 'utf8')
+  const projects = [
+    { id: 'p1', title: 'Old Pinned', owner: 'me', created_at: '2026-01-01T00:00:00Z' },
+    { id: 'p2', title: 'Mid FilePin', owner: 'me', created_at: '2026-02-01T00:00:00Z' },
+    { id: 'p3', title: 'Newest', owner: 'me', created_at: '2026-03-01T00:00:00Z' },
+  ]
+  const lastOwn = [
+    { id: 'd1', project_id: 'p1', title: 'Doc 1', updated_at: '2026-01-02T00:00:00Z' },
+    { id: 'd2a', project_id: 'p2', title: 'Doc 2a', updated_at: '2026-02-02T00:00:00Z' },
+    { id: 'd2b', project_id: 'p2', title: 'Doc 2b', updated_at: '2026-02-05T00:00:00Z' },
+    { id: 'd3', project_id: 'p3', title: 'Doc 3', updated_at: '2026-03-05T00:00:00Z' },
+  ]
+  const c = vm.createContext({ projects, lastOwn, lastShared: [], pinnedIds: () => new Set(['p1', 'd2a', 'file:p2:notes.typ']) })
+  vm.runInContext(welcome, c)
+  const list = c.welcomeRecent(2)
+  assert.deepEqual(list.map(x => [x.p.id, x.pin]), [['p1', true], ['p3', false]])
+  const all = c.welcomeRecent(6)
+  assert.deepEqual(all.map(x => [x.p.id, x.pin, x.at]), [
+    ['p1', true, '2026-01-02T00:00:00Z'],
+    ['p3', false, '2026-03-05T00:00:00Z'],
+    ['p2', false, '2026-02-05T00:00:00Z'],
+  ])
+})
+
+test('tabKind gives every project document tab the typ badge', () => {
+  const files = readFileSync('web/js/80-files-images.js', 'utf8')
+  const line = files.slice(files.indexOf('const tabKind ='), files.indexOf('\n', files.indexOf('const tabKind =')))
+  const c = vm.createContext({})
+  vm.runInContext(line + '\nglobalThis.tabKind = tabKind', c)
+  assert.equal(c.tabKind(''), 'typ')
+  assert.equal(c.tabKind('@doc/abc123'), 'typ')
+  assert.equal(c.tabKind('@proposal-doc/d_1.typ'), 'typ')
+  assert.equal(c.tabKind('img/fig.png'), 'png')
+  assert.equal(c.tabKind('README'), '')
+})

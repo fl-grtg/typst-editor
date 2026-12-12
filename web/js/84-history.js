@@ -3,16 +3,33 @@ function historyUrl(doc = docId) {
   return docProject && project?.role !== 'guest' ? `/api/projects/${docProject}/snapshots` : `/api/docs/${doc}/snapshots`
 }
 // --- History: save state, view diff, restore ---
+let histSeq = 0, histOpening = false
+function cancelHistOpen() {
+  if (!histOpening) return
+  histOpening = false; histSeq++
+}
 $('histBtn').onclick = e => {
   e.stopPropagation()
-  if (showPop('histPop')) renderHist()
+  if (histOpening) { cancelHistOpen(); return }
+  if ($('histPop').style.display !== 'none') { histSeq++; showPop('histPop'); return }
+  hidePops(); closePop(true)
+  renderHist(true)
 }
-async function renderHist() {
-  const doc = docId, epoch = openN, project = docProject
-  if (!doc) return
+async function renderHist(open = false) {
+  const doc = docId, epoch = openN, project = docProject, seq = ++histSeq
+  if (open) histOpening = true
+  const shouldOpen = open || histOpening
+  if (!doc) { histOpening = false; return }
   const canEdit = ['owner', 'editor'].includes(projects.find(p => p.id === project)?.role || docRole)
   const isOwner = projects.find(p => p.id === project)?.role === 'owner'
-  const p = $('histPop'); p.replaceChildren(); hideVerCard()
+  let list = [], git = { git: false, remote: false }, loadErr = ''
+  try { const r = await api('GET', historyUrl(doc)); list = r.snapshots; git = { git: !!r.git, remote: !!r.remote } }
+  catch (e) { loadErr = e.message }
+  if (doc !== docId || epoch !== openN || seq !== histSeq) return
+  const p = $('histPop')
+  if (!shouldOpen && p.style.display === 'none') return
+  const frag = document.createDocumentFragment()
+  hideVerCard()
   p.onscroll = hideVerCard
   const top = el('div', 'histTop'), save = el('button', 'save primary', t('history.saveSnap'))
   const doSave = async label => {
@@ -47,16 +64,19 @@ async function renderHist() {
     set.onclick = () => versionSettings(project)
     top.appendChild(set)
   }
-  if (canEdit || top.childElementCount > 1) p.appendChild(top)
-  let list = [], git = { git: false, remote: false }
-  try { const r = await api('GET', historyUrl(doc)); list = r.snapshots; git = { git: !!r.git, remote: !!r.remote } }
-  catch (e) { if (doc === docId && epoch === openN) p.appendChild(el('div', 'srow', t('history.loadError', { msg: e.message }))); return }
-  if (doc !== docId || epoch !== openN) return
-  if (!list.length) { const em = el('div', 'histEmpty'); em.textContent = t('history.autoHint'); p.appendChild(em) }
+  if (canEdit || top.childElementCount > 1) frag.appendChild(top)
+  if (loadErr) {
+    frag.appendChild(el('div', 'srow', t('history.loadError', { msg: loadErr })))
+    histOpening = false
+    p.replaceChildren(frag)
+    if (shouldOpen) showPop('histPop')
+    return
+  }
+  if (!list.length) { const em = el('div', 'histEmpty'); em.textContent = t('history.autoHint'); frag.appendChild(em) }
   let lastDay = ''
   list.forEach(s => {
     const day = dayLabel(s.created_at)
-    if (day !== lastDay) { p.appendChild(el('div', 'hDay', day)); lastDay = day }
+    if (day !== lastDay) { frag.appendChild(el('div', 'hDay', day)); lastDay = day }
     const projUrl = historyUrl(doc).includes('/projects/')
     const row = el('div', 'srow')
     const named = !!s.label && s.label !== 'Before restore'
@@ -126,8 +146,11 @@ async function renderHist() {
     more.dataset.sideMenu = ''; more.sideMenuItems = () => items
     more.onfocus = () => { if (more.matches?.(':focus-visible')) showVerCard(row, s, git) }; more.onblur = hideVerCard
     row.appendChild(more)
-    p.appendChild(row)
+    frag.appendChild(row)
   })
+  histOpening = false
+  p.replaceChildren(frag)
+  if (shouldOpen) showPop('histPop')
 }
 const ICO_SLIDERS = svgI('<path d="M2.5 4.5h2M7.5 4.5h6M2.5 11.5h6.5M12 11.5h1.5"/><circle cx="6" cy="4.5" r="1.5"/><circle cx="10.5" cy="11.5" r="1.5"/>')
 function versionTime(iso) { return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) }

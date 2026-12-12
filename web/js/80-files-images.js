@@ -77,7 +77,7 @@ function renderMediaChips(files) {
 $('mediaBtn').onclick = () => { mediaOpen = !mediaOpen; renderMediaChips(lastFiles) }
 // --- Tabs: the document text and the project files opened next to it ('' = the document text, else a project path) ---
 let tabName = k => k || '__doc__.typ'
-const tabKind = k => !k ? 'typ' : ((/\.([a-z]+)$/i.exec(k) || [])[1] || '').toLowerCase() // extension-less: no badge, and never mistaken for editable typst
+const tabKind = k => !k || k.startsWith('@doc/') ? 'typ' : ((/\.([a-z]+)$/i.exec(k) || [])[1] || '').toLowerCase() // extension-less: no badge, and never mistaken for editable typst
 const tabPath = k => k ? '/' + tabName(k) : docMain() // compiler path of the tab's text (diagnostics carry it)
 const TEXT_EXT = /\.(typ|bib|csv|tsv|json|yaml|yml|toml|xml|txt|csl)$/i
 const fileExt = n => { const b = String(n || '').split('/').pop(), d = b.lastIndexOf('.'); return d > 0 ? b.slice(d + 1).toLowerCase() : '' }
