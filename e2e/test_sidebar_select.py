@@ -27,7 +27,7 @@ def test_ctrl_and_shift_click_select_across_projects_and_trash_together(page):
     register(page, "e2e_select_trash")
     a, b = _projects(page)
     _row(page, "Alpha", "a1.typ").click()
-    expect(page.locator("#wsHead .fhd.project")).to_contain_text("Alpha")
+    expect(page.locator('#tabs [role="tab"][aria-selected="true"]')).to_contain_text("a1.typ")
     full_sidebar(page)  # opening a1 shows Alpha's panel; selecting across projects needs the full list
     _row(page, "Alpha", "a3.typ").click(modifiers=["Shift"])
     _row(page, "Beta", "b1.typ").click(modifiers=["ControlOrMeta"])
