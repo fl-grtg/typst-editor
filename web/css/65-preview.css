@@ -19,7 +19,7 @@ body.read #preview { padding-top: 24px; }
   -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%);
 }
 #pvTools button { min-width: 30px; height: 28px; padding: 0 6px; font-size: 15px; line-height: 1; }
-#pvTools button.on { background: var(--acc-soft); color: var(--acc); }
+#pvTools button.on { background: var(--active-bg); color: var(--active-fg); }
 #pvTools button.on:hover { background: var(--press); color: var(--text); }
 #pvTools .grp { display: flex; align-items: center; gap: 2px; font-size: 0; color: var(--sub); margin-left: 2px; padding-left: 4px; border-left: 1px solid var(--line); }
 #pvTools #zoomV { min-width: 46px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); font-weight: 600; }

@@ -1,6 +1,15 @@
 /* ==========================================================================
    Tokens
    ========================================================================== */
+/* Keep active controls neutral in Default, reserving blue for links and focus. */
+:root, .palettePreview {
+  --active-fg: var(--acc);
+  --active-bg: var(--acc-soft);
+}
+:root:not([data-palette]), .palettePreview[data-palette="default"] {
+  --active-fg: var(--text);
+  --active-bg: var(--sel);
+}
 :root, :root .palettePreview[data-palette="default"] {
   color-scheme: light dark;
   --bg: #f5f5f6;
