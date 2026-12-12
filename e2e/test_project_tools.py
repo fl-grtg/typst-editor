@@ -6,9 +6,9 @@ from helpers import doc_project, hover_click, put_file, register
 from playwright.sync_api import expect
 
 
-def _open(page, name, files=()):
+def _open(page, name, files=(), prefix=""):
     register(page, name)
-    source = '#import "lib.typ": badge\n#badge(1)\nPlain badge'
+    source = prefix + '#import "lib.typ": badge\n#badge(1)\nPlain badge'
     did = page.request.post("/api/docs/create", data={"title": "Guide", "content": source}).json()["id"]
     pid = doc_project(page.request, did)
     assert put_file(page.request, pid, "lib.typ", "#let badge(n) = [Item #n]").ok
@@ -157,15 +157,35 @@ def test_tablet_touch_opens_commands_and_resizes_split(browser, base_url):
 
 @pytest.mark.skipif(not shutil.which("typst"), reason="Typst CLI missing")
 def test_pdf_checkpoint_comparison(page):
-    pid = _open(page, "nav_pdf")
-    assert page.request.post(f"/api/projects/{pid}/snapshots", data={"label": "Draft"}).ok
+    pid = _open(page, "nav_pdf", prefix='#set page(width: 24cm, height: 10cm, margin: 1cm)\n')
+    url = f"/api/projects/{pid}/snapshots"
+    draft = page.request.post(url, data={"label": "Draft"}).json()["id"]
+    version = page.request.get(f"/api/projects/{pid}/files/lib.typ").headers["x-file-version"]
+    assert put_file(page.request, pid, "lib.typ", "#let badge(n) = [First #pagebreak() Second #pagebreak() Third]", version).ok
+    longer = page.request.post(url, data={"label": "Extended"}).json()["id"]
     page.click("#histBtn")
     page.locator("#histPop .srow", has_text="Draft").locator(".histMore").click()
     page.get_by_role("menuitem", name="Compare").click()
     page.locator(".chgModes button", has_text="PDF").click()
     expect(page.locator(".chgAgainst")).to_have_value("current")
-    expect(page.locator(".pdfPanes canvas")).to_have_count(2)
-    page.wait_for_function("Array.from(document.querySelectorAll('.pdfPanes canvas')).every(c => c.height > 150)")
+    pairs = page.locator(".pdfPanes .pdfPair")
+    expect(pairs).to_have_count(3)
+    expect(pairs.first.locator("canvas[data-rendered]")).to_have_count(2)
+    page.locator(".pdfPanes").evaluate("el => el.scrollTop = el.scrollHeight")
+    expect(pairs.last.locator("section").first).to_have_text("Page not present")
+    expect(pairs.last.locator("canvas[data-rendered]")).to_be_in_viewport()
+    expect(page.locator(".pdfPager")).to_contain_text("Page 3 of 3")
+    page.locator(".chgSince").select_option(longer)
+    page.locator(".chgAgainst").select_option(draft)
+    expect(pairs.last.locator("section").last).to_have_text("Page not present")
+    next_page = page.locator(".pdfPager").get_by_role("button", name="Next page")
+    expect(pairs.nth(1).locator("canvas[data-rendered]")).to_be_visible()
+    next_page.click()
+    expect(page.locator(".pdfPager")).to_contain_text("Page 2 of 3")
+    expect(next_page).to_be_enabled()
+    next_page.click()
+    expect(pairs.last.locator("section").first.locator("canvas[data-rendered]")).to_be_in_viewport()
+    expect(page.locator(".pdfPager button").last).to_be_disabled()
     page.locator(".chgModes button", has_text="Source").click()
     expect(page.locator(".chgView")).to_be_visible()
     expect(page.locator(".pdfCompare")).to_be_hidden()

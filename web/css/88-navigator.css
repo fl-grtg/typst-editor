@@ -11,6 +11,12 @@ aside .mini.pinBtn:not(.pinned) svg { transform: rotate(35deg); }
 aside .mini.pinBtn.pinned { visibility: visible; color: var(--acc); }
 aside .pinBtn.pinned svg { fill: var(--acc-soft); }
 #side .pinMoving { pointer-events: none; }
+#side :has(> .pinLift) { position: relative; }
+#side .pinLift {
+  position: absolute; z-index: 1; pointer-events: none; border-radius: var(--r-sm);
+  background: var(--panel);
+}
+#side .pinRaised { position: relative; z-index: 2; }
 .navigator { width: min(620px, 94vw); max-height: 75dvh; margin: auto; padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card); color: var(--text); box-shadow: var(--sh-modal); }
 .navigator[open] { display: flex; flex-direction: column; }
 .navigator::backdrop { background: rgb(12 16 26 / 30%); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
@@ -35,6 +41,8 @@ aside .pinBtn.pinned svg { fill: var(--acc-soft); }
 .navTitle { display: flex; align-items: baseline; gap: 10px; flex: 1; min-width: 0; }
 .navTitle > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .navTitle small { flex-shrink: 2; }
+.navGroup .navIcon, .navTitle small .navIcon { vertical-align: -2px; margin-right: 4px; }
+.navGroup .navIcon svg, .navTitle small .navIcon svg { width: 13px; height: 13px; }
 .navTitle small, .navRow kbd, .navFoot small { font-size: 12px; font-weight: 400; color: var(--sub); }
 .navRow kbd { font-family: var(--mono); white-space: nowrap; }
 .navType { width: 24px; height: 21px; border-radius: 5px; font: 650 9px var(--mono); text-transform: uppercase; color: var(--acc); background: var(--acc-soft); }
@@ -97,10 +105,14 @@ aside .pinBtn.pinned svg { fill: var(--acc-soft); }
 .pdfDocs .chgItem[aria-pressed=true] { background: var(--sel); font-weight: 600; }
 .pdfPager { display: flex; align-items: center; justify-content: space-between; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--sub); }
 .pdfPager button { min-width: 32px; min-height: 32px; }
-.pdfPanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1; overflow: auto; gap: 16px; padding: 16px; background: var(--pv); }
+.pdfPanes { --gap: 16px; position: relative; flex: 1; overflow: auto; padding: var(--gap); background: var(--pv); }
+.pdfPair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--gap); }
+.pdfPair + .pdfPair { margin-top: var(--gap); }
+.pdfPair:last-child { min-height: 100%; align-content: start; } /* Even short landscape pages need a reachable scroll target. */
 .pdfLoading { aspect-ratio: 1 / 1.414; display: grid; place-items: center; background: var(--card); color: var(--sub); }
 .pdfPanes section { text-align: center; overflow-wrap: anywhere; }
-.pdfPanes canvas { width: 100%; box-shadow: var(--sh-pop); }
+.pdfPair [data-page] { width: 100%; aspect-ratio: 1 / 1.414; background: var(--card); box-shadow: var(--sh-pop); }
+.pdfPanes canvas { display: block; width: 100%; }
 @media (pointer: coarse), (max-width: 480px) {
   .navKeys { display: none; }
   .navRow { min-height: 34px; }
@@ -108,13 +120,13 @@ aside .pinBtn.pinned svg { fill: var(--acc-soft); }
 }
 @media (max-width: 760px) {
   .projectSearch .navFoot .searchProject { display: none; }
-  .pdfPanes { gap: 8px; padding: 8px; }
+  .pdfPanes { --gap: 8px; }
   .chgHead { grid-template-columns: 1fr auto auto; gap: 6px; padding: 8px; }
   .chgPair { grid-column: 1/-1; grid-row: 2; }
   .chgPair select { max-width: none; }
   .chgModes .navIcon { display: none; }
 }
 @media (max-width: 520px) {
-  .pdfPanes { grid-template-columns: 1fr; }
+  .pdfPair { grid-template-columns: 1fr; }
   .pdfPager button { min-width: 40px; min-height: 40px; }
 }

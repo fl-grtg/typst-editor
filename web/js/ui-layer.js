@@ -127,7 +127,7 @@
         it(t('menu.rename'), function () { click('renBtn') }, { on: shown('renBtn') }),
         it(t('menu.share'), function () { click('shareBtn') }, { kbd: scKey('share'), on: shown('shareBtn') }),
         it(t('menu.history'), function () { click('histBtn') }, { kbd: scKey('history'), on: shown('histBtn') }),
-        it(t('menu.saveNow'), function () { scRun('save') }, { kbd: scKey('save', M + 'S') }),
+        it(t('menu.saveNow'), function () { scRun('save') }, { kbd: scKey('save', M + 'S'), on: window.canSaveNow() }),
         SEP,
         it(t('menu.export'), null, { submenu: exportItems, on: shown('dlTyp') }),
         SEP,

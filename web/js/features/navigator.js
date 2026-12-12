@@ -18,36 +18,48 @@ function pinItem(id, pinned = pinnedIds().has(id)) {
     const pins = pinnedIds()
     if (pins.has(id)) pins.delete(id); else pins.add(id)
     lsSet('typst_pins:' + user, JSON.stringify([...pins]))
-    // Move a project with all its children, not its header across the other rows.
-    const selector = projects.some(p => p.id === id) ? '#nav .project-group' : '#side [data-pin-id]'
+    const project = projects.some(p => p.id === id)
+    const key = project ? 'projectId' : 'pinId'
+    const selector = project ? '.project-group' : '[data-pin-id]'
+    const target = project ? `#nav .project-group[data-project-id="${CSS.escape(id)}"]` : `#side [data-pin-id="${CSS.escape(id)}"]`
+    const before = !matchMedia('(prefers-reduced-motion: reduce)').matches && document.querySelector(target)
     const positions = new Map()
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      for (const row of document.querySelectorAll(selector)) {
-        if (row.offsetHeight) positions.set(row.dataset.pinId || row.dataset.projectId, row.getBoundingClientRect().top)
+    if (before?.offsetHeight) {
+      for (const row of before.parentElement.querySelectorAll(':scope > ' + selector)) {
+        positions.set(row.dataset[key], row.getBoundingClientRect().top)
       }
     }
     paintOwn(); paintShared(lastShared); paintWelcome()
-    const rows = [...document.querySelectorAll(selector)]
-    const target = rows.find(row => (row.dataset.pinId || row.dataset.projectId) === id)
-    if (!target || !positions.has(id)) return
-    const distance = positions.get(id) - target.getBoundingClientRect().top
+    if (!positions.has(id)) return
+    const after = document.querySelector(target)
+    if (!after) return
+    const parent = after.parentElement, box = after.getBoundingClientRect()
+    const distance = positions.get(id) - box.top
     if (!distance) return
-    const duration = Math.min(250, 180 + Math.abs(distance) * .15)
-    for (const row of rows) {
-      const key = row.dataset.pinId || row.dataset.projectId
-      if (!positions.has(key)) continue
-      const dy = positions.get(key) - row.getBoundingClientRect().top
+    // Measure the whole reorder before starting any transforms. A folder and its
+    // expanded descendants are flat siblings travelling the same distance.
+    const bounds = parent.getBoundingClientRect(), moves = []
+    let bottom = box.bottom
+    for (const row of parent.querySelectorAll(':scope > ' + selector)) {
+      const rect = row.getBoundingClientRect(), dy = positions.get(row.dataset[key]) - rect.top
       if (!dy) continue
-      // The pinned block fades out before its neighbours move, then lands in the gap.
-      const start = `translateY(${dy}px)`
-      const frames = dy * distance > 0
-        ? [{ transform: start, opacity: 1 }, { transform: start, opacity: 0, offset: .22 },
-          { transform: 'none', opacity: 0, offset: .7 }, { transform: 'none', opacity: 1 }]
-        : [{ transform: start, offset: 0 }, { transform: start, offset: .22, easing: 'ease-in-out' },
-          { transform: 'none', offset: .7 }, { transform: 'none' }]
+      const lifted = dy * distance > 0
+      if (lifted) bottom = Math.max(bottom, rect.bottom)
+      moves.push({ row, dy, lifted })
+    }
+    const timing = { duration: Math.min(380, 210 + Math.abs(distance) * .45), easing: 'cubic-bezier(.22,.68,.22,1)' }
+    const slide = dy => [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }]
+    const lift = el('div', 'pinLift')
+    Object.assign(lift.style, { left: box.left - bounds.left + 'px', top: box.top - bounds.top + 'px',
+      width: box.width + 'px', height: bottom - box.top + 'px' })
+    parent.append(lift)
+    const motion = lift.animate(slide(distance), timing)
+    motion.onfinish = motion.oncancel = () => lift.remove()
+    for (const { row, dy, lifted } of moves) {
       row.classList.add('pinMoving')
-      const motion = row.animate(frames, duration)
-      motion.onfinish = motion.oncancel = () => row.classList.remove('pinMoving')
+      if (lifted) row.classList.add('pinRaised')
+      const animation = row.animate(slide(dy), timing)
+      animation.onfinish = animation.oncancel = () => row.classList.remove('pinMoving', 'pinRaised')
     }
   } }
 }
@@ -138,15 +150,23 @@ function navPick(title, items, initial = '') {
     if (words[0]) matches.sort((a, b) => rank(b) - rank(a))
     let group = ''
     for (const item of matches) {
-      if (!words[0] && item.group && item.group !== group) {
-        group = item.group; list.append(el('div', 'navGroup', group))
+      const groupKey = item.pinned ? item.group : item.project || item.group
+      if (!words[0] && item.group && groupKey !== group) {
+        group = groupKey
+        const heading = el('div', 'navGroup', item.group)
+        if (item.project && !item.pinned) heading.prepend(navGlyph(projectIcon(item.project)))
+        list.append(heading)
       }
       const row = el('button', 'navRow')
       const icon = el('span', 'navIcon'), text = el('span', 'navTitle')
       if (item.ext) { icon.classList.add('navType'); icon.dataset.ext = item.ext; icon.textContent = item.ext.slice(0, 4) }
       else icon.innerHTML = item.icon || navIcons.action
       text.append(el('span', null, item.label))
-      if (item.detail && (words[0] || item.detail !== item.group)) text.append(el('small', null, item.detail))
+      if (item.detail && (words[0] || item.pinned || item.detail !== item.group)) {
+        const detail = el('small', null, item.detail)
+        if (item.project) detail.prepend(navGlyph(projectIcon(item.project)))
+        text.append(detail)
+      }
       row.append(icon, text)
       if (item.pinned) row.append(navGlyph(navPinIcon))
       if (item.kbd) row.append(el('kbd', null, item.kbd))
@@ -186,7 +206,7 @@ function quickFiles() {
   const pins = pinnedIds(), items = []
   for (const p of projects) {
     const { documents, files } = projectEntries(p)
-    const add = (label, run, id) => items.push({ label: label.split('/').pop(), run, group: pins.has(id) ? t('nav.pinned') : p.title,
+    const add = (label, run, id) => items.push({ label: label.split('/').pop(), run, project: p, group: pins.has(id) ? t('nav.pinned') : p.title,
       detail: [p.title, folderParent(label)].filter(Boolean).join(' / '), pinned: pins.has(id), ext: id.startsWith('file:') ? fileExt(label) : 'typ', icon: navIcons.document,
       rank: (pins.has(id) ? 4 : 0) + (p.id === docProject ? 2 : 0) + Number(pins.has(p.id)) })
     for (const d of documents) add([d.folder, d.title].filter(Boolean).join('/'), () => d.id === docId ? switchTab('') : openDoc(d.id), d.id)
@@ -204,12 +224,15 @@ function commandPalette() {
     labels.add(label); items.push({ label, run, group, kbd, icon })
   }
   for (const a of SC_ACTIONS) {
-    if (a.id === 'commands' || (a.when && !a.when() && !['editor', 'edit'].includes(a.cat))) continue
-    if (['editor', 'edit'].includes(a.cat) && !$('cm').getClientRects().length) continue
-    if (a.id.startsWith('find') && a.when && !a.when()) continue
+    if (a.id === 'save' && !window.canSaveNow()) continue
+    const editor = a.cat === 'editor' || a.cat === 'edit'
+    if (a.id === 'commands' || (editor && !$('cm').getClientRects().length)) continue
+    if (!editor || a.id.startsWith('find')) {
+      if (a.when && !a.when()) continue
+    } else if (cm.state.readOnly && !['toggleFold', 'foldAll', 'unfoldAll'].includes(a.id)) continue
     const icon = rail[a.id] && document.querySelector(`.sbRail [data-rail="${rail[a.id]}"] svg`)?.outerHTML
     add(t(a.label), () => {
-      if (a.cat === 'editor' || a.cat === 'edit') cm.focus()
+      if (editor) cm.focus()
       if (!a.when || a.when()) a.run()
     }, t(SC_CATS.find(cat => cat.id === a.cat).label), window.scKeyLabel(a.id), icon || navIcons[a.id] || navIcons[a.cat])
   }

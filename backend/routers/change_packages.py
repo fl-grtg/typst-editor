@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import closing
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -79,7 +80,7 @@ class Selection(BaseModel):
 @router.get("/api/projects/{project_id}/sources")
 def project_sources(project_id: str, req: Request, user: str = Depends(deps.me)) -> dict:
     deps.limited(req, "files_list")
-    with project_files.lock(project_id), db.tx() as con:
+    with project_files.lock(project_id), closing(db.connect()) as con:
         projects.require(con, project_id, user)
         docs = [{"doc_id": d["id"], "title": d["title"], "folder": d["folder"],
                  "text": project_files.doc_text(d["id"], d["content"])}
@@ -126,8 +127,6 @@ async def edit_sources(project_id: str, req: Request, user: str = Depends(deps.m
                       "id": str(len(files)), "action": "modify"})
     result, updates, _ = await asyncio.to_thread(packages.accept, user, project_id, "", 0, edits=files)
     await _broadcast(updates)
-    if any(edit.path for edit in body.edits):
-        await sync.sync_file_rooms(f"{sync.FILE_ROOM}{project_id}/")
     return result
 
 

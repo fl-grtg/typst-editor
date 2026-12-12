@@ -64,6 +64,8 @@ function scCycleView() {
   return scUse(ids[(ids.indexOf(cur) + 1) % ids.length])
 }
 
+window.canSaveNow = () => !!(window.changeSession || window.suggestionDraft ||
+  (!cm.state.readOnly && (tplName || (docId && !openedTrashed && docRole !== 'reviewer'))))
 window.navAvailable = id => {
   if (!scAppOn() || scModalOpen() || document.querySelector('.chgOverlay, dialog[open]')) return false
   if (id === 'commands' || id === 'files') return true

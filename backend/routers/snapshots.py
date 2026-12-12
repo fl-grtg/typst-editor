@@ -5,6 +5,7 @@ import asyncio
 import base64
 import posixpath
 import sqlite3
+from contextlib import closing
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -217,7 +218,7 @@ def version_pdf(project_id: str, sid: str, doc_id: str, req: Request, user: str 
             with project_history.prepared(project_id, user) as (state, _):
                 pass
         else:
-            with db.tx() as con:
+            with closing(db.connect()) as con:
                 projects.require(con, project_id, user)
                 row = con.execute("SELECT content FROM project_snapshots WHERE project_id=? AND id=?", (project_id, sid)).fetchone()
                 if not row:

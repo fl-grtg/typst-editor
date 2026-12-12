@@ -1,6 +1,6 @@
 function sourceLocation(hit) {
   const { file, from } = hit
-  return file.label + ':' + (file.text.slice(0, from).split('\n').length)
+  return file.label + ':' + file.text.slice(0, from).split(/\r\n?|\n/).length
 }
 async function sourceJump(project, hit) {
   const { file, from, to } = hit
@@ -21,7 +21,7 @@ async function sourceJump(project, hit) {
   if (/\.bib$/i.test(activeFile) && !bibRaw) bibSwitch.click()
   if (/\.[ct]sv$/i.test(activeFile) && !csvRaw) gridSwitch.click()
   if (document.body.classList.contains('read')) setView('split')
-  const offset = pos => file.text.slice(0, pos).replace(/\r\n/g, '\n').length
+  const offset = pos => file.text.slice(0, pos).replace(/\r\n?/g, '\n').length
   const anchor = offset(from)
   cm.dispatch({ selection: { anchor, head: offset(to) }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) })
   cm.focus()
@@ -42,14 +42,18 @@ async function projectTools(mode, key = '', pos = cm.state.selection.main.head) 
     if (current && current.text.replace(/\r\n?/g, '\n') !== getT()) return toast(t('nav.stale'))
     if (mode === 'replace') return replacePreview(project, sources, getT().slice(sel.from, sel.to))
     const index = typstIndex(sources)
-    const cursor = /\r\n/.test(current?.text) ? pos + cm.state.doc.lineAt(pos).number - 1 : pos
+    let cursor = pos
+    for (const match of (current?.text || '').matchAll(/\r\n/g)) {
+      if (match.index >= cursor) break
+      cursor++
+    }
     const at = hit => hit.file === current && hit.from <= cursor && cursor <= hit.to
     const link = index.links.find(at)
     if (mode === 'definition' && link) return await sourceJump(project, link.target)
     if (mode === 'rename') {
       const sym = index.symbols.find(s => s.def === link?.target)
       if (!sym) return toast(t('nav.missing'))
-      return replacePreview(project, sources, sym.def.name, sym.uses, index.names)
+      return replacePreview(project, sources, sym.def.name, sym.uses, index.renameNames(sym))
     }
     const entries = []
     for (const file of sources) {
@@ -239,7 +243,7 @@ function replacePreview(project, sources, initial, uses = null, names = null) {
       if (activeFile && !liveTab(activeFile) && !tabDirty && edits.some(e => e.path === activeFile)) await loadTabTheirs(docId, activeFile)
       await sidebarFresh()
     } catch (e) {
-      busy = false; update(); count.textContent = e.status === 409 ? t('nav.stale') : e.message
+      busy = false; update(); count.textContent = e.detail?.code === 'stale_source' ? t('nav.stale') : e.message
     }
   }
   paint(); dialog.showModal(); (uses ? replacement : query).focus()

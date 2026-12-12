@@ -62,6 +62,29 @@ def test_editor_edits_file_live_and_it_saves(c):
     assert listed["chapters/intro.typ"] == project_files.version(b"= Intro\nLive Hello\n")
 
 
+@pytest.mark.parametrize("content", ["= Intro\nHello\n", "= Changed\nHello\n"])
+def test_project_edit_replaces_unflushed_text(c, content):
+    register_user(c, "alice")
+    pid = _project(c)
+    path = "chapters/intro.typ"
+    key = file_rooms.key(pid, path)
+    room = sync.room(key)
+    with room.doc_lock:
+        room.doc.get("typst", type=Text).insert(len("= Intro\n"), "Live ")
+        room.dirty = True
+    edit = {"path": path, "base": "= Intro\nLive Hello\n", "content": content}
+    assert c.post(f"/api/projects/{pid}/sources", json={"edits": [edit]}).is_success
+    assert not room.dirty
+    assert sync.room_text(key) == room.file_text == content
+    assert room.base == project_files.version(content.encode())
+    sync.flush_all()
+    state, disk, version = file_rooms.get_room_state(key)
+    assert (disk, version) == (content, room.base)
+    restored = Doc()
+    restored.apply_update(state)
+    assert str(restored.get("typst", type=Text)) == content
+
+
 def test_project_edit_during_live_file_flush(c, monkeypatch):
     register_user(c, "alice")
     pid = _project(c)

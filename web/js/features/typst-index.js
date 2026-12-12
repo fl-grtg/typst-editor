@@ -2,11 +2,14 @@
 // (UTF-16, like CodeMirror); prose, comments, strings and named argument keys aren't uses.
 function typstIndex(sources, cursor = null, pos = 0) {
   const modules = new Map(sources.filter(s => s.path).map(s => [s.path, s]))
-  const symbols = [], citations = [], links = [], names = new Set(), visited = new Map()
+  const symbols = [], citations = [], links = [], fileNames = new Map(), visited = new Map()
+  const wildcardImporters = new Map()
   let visible = new Map()
   function scan(file) {
     if (visited.has(file)) return visited.get(file)
     const exports = new Map(), scopes = [exports]
+    const names = new Set()
+    fileNames.set(file, names)
     visited.set(file, exports)
     const text = file.text ??= bibReadSource(file.path)
     if (!text) return exports
@@ -42,7 +45,11 @@ function typstIndex(sources, cursor = null, pos = 0) {
             names.add(name); scope.set(name, { members })
           }
           if (n.getChild('Star')) {
-            for (const [key, value] of members) scope.set(key, value)
+            if (!wildcardImporters.has(target)) wildcardImporters.set(target, [])
+            wildcardImporters.get(target).push(file)
+            for (const [key, value] of members) {
+              names.add(key); scope.set(key, value)
+            }
           } else if (items) {
             for (let item = items.firstChild; item; item = item.nextSibling) {
               const alias = item.name === 'RenamedImportItem' && item.getChild('Ident'), original = item.getChild('ImportItemPath') || item
@@ -73,16 +80,16 @@ function typstIndex(sources, cursor = null, pos = 0) {
         }
         if (n.name !== 'Ident') return
         const key = word(n)
-        names.add(key)
-        if (bindings.has(n.from)) return
         const first = parent.firstChild.from === n.from
+        if (parent.name === 'Named' && first && parent.parent.name !== 'Params') return
+        if (parent.name !== 'FieldAccess' || first) names.add(key)
+        if (bindings.has(n.from)) return
         if (parent.name === 'Params' || parent.name === 'Destructuring' ||
             (parent.name === 'Spread' && parent.parent.name === 'Params') ||
             (parent.name === 'Named' && first && parent.parent.name === 'Params') ||
             (parent.name === 'ForLoop' && n.from < parent.getChild('In')?.from)) {
           scope.set(key, null); return
         }
-        if (parent.name === 'Named' && first) return
         const sym = parent.name === 'FieldAccess' && !first
           ? scope.get(word(parent.firstChild))?.members?.get(key) : scope.get(key)
         use(n, sym, sym?.alias)
@@ -100,7 +107,16 @@ function typstIndex(sources, cursor = null, pos = 0) {
   // Completion needs only the current scope and its imports, never unrelated project files.
   if (cursor) scan(cursor)
   else for (const file of sources) if (file.doc_id || /\.typ$/i.test(file.path)) scan(file)
-  return { symbols, citations, links, names, visible }
+  // A new name can propagate through wildcard imports even where the old one was shadowed.
+  function renameNames(sym) {
+    const names = new Set(), files = new Set(sym.uses.map(hit => hit.file))
+    for (const file of files) {
+      for (const importer of wildcardImporters.get(file) || []) files.add(importer)
+      for (const name of fileNames.get(file)) names.add(name)
+    }
+    return names
+  }
+  return { symbols, citations, links, renameNames, visible }
 }
 
 function editorIndex(text, pos) {

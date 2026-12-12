@@ -27,3 +27,20 @@ test('symbol uses follow imports, aliases and lexical scopes, not text matches',
   assert.equal(inside.visible.get('badge').def.file, lib)
   assert.equal(ctx.typstIndex([nested, lib], nested, nested.text.length).visible.has('badge'), false)
 })
+
+test('rename guards lexical names in affected files, including wildcard imports', async () => {
+  const { typstParser } = await import('../../vendor-cm.js')
+  const ctx = vm.createContext({ typstParser, bibRef: path => path })
+  vm.runInContext(readFileSync('web/js/features/typst-index.js', 'utf8'), ctx)
+  const index = ctx.typstIndex([
+    { path: 'lib.typ', text: '#let badge = 1' },
+    { doc_id: 'one', text: '#import "lib.typ": badge\n#text(fill: obj.color)[#badge]' },
+    { doc_id: 'two', text: '#import "lib.typ": *\n#let reserved = 2' },
+    { path: 'bridge.typ', text: '#import "lib.typ": *\n#let badge = 2' },
+    { doc_id: 'downstream', text: '#import "bridge.typ": *\n#table[valid]' },
+    { doc_id: 'other', text: '#let unrelated(size) = size' },
+  ])
+  const names = index.renameNames(index.symbols[0])
+  for (const key of ['reserved', 'text', 'obj', 'table']) assert.ok(names.has(key), key)
+  for (const key of ['fill', 'color', 'size', 'unrelated']) assert.ok(!names.has(key), key)
+})
