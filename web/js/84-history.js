@@ -54,25 +54,29 @@ async function renderHist(open = false) {
     } catch (e) { toast(e.message) }
     finally { save.disabled = false; saveLabel.textContent = t('history.saveSnap') }
   }
-  save.onclick = () => {
+  save.onclick = event => {
     if (doc !== docId || epoch !== openN) return
     if (!historyUrl(doc).includes('/projects/')) { doSave(''); return }
-    const existing = p.querySelector('.histSaveRow')
-    if (existing) { existing.querySelector('input')?.focus(); return }
-    const bar = el('div', 'histSaveRow')
-    const inp = el('input'); inp.placeholder = t('history.namePh'); inp.setAttribute('aria-label', t('history.saveSnap')); inp.maxLength = 100
+    event.stopPropagation() // replacing the header would make this look like an outside click
+    const bar = el('div', 'sTop histSaveRow')
+    const inp = el('input'); inp.placeholder = t('history.namePh'); inp.setAttribute('aria-label', inp.placeholder); inp.maxLength = 100
     const go = el('button', 'primary', t('common.save')); go.type = 'button'
     const cx = icoBtn(null, ICO_X); cx.type = 'button'; cx.title = t('common.cancel'); cx.setAttribute('aria-label', t('common.cancel'))
-    const submit = () => { const v = inp.value.trim(); bar.remove(); doSave(v) }
-    go.onclick = e => { e.stopPropagation(); submit() } // bar.remove() detaches e.target: outside-click would close histPop
-    cx.onclick = e => { e.stopPropagation(); bar.remove(); save.focus() }
-    inp.onkeydown = e => {
-      if (e.key === 'Enter') { e.preventDefault(); submit() }
-      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); bar.remove(); save.focus() }
+    const finish = (e, submit) => {
+      e.preventDefault(); e.stopPropagation()
+      bar.replaceWith(top)
+      if (submit) doSave(inp.value.trim())
+      else save.focus()
     }
-    bar.append(inp, go, cx)
-    top.after(bar)
-    setTimeout(() => inp.focus(), 0)
+    go.onclick = e => finish(e, true)
+    cx.onclick = e => finish(e, false)
+    bar.onkeydown = e => {
+      if (e.key === 'Enter' && e.target === inp) finish(e, true)
+      else if (e.key === 'Escape') finish(e, false)
+    }
+    bar.append(inp, cx, go)
+    top.replaceWith(bar)
+    inp.focus()
   }
   if (canEdit) top.appendChild(save)
   if (historyUrl(doc).includes('/projects/') && isOwner) {
