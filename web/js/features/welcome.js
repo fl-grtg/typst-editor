@@ -31,10 +31,23 @@ function welcomeRecent(n) { // newest first across own and shared documents
   for (const x of [...lastOwn, ...lastShared]) if (!seen.has(x.id)) { seen.add(x.id); all.push(x) }
   return all.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || ''))).slice(0, n)
 }
-function welcomeRow(icon, title, sub, when, open) { // one line like a sidebar row: icon, title, muted place, time, arrow on hover
+function welcomeRow(icon, title, sub, when, open, owner, pinned = false) {
   const row = el('button', 'wRow'); row.type = 'button'
   const ic = el('span', 'wIco'); ic.innerHTML = icon
   const main = el('span', 'wRowMain'); main.append(el('span', 'wRowTitle', title))
+  if (owner && owner !== user) {
+    const shared = el('span', 'wShared')
+    shared.innerHTML = sharedProjectIcon()
+    shared.title = t('docs.wSharedBy', { owner })
+    shared.setAttribute('role', 'img'); shared.setAttribute('aria-label', shared.title)
+    main.append(shared)
+  }
+  if (pinned) {
+    const pin = el('span', 'wPin')
+    pin.innerHTML = navPinIcon
+    pin.setAttribute('role', 'img'); pin.setAttribute('aria-label', t('nav.pinned'))
+    main.append(pin)
+  }
   if (sub) main.append(el('span', 'wRowSub', sub))
   const go = el('span', 'wGo'); go.innerHTML = welcomeIcon('<path d="M6 3.5L10.5 8 6 12.5"/>', 12)
   row.append(ic, main, el('span', 'wRowWhen', when), go)
@@ -62,56 +75,90 @@ function welcomeInboxCard() { // up to three unread notifications, each opens it
 }
 function welcomeKeys(e) { // arrows walk the rows like a list
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-  const rows = [...$('welcome').querySelectorAll('.wRow, .wDocTile')], i = rows.indexOf(document.activeElement)
+  const rows = [...$('welcome').querySelectorAll('.wRow')].filter(row => row.offsetHeight), i = rows.indexOf(document.activeElement)
   if (i < 0) return
   e.preventDefault()
   rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus()
 }
-function welcomeDocTile(x) { // a recent document as a small card
+function welcomeDocTile(x, pinned) {
   const p = x.project_id && projects.find(q => q.id === x.project_id)
-  const b = el('button', 'wDocTile'); b.type = 'button'
-  const ic = el('span', 'wIco'); ic.innerHTML = welcomeIcon(wIco('doc'), 14)
-  const place = x.owner && x.owner !== user ? t('docs.wSharedBy', { owner: x.owner }) : [p && p.title !== x.title ? p.title : '', x.folder || ''].filter(Boolean).join(' / ')
-  b.append(ic, el('span', 'wRowTitle', x.title), el('span', 'wRowSub', place || '\u00a0'),
-    el('span', 'wRowWhen', x.updated_at ? ago(x.updated_at) : ''))
-  b.onclick = () => openDoc(x.id)
+  const place = [p && p.title !== x.title ? p.title : '', x.folder].filter(Boolean).join(' / ')
+  const b = welcomeRow(welcomeIcon(wIco('doc'), 17), x.title, place, x.updated_at ? ago(x.updated_at) : '',
+    () => openDoc(x.id), p?.owner || x.owner, pinned.has(x.id) || pinned.has(x.project_id))
+  b.classList.add('wDocTile')
   return b
+}
+function welcomeTemplates() {
+  const section = el('section', 'wTemplates')
+  const grid = el('div', 'wCovers')
+  for (const [id, title, drawing] of [
+    ['report', t('gallery.gReport'), '<path d="M12 16h29v4H12zm0 9h19v2H12zM12 68h5v10h-5zm9-8h5v18h-5zm9 4h5v14h-5zm9-16h5v30h-5zm9 5h5v25h-5zm9-16h5v41h-5z"/>'],
+    ['slides', t('gallery.gSlides'), '<circle cx="66" cy="37" r="27"/><circle cx="82" cy="25" r="22" fill="var(--sheet)" opacity=".55"/><path d="M9 18h30v4H9zm0 8h20v2H9z"/>'],
+    ['paper', t('gallery.gPaper'), '<path d="M12 12h48v4H12zm11 8h26v2H23z"/><path d="M10 32h24m4 0h24M10 37h24m4 0h24M10 42h24m4 0h24M10 47h24m4 0h24M10 52h24m4 0h24M10 57h24m4 0h24M10 62h24m4 0h24M10 67h24m4 0h24M10 72h24m4 0h24M10 77h15m13 0h18" stroke="currentColor" stroke-width="1.5" opacity=".5"/>'],
+    ['thesis', t('gallery.gThesis'), '<path d="M0 0h7v96H0zm17 19h43v4H17zm0 8h29v4H17zm0 12h21v2H17z"/><g fill="none" stroke="currentColor"><circle cx="60" cy="93" r="36"/><circle cx="60" cy="93" r="30"/><circle cx="60" cy="93" r="24"/><circle cx="60" cy="93" r="18"/><circle cx="60" cy="93" r="12"/></g>']
+  ]) {
+    const button = el('button', 'wCover'); button.type = 'button'; button.dataset.template = id
+    const page = el('span', 'wSheet')
+    page.innerHTML = `<svg aria-hidden="true" viewBox="0 0 ${id === 'slides' ? '96 54' : '72 96'}" fill="currentColor">${drawing}</svg>`
+    button.append(page, el('span', 'wCoverTitle', title))
+    button.onclick = () => newProjectFromMenu(id)
+    grid.append(button)
+  }
+  section.append(el('h2', 'wCardHead', t('docs.wTemplates')), grid)
+  return section
 }
 function paintWelcome() {
   const box = $('welcome')
   if (!box || !welcomeOn()) return
   const inner = el('div', 'wInner')
   const head = el('div', 'wHead')
-  const titleRow = el('div', 'wTitleRow'); titleRow.append(el('h1', 'wTitle', t('docs.wTitle')))
-  head.append(titleRow, el('p', 'wSub', t('docs.wLead')))
+  const greeting = el('div')
+  const title = el('h1', 'wTitle', t('docs.wTitle')); title.id = 'wTitle'
+  greeting.append(title, el('p', 'wSub', t('docs.wLead')))
   const acts = el('div', 'wActs')
   const create = welcomeButton(t('docs.wNew'), 'new', () => newProjectFromMenu(), 'wBtn'); create.classList.add('wPrimary')
   acts.append(create, welcomeButton(t('docs.wImport'), 'upload', () => $('docPick').click(), 'wBtn'))
   const tut = lastOwn.find(x => x.title === 'Tutorial')
-  if (tut) titleRow.append(welcomeButton(t('docs.wTutorial'), 'book', () => openDoc(tut.id), 'wLink'))
-  inner.append(head, acts)
+  const docs = welcomeRecent(6)
+  if (tut && !docs.includes(tut)) acts.append(welcomeButton(t('docs.wTutorial'), 'book', () => openDoc(tut.id), 'wLink'))
+  greeting.append(acts)
+  head.append(greeting, $('welcomeOrnament').content.cloneNode(true))
+  inner.append(head)
+  const work = el('div', 'wWork')
   const inbox = welcomeInboxCard()
-  if (inbox) inner.append(inbox)
+  if (inbox) work.append(inbox)
   const pinned = pinnedIds(), rows = []
   for (const p of projects) {
-    if (pinned.has(p.id)) rows.push(welcomeRow(projectIcon(p), p.title, t('menu.whatProject'), '', () => openProject(p)))
+    if (pinned.has(p.id)) rows.push(welcomeRow(projectFolderIcon(), p.title, '', '', () => openProject(p), p.owner))
     if (pinned.size) for (const path of projectFolderPaths(p)) {
-      if (pinned.has(`folder:${p.id}:${path}`)) rows.push(welcomeRow(projectIcon(p), path, p.title, '', () => showPinnedFolder(p, path)))
+      if (pinned.has(`folder:${p.id}:${path}`)) rows.push(welcomeRow(projectFolderIcon(), path, p.title, '', () => showPinnedFolder(p, path), p.owner))
     }
     for (const d of projectEntries(p).documents) {
-      if (pinned.has(d.id)) rows.push(welcomeRow(welcomeIcon(wIco('doc')), d.title, [p.title, d.folder].filter(Boolean).join(' / '), '', () => openDoc(d.id)))
+      if (pinned.has(d.id)) rows.push(welcomeRow(welcomeIcon(wIco('doc')), d.title, [p.title, d.folder].filter(Boolean).join(' / '), '', () => openDoc(d.id), p.owner))
     }
     for (const f of projectEntries(p).files) {
-      if (pinned.has(`file:${p.id}:${f.path}`)) rows.push(welcomeRow(navIcons.document, f.path, p.title, '', () => openProjectEntry(p, fileHost(p), f.path)))
+      if (pinned.has(`file:${p.id}:${f.path}`)) rows.push(welcomeRow(navIcons.document, f.path, p.title, '', () => openProjectEntry(p, fileHost(p), f.path), p.owner))
     }
   }
-  if (rows.length) inner.append(welcomeCard('wPins', t('nav.pinned'), rows))
-  const docs = welcomeRecent(6)
-  const sec = el('section', 'wSection'); sec.setAttribute('aria-labelledby', 'wRecentH')
-  const h = el('h2', 'wCardHead wSecHead', t('docs.wRecent')); h.id = 'wRecentH'
-  const grid = el('div', 'wDocGrid'); docs.forEach(x => grid.append(welcomeDocTile(x)))
-  sec.append(h, docs.length ? grid : el('p', 'wEmpty', t('docs.wEmpty')))
-  inner.append(sec)
+  const recent = docs.length ? docs.map(x => welcomeDocTile(x, pinned)) : [el('p', 'wEmpty', t('docs.wEmpty'))]
+  const list = welcomeCard('wRecentH', t('docs.wRecent'), recent)
+  if (rows.length) {
+    const toggle = el('button', 'wPinned', t('nav.pinned'))
+    toggle.insertAdjacentHTML('afterbegin', navPinIcon)
+    const pins = el('div', 'wPins'); pins.id = 'wPins'; pins.append(...rows)
+    toggle.setAttribute('aria-controls', pins.id)
+    const showPins = on => {
+      toggle.setAttribute('aria-pressed', String(on))
+      pins.hidden = !on
+      for (const row of recent) row.hidden = on
+    }
+    showPins(box.querySelector('.wPinned')?.getAttribute('aria-pressed') === 'true')
+    toggle.onclick = () => showPins(pins.hidden)
+    list.firstChild.append(toggle)
+    list.append(pins)
+  }
+  work.append(list)
+  inner.append(work, welcomeTemplates())
   box.onkeydown = welcomeKeys
   box.replaceChildren(inner)
 }

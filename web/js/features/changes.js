@@ -85,31 +85,50 @@ async function openChanges({ url, sid, list = [], onClose = null }) { // false: 
   const ov = el('div', 'chgOverlay'), card = el('div', 'chgCard')
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', t('changes.title'))
   let preview = null
-  const close = () => { preview?.destroy(); document.removeEventListener('keydown', onKey, true); ov.remove(); prev?.focus?.(); if (onClose) onClose() }
-  const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }
+  const close = () => { window.closeMenu(false); preview?.destroy(); document.removeEventListener('keydown', onKey, true); ov.remove(); prev?.focus?.(); if (onClose) onClose() }
+  const onKey = e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); close() } }
   document.addEventListener('keydown', onKey, true)
   ov.onmousedown = e => { if (e.target === ov) close() }
   let watch = null
   try { watch = await api('GET', url.replace(/\/snapshots$/, '/watch')) } catch (e) { /* no baseline: only checkpoints */ }
   const head = el('div', 'chgHead'), sum = el('span', 'chgSum')
-  const sel = el('select', 'chgSince'); sel.setAttribute('aria-label', t('nav.before'))
-  const opt = (v, txt) => { const o = el('option', null, txt); o.value = v; sel.appendChild(o) }
+  function versionButton(cls, title, options, initial) {
+    const button = el('button', cls)
+    button.setAttribute('aria-haspopup', 'menu'); button.setAttribute('aria-expanded', 'false')
+    const choose = id => {
+      button.value = id; button.textContent = options.get(id)
+      button.setAttribute('aria-label', `${title}: ${button.textContent}`)
+    }
+    choose(initial)
+    button.onclick = e => {
+      e.stopPropagation()
+      if (button.getAttribute('aria-expanded') === 'true') return window.closeMenu(true)
+      window.showMenuAt(button, Array.from(options, ([id, label]) => ({
+        label, title: label, checked: id === button.value,
+        run: () => {
+          button.focus()
+          if (button.value !== id) { choose(id); load() }
+        }
+      })), 'left', { name: 'versions', focusChecked: true })
+    }
+    return button
+  }
   const verLabel = s => (s.label ? versionName(s) + ' · ' : '') + dayLabel(s.created_at) + ', ' + versionTime(s.created_at)
+  const versions = new Map(list.map(s => [s.id, verLabel(s)]))
+  const before = new Map()
   const base = list.find(s => s.id === watch?.base) // the last-viewed baseline can be a listed version: keep its name visible
-  if (watch?.base) opt(watch.base, base ? verLabel(base) + ' · ' + t('changes.lastSeen') : t('changes.lastSeen') + (watch.seen_at ? ' · ' + ago(watch.seen_at) : ''))
-  list.filter(s => s.id !== watch?.base).forEach(s => opt(s.id, verLabel(s)))
-  if (![...sel.options].some(o => o.value === sid)) opt(sid, '…')
-  sel.value = sid
+  if (watch?.base) before.set(watch.base, base ? verLabel(base) + ' · ' + t('changes.lastSeen') : t('changes.lastSeen') + (watch.seen_at ? ' · ' + ago(watch.seen_at) : ''))
+  for (const [id, label] of versions) if (id !== watch?.base) before.set(id, label)
+  if (!before.has(sid)) before.set(sid, '…')
+  const sel = versionButton('chgSince', t('nav.before'), before, sid)
   const x = icoBtn(null, ICO_X); x.title = t('common.close'); x.setAttribute('aria-label', t('common.close')); x.onclick = close
   const modes = el('div', 'chgModes'), codeMode = el('button', null, t('nav.code')), pdfMode = el('button', null, 'PDF')
   codeMode.prepend(navGlyph(navIcons.editor)); pdfMode.prepend(navGlyph(navIcons.preview))
   pdfMode.title = t('nav.pdf')
   modes.append(codeMode, pdfMode)
-  const pair = el('div', 'chgPair'), against = el('select', 'chgAgainst')
+  const pair = el('div', 'chgPair')
+  const against = versionButton('chgAgainst', t('nav.after'), new Map([['current', t('nav.current')], ...versions]), 'current')
   pair.title = t('changes.since')
-  against.setAttribute('aria-label', t('nav.after'))
-  against.add(new Option(t('nav.current'), 'current'))
-  for (const s of list) against.add(new Option(verLabel(s), s.id))
   pair.append(sel, navGlyph(ICO_NEXT), against)
   head.append(el('b', null, t('changes.title')), modes, pair, x)
   const body = el('div', 'chgBody'), files = el('div', 'chgFiles'), view = el('div', 'chgView')
@@ -168,7 +187,6 @@ async function openChanges({ url, sid, list = [], onClose = null }) { // false: 
   }
   codeMode.onclick = () => changeMode(false)
   pdfMode.onclick = () => changeMode(true)
-  sel.onchange = against.onchange = load
   changeMode(false); load()
   x.focus()
 }

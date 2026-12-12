@@ -318,12 +318,26 @@ function renderSettings() {
   ;[['system', t('settings.themeSystem')], ['light', t('settings.themeLight')], ['dark', t('settings.themeDark')]].forEach(([v, lab]) => { const o = el('option', null, lab); o.value = v; if (v === themeMode()) o.selected = true; hs.appendChild(o) })
   hs.onchange = () => { setThemeMode(hs.value); renderSettings(); try { const s = $('themeSel'); if (s) s.focus() } catch (e) {} }
   hr.append(hs)
-  const pr = el('div', 'row settingRow preferenceRow'); pr.append(el('label', null, t('settings.palette')))
-  const ps = el('select'); ps.id = 'paletteSel'; ps.setAttribute('aria-label', t('settings.palette'))
-  ;[['default', t('settings.paletteDefault')], ['paper', t('settings.palettePaper')], ['sage', t('settings.paletteSage')], ['slate', t('settings.paletteSlate')], ['teal', t('settings.paletteTeal')], ['ink', t('settings.paletteInk')]].forEach(([v, lab]) => { const o = el('option', null, lab); o.value = v; if (v === paletteMode()) o.selected = true; ps.appendChild(o) })
-  ps.onchange = () => { setPaletteMode(ps.value); renderSettings(); try { const s = $('paletteSel'); if (s) s.focus() } catch (e) {} }
-  pr.append(ps)
-  const accountPrefs = grp(t('settings.preferences'), sec(lr, hr, pr))
+  const palettes = el('div', 'paletteGrid')
+  const currentPalette = el('span', 'paletteName')
+  palettes.setAttribute('role', 'group'); palettes.setAttribute('aria-label', t('settings.palette'))
+  const names = [t('settings.paletteDefault'), t('settings.palettePaper'), t('settings.paletteSage'), t('settings.paletteSlate'), t('settings.paletteTeal'), t('settings.paletteInk')]
+  for (const [i, name] of ['default', ...PALETTES].entries()) {
+    const button = el('button', 'paletteChoice palettePreview')
+    button.title = names[i]; button.setAttribute('aria-label', names[i])
+    if (name === paletteMode()) currentPalette.textContent = names[i]
+    button.dataset.palette = name
+    button.type = 'button'; button.setAttribute('aria-pressed', String(name === paletteMode()))
+    button.onclick = () => {
+      setPaletteMode(name)
+      currentPalette.textContent = names[i]
+      for (const item of palettes.children) item.setAttribute('aria-pressed', String(item === button))
+    }
+    palettes.append(button)
+  }
+  const paletteRow = el('div', 'paletteRow')
+  paletteRow.append(el('span', null, t('settings.palette')), currentPalette, palettes)
+  const accountPrefs = grp(t('settings.preferences'), sec(lr, hr, paletteRow))
   const tr = el('div', 'row settingRow'); tr.append(el('label', null, t('settings.tabWidth')))
   const ts = el('select'); ts.setAttribute('aria-label', t('settings.tabWidth')); ts.title = t('settings.tabWidthHint')
   ;[2, 4, 8].forEach(n => { const o = el('option', null, t('settings.tabSpaces', { n })); o.value = String(n); if (n === tabW) o.selected = true; ts.appendChild(o) })
@@ -647,7 +661,11 @@ $('split').addEventListener('pointerdown', e => {
     $('split').removeEventListener('pointermove', mv)
     $('split').classList.remove('drag')
     const m = $('mid')
-    if (snap) return swipeView(snap === 'code' ? 'editor' : 'read')
+    if (snap) {
+      m.classList.remove('snap-code', 'snap-preview', 'snap-armed')
+      m.style.removeProperty('--snap')
+      return setView(snap === 'code' ? 'editor' : 'read')
+    }
     m.style.setProperty('--snap', 0) // hint fades out, then goes
     setTimeout(() => { if (!$('split').classList.contains('drag')) m.classList.remove('snap-code', 'snap-preview') }, 150)
     lsSet('typst_split', parseFloat($('leftCol').style.width))
@@ -706,7 +724,10 @@ const wsSplitSet = pct => { // project panel: files take pct of the height, the 
   $('wsSide').style.setProperty('--wsf', pct + '%'); $('wsSplit').setAttribute('aria-valuenow', pct)
   return pct
 }
-try { wsSplitSet(+localStorage.getItem('typst_ws_split') || 50) } catch (e) {}
+try {
+  const savedSplit = +localStorage.getItem('typst_ws_split')
+  if (savedSplit) wsSplitSet(savedSplit)
+} catch (e) {}
 const wsOlFold = shut => { // the outline folds to its header and the files take the panel
   $('wsSide').classList.toggle('olShut', shut); $('wsOlH').setAttribute('aria-expanded', String(!shut))
 }
@@ -792,7 +813,7 @@ matchMedia('(max-width:720px)').addEventListener('change', m => { // back on des
   else document.body.classList.add('noside')
   updScrim(); paintOwn(); paintShared(lastShared) // the project panel is desktop only
 })
-function markView(m) { // segment buttons (and the menu ticks read from them) follow at once, also while the panes still slide
+function markView(m) {
   for (const [id, on] of [['vEdit', m === 'editor'], ['vSplit', m === 'split'], ['vRead', m === 'read']]) {
     $(id).classList.toggle('on', on)
     $(id).setAttribute('aria-pressed', on)
@@ -808,24 +829,9 @@ function setView(m) { // 3-way segment: editor | split | read (not 1 read-mode b
   if (m !== 'read') scrollApplyEditor() // editor was hidden on open: same for its saved line
   if (popAnchor != null) movePop()
 }
-let swipeDone = null // finishes a running swipe at once, so a click during it acts on the settled view
-function swipeView(to) { // the panes slide to the new view, then setView; the split width stays for the way back
-  swipeDone?.()
-  const m = $('mid'), lc = $('leftCol'), b = document.body, keep = parseFloat(lc.style.width) || 50
-  const from = b.classList.contains('read') ? 'read' : b.classList.contains('editonly') ? 'editor' : 'split'
-  const end = () => { clearTimeout(timer); swipeDone = null; m.classList.remove('snap-code', 'snap-preview', 'snap-armed', 'snap-go'); m.style.removeProperty('--snap'); lc.style.width = keep + '%'; setView(to) }
-  let timer = 0
-  if (from === to || !m.getClientRects().length || portraitTablet.matches || matchMedia('(max-width:720px), (prefers-reduced-motion: reduce)').matches) return end()
-  const w = { editor: 100, read: 0, split: keep }, total = m.getBoundingClientRect().width
-  const lw = w[to] || w[from], rw = 100 - w[to] || 100 - w[from] // content keeps its final size (or its last one when leaving): no reflow
-  m.style.setProperty('--lw', lw * total / 100 + 'px'); m.style.setProperty('--rw', rw * total / 100 + 'px')
-  b.classList.remove('read', 'editonly'); lc.style.width = w[from] + '%'; void lc.offsetWidth
-  m.classList.add('snap-go'); lc.style.width = w[to] + '%'; markView(to)
-  timer = setTimeout(end, 280); swipeDone = end
-}
-$('vEdit').onclick = () => swipeView('editor')
-$('vSplit').onclick = () => swipeView('split')
-$('vRead').onclick = () => swipeView('read')
+$('vEdit').onclick = () => setView('editor')
+$('vSplit').onclick = () => setView('split')
+$('vRead').onclick = () => setView('read')
 // editor font + preview zoom (edSize/pvZoom declared above)
 function setEd(v) { edSize = Math.max(ED_MIN, Math.min(ED_MAX, Math.round(v))); applyEd(); saveSet() }
 window.editorFont = { min: ED_MIN, max: ED_MAX, step: ED_STEP, get: () => edSize, set: setEd } // the slider rows mirror the Settings value

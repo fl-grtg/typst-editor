@@ -117,7 +117,7 @@ document.addEventListener('submit', function (e) { // form is parsed below: capt
       <span class="fill"></span>
       <button data-rail="theme" aria-label="Switch theme" data-i18n-aria="shell.railTheme" title="Switch theme" data-i18n-title="shell.railTheme"></button>
       <button data-rail="home" aria-label="Home" data-i18n-aria="shell.railHome" title="Home" data-i18n-title="shell.railHome"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.5L8 2.8l5.5 4.7"/><path d="M4 6.8V13h8V6.8"/><path d="M6.8 13V9.5h2.4V13"/></svg></button>
-      <button class="avBtn" id="railAv" data-rail="set" aria-haspopup="menu" aria-expanded="false" aria-label="Settings" data-i18n-aria="shell.railSet" title="Settings" data-i18n-title="shell.railSet"></button>
+      <button class="avBtn" id="railAv" data-rail="set" aria-haspopup="menu" aria-expanded="false" aria-label="Settings" data-i18n-aria="shell.railSet"></button>
     </div>
     <div class="sbSlot">
     <div class="sbPanel">
@@ -152,7 +152,7 @@ document.addEventListener('submit', function (e) { // form is parsed below: capt
     </div>
   </aside>
   <div id="scrim" style="display:none" role="presentation" aria-hidden="true"></div>
-  <div id="sideSplit" title="Sidebar width (arrows)" data-i18n-title="shell.sideWidth" role="separator" tabindex="0" aria-label="Sidebar width (arrows)" data-i18n-aria="shell.sideWidth" aria-orientation="vertical" aria-valuemin="240" aria-valuemax="480" aria-valuenow="300"></div>
+  <div id="sideSplit" role="separator" tabindex="0" aria-label="Sidebar width (arrows)" data-i18n-aria="shell.sideWidth" aria-orientation="vertical" aria-valuemin="240" aria-valuemax="480" aria-valuenow="300"></div>
   <main aria-label="Editor and preview" data-i18n-aria="shell.main">
     <header>
       <div class="hl">
@@ -167,7 +167,7 @@ document.addEventListener('submit', function (e) { // form is parsed below: capt
       <div class="hr">
         <span id="peers" role="list" aria-label="People in this document" data-i18n-aria="shell.peers"></span>
         <span id="viewSeg"><button id="vEdit" aria-label="Editor only" data-i18n-aria="shell.vEdit" title="Editor only" data-i18n-title="shell.vEdit" aria-pressed="false"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.7 5.3L2 7.8l2.7 2.9M11.3 5.3L14 7.8l-2.7 2.9M9.2 3.6L6.8 12.4"/></svg></button><button id="vSplit" aria-label="Editor + Preview" data-i18n-aria="shell.vSplit" title="Editor + Preview" data-i18n-title="shell.vSplit" class="on" aria-pressed="true"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg></button><button id="vRead" aria-label="Preview only" data-i18n-aria="shell.vRead" title="Preview only" data-i18n-title="shell.vRead" aria-pressed="false"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.7 8s2.3-4.2 6.3-4.2S14.3 8 14.3 8s-2.3 4.2-6.3 4.2S1.7 8 1.7 8Z"/><circle cx="8" cy="8" r="1.9"/></svg></button></span>
-        <button id="histBtn" aria-label="Versions" data-i18n-aria="shell.versionControl" title="Version history: save, compare, restore" data-i18n-title="shell.hist" style="display:none"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5.5V8l1.8 1.2"/></svg><span data-i18n="shell.versionControl">Versions</span></button>
+        <button id="histBtn" aria-label="Versions" data-i18n-aria="shell.versionControl" title="Version history: save, compare, restore" data-i18n-title="shell.hist" style="display:none"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 2.6v3.6h3.6M2 6.2a6.1 6.1 0 1 1 .6 5M8 4.7V8l2.3 1.5"/></svg><span data-i18n="shell.versionControl">Versions</span></button>
         <button id="exportBtn" data-menu="export" aria-haspopup="menu" aria-expanded="false" title="Export" data-i18n-title="shell.export"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8"/><path d="M4.8 7.6L8 10.8l3.2-3.2"/><path d="M2.5 13.5h11"/></svg><span data-i18n="shell.export">Export</span></button>
         <button id="shareBtn" aria-label="Share" data-i18n-aria="shell.shareBtn" title="Share" data-i18n-title="shell.shareBtn" style="display:none"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="5" r="2.3"/><path d="M1.8 13c.3-2.2 1.9-3.5 3.7-3.5s3.4 1.3 3.7 3.5"/><path d="M11.5 5.2v4M9.5 7.2h4"/></svg><span data-i18n="shell.shareBtn">Share</span></button>
               <button id="inboxBtn" aria-label="Inbox" data-i18n-aria="inbox.title" title="Inbox" data-i18n-title="inbox.title" aria-haspopup="dialog" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2a4 4 0 0 0-4 4c0 3-1.5 4.3-1.5 4.3h11S12 9.2 12 6.2a4 4 0 0 0-4-4z"/><path d="M6.5 13a1.5 1.5 0 0 0 3 0"/></svg><span id="inboxN" hidden></span></button>
@@ -182,6 +182,8 @@ document.addEventListener('submit', function (e) { // form is parsed below: capt
     </header>
     <div id="mid">
       <div id="leftCol">
+        <div id="tabs" style="display:none"></div>
+        <div id="toolBarWrap">
         <div id="tools">
           <span class="fmt" role="group" aria-label="Undo and redo" data-i18n-aria="shell.histGroup"><button id="undoBtn" disabled aria-label="Undo (Ctrl Z)" data-i18n-aria="shell.undo" title="Undo (Ctrl Z)" data-i18n-title="shell.undo"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5L2.5 6.5l3 3"/><path d="M2.5 6.5h6.5a3.75 3.75 0 0 1 0 7.5H6"/></svg></button><button id="redoBtn" disabled aria-label="Redo (Ctrl Y)" data-i18n-aria="shell.redo" title="Redo (Ctrl Y)" data-i18n-title="shell.redo"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 3.5l3 3-3 3"/><path d="M13.5 6.5H7a3.75 3.75 0 0 0 0 7.5h3"/></svg></button></span>
           <span class="fmt" role="group" aria-label="Text formatting" data-i18n-aria="shell.fmtText">
@@ -207,6 +209,7 @@ document.addEventListener('submit', function (e) { // form is parsed below: capt
           </span>
           <button id="suggestionToggle" hidden aria-pressed="false" data-i18n-aria="comments.suggestMode" data-i18n-title="comments.suggestMode"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 11l1-4 7-6 3 3-7 7-4 1zM2 15h12M9 3l3 3"/></svg></button><span class="tsp"></span>
           <span class="grp"><button id="fontBtn" data-menu="font" aria-haspopup="menu" aria-expanded="false" aria-label="Editor font size" data-i18n-aria="settings.editorFontSize" title="Editor font size" data-i18n-title="settings.editorFontSize"><span class="aa" aria-hidden="true">A<span class="small">A</span></span></button></span>
+        </div>
           <div id="tplPop" style="display:none" role="dialog" aria-label="Modules" data-i18n-aria="templates.title"></div><div id="symPop" style="display:none" role="dialog" aria-label="Symbols" data-i18n-aria="symbols.title"></div><input type="file" id="tplPick" accept=".typ,.bib,.csv,.tsv,.json,.yaml,.yml,.toml,.xml,.txt,.csl" style="display:none">
         </div>
         <div id="proxies" hidden>
@@ -214,7 +217,6 @@ document.addEventListener('submit', function (e) { // form is parsed below: capt
           <button id="del" aria-label="Delete document" data-i18n-aria="docs.delDoc" title="Delete document" data-i18n-title="docs.delDoc" style="display:none"></button><button id="dlTyp" style="display:none">.typ</button><button id="dlPdf" style="display:none">.pdf</button><button id="dlPng" style="display:none">.png</button><button id="dlSvg" style="display:none">.svg</button><button id="dlZip" style="display:none" data-i18n="menu.dlZip">Source ZIP</button>
         </div>
         <div id="media" style="display:none"></div>
-        <div id="tabs" style="display:none"></div>
         <div id="sugBar" hidden><span class="sugDot" aria-hidden="true"></span><b data-i18n="comments.suggestMode">Suggest</b><span id="sugCount" class="sugCount"></span><span class="sugSp"></span><button id="sugSend" type="button" class="sugSend" data-i18n="comments.draftSend">Send suggestions</button><button id="sugDiscard" type="button" class="sugDiscard" data-i18n="comments.draftDiscard">Discard</button></div>
         <div id="editWrap">
           <div id="cmWrap"><div id="cm" tabindex="-1"></div><div id="peerTop" class="peerEdge top" role="group" style="display:none"></div><div id="peerBottom" class="peerEdge bottom" role="group" style="display:none"></div></div>
@@ -222,7 +224,7 @@ document.addEventListener('submit', function (e) { // form is parsed below: capt
         </div>
         <div id="find" style="display:none"><label class="sr-only" for="fQ" data-i18n="shell.find">Find</label><input id="fQ" placeholder="Find" data-i18n-ph="shell.find" aria-label="Find" data-i18n-aria="shell.find"><label class="sr-only" for="fR" data-i18n="shell.replaceWith">Replace with</label><input id="fR" placeholder="Replace with" data-i18n-ph="shell.replaceWith" aria-label="Replace with" data-i18n-aria="shell.replaceWith"><span class="n" id="fN" role="status" aria-live="polite"></span><span class="fgroup"><button id="fPrev" aria-label="Previous (Shift+Enter)" data-i18n-aria="shell.findPrev" title="Previous (Shift+Enter)" data-i18n-title="shell.findPrev">↑</button><button id="fNext" aria-label="Next (Enter)" data-i18n-aria="shell.findNext" title="Next (Enter)" data-i18n-title="shell.findNext">↓</button></span><button id="fRep" title="Replace this occurrence" data-i18n-title="shell.replaceT" aria-label="Replace this occurrence" data-i18n-aria="shell.replaceT" data-i18n="shell.replace">Replace</button><button id="fAll" title="Replace all occurrences" data-i18n-title="shell.replaceAllT" aria-label="Replace all occurrences" data-i18n-aria="shell.replaceAllT" data-i18n="shell.replaceAll">All</button><button id="fCase" title="Match case" data-i18n-title="shell.matchCase" aria-label="Match case" data-i18n-aria="shell.matchCase" aria-pressed="false">Aa</button><button id="fRe" title="Regular expression" data-i18n-title="shell.regex" aria-label="Regular expression" data-i18n-aria="shell.regex" aria-pressed="false">.*</button><button id="fX" class="x" title="Close (Esc)" data-i18n-title="shell.closeEsc" aria-label="Close (Esc)" data-i18n-aria="shell.closeEsc">✕</button></div>
       </div>
-      <div id="split" role="separator" tabindex="0" title="Drag to resize width (arrows)" data-i18n-title="shell.splitH" aria-label="Drag to resize width (arrows)" data-i18n-aria="shell.splitH" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="85" aria-valuenow="50"></div><div id="vsplit" title="Drag to resize height (arrows)" data-i18n-title="shell.splitV" role="separator" tabindex="0" aria-label="Drag to resize height (arrows)" data-i18n-aria="shell.splitV" aria-orientation="horizontal" aria-valuemin="120" aria-valuemax="600" aria-valuenow="300"></div>
+      <div id="split" role="separator" tabindex="0" aria-label="Drag to resize width (arrows)" data-i18n-aria="shell.splitH" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="85" aria-valuenow="50"></div><div id="vsplit" role="separator" tabindex="0" aria-label="Drag to resize height (arrows)" data-i18n-aria="shell.splitV" aria-orientation="horizontal" aria-valuemin="120" aria-valuemax="600" aria-valuenow="300"></div>
       <div id="rightCol">
         <div id="pvFor" aria-hidden="true"></div>
         <div id="cdnLine" role="status" data-i18n="shell.cdnLine">Preparing live preview…</div>
@@ -231,6 +233,34 @@ document.addEventListener('submit', function (e) { // form is parsed below: capt
       </div>
     </div>
   <section id="welcome" hidden aria-labelledby="wTitle"></section>
+  <template id="welcomeOrnament">
+    <svg class="wOrnament" aria-hidden="true" viewBox="-50 0 580 180" fill="currentColor">
+      <defs>
+        <mask id="wMonogram" maskUnits="userSpaceOnUse" x="182" y="5" width="116" height="170">
+          <image href="./icon-512.png?v=2" x="137" y="-15" width="205" height="205"/>
+        </mask>
+        <linearGradient id="wGuide">
+          <stop stop-color="currentColor" stop-opacity="0"/>
+          <stop offset=".22" stop-color="currentColor"/>
+          <stop offset=".78" stop-color="currentColor"/>
+          <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <g stroke="currentColor" fill="none">
+        <g opacity=".52">
+          <path stroke="url(#wGuide)" d="M-38 26H518M-38 151H518"/>
+          <path stroke="url(#wGuide)" stroke-dasharray="3 5" d="M-38 60H518M-38 101H518"/>
+          <path d="M225.5 9V169M249.5 9V169"/>
+        </g>
+        <path d="M32 101L110 26 186 46M293 120L370 151 448 60" opacity=".8"/>
+        <path d="M32 101Q110 26 186 46M293 120Q370 151 448 60" stroke-width="2"/>
+        <circle cx="110" cy="26" r="3.5" fill="currentColor"/>
+        <circle cx="370" cy="151" r="3.5" fill="currentColor"/>
+      </g>
+      <rect width="480" height="180" mask="url(#wMonogram)"/>
+      <path d="M28 97h8v8h-8zM182 42h8v8h-8zM289 116h8v8h-8zM444 56h8v8h-8z" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/>
+    </svg>
+  </template>
   </main>
 </div>
 

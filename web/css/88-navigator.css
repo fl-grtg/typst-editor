@@ -6,7 +6,6 @@
 .symbolActions { display: flex; gap: 4px; border-top: 1px solid var(--line); padding: 3px 4px; margin: 8px -12px 0; background: var(--panel); }
 .symbolActions button.ibtn { color: var(--text); font-size: 12px; padding: 0 8px; min-height: 28px; }
 .symbolActions .navIcon svg, .searchToggle .navIcon svg { width: 14px; height: 14px; }
-aside .mini.pinBtn { margin-right: -3px; }
 aside .mini.pinBtn:not(.pinned) svg { transform: rotate(35deg); }
 aside .mini.pinBtn.pinned { visibility: visible; color: var(--acc); }
 aside .pinBtn.pinned svg { fill: var(--acc-soft); }
@@ -94,7 +93,13 @@ aside .pinBtn.pinned svg { fill: var(--acc-soft); }
 .chgHead { display: grid; grid-template-columns: 202px auto minmax(0, 1fr) auto; }
 .chgFiles .chgSum { padding: 5px 8px 11px; font-size: 12px; }
 .chgPair { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
-.chgPair select { min-width: 0; max-width: 255px; text-overflow: ellipsis; font-size: 12.5px; }
+.chgPair button {
+  position: relative; min-width: 0; width: 100%; max-width: 255px; min-height: 32px; padding: 5px 28px 5px 10px;
+  background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r-sm);
+  font-size: 12.5px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chgPair button::after { content: ''; position: absolute; top: 50%; right: 11px; width: 6px; height: 6px; border: solid var(--sub); border-width: 0 1.5px 1.5px 0; transform: translateY(-75%) rotate(45deg); }
+.chgPair button:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
 .chgPair .navIcon svg { width: 13px; }
 .chgModes { display: flex; padding: 2px; gap: 2px; background: var(--hover); border-radius: var(--r-sm); }
 .chgModes button { display: flex; align-items: center; gap: 6px; padding: 0 10px; min-height: 26px; color: var(--sub); font-size: 12px; border-radius: var(--r-xs); }
@@ -123,7 +128,7 @@ aside .pinBtn.pinned svg { fill: var(--acc-soft); }
   .pdfPanes { --gap: 8px; }
   .chgHead { grid-template-columns: 1fr auto auto; gap: 6px; padding: 8px; }
   .chgPair { grid-column: 1/-1; grid-row: 2; }
-  .chgPair select { max-width: none; }
+  .chgPair button { max-width: none; }
   .chgModes .navIcon { display: none; }
 }
 @media (max-width: 520px) {

@@ -69,9 +69,10 @@ function splitToolsMin() { // one toolbar row, the flexible spacer may collapse
 function splitLimits() { // % range, bounded by both toolbars in px (editor history/format, preview zoom pill)
   const total = $('mid').getBoundingClientRect().width
   if (!total) return { min: SPLIT_MIN, max: SPLIT_MAX }
-  if (getComputedStyle($('tools')).overflowX === 'auto') return { min: 35, max: 65 } // touch: both toolbars scroll within their pane
-  const min = Math.max(SPLIT_MIN, Math.min(SPLIT_MAX, splitToolsMin() / total * 100))
-  const max = Math.max(min, Math.min(SPLIT_MAX, (total - SPLIT_PV_PX) / total * 100))
+  if (getComputedStyle($('pvTools')).overflowX === 'auto') return { min: 35, max: 65 } // touch: both toolbars scroll within their pane
+  // Reserve the preview pill first: the editor can collapse its secondary tools.
+  const max = Math.max(SPLIT_MIN, Math.min(SPLIT_MAX, (total - SPLIT_PV_PX) / total * 100))
+  const min = Math.max(SPLIT_MIN, Math.min(max, splitToolsMin() / total * 100))
   return { min, max }
 }
 function clampSplit(w) { const { min, max } = splitLimits(); return Math.max(min, Math.min(max, w)) } // fn not const: top init runs first (TDZ fix)

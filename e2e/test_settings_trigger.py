@@ -18,7 +18,8 @@ def test_rail_avatar_menu_opens_settings_and_has_sign_out(page):
     page.click("#railAv")
     expect(menu).to_be_visible()
     expect(rail).to_have_attribute("aria-expanded", "true")
-    expect(menu.locator(".mAcct")).to_contain_text("e2e_settings_rail")
+    expect(menu).to_contain_text("e2e_settings_rail")
+    assert menu.bounding_box()["y"] + menu.bounding_box()["height"] <= rail.bounding_box()["y"]
     expect(menu.locator("button")).to_have_count(2)
 
     menu.locator("button").first.click()

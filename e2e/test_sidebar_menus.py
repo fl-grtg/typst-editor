@@ -500,7 +500,15 @@ def test_read_only_member_can_still_copy_entries_out_of_a_shared_project(page, b
         assert page.request.post(f"/api/projects/{pid}/members", data={"username": "e2e_ro_reviewer", "role": "reviewer"}).ok
         peer.reload()
         peer.wait_for_function("window.__booted === true")
-        peer.locator("#shared .fhd.project").filter(has=peer.locator("b", has_text="Shared source")).first.locator("button.fold").click()
+        recent = peer.locator('[aria-labelledby="wRecentH"]')
+        expect(recent.locator(".wDocTile", has_text="Shared source").locator(".wShared")).to_have_accessible_name("shared by e2e_ro_owner")
+        expect(recent.locator(".wDocTile", has_text="Tutorial").locator(".wShared")).to_have_count(0)
+        project = peer.locator("#shared .fhd.project", has_text="Shared source").first
+        project.hover()
+        project.locator(".pinBtn").click()
+        recent.get_by_role("button", name="Pinned", exact=True).click()
+        expect(recent.locator("#wPins .wShared")).to_have_accessible_name("shared by e2e_ro_owner")
+        project.locator("button.fold").click()
         for name in ("Shared source", "layout.typ"):
             row = peer.locator("#shared .doc").filter(has=peer.locator(".t", has_text=name)).first
             row.hover()

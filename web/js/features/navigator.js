@@ -69,7 +69,6 @@ function pinButton(row, id, pins) {
   const b = projectAction(row, navPinIcon, item.label, item.run)
   b.classList.add('pinBtn'); b.classList.toggle('pinned', pinned)
   b.setAttribute('aria-pressed', String(pinned))
-  row.insertBefore(b, row.querySelector('.mini[data-side-menu]'))
 }
 async function showPinnedFolder(p, path) {
   await openProject(p)

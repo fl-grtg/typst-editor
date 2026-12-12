@@ -395,7 +395,6 @@ const SC_TIPS = [
   ['.sbRail>[data-rail="trash"]', 'trash'],
   ['[data-rail="theme"]', 'toggleTheme'],
   ['.sbRail>[data-rail="home"]', 'home'],
-  ['#railAv', 'settings'],
   ['#vEdit', 'viewEditor'],
   ['#vSplit', 'viewSplit'],
   ['#vRead', 'viewPreview'],
