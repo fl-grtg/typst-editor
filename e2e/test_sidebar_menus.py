@@ -2,7 +2,7 @@
 import io
 import zipfile
 
-from helpers import create_doc, file_paths, modules_panel, open_project, put_file, register, trash_panel
+from helpers import create_doc, file_paths, hover_click, modules_panel, open_project, put_file, register, trash_panel
 from playwright.sync_api import expect
 
 
@@ -155,6 +155,8 @@ def test_project_switcher_icons_scroll_and_search(page):
     assert api.post(f"/api/projects/{pid}/members", data={"username": "switch_peer", "role": "editor"}).ok
     page.goto("/")
     page.wait_for_function("window.__booted === true")
+    folder = page.locator("#nav .fhd.project", has_text="Folder 9")
+    hover_click(folder, folder.locator(".pinBtn"))
     open_project(page, "Folder 0")
     page.locator("#wsHead .wsName").click()
     pop = page.locator("#projPop")
@@ -164,23 +166,22 @@ def test_project_switcher_icons_scroll_and_search(page):
     expect(pop.locator(".ppRow.cur svg circle")).to_have_count(0)
     expect(pop.locator(".ppRow", has_text="Team").locator(":scope > :first-child svg circle")).to_have_count(0)
     expect(pop.locator(".ppRow", has_text="Atlas").locator(":scope > :first-child svg circle")).to_have_count(2)
-    expect(pop.locator("hr ~ .ppRow")).to_have_text(["Atlas"])
+    expect(pop.locator("hr")).to_have_count(0)
+    expect(pop.get_by_role("option").first).to_have_text("Folder 9")
+    expect(pop.get_by_role("option").first.get_by_role("img", name="Pinned")).to_be_visible()
+    expect(pop.get_by_role("option").nth(1)).to_have_text("Atlas")
     expect(pop.locator(".moreBelow")).to_be_visible()
     search.press("ArrowUp")
-    expect(pop.locator(".ppRow.act")).to_have_text("Atlas")
+    expect(pop.locator(".ppRow.act")).to_have_text("Tutorial")
     expect(pop.locator(".ppRow.act")).to_be_in_viewport(ratio=1)
     expect(pop.locator(".moreAbove")).to_be_visible()
     expect(pop.locator(".moreBelow")).to_have_count(0)
     search.fill("Folder")
-    expect(pop.locator("hr")).to_be_hidden()
+    expect(pop.get_by_role("option").first).to_have_text("Folder 9")
     expect(pop.locator(".moreAbove")).to_have_count(0)
     expect(pop.locator(".moreBelow")).to_be_visible()
-    search.fill("Atlas")
-    expect(pop.locator("hr")).to_be_hidden()
     search.fill("a")
-    expect(pop.locator("hr")).to_be_visible()
-    expect(pop.get_by_role("option").first).to_have_text("Team")
-    expect(pop.get_by_role("option").last).to_have_text("Atlas")
+    expect(pop.get_by_role("option")).to_have_text(["Atlas", "Team", "Tutorial"])
     search.fill("Team")
     expect(pop.get_by_role("option")).to_have_text("Team")
     expect(pop.locator(".moreAbove, .moreBelow")).to_have_count(0)

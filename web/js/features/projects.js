@@ -237,6 +237,10 @@ function revealActiveFolder(p, tree) { // opening a file shows its folder: unfol
   const dir = tree.dirOf(entry)
   if (dir) { for (const f of folderParents(dir)) shut.delete('folder:' + p.id + ':' + f); saveShut() }
 }
+function projectSwitchOrder(pins) {
+  const titles = new Intl.Collator(undefined, { sensitivity: 'base' })
+  return (a, b) => pins.has(b.id) - pins.has(a.id) || titles.compare(a.title, b.title)
+}
 let projPopClose = null
 function projectSwitch(cur, anchor) { // the panel's project switcher: search on top, every project below, avatars of who is online
   if (projPopClose) { projPopClose(); return } // clicking the arrow again toggles it shut
@@ -254,8 +258,9 @@ function projectSwitch(cur, anchor) { // the panel's project switcher: search on
     list.classList.toggle('moreBelow', list.scrollHeight - list.clientHeight - list.scrollTop > 1)
   }
   list.onscroll = edges
+  const pins = pinnedIds()
   const rows = [...projects]
-    .sort((a, b) => (b.role === 'owner') - (a.role === 'owner') || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+    .sort(projectSwitchOrder(pins))
     .map((x, i) => {
       const b = el('button', 'ppRow' + (x.id === cur.id ? ' cur' : '')); b.type = 'button'; b.title = x.title
       b.id = 'ppChoice' + i; b.tabIndex = -1; b.setAttribute('role', 'option')
@@ -263,18 +268,20 @@ function projectSwitch(cur, anchor) { // the panel's project switcher: search on
       const icon = navGlyph(projectIcon(x))
       if (x.shared) icon.title = x.role !== 'owner' && x.owner ? t('docs.wSharedBy', { owner: x.owner }) : t('projects.sharedOwn')
       if (x.role !== 'owner' && x.owner) b.title = `${x.title} (${x.owner})`
+      b.append(icon, el('span', 'ppName', x.title))
+      if (pins.has(x.id)) {
+        const pin = navGlyph(navPinIcon); pin.classList.add('ppPin')
+        pin.setAttribute('role', 'img'); pin.setAttribute('aria-label', t('nav.pinned'))
+        b.appendChild(pin)
+      }
       const avs = el('span', 'ppAvs')
-      b.append(icon, el('span', 'ppName', x.title), avs)
+      b.appendChild(avs)
       const row = { x, b, avs }
       b.onclick = () => choose(x)
       b.onpointermove = e => { if (e.pointerType !== 'touch') setAct(row) }
       return row
     })
   rows.forEach(row => list.appendChild(row.b))
-  const shared = rows.find(row => row.x.role !== 'owner')
-  const divider = el('hr')
-  divider.setAttribute('role', 'presentation')
-  if (shared && shared !== rows[0]) shared.b.before(divider)
   const emptyRow = el('div', 'ppEmpty', t('docs.noHits')); emptyRow.hidden = true
   list.appendChild(emptyRow)
   pop.append(box, list)
@@ -300,9 +307,7 @@ function projectSwitch(cur, anchor) { // the panel's project switcher: search on
   const refill = () => {
     const n = q.value.trim().toLowerCase()
     for (const row of rows) row.b.hidden = !!n && !row.x.title.toLowerCase().includes(n) && !(row.x.owner || '').toLowerCase().includes(n)
-    const visible = vis()
-    emptyRow.hidden = visible.length > 0
-    divider.hidden = !visible.some(row => row.x.role === 'owner') || !visible.some(row => row.x.role !== 'owner')
+    emptyRow.hidden = vis().length > 0
     setAct(null)
     list.scrollTop = 0
     edges()

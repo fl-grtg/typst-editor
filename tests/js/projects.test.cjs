@@ -453,6 +453,20 @@ test('rail view buttons open/switch without collapsing; only toggle collapses an
   cls.delete('ws'); c.RAIL.ws(); assert.deepEqual(calls.pop(), ['toast', 'shell.wsNone']) // on home: ws button shows a message instead of opening an empty panel
 })
 
+test('the switcher sorts pins first, then other projects, alphabetically across owners', () => {
+  const projects = [
+    { id: 'a', title: 'Atlas', role: 'editor' }, { id: 'b', title: 'Book', role: 'owner' },
+    { id: 't', title: 'Team', role: 'guest' }, { id: 'w', title: 'Work', role: 'owner' },
+    { id: 'd', title: 'draft', role: 'owner' },
+  ]
+  const pins = new Set(['w', 't', 'd'])
+  const c = setup()
+  const order = () => [...projects].sort(c.projectSwitchOrder(pins)).map(p => p.title)
+  assert.deepEqual(order(), ['draft', 'Team', 'Work', 'Atlas', 'Book'])
+  pins.clear()
+  assert.deepEqual(order(), ['Atlas', 'Book', 'draft', 'Team', 'Work'])
+})
+
 test('project pick options give own and shared projects distinct icons', () => {
   const c = setup({ svgI: d => `<svg>${d}</svg>` })
   const own = c.projectPickOpt({ id: 'p2', title: 'Own B', role: 'owner', owner: 'me', shared: true })

@@ -58,7 +58,6 @@
   max-height: min(33.33dvh - 16px, 212px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   display: flex; flex-direction: column; gap: 1px; scroll-padding-block: 16px;
 }
-#projPop hr { flex: none; border: 0; border-top: 1px solid var(--line); margin: 4px 3px; }
 #projPop .moreAbove { --fadeTop: 16px; }
 #projPop .moreBelow { --fadeBottom: 16px; }
 #projPop .ppList:is(.moreAbove,.moreBelow) { mask-image: linear-gradient(transparent, #000 var(--fadeTop, 0px), #000 calc(100% - var(--fadeBottom, 0px)), transparent); }
@@ -72,6 +71,8 @@
 #projPop .ppRow.cur { background: var(--acc-soft); }
 #projPop .ppRow.cur.act { box-shadow: inset 0 0 0 1px var(--acc); }
 #projPop .ppName { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+#projPop .ppPin { margin-left: -3px; color: var(--sub); pointer-events: none; }
+#projPop .ppPin svg { width: 10px; height: 10px; fill: var(--acc-soft); }
 #projPop .ppAvs { margin-left: auto; flex: none; display: inline-flex; align-items: center; }
 #projPop .ppAvs .dot { width: 20px; height: 20px; font-size: 8px; font-weight: 700; color: #fff; display: inline-flex; align-items: center; justify-content: center; margin-left: -4px; box-shadow: 0 0 0 2px var(--card); }
 #projPop .ppAvs .dot:first-child { margin-left: 0; }
