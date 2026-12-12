@@ -318,6 +318,7 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
   if (!nosave && !await flushTab(true)) return false // save failed: stay on the dirty tab, nothing discarded
   if (my !== tabSeq || dk !== docId) return false // superseded meanwhile
   clearTimeout(fileT) // old tab's pending timer must not fire into the new tab
+  if (typeof cancelSyncPv === 'function') { syncEdOff = 0; syncEdX = -1; cancelSyncPv(); cancelSyncEd(); smoothStop(cm.scrollDOM) } // drop old tab's reading offset and in-flight glide
   if (nosave) tabDirty = false // delete path: old text is gone by design
   tabSaveState(activeFile)
   if (!activeFile) saveDocScroll() // leaving the document text: keep its spot before the file buffer replaces it

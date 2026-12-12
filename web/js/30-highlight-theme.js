@@ -77,7 +77,8 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       if (u.docChanged || u.selectionSet) { errTipHover = null; errTipHide(); requestAnimationFrame(() => { if (!errTipHover) errTipCursor() }) } // cursor on an error line: message stays without hovering; positioned after layout so the anchor tracks exactly
       if (u.selectionSet || u.docChanged || u.focusChanged) pushPresence()
       if (u.selectionSet) try { updCNewTip() } catch (e) {}
-      if (u.selectionSet || u.docChanged) { cmSelT = Date.now(); queueSyncPv() } // cursor follows into preview (sync on)
+      if (u.docChanged && !applying) { cmSelT = Date.now(); queueSyncPvEdit() } // typing: wait for render swap (or brief pause) instead of rebuilding smMap every keystroke
+      else if (u.selectionSet && !u.docChanged) { cmSelT = Date.now(); queueSyncPv() } // cursor move: follow into preview immediately
       if (u.selectionSet || u.docChanged) try { updPos() } catch (e) {} // F24 status: Ln/Col/words follow cursor
     })]
 const cm = new EditorView({ parent: $('cm'), extensions: cmExtensions })
@@ -286,6 +287,8 @@ function mapThreads(mapPos, paint = true, fromLen, changes) {
       const replacement = commentReplacement(changes, th.a, th.b)
       if (replacement) {
         ra = Math.min(ra, replacement.from); rb = Math.max(rb, replacement.to)
+        const match = containedCommentQuote(t, th, ra, rb)
+        if (match) { ra = match.from; rb = match.to }
         const resolved = th.anchor_range && resolveCommentRange(th.anchor_range)
         if (resolved?.from !== ra || resolved?.to !== rb) {
           const range = saveCommentRange(ra, rb)
@@ -318,12 +321,22 @@ function mapThreads(mapPos, paint = true, fromLen, changes) {
 }
 function initRanges() { // ranges from quote (once; then mapping keeps them alive)
   let changed = false
+  let liveText
   for (const th of threads) {
     if (th.a != null) continue
     const live = th.anchor_range && resolveCommentRange(th.anchor_range)
     if (live) {
-      if (live.from < live.to) { th.a = live.from; th.b = live.to; th._deleted = false; changed = true }
-      else th._deleted = true
+      if (live.from < live.to) {
+        liveText ??= commentY().ytext.toString()
+        const range = containedCommentQuote(liveText, th, live.from, live.to) || live
+        th.a = range.from; th.b = range.to; th._deleted = false; changed = true
+        if (range !== live && !th.package_id && (th.username === user || docRole === 'owner' || docRole === 'editor')) {
+          const previous = th.anchor_range
+          th.anchor_range = saveCommentRange(th.a, th.b)
+          th.anchor = liveText.slice(0, th.a).split('\n').length
+          dirtyAnchor(th, previous)
+        }
+      } else th._deleted = true
       continue
     }
     if (th._deleted) continue
@@ -348,6 +361,17 @@ function initRanges() { // ranges from quote (once; then mapping keeps them aliv
     }
   }
   return changed
+}
+
+// A block replacement can swallow several comments. Recover only an intact,
+// unambiguous quote inside its own range, never a copy elsewhere in the document.
+function containedCommentQuote(text, th, from, to) {
+  const quote = th.anchor_quote ?? th.quote
+  if (!quote || th.suggestion_status || quote.length >= 500 || to - from <= quote.length) return
+  const block = text.slice(from, to), at = block.indexOf(quote)
+  if (at < 0 || at !== block.lastIndexOf(quote)) return
+  if (!block.slice(0, at).includes('\n') && !block.slice(at + quote.length).includes('\n')) return
+  return { from: from + at, to: from + at + quote.length }
 }
 
 function pendingSuggestionPos(text, th) {

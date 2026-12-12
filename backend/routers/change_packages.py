@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import closing
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -12,7 +13,7 @@ from pydantic import BaseModel, Field, ValidationError
 from backend import db, deps, sync
 from backend.constants import MAX_REQUEST_BYTES
 from backend.services import change_packages as packages
-from backend.services import projects, quota
+from backend.services import project_files, projects, quota
 
 log = logging.getLogger("typst.main")
 
@@ -74,6 +75,59 @@ class Selection(BaseModel):
     cell: Cell | None = None
     field_edit: Change | None = None
     include_dependencies: bool = False
+
+
+@router.get("/api/projects/{project_id}/sources")
+def project_sources(project_id: str, req: Request, user: str = Depends(deps.me)) -> dict:
+    deps.limited(req, "files_list")
+    with project_files.lock(project_id), closing(db.connect()) as con:
+        projects.require(con, project_id, user)
+        docs = [{"doc_id": d["id"], "title": d["title"], "folder": d["folder"],
+                 "text": project_files.doc_text(d["id"], d["content"])}
+                for d in con.execute("SELECT id,title,folder,content FROM docs WHERE project_id=? AND trashed=0", (project_id,))]
+        files = project_files.texts(con, project_id, tuple(deps.TEXT_SUFFIX))
+        return {"sources": docs + [{"path": path, "text": text} for path, text in files.items()]}
+
+
+class TextEdit(BaseModel):
+    doc_id: str = Field(default="", max_length=100)
+    path: str = Field(default="", max_length=240)
+    base: str
+    content: str
+
+
+class ProjectEdits(BaseModel):
+    edits: list[TextEdit] = Field(min_length=1, max_length=100)
+
+
+@router.post("/api/projects/{project_id}/sources")
+async def edit_sources(project_id: str, req: Request, user: str = Depends(deps.me)) -> dict:
+    deps.limited(req, "comments")
+    raw = await deps.read_capped_body(req, MAX_REQUEST_BYTES)
+    try:
+        body = ProjectEdits.model_validate_json(raw)
+    except ValidationError:
+        raise HTTPException(400, "Invalid edits") from None
+    files: list[dict] = []
+    seen = set()
+    for edit in body.edits:
+        if bool(edit.doc_id) == bool(edit.path):
+            raise HTTPException(400, "Expected one document or file")
+        if edit.doc_id:
+            deps.check_doc_id(edit.doc_id)
+        else:
+            edit.path = project_files.clean(edit.path, new=False)
+            if not project_files.is_text(edit.path):
+                raise HTTPException(400, "Expected a text file")
+        key = (edit.doc_id, edit.path)
+        if key in seen:
+            raise HTTPException(400, "Duplicate edit")
+        seen.add(key)
+        files.append({**edit.model_dump(), "kind": "document" if edit.doc_id else "file",
+                      "id": str(len(files)), "action": "modify"})
+    result, updates, _ = await asyncio.to_thread(packages.accept, user, project_id, "", 0, edits=files)
+    await _broadcast(updates)
+    return result
 
 
 @router.get("/api/projects/{project_id}/proposals")
@@ -153,6 +207,16 @@ async def accept_package(
         body.cell.model_dump() if body.cell else None, body.field_edit.model_dump() if body.field_edit else None,
         body.include_dependencies
     )
+    await _broadcast(updates)
+    for document in deleted_documents:
+        try:
+            await sync.drop(document)
+        except Exception as e:
+            log.warning("proposal accept disconnect %s: %s", document, e)
+    return result
+
+
+async def _broadcast(updates: list) -> None:
     try:
         for room, update, _ in updates:
             await sync.bcast(
@@ -166,12 +230,6 @@ async def accept_package(
         # The mutation already committed: a broken broadcast must not surface
         # as a 500 (clients would retry and hit 409 "no longer pending").
         log.warning("proposal accept bcast: %s", e)
-    for document in deleted_documents:
-        try:
-            await sync.drop(document)
-        except Exception as e:
-            log.warning("proposal accept disconnect %s: %s", document, e)
-    return result
 
 
 @router.delete("/api/projects/{project_id}/proposals/{package_id}")

@@ -1,4 +1,5 @@
 import asyncio
+import threading
 
 import pytest
 from conftest import login, put_file, register_user
@@ -59,6 +60,64 @@ def test_editor_edits_file_live_and_it_saves(c):
     assert project_files.store.get(pid, "chapters/intro.typ") == b"= Intro\nLive Hello\n"
     listed = {f["path"]: f["version"] for f in c.get(f"/api/projects/{pid}/files").json()["files"]}
     assert listed["chapters/intro.typ"] == project_files.version(b"= Intro\nLive Hello\n")
+
+
+@pytest.mark.parametrize("content", ["= Intro\nHello\n", "= Changed\nHello\n"])
+def test_project_edit_replaces_unflushed_text(c, content):
+    register_user(c, "alice")
+    pid = _project(c)
+    path = "chapters/intro.typ"
+    key = file_rooms.key(pid, path)
+    room = sync.room(key)
+    with room.doc_lock:
+        room.doc.get("typst", type=Text).insert(len("= Intro\n"), "Live ")
+        room.dirty = True
+    edit = {"path": path, "base": "= Intro\nLive Hello\n", "content": content}
+    assert c.post(f"/api/projects/{pid}/sources", json={"edits": [edit]}).is_success
+    assert not room.dirty
+    assert sync.room_text(key) == room.file_text == content
+    assert room.base == project_files.version(content.encode())
+    sync.flush_all()
+    state, disk, version = file_rooms.get_room_state(key)
+    assert (disk, version) == (content, room.base)
+    restored = Doc()
+    restored.apply_update(state)
+    assert str(restored.get("typst", type=Text)) == content
+
+
+def test_project_edit_during_live_file_flush(c, monkeypatch):
+    register_user(c, "alice")
+    pid = _project(c)
+    path = "chapters/intro.typ"
+    key = file_rooms.key(pid, path)
+    room = sync.room(key)
+    with room.doc_lock:
+        room.doc.get("typst", type=Text).insert(0, "Live ")
+        room.dirty = True
+    saving = threading.Event()
+    save = file_rooms.save_room
+
+    def started(*args):
+        saving.set()
+        return save(*args)
+
+    monkeypatch.setattr(file_rooms, "save_room", started)
+    # Hold the file lock while the flusher reaches storage. It must have released doc_lock.
+    with project_files.lock(pid):
+        worker = threading.Thread(target=sync.persist, args=(key,))
+        worker.start()
+        assert saving.wait(5)
+        assert room.doc_lock.acquire(timeout=2)
+        room.doc_lock.release()
+    worker.join(5)
+    assert not worker.is_alive()
+    url = f"/api/projects/{pid}/sources"
+    edit = {"path": path, "base": "= Intro\nHello\n", "content": "Updated"}
+    assert c.post(url, json={"edits": [edit]}).status_code == 409
+    edit["base"] = "Live = Intro\nHello\n"
+    assert c.post(url, json={"edits": [edit]}).is_success
+    assert sync.room_text(key) == "Updated"
+    assert project_files.store.get(pid, path) == b"Updated"
 
 
 def test_reviewer_reads_but_cannot_write(c):

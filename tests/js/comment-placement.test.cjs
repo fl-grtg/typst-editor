@@ -213,6 +213,41 @@ test('live ranges survive a shortened document, edited quotes and a fresh Yjs cl
   ydoc.destroy(); reloaded.destroy()
 })
 
+test('a pasted block keeps separate comment quotes tight, including after reopening old broad anchors', async () => {
+  const Y = await import(pathToFileURL(path.resolve('vendor/yjs-13.6.27-232b4982bc3f.js')).href)
+  const ydoc = new Y.Doc(), ytext = ydoc.getText('typst')
+  const text = 'Heading\nIntro\nTransit\nExample'
+  ytext.insert(0, text)
+  const c = vm.createContext({ mainThreads: null, Y, ydoc, ytext, synced: true, btoa, atob, window: {},
+    activeFile: '', user: 'editor', docRole: 'editor', getT: () => ytext.toString() })
+  const hl = fs.readFileSync('web/js/30-highlight-theme.js', 'utf8')
+  vm.runInContext(hl.slice(hl.indexOf('function commentReplacement')), c)
+  const broad = c.saveCommentRange(0, text.length)
+  const saved = []
+  c.dirtyAnchor = (th, previous) => saved.push({ quote: th.quote, anchor_range: th.anchor_range, previous })
+  c.threads = ['Heading', 'Transit'].map(quote => ({ quote, anchor_range: broad }))
+  const selections = () => c.threads.map(th => ytext.toString().slice(th.a, th.b))
+  c.initRanges()
+  assert.deepEqual(selections(), ['Heading', 'Transit'])
+  assert.deepEqual(saved.map(th => th.previous), [broad, broad])
+  ytext.insert(text.indexOf('Transit') + 4, 'X')
+  c.threads = saved
+  c.initRanges()
+  assert.deepEqual(selections(), ['Heading', 'TranXsit'])
+  c.dirtyAnchor = () => {}
+  ytext.delete(text.indexOf('Transit') + 4, 1)
+  c.mapThreads(p => p > text.indexOf('Transit') + 4 ? p - 1 : p, false, text.length + 1)
+  const pasted = 'New\n' + text + '\nMore'
+  ydoc.transact(() => { ytext.delete(0, text.length); ytext.insert(0, pasted) })
+  c.mapThreads((p, end) => end ? 0 : pasted.length, false, text.length, fn => fn(0, text.length, 0, pasted.length))
+  assert.deepEqual(selections(), ['Heading', 'Transit'])
+  for (const th of c.threads) {
+    const { from, to } = c.resolveCommentRange(th.anchor_range)
+    assert.equal(pasted.slice(from, to), th.quote)
+  }
+  ydoc.destroy()
+})
+
 test('a discussion on a deletion attaches to the patch, not identical surviving text', () => {
   const hl = fs.readFileSync('web/js/30-highlight-theme.js', 'utf8')
   const file = {}, thread = { package_id: 'pkg', anchor: 1, anchor_quote: '', quote: 'word' }

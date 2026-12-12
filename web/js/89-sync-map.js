@@ -150,7 +150,28 @@ function smLcs(A, B, a0, a1, b0, b1, m, W, C) { // best alignment of a small gap
     else j--
   }
 }
-function smAlign(A, B, W, C) { // word lists -> m[i]: index in B or -1 (patience split at unique words, a run-aware LCS inside small gaps); W: weight per paper word
+function smSplitGrams(A, B, a0, a1, b0, b1, k) { // unique k-grams in both slices -> non-overlapping LIS pairs
+  const ca = new Map(), cb = new Map()
+  const gram = (S, i) => k === 1 ? S[i] : k === 2 ? S[i] + ' ' + S[i + 1] : S[i] + ' ' + S[i + 1] + ' ' + S[i + 2]
+  for (let i = a0; i + k <= a1; i++) { const w = gram(A, i), c = ca.get(w); ca.set(w, c ? [c[0] + 1, c[1]] : [1, i]) }
+  for (let j = b0; j + k <= b1; j++) { const w = gram(B, j), c = cb.get(w); cb.set(w, c ? [c[0] + 1, c[1]] : [1, j]) }
+  const pairs = []
+  for (const [w, c] of ca) { const d = cb.get(w); if (c[0] === 1 && d && d[0] === 1) pairs.push([c[1], d[1]]) }
+  pairs.sort((p, q) => p[0] - q[0])
+  return smLis(pairs)
+}
+function smSplitRepeat(A, B, a0, a1, b0, b1) { // fallback when a huge gap repeats identically: pair the rarest equal-count word in order
+  const ca = new Map(), cb = new Map()
+  for (let i = a0; i < a1; i++) { const arr = ca.get(A[i]); if (arr) arr.push(i); else ca.set(A[i], [i]) }
+  for (let j = b0; j < b1; j++) { const arr = cb.get(B[j]); if (arr) arr.push(j); else cb.set(B[j], [j]) }
+  let best = null
+  for (const [w, ia] of ca) {
+    const ib = cb.get(w)
+    if (ib && ia.length === ib.length && ia.length >= 2 && ia.length <= 32 && (!best || ia.length < best[0].length)) best = [ia, ib]
+  }
+  return best ? best[0].map((i, r) => [i, best[1][r]]) : []
+}
+function smAlign(A, B, W, C) { // word lists -> m[i]: index in B or -1 (patience split at unique 1/2/3-grams, equal-count fallback, then run-aware LCS inside small gaps)
   const m = new Int32Array(A.length).fill(-1), todo = [[0, A.length, 0, B.length]]
   while (todo.length) {
     let [a0, a1, b0, b1] = todo.pop()
@@ -159,15 +180,18 @@ function smAlign(A, B, W, C) { // word lists -> m[i]: index in B or -1 (patience
     while (a0 < a1 && b0 < b1 && A[a0] === B[b0]) m[a0++] = b0++ // big gap: equal ends are certain enough
     while (a0 < a1 && b0 < b1 && A[a1 - 1] === B[b1 - 1]) m[--a1] = --b1
     if (a0 >= a1 || b0 >= b1) continue
-    const ca = new Map(), cb = new Map()
-    for (let i = a0; i < a1; i++) { const c = ca.get(A[i]); ca.set(A[i], c ? [c[0] + 1, c[1]] : [1, i]) }
-    for (let j = b0; j < b1; j++) { const c = cb.get(B[j]); cb.set(B[j], c ? [c[0] + 1, c[1]] : [1, j]) }
-    const pairs = []
-    for (const [w, c] of ca) { const d = cb.get(w); if (c[0] === 1 && d && d[0] === 1) pairs.push([c[1], d[1]]) }
-    pairs.sort((p, q) => p[0] - q[0])
+    let gram = 1, chain = smSplitGrams(A, B, a0, a1, b0, b1, 1)
+    if (!chain.length) { gram = 2; chain = smSplitGrams(A, B, a0, a1, b0, b1, 2) }
+    if (!chain.length) { gram = 3; chain = smSplitGrams(A, B, a0, a1, b0, b1, 3) }
+    if (!chain.length) { gram = 1; chain = smSplitRepeat(A, B, a0, a1, b0, b1) }
     let pa = a0, pb = b0
-    for (const [i, j] of smLis(pairs)) { m[i] = j; todo.push([pa, i, pb, j]); pa = i + 1; pb = j + 1 }
-    if (pa > a0) todo.push([pa, a1, pb, b1]) // no unique word at all: the gap stays unmatched
+    for (const [i, j] of chain) {
+      if (i < pa || j < pb) continue
+      for (let g = 0; g < gram; g++) m[i + g] = j + g
+      todo.push([pa, i, pb, j])
+      pa = i + gram; pb = j + gram
+    }
+    if (pa > a0) todo.push([pa, a1, pb, b1]) // no shared anchor at all: the gap stays unmatched
   }
   return m
 }
@@ -253,12 +277,15 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
   for (const a of M.byPos) a.sort((x, y) => x[0] - y[0] || x[1] - y[1])
   return M
 }
+function smSamePaper(memo) { // pvMetaGen advances before the new PDF is visible; page arrays change at swap and during indexing
+  return memo && memo.M.pages === pvTexts && memo.pages.length === pvTexts.length && memo.pages.every((p, i) => p === pvTexts[i])
+}
 function smMap() { // memo: rebuilt only when the paper or a source text changed
-  const list = pvSrcList(), done = pvTextDone.filter(Boolean).length, memo = smMemo
-  if (memo && memo.gen === pvMetaGen && memo.done === done && memo.pages.length === pvTexts.length && memo.pages.every((p, i) => p === pvTexts[i])
+  const list = pvSrcList(), memo = smMemo
+  if (smSamePaper(memo)
     && memo.list.length === list.length && list.every((s, i) => s.key === memo.list[i].key && s.text === memo.list[i].text)) return memo.M
   const M = smBuild(pvTexts, pvLinks, list)
-  smMemo = { gen: pvMetaGen, done, pages: pvTexts.slice(), list, M }
+  smMemo = { pages: pvTexts.slice(), list, M }
   return M
 }
 
@@ -655,88 +682,215 @@ function smHitAt(pos) { // cursor in the open tab -> {pi, it, items} of its word
   return { pi: t.pi, it, items: [it] }
 }
 
-// --- scroll link: a reader scroll in one pane moves the other in step, interpolated between anchored words ---
-const SM_LINK_LINES = 60 // source lines searched up and down for an anchored neighbour
-let smLinkMemo = null // { M, key, lines: Map line -> {pi, y} | null, pages: [] per page sorted anchors }
+// --- scroll link: symmetric monotonic anchor curve between editor and preview ---
+let smLinkMemo = null // { M, key, flow: [{pi, y, pos, x0, x1}], pages: per-page rows }
+function smEdY(pos) { // editor content Y for a source offset: linear across visual line centers inside wrapped paragraphs
+  const doc = cm.state.doc, p = Math.max(0, Math.min(doc.length, pos)), blk = cm.lineBlockAt(p)
+  const pad = Math.min(11, blk.height / 2)
+  if (blk.length <= 0) return blk.top + blk.height / 2
+  return blk.top + pad + Math.max(0, Math.min(1, (p - blk.from) / blk.length)) * Math.max(0, blk.height - 2 * pad)
+}
 function smLinkData(M) {
   const key = activeFile || ''
   if (smLinkMemo && smLinkMemo.M === M && smLinkMemo.key === key) return smLinkMemo
-  const si = M.srcs.findIndex(s => s.key === key), pages = M.pages.map(() => [])
+  const si = M.srcs.findIndex(s => s.key === key), raw = []
   if (si >= 0) M.toks.forEach((t, ti) => {
     const o = M.own[ti]
     if (!o || o.si !== si || o.p !== 1) return // flow words of the open file: headers and footnotes sit out of order
     const it = M.pages[t.pi][t.li[0]]
-    pages[t.pi].push({ y: it.y, pos: M.srcs[si].words[o.wi].raw, x0: it.x0, x1: it.x0 + (it.w || 0) })
+    raw.push({ pi: t.pi, y: it.y, h: it.h || 10, pos: M.srcs[si].words[o.wi].raw, x0: it.x0, x1: it.x0 + (it.w || 0) })
   })
-  for (const a of pages) a.sort((p, q) => p.y - q.y)
-  return (smLinkMemo = { M, key, lines: new Map(), pages })
+  const doc = typeof cm !== 'undefined' && cm && cm.state ? cm.state.doc : null
+  const addObj = (pi, y, h, x0, x1, line, col) => {
+    if (!doc || line < 1 || line > doc.lines) return
+    const ln = doc.line(line)
+    raw.push({ pi, y, h: h || 10, pos: Math.min(ln.to, ln.from + Math.max(0, col || 0)), x0, x1, obj: true })
+  }
+  try { // images and display formulas sit outside text tokens: include them so figure/math pages stay anchored
+    if (typeof pvImgMatch === 'function' && typeof pvImgs !== 'undefined' && pvImgs.some(p => p && p.length)) {
+      for (const b of pvImgMatch()) if ((b.src.key || '') === key) addObj(b.page, (b.y0 + b.y1) / 2, b.h, b.x0, b.x1, b.src.line, 0)
+    }
+    if (typeof pvMathMatch === 'function' && M.pages.some(p => p && p.some(it => it.fam && /math/i.test(it.fam)))) {
+      for (const m of pvMathMatch()) {
+        if ((m.src.key || '') !== key) continue
+        const at = m.src.own && m.src.own[0]
+        addObj(m.page, (m.line.y0 + m.line.y1) / 2, m.line.y1 - m.line.y0, m.line.x0, m.line.x1, at ? at.line : m.src.line, at ? at.at : 0)
+      }
+    }
+  } catch (e) {}
+  raw.sort((a, b) => a.pos - b.pos || a.pi - b.pi || a.y - b.y)
+  const flow = [] // one anchor per visual row: baseline jitter between words never causes gain spikes
+  for (const r of raw) {
+    const prev = flow[flow.length - 1]
+    const gap = prev ? SM_CELL * Math.max(r.h, prev.h) : 0
+    if (prev && !r.obj && !prev.obj && prev.pi === r.pi && Math.abs(r.y - prev.y) <= Math.max(4, Math.min(r.h, prev.h) * 0.5)
+      && r.x0 <= prev.x1 + gap && prev.x0 <= r.x1 + gap) {
+      prev.x0 = Math.min(prev.x0, r.x0); prev.x1 = Math.max(prev.x1, r.x1)
+      continue
+    }
+    flow.push({ pi: r.pi, y: r.y, h: r.h, pos: r.pos, x0: r.x0, x1: r.x1, obj: !!r.obj })
+  }
+  const pages = M.pages.map(() => [])
+  for (const r of flow) if (pages[r.pi]) pages[r.pi].push(r)
+  const mono = smLis(flow.map((r, i) => [i, r.pi * 1e6 + Math.round(r.y * 10)])).map(([i]) => flow[i]) // strictly monotonic in both pos and paper y: drops floats, #place, headers, and 2nd-column wraps
+  return (smLinkMemo = { M, key, flow, mono, pages })
 }
-function smPageBox(pv, pi, pr) { // page -> its top in preview scroll coordinates and the CSS px per page unit
-  const slot = pvSlots[pi], items = pvTexts[pi]
+function smPageBox(pv, pi, pr) { // page -> its top/bottom in preview scroll coordinates and CSS px per page unit
+  const slot = pvSlots[pi] || (typeof pvCanvasList === 'function' ? pvCanvasList()[pi] : null), items = pvTexts[pi]
   if (!slot || !slot.isConnected) return null
   const r = slot.getBoundingClientRect(), vh = (items && items[0] && items[0].vh) || (+slot.dataset.w || 1) * (+slot.dataset.r || 1)
-  return { top: pv.scrollTop + r.top - (pr || pv.getBoundingClientRect()).top, k: r.height / (vh || 1), vw: (items && items[0] && items[0].vw) || 0 }
+  const top = pv.scrollTop + r.top - (pr || pv.getBoundingClientRect()).top
+  return { top, bottom: top + r.height, k: r.height / (vh || 1), vw: (items && items[0] && items[0].vw) || 0 }
 }
-function smPageAt(pv, y, pr) { // first page whose bottom lies below scroll coordinate y (binary search: a few layout reads per frame)
-  let lo = 0, hi = pvSlots.length - 1
+function smPageAt(pv, y, pr) { // first page whose bottom lies below scroll coordinate y (binary search)
+  const n = pvSlots.length || (typeof pvCanvasList === 'function' ? pvCanvasList().length : 0)
+  if (!n) return 0
+  let lo = 0, hi = n - 1
   while (lo < hi) {
     const mid = (lo + hi) >> 1, box = smPageBox(pv, mid, pr)
-    if (box && box.top + (pvSlots[mid].getBoundingClientRect().height || 0) <= y) lo = mid + 1; else hi = mid
+    if (box && box.bottom <= y) lo = mid + 1; else hi = mid
   }
   return lo
 }
-function smMapQuick() { // scroll frames: the map of this frame's paper and text without rescanning every source
-  const m = smMemo, done = pvTextDone.filter(Boolean).length
-  if (m && m.doc === cm.state.doc && m.active === (activeFile || '') && m.gen === pvMetaGen && m.done === done && m.seen > Date.now() - 500) return m.M
+function smMapQuick() { // scroll frames: reuse the map without rescanning every source on a timer
+  const m = smMemo, fSig = typeof pvBibSig === 'string' ? pvBibSig : ''
+  if (smSamePaper(m) && m.doc === cm.state.doc && m.active === (activeFile || '') && m.fSig === fSig) return m.M
   const M = smMap()
-  Object.assign(smMemo, { doc: cm.state.doc, active: activeFile || '', seen: Date.now() })
+  Object.assign(smMemo, { doc: cm.state.doc, active: activeFile || '', fSig })
   return M
 }
-function smLineSpot(L, M, line) { // source line -> {pi, y} of its first word on paper (memo per map)
-  if (L.lines.has(line)) return L.lines.get(line)
-  const doc = cm.state.doc
-  let spot = null
-  if (line >= 1 && line <= doc.lines && doc.line(line).text.trim()) {
-    const f = smFind(M, L.key, doc.line(line).from)
-    if (f) { const t = M.toks[f.ti]; spot = { pi: t.pi, y: M.pages[t.pi][t.li[0]].y } }
+function smPageRows(list, vw, share) { // monotonic (y, pos) rows of one page: clicked column on multi-column pages, primary column otherwise
+  if (!list.length) return list
+  const multi = list.some((o, i) => i > 0 && o.y < list[i - 1].y - 20)
+  let pick = list
+  if (multi && share != null && vw) {
+    const rx = share * vw, w = vw * 0.04
+    const col = list.filter(o => o.x0 - w <= rx && rx <= o.x1 + w)
+    if (col.length) pick = col
   }
-  L.lines.set(line, spot)
-  return spot
+  const mono = []
+  for (const o of pick) if (!mono.length || o.y >= mono[mono.length - 1].y - 2) mono.push(o)
+  return mono
 }
-function smScrollPv() { // editor middle -> preview middle (null: no anchor near, the caller falls back)
-  const M = smMapQuick(), L = smLinkData(M), pv = $('preview'), sc = cm.scrollDOM, doc = cm.state.doc
-  const mid = sc.scrollTop + sc.clientHeight / 2, at = cm.lineBlockAtHeight(mid), line = doc.lineAt(at.from).number
+function smPhi(s, H, max) { // scrollTop [0, max] -> content reading Y [0, max + H]: center in the interior, linear ramp at ends
+  if (max <= 0) return H / 2
+  const R = Math.min(H / 2, max / 2), k = 1 + (H / 2) / R
+  if (s <= R) return s * k
+  if (s >= max - R) return max + H - (max - s) * k
+  return s + H / 2
+}
+function smPhiInv(y, H, max) { // exact inverse of smPhi: content Y [0, max + H] -> scrollTop [0, max]
+  if (max <= 0) return 0
+  const R = Math.min(H / 2, max / 2), k = 1 + (H / 2) / R, y1 = R * k, total = max + H, y2 = total - y1
+  if (y <= y1) return Math.max(0, y / k)
+  if (y >= y2) return Math.min(max, max - (total - y) / k)
+  return y - H / 2
+}
+// Spread the final page's blank margin across the last quarter viewport, not the last source line.
+function smEndSpan(sc) {
+  return Math.min(sc.clientHeight / 4, Math.max(0, sc.scrollHeight - sc.clientHeight) / 3)
+}
+function smScrollPv() {
+  const sc = cm.scrollDOM, left = sc.scrollHeight - sc.clientHeight - sc.scrollTop
+  const span = smEndSpan(sc)
+  if (left <= 0 || left >= span || syncEdTab()) return smScrollPvAt(sc.scrollTop)
+  const start = smScrollPvAt(sc.scrollHeight - sc.clientHeight - span)
+  if (start == null) return null
+  const pv = $('preview'), end = Math.max(0, pv.scrollHeight - pv.clientHeight)
+  return end - (end - start) * left / span
+}
+function smScrollPvAt(edS) { // anchor mapping before the final approach
+  const M = smMapQuick(), L = smLinkData(M), pv = $('preview'), sc = cm.scrollDOM
+  const edH = sc.clientHeight, pvH = pv.clientHeight
+  const edTotal = sc.scrollHeight, pvTotal = pv.scrollHeight
+  const edMax = Math.max(0, edTotal - edH), pvMax = Math.max(0, pvTotal - pvH)
+  const fileTab = syncEdTab()
+  if (!fileTab && edMax > 0) {
+    if (edS <= 0) return 0
+    if (edS >= edMax) return pvMax
+  }
+  const list = L.mono
+  if (!list.length) return null
+  const edY = fileTab ? edS + edH / 2 : smPhi(edS, edH, edMax)
+  const pr = pv.getBoundingClientRect(), boxes = new Map()
+  const boxOf = pi => { if (!boxes.has(pi)) boxes.set(pi, smPageBox(pv, pi, pr)); return boxes.get(pi) }
+  const pt = i => {
+    const u = list[i], box = boxOf(u.pi)
+    return box ? { pi: u.pi, ey: smEdY(u.pos), py: box.top + u.y * box.k } : null
+  }
+  let lo = 0, hi = list.length
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (smEdY(list[mid].pos) <= edY) lo = mid + 1; else hi = mid }
   let a = null, b = null
-  for (let l = line; l >= Math.max(1, line - SM_LINK_LINES) && !a; l--) { const s = smLineSpot(L, M, l); if (s) a = { l, s } }
-  for (let l = line + 1; l <= Math.min(doc.lines, line + SM_LINK_LINES) && !b; l++) { const s = smLineSpot(L, M, l); if (s) b = { l, s } }
-  if (!a && !b) return null
-  if ((!a || !b) && pvTextDone.some(d => !d)) return null // the other side may sit on a page that is still being indexed
-  const pr = pv.getBoundingClientRect(), abs = s => { const box = smPageBox(pv, s.pi, pr); return box ? box.top + s.y * box.k : null }
-  const top = l => { const blk = cm.lineBlockAt(doc.line(l).from); return blk.top + blk.height / 2 }
-  const ya = a && abs(a.s), yb = b && abs(b.s)
-  if (ya == null && yb == null) return null
-  let y = ya != null ? ya : yb
-  if (ya != null && yb != null && yb > ya) { const ta = top(a.l), tb = top(b.l); y = ya + Math.max(0, Math.min(1, (mid - ta) / Math.max(1, tb - ta))) * (yb - ya) }
-  return y - pv.clientHeight / 2
-}
-function smScrollEd(off, share) { // preview reading point -> editor middle (null: no anchor near, the caller falls back); share: reading column as a share of the page width
-  const M = smMapQuick(), L = smLinkData(M), pv = $('preview'), sc = cm.scrollDOM, pr = pv.getBoundingClientRect()
-  const mid = pv.scrollTop + pv.clientHeight / 2 + (off || 0), here = smPageAt(pv, mid, pr)
-  if (!pvTextDone[here]) return null // the page under the reading point is still being indexed: the page follow retries once it is
-  let a = null, b = null // nearest anchors above and below the reading point, across page breaks
-  for (let pi = Math.max(0, here - 3); pi <= Math.min(L.pages.length - 1, here + 3); pi++) {
-    const list = L.pages[pi], box = list.length ? smPageBox(pv, pi, pr) : null
-    if (!box) continue
-    const rx = share != null && box.vw ? share * box.vw : null, w = box.vw * 0.04 // two columns: words of the reading column, a gutter's width of slack
-    const col = rx != null ? list.filter(o => o.x0 - w <= rx && rx <= o.x1 + w) : []
-    for (const o of col.length ? col : list) {
-      const y = box.top + o.y * box.k
-      if (y <= mid) { if (!a || y >= a.y) a = { y, pos: o.pos } } else if (!b || y < b.y) b = { y, pos: o.pos }
-    }
+  for (let i = lo - 1; i >= 0; i--) { const p = pt(i); if (p) { a = p; break } }
+  for (let i = lo; i < list.length; i++) { const p = pt(i); if (p) { b = p; break } }
+  const p0 = a ? a.pi : 0, p1 = b ? b.pi : pvTexts.length - 1
+  for (let pi = Math.min(p0, p1); pi <= Math.max(p0, p1); pi++) {
+    if (pvTextDone[pi] === false) { if (a && b && a.pi === b.pi) break; return null }
   }
-  if (!a && !b) return null
-  const len = cm.state.doc.length, top = p => { const blk = cm.lineBlockAt(Math.min(p, len)); return blk.top + blk.height / 2 }
-  let t = top((a || b).pos)
-  if (a && b && b.y > a.y && b.pos >= a.pos) { const ta = top(a.pos), tb = top(b.pos); t = ta + (mid - a.y) / (b.y - a.y) * (tb - ta) } // source order against paper order (a float, the other column): hold the word above
-  return t - sc.clientHeight / 2
+  if (!a && !b) return fileTab ? null : (edMax > 0 ? (edS / edMax) * pvMax : 0)
+  const A = a || (fileTab ? b : { ey: 0, py: 0 })
+  const B = b || (fileTab ? a : { ey: edTotal, py: pvTotal })
+  const pvY = B.ey <= A.ey ? A.py : A.py + Math.max(0, Math.min(1, (edY - A.ey) / (B.ey - A.ey))) * (B.py - A.py)
+  return fileTab ? pvY - pvH / 2 : smPhiInv(pvY, pvH, pvMax)
+}
+function smReadingY(pv, top, fileTab) { // an included file covers only part of the PDF, so its ends stay centered
+  return fileTab ? top + pv.clientHeight / 2 : smPhi(top, pv.clientHeight, pv.scrollHeight - pv.clientHeight)
+}
+function smScrollEd(off, share, pvTop) { // preview scrollTop -> editor scrollTop (exact inverse of smScrollPv when off === 0)
+  const M = smMapQuick(), L = smLinkData(M), pv = $('preview'), sc = cm.scrollDOM
+  const edH = sc.clientHeight, pvH = pv.clientHeight
+  const edTotal = sc.scrollHeight, pvTotal = pv.scrollHeight
+  const edMax = Math.max(0, edTotal - edH), pvMax = Math.max(0, pvTotal - pvH)
+  const pvS = pvTop != null ? pvTop : pv.scrollTop, dOff = off || 0, fileTab = typeof syncEdTab === 'function' && syncEdTab()
+  if (!fileTab && pvMax > 0 && !dOff) {
+    if (pvS <= 0) return 0
+    if (pvS >= pvMax) return edMax
+  }
+  const pvY = Math.max(0, Math.min(pvTotal, smReadingY(pv, pvS, fileTab) + dOff))
+  const pr = pv.getBoundingClientRect(), here = smPageAt(pv, pvY, pr)
+  if (!pvTextDone[here]) return null // page under reading point still being indexed: fallback retries once it is
+  const boxes = new Map()
+  const boxOf = pi => { if (!boxes.has(pi)) boxes.set(pi, smPageBox(pv, pi, pr)); return boxes.get(pi) }
+  let a = null, b = null
+  const multi = share != null && L.pages[here] && L.pages[here].some((o, i, arr) => i > 0 && o.y < arr[i - 1].y - 20)
+  if (!multi) { // single-column / no column lock: binary search the exact same L.mono chain as smScrollPv
+    const list = L.mono
+    if (!list.length) return fileTab ? null : (pvMax > 0 ? (pvS / pvMax) * edMax : 0)
+    const pt = i => {
+      const u = list[i], box = boxOf(u.pi)
+      return box ? { pi: u.pi, ey: smEdY(u.pos), py: box.top + u.y * box.k } : null
+    }
+    let lo = 0, hi = list.length
+    while (lo < hi) { const midI = (lo + hi) >> 1, p = pt(midI); if (p && p.py <= pvY) lo = midI + 1; else hi = midI }
+    for (let i = lo - 1; i >= 0; i--) { const p = pt(i); if (p) { a = p; break } }
+    for (let i = lo; i < list.length; i++) { const p = pt(i); if (p) { b = p; break } }
+    const p0 = a ? a.pi : 0, p1 = b ? b.pi : pvTexts.length - 1
+    for (let pi = Math.min(p0, p1); pi <= Math.max(p0, p1); pi++) {
+      if (pvTextDone[pi] === false) { if (a && b && a.pi === b.pi) break; return null }
+    }
+  } else { // multi-column page with a clicked column: follow that column's rows
+    const scanPage = pi => {
+      const list = L.pages[pi], box = list && list.length ? boxOf(pi) : null
+      if (!box) return
+      for (const o of smPageRows(list, box.vw, share)) {
+        const py = box.top + o.y * box.k, ey = smEdY(o.pos), p = { pi, ey, py }
+        if (py <= pvY) { if (!a || py >= a.py) a = p }
+        else if (!b || py < b.py) b = p
+      }
+    }
+    scanPage(here)
+    for (let pi = here - 1; pi >= 0 && !a; pi--) { if (pvTextDone[pi] === false) return null; scanPage(pi) }
+    for (let pi = here + 1; pi < L.pages.length && !b; pi++) { if (pvTextDone[pi] === false) return null; scanPage(pi) }
+  }
+  if (!a && !b) return fileTab ? null : (pvMax > 0 ? (pvS / pvMax) * edMax : 0)
+  const A = a || (fileTab ? b : { ey: 0, py: 0 })
+  const B = b || (fileTab ? a : { ey: edTotal, py: pvTotal })
+  const edY = (B.py <= A.py || B.ey < A.ey) ? A.ey : A.ey + Math.max(0, Math.min(1, (pvY - A.py) / (B.py - A.py))) * (B.ey - A.ey)
+  if (fileTab) return edY - edH / 2
+  const top = smPhiInv(edY, edH, edMax), span = smEndSpan(sc)
+  if (!multi && !dOff && top > edMax - span) {
+    const start = smScrollPvAt(edMax - span)
+    if (start != null && pvMax > start) return edMax - span * (pvMax - pvS) / (pvMax - start)
+  }
+  return top
 }

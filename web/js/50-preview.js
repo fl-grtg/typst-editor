@@ -569,12 +569,12 @@ async function renderNow() {
     if (pvStale(id, myDoc, myTplName) || id !== pvMetaGen) { try { doc.destroy() } catch (e) {} return }
     pvPageSize = sizes[0]
     pvModeApply() // width/page zoom follows current layout
-    pvTexts = Array.from({ length: n }, () => []) // dense: sync math indexes by page (holes would crash it)
-    pvTextDone = Array.from({ length: n }, () => false)
-    pvLinks = Array.from({ length: n }, () => [])
-    pvImgs = Array.from({ length: n }, () => [])
+    const nextTexts = Array.from({ length: n }, () => []) // dense: sync math indexes by page; built off-screen so live sync stays valid during pre-draw
+    const nextTextDone = Array.from({ length: n }, () => false)
+    const nextLinks = Array.from({ length: n }, () => [])
+    const nextImgs = Array.from({ length: n }, () => [])
     pvImgNeed = pvHasImages() ? 1 : 0 // no image() in any reachable source: skip operator lists entirely
-    pvSlots = sizes.map((v, k) => {
+    const nextSlots = sizes.map((v, k) => {
       const s = document.createElement('div')
       s.className = 'pvPage'; s.dataset.page = k + 1; s.dataset.r = v.height / v.width; s.dataset.w = v.width
       s.style.width = pvCssW(v.width) + 'px'; s.style.height = pvCssW(v.height) + 'px'
@@ -584,23 +584,26 @@ async function renderNow() {
       s.appendChild(c)
       return s
     })
+    const meta = { texts: nextTexts, textDone: nextTextDone, links: nextLinks, imgs: nextImgs }
     const a0 = pvAnchorRead(preview) // rough anchor: which pages will be in view after the swap
-    const first = a0.page >= 0 ? a0.page : 0, hv = Math.max(1, Math.ceil(preview.clientHeight / Math.max(1, (pvSlots[0] ? parseFloat(pvSlots[0].style.height) : 600))) + 1)
-    for (let k = first; k < Math.min(pvSlots.length, first + hv + 1); k++) { // no blank flash: visible pages are ready before the old ones go
-      try { await pvDraw(pvSlots[k], doc, id, true) } catch (e) {}
+    const first = a0.page >= 0 ? a0.page : 0, hv = Math.max(1, Math.ceil(preview.clientHeight / Math.max(1, (nextSlots[0] ? parseFloat(nextSlots[0].style.height) : 600))) + 1)
+    for (let k = first; k < Math.min(nextSlots.length, first + hv + 1); k++) { // no blank flash: visible pages are ready before the old ones go
+      try { await pvDraw(nextSlots[k], doc, id, true, false, meta) } catch (e) {}
       if (pvStale(id, myDoc, myTplName) || id !== pvMetaGen) { try { doc.destroy() } catch (e) {} return }
     }
     if (pvStale(id, myDoc, myTplName) || id !== pvMetaGen) { try { doc.destroy() } catch (e) {} return } // template/closed view or newer page state: never swap a stale render in
     const anchor = pvAnchorRead(preview) // at swap time: the awaits above take seconds, an early anchor goes stale
     shownN = id // a compiled result newer than the screen wins, even when another render is still queued
+    pvSlots = nextSlots; pvTexts = nextTexts; pvTextDone = nextTextDone; pvLinks = nextLinks; pvImgs = nextImgs
     preview.replaceChildren(...pvSlots)
     try { oldPdf?.destroy() } catch (e) {} // only the document that was really on screen may be released here
     oldPdf = doc
     pvAnchorBack(preview, anchor)
     if (settled) scrollApplyPreview() // first render of a reopened doc: back to its saved page + offset
     pvWatch(doc, id, myDoc, myTplName) // visible pages (+ buffer) rasterize, far ones evict
-    pvTextAll(doc, id, myDoc, myTplName) // text index for every page: sync works past the visible window
+    pvTextAll(doc, id, myDoc, myTplName, first) // text index for every page: sync works past the visible window
     pvLoadOutline(doc, id).catch(() => {}) // badges keep the last outline until the new one is ready
+    if (typeof syncAfterRender !== 'undefined' && syncAfterRender) { syncAfterRender = false; if (typeof queueSyncPv === 'function') queueSyncPv() }
     clearErr() // running again: clear marks
     cmpWarns = (wDiags || []).filter(d => d && d.severity === 'warning'); if (cmpWarns.length) paintErr()
     lastInfra = false
@@ -632,7 +635,7 @@ function pvFitCanvas(c) { // CSS size from zoom, scale-aware (sizeCanvas in 90-s
   c.style.maxWidth = 'none' // none: zoom may exceed container, preview scrolls
   c.style.height = 'auto'
 }
-async function pvDraw(slot, doc, id, detached, rescale) { // rasterize one slot (backing freed again when far outside); detached: slot not in the DOM yet (pre-draw before the swap)
+async function pvDraw(slot, doc, id, detached, rescale, meta) { // rasterize one slot (backing freed again when far outside); detached: slot not in the DOM yet (pre-draw before the swap)
   if ((!detached && !slot.isConnected) || (!rescale && slot.dataset.done) || slot.dataset.busy || id !== pvMetaGen) return // newer page state: this slot will never be shown
   const c0 = slot.firstChild, sw = +slot.dataset.w || 0
   if (rescale && slot.dataset.done && c0 && sw && Math.abs((+c0.dataset.s || 0) - pvRasterScale(sw, sw * (+slot.dataset.r || 1.414))) < 0.05) return
@@ -654,18 +657,19 @@ async function pvDraw(slot, doc, id, detached, rescale) { // rasterize one slot 
     if (id < shownN || id !== pvMetaGen || (!detached && !slot.isConnected)) return
     pvFitCanvas(out) // CSS size only, not canvas.width
     if (rescale && c && c.parentNode === slot) slot.replaceChild(out, c) // swap only once painted: no white flash on zoom
-    if (!pvTextDone[p - 1]) {
+    const td = meta ? meta.textDone : pvTextDone
+    if (!td[p - 1]) {
       const v = page.getViewport({ scale: pvScale })
       const tc = await page.getTextContent() // click anchors: each visible word knows its spot
       if (id < shownN || id !== pvMetaGen) return
       const boxes = pvBoxes(tc, v, page), links = await pvPageLinks(doc, page, v)
       const imgs = pvImgNeed ? await pvPageImgs(page, v) : []
       if (id < shownN || id !== pvMetaGen) return
-      pvTexts[p - 1] = boxes // both anchors land after the last await: a newer render starts empty
-      pvLinks[p - 1] = links
-      pvImgs[p - 1] = imgs
-      pvPaintLinks(slot, p - 1)
-      try { pvTextDone[p - 1] = true } catch (e) {}
+      ;(meta ? meta.texts : pvTexts)[p - 1] = boxes // both anchors land after the last await: a newer render starts empty
+      ;(meta ? meta.links : pvLinks)[p - 1] = links
+      ;(meta ? meta.imgs : pvImgs)[p - 1] = imgs
+      pvPaintLinks(slot, p - 1, links)
+      try { td[p - 1] = true } catch (e) {}
     }
     slot.dataset.done = '1'
     delete slot.dataset.retry
@@ -840,11 +844,11 @@ async function pvPageLinks(doc, page, v) { // annotation layer: external URLs an
   }
   return out
 }
-function pvPaintLinks(slot, pi) { // percent boxes: zoom and relayout need no update, browser does hit testing
+function pvPaintLinks(slot, pi, list) { // percent boxes: zoom and relayout need no update, browser does hit testing
   if (!slot) return
   const old = slot.querySelector('.pvLinks')
   if (old) old.remove()
-  const links = pvLinks[pi] || []
+  const links = list || pvLinks[pi] || []
   if (!links.length) return
   const box = document.createElement('div')
   box.className = 'pvLinks'
@@ -865,71 +869,122 @@ function pvPaintLinks(slot, pi) { // percent boxes: zoom and relayout need no up
   slot.appendChild(box)
 }
 const scrollAnims = new WeakMap() // one animation per element: a jump and a follow never fight
-const selfTops = new WeakMap() // last scrollTop this app wrote per element (editor and preview)
-let pvSelfTop = -1 // last preview scrollTop this app wrote: a user scroll differs and moves the editor
+const selfTops = new WeakMap() // last { top, sh } this app wrote per element (editor and preview)
+let pvLastTop = 0 // last preview scrollTop for reader scroll delta (syncEdOff decay)
 function pvSelfWrite(el) {
   if (!el) return
-  selfTops.set(el, el.scrollTop)
-  if (el.id === 'preview') pvSelfTop = el.scrollTop
+  selfTops.set(el, { top: el.scrollTop, sh: el.scrollHeight || 0 })
+  if (el.id === 'preview') pvLastTop = el.scrollTop
 }
-function smoothWrote(el) { // a scroll event caused by our own glide/follow, not by the reader
-  const t = selfTops.get(el)
-  return t != null && Math.abs((el.scrollTop || 0) - t) < 2
+function smoothWrote(el) { // a scroll event caused by our own glide/follow or CM height-map settle, not by the reader
+  const s = selfTops.get(el)
+  if (!s) return false
+  const top = el.scrollTop || 0, sh = el.scrollHeight || 0, d = top - s.top
+  if (Math.abs(d) < 2) { s.sh = sh; return true }
+  if (typeof cm !== 'undefined' && cm && el === cm.scrollDOM) {
+    const dsh = sh - s.sh
+    // Opposing height corrections can shift CM's viewport without changing its total height.
+    // Wheel, pointer, touch and key input cancel the animation before the reader scrolls.
+    const a = scrollAnims.get(el)
+    if (a?.fn || (Math.abs(dsh) >= 1 && Math.abs(d) <= Math.abs(dsh) + 8)) {
+      if (a?.follow) a.x = top
+      s.top = top; s.sh = sh
+      return true
+    }
+  }
+  return false
+}
+function smoothTarget(el, y) {
+  const raw = typeof y === 'function' ? y() : y
+  if (!Number.isFinite(raw)) return null
+  const max = Math.max(0, el.scrollHeight - el.clientHeight)
+  return Math.round(Math.max(0, Math.min(max, raw))) // integer px: browser rounding of scrollTop can never trap the spring
 }
 function smoothStop(el) {
   const a = scrollAnims.get(el)
   if (a) { cancelAnimationFrame(a.raf); scrollAnims.delete(el) }
 }
 function smoothScroll(el, y) { // jump: quintic in-out, one fixed duration so editor and preview arrive together
-  const max = Math.max(0, el.scrollHeight - el.clientHeight)
-  const target = Math.max(0, Math.min(max, y))
+  const fn = typeof y === 'function' ? y : null
+  const target = smoothTarget(el, y)
+  if (target == null) return
   const running = scrollAnims.get(el)
-  if (running && running.jump && Math.abs(running.target - target) < 1) return // already flying there
+  if (running && running.jump && Math.abs(running.target - target) < 1) { if (fn) running.fn = fn; return } // already flying there
   smoothStop(el)
   let calm = false
   try { calm = matchMedia('(prefers-reduced-motion: reduce)').matches } catch (e) {}
-  const from = el.scrollTop, dy = target - from
-  if (calm || Math.abs(dy) < 1) { el.scrollTop = target; pvSelfWrite(el); return }
+  let from = el.scrollTop, last = from
+  if (calm || Math.abs(target - from) < 1) { el.scrollTop = target; pvSelfWrite(el); return }
   pvSelfWrite(el) // mark the start: a scroll event still in flight from before must not stop this animation
-  const dur = 320, t0 = performance.now(), a = { jump: true, target, raf: 0 }
+  const dur = 320, t0 = performance.now(), a = { jump: true, target, fn, v: 0, t: t0, raf: 0 }
   const step = now => {
-    if (!smoothWrote(el)) { scrollAnims.delete(el); return } // someone else moved it (reader, scrollbar, CM): their position wins
-    const k = Math.min(1, (now - t0) / dur)
-    el.scrollTop = from + dy * k * k * k * (k * (6 * k - 15) + 10) // smootherstep: no overshoot, no hard start
+    if (!smoothWrote(el)) { scrollAnims.delete(el); return } // someone else moved it (reader, scrollbar): their position wins
+    // Only measurements above the viewport shift its anchor. Growth below it must not move the jump.
+    from += el.scrollTop - last
+    if (a.fn) { const nt = smoothTarget(el, a.fn); if (nt != null) a.target = nt }
+    const dt = Math.max(0.001, Math.min(0.05, (now - a.t) / 1000))
+    a.t = now
+    const k = Math.min(1, (now - t0) / dur), prev = el.scrollTop
+    const nx = from + (a.target - from) * k * k * k * (k * (6 * k - 15) + 10) // smootherstep: no overshoot, no hard start
+    el.scrollTop = nx
+    last = el.scrollTop
+    a.v = (nx - prev) / dt
     pvSelfWrite(el)
+    if (typeof cm !== 'undefined' && cm && el === cm.scrollDOM && typeof cmSelT === 'number') cmSelT = Date.now() // explicit editor jump glide must not trigger linkPv mid-flight
     if (k < 1) a.raf = requestAnimationFrame(step)
-    else scrollAnims.delete(el)
+    else {
+      scrollAnims.delete(el)
+      if (a.fn) {
+        const nt = smoothTarget(el, a.fn)
+        if (nt != null && Math.abs(nt - el.scrollTop) >= 2) smoothFollow(el, a.fn, 36)
+      }
+    }
   }
   scrollAnims.set(el, a)
   a.raf = requestAnimationFrame(step)
 }
-function smoothFollow(el, y) { // cursor/scroll follow: new targets keep position and speed, so nothing restarts
-  const max = Math.max(0, el.scrollHeight - el.clientHeight)
-  const target = Math.max(0, Math.min(max, y))
+function smoothFollow(el, y, omega) { // cursor/scroll follow: new targets keep position and speed, so nothing restarts
+  const fn = typeof y === 'function' ? y : null
+  const target = smoothTarget(el, y)
+  if (target == null) return
   let calm = false
   try { calm = matchMedia('(prefers-reduced-motion: reduce)').matches } catch (e) {}
   if (calm) { smoothStop(el); el.scrollTop = target; pvSelfWrite(el); return }
+  const w = omega || 28
   let a = scrollAnims.get(el)
-  if (a && a.follow) { a.target = target; return }
+  if (a && a.follow) { a.target = target; a.fn = fn; a.omega = w; a.settled = 0; return }
+  const v0 = a && Number.isFinite(a.v) ? a.v : 0
   smoothStop(el)
-  if (Math.abs(target - el.scrollTop) < 1) { el.scrollTop = target; pvSelfWrite(el); return }
+  if (!fn && Math.abs(target - el.scrollTop) < 1) { el.scrollTop = target; pvSelfWrite(el); return }
   pvSelfWrite(el) // mark the start: a scroll event still in flight from before must not stop this follow
-  a = { follow: true, target, v: 0, t: performance.now(), omega: 28, raf: 0 }
+  a = { follow: true, target, fn, x: el.scrollTop, sh: el.scrollHeight || 0, v: v0, t: performance.now(), omega: w, settled: 0, raf: 0 }
   const step = now => {
-    if (!smoothWrote(el)) { scrollAnims.delete(el); return } // someone else moved it (reader, scrollbar, CM): their position wins
+    if (!smoothWrote(el)) { scrollAnims.delete(el); return } // someone else moved it (reader, scrollbar): their position wins
+    const sh = el.scrollHeight || 0
+    if (sh !== a.sh) { a.x = el.scrollTop; a.sh = sh } // adopt CM height-map anchor shift
+    if (a.fn) {
+      const nt = smoothTarget(el, a.fn)
+      if (nt != null) { if (Math.abs(nt - a.target) >= 1) a.settled = 0; a.target = nt }
+    }
     const dt = Math.max(0.001, Math.min(0.05, (now - a.t) / 1000))
     a.t = now
-    const x = el.scrollTop, c = x - a.target, e = Math.exp(-a.omega * dt)
+    const c = a.x - a.target, e = Math.exp(-a.omega * dt)
     const nx = a.target + (c + (a.v + a.omega * c) * dt) * e
     a.v = (a.v - (a.v + a.omega * c) * a.omega * dt) * e
+    a.x = nx
     el.scrollTop = nx
     pvSelfWrite(el)
     if (Math.abs(nx - a.target) < 0.5 && Math.abs(a.v) < 4) {
       el.scrollTop = a.target
+      a.x = el.scrollTop
       pvSelfWrite(el)
+      if (a.settled < 4 && a.fn && typeof cm !== 'undefined' && cm && el === cm.scrollDOM) {
+        a.settled++; a.v = 0; a.raf = requestAnimationFrame(step); return // wait out CM's deferred viewport measure
+      }
       scrollAnims.delete(el)
       return
     }
+    a.settled = 0
     a.raf = requestAnimationFrame(step)
   }
   scrollAnims.set(el, a)
@@ -947,8 +1002,10 @@ function pvGotoTarget(target) { // internal jump: destination page, refined by i
     const hPt = +s.dataset.w * +s.dataset.r, cssH = parseFloat(s.style.height) || 0
     let y = 0
     if (target.top != null && hPt > 0 && cssH > 0) y = Math.max(0, Math.min(cssH, cssH * (1 - target.top / hPt))) // dest.top and hPt are both PDF points (slots come from a scale-1 viewport)
-    pvScrollTo(pv, pv.scrollTop + sr.top - pr.top + y - pv.clientHeight * 0.12)
-    return
+    const destY = pv.scrollTop + sr.top - pr.top + y
+    const top = smoothTarget(pv, destY - pv.clientHeight * 0.12)
+    pvScrollTo(pv, top)
+    return { y: destY, top }
   }
   const cv = pvCanvasList()[target.page] // fallback path: bare canvases, page top only
   if (!cv) return
@@ -970,7 +1027,7 @@ async function pvLoadOutline(doc, id) { // bookmarks with pages: the honest anch
         if (gone()) return
         target = await pvDestTarget(doc, it.dest)
       }
-      if (target) out.push({ title: String((it && it.title) || ''), page: target.page, depth })
+      if (target) out.push({ title: String((it && it.title) || ''), page: target.page, top: target.top, depth })
       if (it && it.items && it.items.length) await walk(it.items, depth + 1)
     }
   }
@@ -1051,7 +1108,7 @@ function pvSections() { // source heading line -> PDF page, in document order (t
     const k = pvOlMatch(h.title, at)
     if (k < 0) continue
     at = k + 1
-    out.push({ line: h.line, page: pvOutline[k].page, title: h.title })
+    out.push({ line: h.line, page: pvOutline[k].page, top: pvOutline[k].top, title: h.title })
   }
   if (doc) pvSecMemo = { doc, outline: pvOutline, gen: pvOutlineGen, out }
   return out
@@ -1092,27 +1149,35 @@ if (pvBox0 && pvBox0.addEventListener) pvBox0.addEventListener('click', e => { /
   const slot = a.closest('.pvPage'), pi = slot ? +slot.dataset.page - 1 : -1
   const L = pi >= 0 ? (pvLinks[pi] || [])[+a.dataset.pvLink] : null
   if (!L || !L.dest) return
-  pvGotoTarget(L.dest)
-  pvSyncDest(L.dest).finally(pvClicked) // follow mode: the editor moves to the same destination
+  const point = pvGotoTarget(L.dest)
+  pvSyncDest(L.dest).then(moved => {
+    if (moved && point) syncReadingPoint(pvBox0, point.y, point.top, -1)
+  }).finally(pvClicked)
 })
 function pvClicked() { window.__pvClicks = (window.__pvClicks || 0) + 1 } // test hook: a preview click or link jump finished moving the cursor
-async function pvTextAll(doc, id, myDoc, myTplName) { // every page gets anchors + links: sync works past the visible window
+async function pvTextAll(doc, id, myDoc, myTplName, startPage) { // every page gets anchors + links, outward from the visible page
   try {
-    for (let p = 1; p <= pvTexts.length; p++) {
+    const n = pvTexts.length, c = Math.max(0, Math.min(n - 1, startPage || 0)), order = [c]
+    for (let d = 1; c - d >= 0 || c + d < n; d++) {
+      if (c + d < n) order.push(c + d)
+      if (c - d >= 0) order.push(c - d)
+    }
+    let count = 0
+    for (const pi of order) {
       if (pvStale(id, myDoc, myTplName) || id !== pvMetaGen) return
-      if (pvTextDone[p - 1]) continue
+      if (pvTextDone[pi]) continue
       let meta
-      try { meta = await pvPageMeta(doc, p, pvScale) } catch (e) { // one bad page must not stay unindexed for good
+      try { meta = await pvPageMeta(doc, pi + 1, pvScale) } catch (e) { // one bad page must not stay unindexed for good
         await sleep(300)
-        try { meta = await pvPageMeta(doc, p, pvScale) } catch (e2) { continue }
+        try { meta = await pvPageMeta(doc, pi + 1, pvScale) } catch (e2) { continue }
       }
       if (pvStale(id, myDoc, myTplName) || id !== pvMetaGen) return
-      pvTexts[p - 1] = meta.items
-      pvLinks[p - 1] = meta.links
-      pvImgs[p - 1] = meta.imgs
-      pvPaintLinks(pvSlots[p - 1], p - 1)
-      try { pvTextDone[p - 1] = true } catch (e) {}
-      if (p % 8 === 0) await new Promise(r => setTimeout(r, 0)) // yield: typing stays fluid on long docs
+      pvTexts[pi] = meta.items
+      pvLinks[pi] = meta.links
+      pvImgs[pi] = meta.imgs
+      pvPaintLinks(pvSlots[pi], pi)
+      try { pvTextDone[pi] = true } catch (e) {}
+      if (++count % 4 === 0) await new Promise(r => setTimeout(r, 0)) // yield: typing and scrolling stay fluid on long docs
     }
   } catch (e) {}
   if (syncMiss) queueSyncPv() // a sync that ran before the new page text was indexed: retry once it is
@@ -1269,6 +1334,7 @@ async function renderDirect(id, preview) { // fallback: no worker (exotic browse
     pvSelfWrite(preview)
     if (settled) scrollApplyPreview() // fallback render of a reopened doc: back to its saved page + offset
     pvLoadOutline(doc, id).catch(() => {}) // badges keep the last outline until the new one is ready
+    if (typeof syncAfterRender !== 'undefined' && syncAfterRender) { syncAfterRender = false; if (typeof queueSyncPv === 'function') queueSyncPv() }
     clearErr() // running again: clear marks
     lastInfra = false
   } catch (e) {
@@ -1470,7 +1536,7 @@ function pvQueueRescale() {
 }
 function pvRescale() { // re-rasterize visible pages after zoom/DPR changes
   if (window.Present?.isOn() || !oldPdf || !pvSlots.length) return
-  const pv = $('preview'), pr = pv.getBoundingClientRect(), pad = pr.height, id = pvMetaGen
+  const pv = $('preview'), pr = pv.getBoundingClientRect(), pad = pr.height, id = shownN
   let retry = false
   for (const s of pvSlots) {
     if (!s.isConnected) continue
@@ -1488,12 +1554,17 @@ function pvRescale() { // re-rasterize visible pages after zoom/DPR changes
 function pvRelayout() {
   if (window.Present?.isOn()) return // any zoom change (pill, settings, Ctrl+0): slots follow, done canvases rescale
   if (!pvSlots.length || !pvPageSize) return
+  const pv = $('preview'), a = pv && pvSlots[0].isConnected ? pvAnchorRead(pv) : null
+  if (pv) smoothStop(pv)
+  if (typeof cm !== 'undefined' && cm && cm.scrollDOM) smoothStop(cm.scrollDOM) // drop stale zoom-coordinate follow
   for (const s of pvSlots) {
     const w = pvCssW(+s.dataset.w || pvPageSize.width)
     s.style.width = w + 'px'; s.style.height = (w * +s.dataset.r) + 'px'
     const c = s.firstChild
     if (c && s.dataset.done) pvFitCanvas(c) // sizeCanvas above assumed scale 2: corrected here
   }
+  if (a && a.page >= 0) pvAnchorBack(pv, a)
+  else if (pv) pvSelfWrite(pv)
   pvQueueRescale()
 }
 let pvBarDone = false

@@ -8,6 +8,8 @@ The file itself stays the source of truth for compiling, listings and quota.
 """
 from __future__ import annotations
 
+import sqlite3
+
 from fastapi import HTTPException
 
 from backend import db
@@ -64,6 +66,12 @@ def get_room_state(room: str) -> tuple[bytes | None, str, str | None]:
     return (bytes(r["yjs"]) if r else None), (now[1] if now else ""), (now[0] if now else None)
 
 
+def save_state(con: sqlite3.Connection, project_id: str, path: str, yjs: bytes, version: str) -> None:
+    con.execute("INSERT INTO file_rooms(project_id,path,yjs,version) VALUES (?,?,?,?) "
+                "ON CONFLICT(project_id,path) DO UPDATE SET yjs=excluded.yjs,version=excluded.version",
+                (project_id, path, yjs, version))
+
+
 def save_room(room: str, yjs: bytes, text: str, base: str | None = None) -> str | None:
     """Write the room text into the file (+ its CRDT state). base: the version the room last saw;
     a different file version means somebody else wrote it, the flusher merges first. Returns the new version."""
@@ -81,9 +89,7 @@ def save_room(room: str, yjs: bytes, text: str, base: str | None = None) -> str 
                 v = row["version"]
                 if v != project_files.version(data):
                     v = project_files.put(con, project_id, path, data, backups)
-                con.execute("INSERT INTO file_rooms(project_id,path,yjs,version) VALUES (?,?,?,?) "
-                            "ON CONFLICT(project_id,path) DO UPDATE SET yjs=excluded.yjs,version=excluded.version",
-                            (project_id, path, yjs, v))
+                save_state(con, project_id, path, yjs, v)
                 quota.check_quota(project_files.owner_of(con, project_id), 0, con)  # the CRDT state counts too
                 changed = v != row["version"]
         except Exception:
@@ -136,4 +142,3 @@ def note_writers(room: str, writers: frozenset[str]) -> None:
     from backend.services.notifications import note_editor
     for user in writers:
         note_editor(split(room)[0], user)
-

@@ -35,12 +35,14 @@ def test_editor_and_preview_scroll_survive_switch_and_reload(page):
     create_doc(page, 'Scroll memory A')
     source = '\n\n#pagebreak()\n\n'.join(f'= Section {i}\n\nSome body text for section {i}.' for i in range(1, 31))
     type_source(page, source)
-    expect(page.locator('#preview .pvPage[data-done]').first).to_be_visible(timeout=PREVIEW_TIMEOUT)
-    page.click('#followBtn')  # follow off: the saved preview spot must win on reopen
+    # The initial one-page render can still be on screen while the source compiles.
+    expect(page.locator('#preview .pvPage')).to_have_count(30, timeout=PREVIEW_TIMEOUT)
+    _follow_off(page)
 
     page.locator('#cm .cm-scroller').evaluate('el => el.scrollTo(0, 1400)')
     page.locator('#preview').evaluate('el => el.scrollTo(0, 1800)')
-    page.wait_for_timeout(600)  # scroll debounce
+    page.wait_for_function("""() => Object.values(JSON.parse(localStorage.getItem('typst_scroll') || '{}'))
+        .some(s => s.pt > 1000 && s.l > 1)""")
     editor_before = page.locator('#cm .cm-scroller').evaluate('el => el.scrollTop')
     preview_before = page.locator('#preview').evaluate('el => el.scrollTop')
     assert editor_before > 1000 and preview_before > 1000
@@ -48,8 +50,8 @@ def test_editor_and_preview_scroll_survive_switch_and_reload(page):
     create_doc(page, 'Scroll memory B')
     expect(page.locator('#title')).to_have_text('Scroll memory B')
     _open_doc(page, 'Scroll memory A')
-    expect(page.locator('#preview .pvPage').first).to_be_visible(timeout=PREVIEW_TIMEOUT)
-    page.wait_for_timeout(600)  # restore runs after the first render
+    expect(page.locator('#preview .pvPage')).to_have_count(30, timeout=PREVIEW_TIMEOUT)
+    page.wait_for_function("() => document.querySelector('#preview').scrollTop > 1000 && document.querySelector('#cm .cm-scroller').scrollTop > 1000")
     editor_after = page.locator('#cm .cm-scroller').evaluate('el => el.scrollTop')
     preview_after = page.locator('#preview').evaluate('el => el.scrollTop')
     assert abs(editor_after - editor_before) < 80, f'editor scroll lost: {editor_before} -> {editor_after}'
@@ -58,8 +60,8 @@ def test_editor_and_preview_scroll_survive_switch_and_reload(page):
     page.reload()
     page.wait_for_function('window.__booted === true')
     expect(page.locator('#title')).to_have_text('Scroll memory A')
-    expect(page.locator('#preview .pvPage').first).to_be_visible(timeout=PREVIEW_TIMEOUT)
-    page.wait_for_timeout(600)
+    expect(page.locator('#preview .pvPage')).to_have_count(30, timeout=PREVIEW_TIMEOUT)
+    page.wait_for_function("() => document.querySelector('#preview').scrollTop > 1000 && document.querySelector('#cm .cm-scroller').scrollTop > 1000")
     editor_reload = page.locator('#cm .cm-scroller').evaluate('el => el.scrollTop')
     preview_reload = page.locator('#preview').evaluate('el => el.scrollTop')
     assert abs(editor_reload - editor_before) < 80, f'editor scroll lost on reload: {editor_before} -> {editor_reload}'

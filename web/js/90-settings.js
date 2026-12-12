@@ -623,8 +623,10 @@ function updSplitAria() {
 }
 function updVsplitAria() { try { $('vsplit').setAttribute('aria-valuenow', Math.round($('leftCol').getBoundingClientRect().height)) } catch (e) {} }
 try { const w = +localStorage.getItem('typst_split'); if (w >= SPLIT_MIN && w <= SPLIT_MAX) $('leftCol').style.width = clampSplit(w) + '%' } catch (e) {}
-$('split').addEventListener('mousedown', e => {
+$('split').addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button !== 0) return
   e.preventDefault()
+  $('split').setPointerCapture(e.pointerId)
   const r0 = $('mid').getBoundingClientRect(), x0 = e.clientX, w0 = $('leftCol').getBoundingClientRect().width
   const { min, max } = splitLimits() // measured once per drag
   let snap = ''
@@ -642,7 +644,7 @@ $('split').addEventListener('mousedown', e => {
     updSplitAria()
   }
   const up = () => {
-    removeEventListener('mousemove', mv); removeEventListener('mouseup', up)
+    $('split').removeEventListener('pointermove', mv)
     $('split').classList.remove('drag')
     const m = $('mid')
     if (snap) return swipeView(snap === 'code' ? 'editor' : 'read')
@@ -650,11 +652,8 @@ $('split').addEventListener('mousedown', e => {
     setTimeout(() => { if (!$('split').classList.contains('drag')) m.classList.remove('snap-code', 'snap-preview') }, 150)
     lsSet('typst_split', parseFloat($('leftCol').style.width))
   }
-  addEventListener('mousemove', mv); addEventListener('mouseup', up)
-})
-$('split').addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse') return
-  $('split').dispatchEvent(new MouseEvent('mousedown', { clientX: e.clientX }))
+  $('split').addEventListener('pointermove', mv)
+  $('split').addEventListener('lostpointercapture', up, { once: true })
 })
 function setSide(main, ws = true, sub = '') { // main: all projects; sub: 'modules'/'trash'; otherwise open project (ws) or rail only
   if (typeof closePickPop === 'function') closePickPop()
@@ -779,6 +778,15 @@ $('vsplit').addEventListener('keydown', e => { // arrows: resize editor height
   $('leftCol').style.height = Math.max(120, Math.min(r.height - 120, h + (e.key === 'ArrowDown' ? 20 : -20))) + 'px'
   updVsplitAria()
 })
+const portraitTablet = matchMedia('(min-width:721px) and (max-width:1100px) and (orientation:portrait)')
+portraitTablet.addEventListener('change', () => { $('leftCol').style.height = ''; $('leftCol').style.flex = '' })
+if (window.visualViewport) {
+  const fitKeyboard = () => {
+    if (window.visualViewport.scale === 1) $('app').style.setProperty('--visible-height', window.visualViewport.height + 'px')
+  }
+  window.visualViewport.addEventListener('resize', fitKeyboard)
+  fitKeyboard()
+}
 matchMedia('(max-width:720px)').addEventListener('change', m => { // back on desktop: clear fixed height
   if (!m.matches) { $('leftCol').style.height = ''; $('leftCol').style.flex = ''; document.body.classList.remove('noside') }
   else document.body.classList.add('noside')
@@ -807,7 +815,7 @@ function swipeView(to) { // the panes slide to the new view, then setView; the s
   const from = b.classList.contains('read') ? 'read' : b.classList.contains('editonly') ? 'editor' : 'split'
   const end = () => { clearTimeout(timer); swipeDone = null; m.classList.remove('snap-code', 'snap-preview', 'snap-armed', 'snap-go'); m.style.removeProperty('--snap'); lc.style.width = keep + '%'; setView(to) }
   let timer = 0
-  if (from === to || !m.getClientRects().length || matchMedia('(max-width:720px), (prefers-reduced-motion: reduce)').matches) return end()
+  if (from === to || !m.getClientRects().length || portraitTablet.matches || matchMedia('(max-width:720px), (prefers-reduced-motion: reduce)').matches) return end()
   const w = { editor: 100, read: 0, split: keep }, total = m.getBoundingClientRect().width
   const lw = w[to] || w[from], rw = 100 - w[to] || 100 - w[from] // content keeps its final size (or its last one when leaving): no reflow
   m.style.setProperty('--lw', lw * total / 100 + 'px'); m.style.setProperty('--rw', rw * total / 100 + 'px')
@@ -848,8 +856,8 @@ function paintSteps() { // dead clicks give no feedback: disable the zoom button
     if (zP) zP.disabled = pvZoom >= PV_MAX
   } catch (e) {}
 }
-let syncOn = true, syncT = 0, syncMiss = false, syncView = -1 // click sync preview->editor, scroll-follow pos (-1: use cursor)
-let syncEdOff = 0 // preview click point relative to the viewport center: scroll-follow starts where the reader clicked
+let syncOn = true, syncT = 0, syncEditT = 0, syncAfterRender = false, syncMiss = false, syncView = -1 // click sync preview->editor, scroll-follow pos (-1: use cursor)
+let syncEdOff = 0 // distance from the preview reading point to the clicked content
 let syncEdX = -1 // clicked column as a share of the page width: two-column previews follow that column, not the gutter
 let syncEdMiss = false // follow hit a page whose text index was still being built: retry once it is done
 let followAll = true // true: cursor/scroll/jumps move the preview; false: only a click syncs
@@ -862,66 +870,99 @@ let syncSkip = false // our own jump selects a line: that selection is not a cur
 let cmSelT = 0 // last cursor move: an editor scroll right after it is cursor-follow, not a reader scroll
 let syncEdge = 0 // reader scrolled the editor to its very top (-1) or bottom (1): the preview goes to its own end too
 const SYNC_EDGE_PX = 2 // scroll distance to an end that still counts as that end
+const SCROLL_OMEGA = 42 // live scroll-link spring: ~47ms tracking lag, glides smoothly across pagebreaks and wheel steps
+const SYNC_EDIT_MS = 250 // typing throttle when a render hasn't swapped yet
 function scrollEdge(el) { return el.scrollHeight - el.clientHeight <= 2 * SYNC_EDGE_PX ? 0 : el.scrollTop <= SYNC_EDGE_PX ? -1 : el.scrollTop + el.clientHeight >= el.scrollHeight - SYNC_EDGE_PX ? 1 : 0 }
+function cancelSyncPv() {
+  if (syncT) { clearTimeout(syncT); syncT = 0 }
+  if (syncEditT) { clearTimeout(syncEditT); syncEditT = 0 }
+  if (linkPvRaf) { cancelAnimationFrame(linkPvRaf); linkPvRaf = 0 }
+  syncAfterRender = false; syncMiss = false; syncEdge = 0
+}
+function cancelSyncEd() {
+  if (syncEdT) { clearTimeout(syncEdT); syncEdT = 0 }
+  if (linkEdRaf) { cancelAnimationFrame(linkEdRaf); linkEdRaf = 0 }
+  syncEdMiss = false
+}
 function queueSyncPv(at, edge) { // throttle: continuous cursor/scroll movement still updates the preview (no wait-for-idle)
-  if (syncSkip) return
-  if (!followAll) return
+  if (syncSkip || !followAll) return
+  if (syncEditT) { clearTimeout(syncEditT); syncEditT = 0 }
   syncView = Number.isFinite(at) ? at : -1
   syncEdge = edge || 0
   if (syncT) return // a run is already scheduled and reads the latest position
   syncT = setTimeout(() => { syncT = 0; syncToPv() }, SYNC_MS)
+}
+function queueSyncPvEdit() { // typing: wait for render swap (runs syncToPv on the fresh PDF), throttled fallback if render is delayed/errored
+  if (syncSkip || !followAll) return
+  syncAfterRender = true
+  if (syncEditT) return
+  syncEditT = setTimeout(() => { syncEditT = 0; if (syncAfterRender && !leads('pv')) queueSyncPv() }, SYNC_EDIT_MS)
 }
 const SCROLL_LEAD_MS = 400 // the pane the reader touched last leads; the other one only follows it
 let scrollLead = '', scrollLeadT = 0, linkPvRaf = 0, linkEdRaf = 0
 function leadBy(pane) { scrollLead = pane; scrollLeadT = Date.now() }
 function leads(pane) { return scrollLead === pane && Date.now() - scrollLeadT < SCROLL_LEAD_MS }
 function queueLinkPv() { if (!linkPvRaf) linkPvRaf = requestAnimationFrame(() => { linkPvRaf = 0; linkPv() }) } // one step per frame: the preview moves with the editor, not after it
-function linkPv() { // reader scroll in the editor: the preview stands on the same spot, between the anchored lines around the middle
+function linkPv() { // reader scroll in the editor: preview glides along the monotonic anchor curve
   const fileTab = syncEdTab(), sc = cm.scrollDOM, pv = $('preview')
   if (!followAll || !docId || tplName || (activeFile && !fileTab) || (scrollRestore && !scrollRestore.pv)) return
   if (!pv.scrollHeight || document.body.classList.contains('editonly')) return
+  if (syncT) { clearTimeout(syncT); syncT = 0 }
+  if (syncEditT) { clearTimeout(syncEditT); syncEditT = 0 }
+  syncAfterRender = false
+  cancelSyncEd()
   const edge = scrollEdge(sc)
   let y = null
   if (edge && !fileTab) y = edge < 0 ? 0 : pv.scrollHeight - pv.clientHeight // the first or last line on screen: so is the first or last page
   else try { y = smScrollPv() } catch (e) { y = null }
   if (y == null) { try { queueSyncPv(cm.elementAtHeight(sc.scrollTop + sc.clientHeight / 2).from, edge) } catch (e) {} return } // no word on paper nearby: the line follow
-  smoothStop(pv)
   syncMiss = false
   syncEdOff = 0
-  pv.scrollTop = Math.max(0, Math.min(pv.scrollHeight - pv.clientHeight, y))
-  pvSelfWrite(pv)
+  syncEdX = -1
+  smoothFollow(pv, y, SCROLL_OMEGA)
 }
 function queueLinkEd() { if (!linkEdRaf) linkEdRaf = requestAnimationFrame(() => { linkEdRaf = 0; linkEd() }) }
-function linkEd() { // reader scroll in the preview: the editor stands on the same spot, between the anchored words around the reading point
+function linkEd() { // reader scroll in the preview: editor glides along the inverse anchor curve (live target tracks CM height measurement)
   const fileTab = syncEdTab(), pv = $('preview'), sc = cm.scrollDOM
   if (!followAll || !docId || tplName || (activeFile && !fileTab)) return
   if (!pv.clientHeight || document.body.classList.contains('editonly')) return
-  if (!fileTab && scrollEdge(pv)) { syncToEd(); return } // the first or last page: the first or last line
+  if (syncEdT) { clearTimeout(syncEdT); syncEdT = 0 }
+  cancelSyncPv()
+  const edge = !fileTab && scrollEdge(pv)
+  if (edge) {
+    syncEdOff = 0; syncEdX = -1; syncEdMiss = false
+    smoothFollow(sc, edge < 0 ? 0 : () => sc.scrollHeight - sc.clientHeight, SCROLL_OMEGA)
+    return
+  }
+  const pvS = pv.scrollTop, off = syncEdOff, share = syncEdX >= 0 ? syncEdX : null
   let y = null
-  try { y = smScrollEd(syncEdOff, syncEdX >= 0 ? syncEdX : null) } catch (e) { y = null }
+  try { y = smScrollEd(off, share, pvS) } catch (e) { y = null }
   if (y == null) { queueSyncEd(); return } // no word of this file near the reading point: the page follow
-  smoothStop(sc)
   syncEdMiss = false
-  sc.scrollTop = Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, y))
-  pvSelfWrite(sc)
+  smoothFollow(sc, () => { const v = smScrollEd(off, share, pvS); return v != null ? v : y }, SCROLL_OMEGA)
 }
 try { // the editor view: a reader scroll moves the preview in step, not only the cursor
   const sc = cm.scrollDOM
-  sc.addEventListener('wheel', () => { smoothStop(sc); leadBy('ed') }, { passive: true })
-  for (const ev of ['pointerdown', 'touchstart', 'keydown']) sc.addEventListener(ev, () => leadBy('ed'), { passive: true })
+  for (const ev of ['wheel', 'touchstart', 'pointerdown']) sc.addEventListener(ev, () => { smoothStop(sc); cancelSyncEd(); cmSelT = 0; leadBy('ed') }, { passive: true })
+  sc.addEventListener('keydown', () => { smoothStop(sc); cancelSyncEd(); leadBy('ed') }, { passive: true })
   sc.addEventListener('scroll', () => {
     if (!followAll || syncSkip) return
-    if (smoothWrote(sc)) return // our own glide/follow wrote it
+    if (smoothWrote(sc)) return // our own glide/follow or CM height-map settle wrote it
     if (Date.now() - cmSelT < 150) return // a cursor move already synced the cursor
     if (leads('pv')) return // the preview leads: CodeMirror settling under our follow is no reader scroll
     smoothStop(sc) // scrollbar drag/touch/page key: the reader owns the editor view
-    syncEdMiss = false // a pending follow from the preview must not pull the editor back
+    cancelSyncEd() // a pending follow from the preview must not pull the editor back
     leadBy('ed')
     queueLinkPv()
   }, { passive: true })
 } catch (e) {}
 let syncEdT = 0
-function syncEdTab() { return !!activeFile && !window.changeSession && /.typ$/i.test(activeFile) } // an included chapter is on the page too: its own text can follow the reading point
+function syncEdTab() { return !!activeFile && !window.changeSession && /\.typ$/i.test(activeFile) } // an included chapter is on the page too: its own text can follow the reading point
+function syncReadingPoint(pv, y, top, share) {
+  syncEdOff = y - smReadingY(pv, top, syncEdTab())
+  syncEdX = share
+  pvLastTop = pv.scrollTop
+}
 function queueSyncEd() { // preview scroll -> editor view: throttled, never moves the cursor
   if (!followAll || !docId || tplName || (activeFile && !syncEdTab())) return
   if (syncEdT) return
@@ -936,16 +977,14 @@ function syncToEd() {
   if (edge) { // the first or last page is on screen: so is the first or last line
     syncEdMiss = false
     if (edge < 0) smoothFollow(cm.scrollDOM, 0)
-    else { // CodeMirror measures lazily rendered lines on the way down: let it bring the end in, then sit flush on it
-      cm.dispatch({ effects: EditorView.scrollIntoView(cm.state.doc.length, { y: 'end' }) })
-      requestAnimationFrame(() => { const sc = cm.scrollDOM; sc.scrollTop = sc.scrollHeight; pvSelfWrite(sc) })
-    }
+    else smoothFollow(cm.scrollDOM, () => cm.scrollDOM.scrollHeight - cm.scrollDOM.clientHeight)
     return
   }
-  const pi = pvViewPage(pv, syncEdOff), slot = pi >= 0 ? pv.querySelectorAll('.pvPage')[pi] : null
+  const viewY = smReadingY(pv, pv.scrollTop, fileTab) + syncEdOff - pv.scrollTop
+  const pi = pvViewPage(pv, viewY - pv.clientHeight / 2), slot = pi >= 0 ? pv.querySelectorAll('.pvPage')[pi] : null
   if (!slot) return
   const pr = pv.getBoundingClientRect(), sr = slot.getBoundingClientRect()
-  const frac = Math.max(0, Math.min(1, (pr.top + pv.clientHeight / 2 + syncEdOff - sr.top) / (sr.height || 1)))
+  const frac = Math.max(0, Math.min(1, (pr.top + viewY - sr.top) / (sr.height || 1)))
   const items = pvTexts[pi] || []
   if (!items.length) { // page without text (full-page image, scan) or index still building: section + page ratio still points at a line
     syncEdMiss = !pvTextDone[pi]
@@ -973,22 +1012,25 @@ function syncToEd() {
   if (fileTab && !at.sec) return // main-document text at the reading point: the chapter tab stays where it is
   smoothFollow(cm.scrollDOM, cmTop(posOfLine(getT(), line)))
 }
-try { for (const ev of ['pointerdown', 'touchstart', 'keydown']) $('preview').addEventListener(ev, () => leadBy('pv'), { passive: true }) } catch (e) {}
+try { for (const ev of ['pointerdown', 'touchstart', 'keydown']) $('preview').addEventListener(ev, () => { smoothStop($('preview')); cancelSyncPv(); leadBy('pv') }, { passive: true }) } catch (e) {}
 try { $('preview').addEventListener('wheel', () => { // a reader wheel wins over a pending sync retry
+  smoothStop($('preview'))
+  cancelSyncPv()
   leadBy('pv')
-  if (syncT) { clearTimeout(syncT); syncT = 0 } // no pending cursor sync may yank the preview back
-  syncMiss = false // nor the retry from a render that started before the reader scrolled
-  syncEdge = 0
 }, { passive: true }) } catch (e) {}
 try { $('preview').addEventListener('scroll', () => { // reader scroll: the editor view moves along
   const pv = $('preview')
-  if (Math.abs(pv.scrollTop - pvSelfTop) < 2) return // this app wrote it: follow or a jump, not the reader
+  if (smoothWrote(pv)) return // this app wrote it: follow, jump, relayout, or render swap, not the reader
   if (leads('ed')) return // the editor leads: a page settling under our follow is no reader scroll
   smoothStop(pv) // scrollbar drag/touch/keyboard: the reader wins over a running animation
-  if (syncT) { clearTimeout(syncT); syncT = 0 } // the reader took over: no pending cursor sync may yank the preview back
-  syncMiss = false // nor the retry from a render that started before the reader scrolled
-  syncEdge = 0
+  cancelSyncPv() // the reader took over: no pending cursor sync may yank the preview back
   leadBy('pv')
+  const delta = pv.scrollTop - pvLastTop
+  if (syncEdOff && delta * syncEdOff < 0) { // only ease click offset toward center when scrolling away from that edge (never against the reader)
+    const d = Math.abs(delta)
+    syncEdOff = Math.abs(syncEdOff) <= d * 0.5 ? 0 : syncEdOff - Math.sign(syncEdOff) * d * 0.5
+  }
+  pvLastTop = pv.scrollTop
   queueLinkEd()
 }, { passive: true }) } catch (e) {}
 const pvClickReady = cv => { const pi = pvCanvasList().indexOf(cv); return pi >= 0 && !!((pvTexts[pi] || []).length || pvTextDone[pi]) } // a click before the page's text index is ignored
@@ -1006,14 +1048,28 @@ async function pvClickSync(e) { // preview -> editor: the word, formula or pictu
   const x = e.clientX - r.left, y = e.clientY - r.top
   const vw = (items[0] && items[0].vw) || cv.width || 1
   const vh = (items[0] && items[0].vh) || cv.height || 1
-  syncEdOff = Math.max(1 - pv.clientHeight / 2, Math.min(pv.clientHeight / 2 - 1, e.clientY - (pv.getBoundingClientRect().top + pv.clientHeight / 2)))
-  syncEdX = x / (r.width || 1) // the clicked column keeps owning follow on two-column pages
-  if (await smClick(pi, items, x, y, r.width / vw, r.height / vh, r.width, r.height, cv) || activeFile) return
-  const at = pvSecAtY(pi, y / (r.height || 1) * vh) // a page without text (pagebreaks, a full-page drawing): the section it belongs to
-  if (at && at.sec) jumpPos(posOfLine(getT(), at.sec.line))
+  const top = pv.scrollTop, clickY = top + e.clientY - pv.getBoundingClientRect().top, epoch = openN
+  const moved = await smClick(pi, items, x, y, r.width / vw, r.height / vh, r.width, r.height, cv)
+  if (epoch !== openN) return
+  if (!moved) {
+    if (activeFile || pvTexts[pi] !== items) return
+    const at = pvSecAtY(pi, y / (r.height || 1) * vh)
+    if (!at || !at.sec) return
+    jumpPos(posOfLine(getT(), at.sec.line))
+  }
+  // smClick can switch tabs, which clears the old tab's offset and changes the reading curve.
+  syncReadingPoint(pv, clickY, top, x / (r.width || 1))
 }
 $('syncBtn').onclick = () => { syncOn = !syncOn; lsSet('typst_follow_all', followAll ? 1 : 0); lsSet('typst_sync', syncOn ? 1 : 0); applySyncBtn(); try { updPos() } catch (e) {} } // eye first: a dropped second write must not re-arm the legacy fallback
-$('followBtn').onclick = () => { followAll = !followAll; lsSet('typst_follow_all', followAll ? 1 : 0); applyFollowBtn() }
+$('followBtn').onclick = () => {
+  followAll = !followAll
+  if (!followAll) {
+    cancelSyncPv(); cancelSyncEd()
+    for (const el of [cm.scrollDOM, $('preview')]) if (scrollAnims.get(el)?.follow) smoothStop(el)
+  }
+  lsSet('typst_follow_all', followAll ? 1 : 0)
+  applyFollowBtn()
+}
 applySyncBtn() // F25: persisted follow state on boot
 applyFollowBtn()
 try { updPos() } catch (e) {} // F24: status filled before first keystroke
