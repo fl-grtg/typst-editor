@@ -40,9 +40,9 @@ async function renderHist(open = false) {
   const frag = document.createDocumentFragment()
   const body = el('div', 'histList')
   const fade = () => {
-    const top = body.scrollTop || 0, bottom = (body.scrollHeight || 0) - (body.clientHeight || 0) - top
-    body.classList?.toggle?.('moreAbove', top > 1)
-    body.classList?.toggle?.('moreBelow', bottom > 1)
+    const top = body.scrollTop, bottom = body.scrollHeight - body.clientHeight - top
+    body.classList.toggle('moreAbove', top > 1)
+    body.classList.toggle('moreBelow', bottom > 1)
   }
   hideVerCard()
   body.onscroll = () => { hideVerCard(); fade() }

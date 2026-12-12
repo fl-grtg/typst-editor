@@ -5,6 +5,7 @@ const emptyFileLanguage = []
 let bibEditing = false
 let bibQuery = ''
 let bibSource = null, bibSelected = 0, bibRaw = false, bibIdentity = '', bibEditable = false, bibProposal = null, bibOriginal = false, validationTimer = 0, bibPending = new Map(), bibAddEntry = null, bibUsage = new Map(), bibUsageProject = '', bibUsageAt = 0, bibUsageReq = 0, bibFieldSeq = 0
+const bibModes = new Map()
 function parseBib(text) {
   const entries = [], re = /@(\w+)\s*([{(])/y
   let i = 0
@@ -239,7 +240,7 @@ function paintBib() {
   $('cmWrap').style.paddingTop = ''
   if (!on) { bibSource = null; bibAddEntry = null; return }
   const identity = [docId, tplName, activeFile].join('/')
-  if (identity !== bibIdentity) { bibIdentity = identity; bibSelected = 0; bibRaw = false; bibQuery = ''; bibPending.clear(); bibUsageAt = 0 }
+  if (identity !== bibIdentity) { bibIdentity = identity; bibSelected = 0; bibRaw = !!bibModes.get(identity); bibQuery = ''; bibPending.clear(); bibUsageAt = 0 }
   $('cmWrap').hidden = !bibRaw
   bibPanel.hidden = bibRaw
   const source = getT(), editable = cm.state.facet(EditorView.editable)
@@ -385,7 +386,7 @@ function paintBib() {
   if (entry.invalid) {
     const empty = el('div', 'bibEmpty'), openSource = el('button', 'btn', t('editor.source'))
     empty.append(el('p', null, t('editor.bibInvalid')))
-    openSource.onclick = () => { bibRaw = true; bibSource = null; paintBib(); syncFileToolbar('bib') }
+    openSource.onclick = () => { bibRaw = true; bibModes.set(bibIdentity, true); bibSource = null; paintBib(); syncFileToolbar('bib') }
     empty.append(openSource); formInner.append(empty); return
   }
   const labels = new Map([
@@ -725,7 +726,7 @@ function paintFileExtras() {
   }, 250)
 }
 const bibTools = el('span', 'fmt fileTools'), bibSwitch = el('button'), bibNew = el('button'), bibZoteroAdd = el('button'), bibSync = el('button'), bibZoteroMenu = el('button')
-bibSwitch.onclick = () => { bibRaw = !bibRaw; bibSource = null; paintBib(); syncFileToolbar('bib') }
+bibSwitch.onclick = () => { bibRaw = !bibRaw; bibModes.set(bibIdentity, bibRaw); bibSource = null; paintBib(); syncFileToolbar('bib') }
 bibNew.onclick = () => bibAddEntry?.()
 bibZoteroAdd.onclick = () => { if (tplName) window.openZoteroBibImport?.('', tplName); else if (docProject && activeFile) window.openZoteroBibImport?.(docProject, activeFile) }
 bibZoteroAdd.hidden = true

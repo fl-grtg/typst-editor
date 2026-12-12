@@ -73,7 +73,8 @@ test('version popover fetches and renders all entries before opening in one step
   let finish
   const mk = (tag, cls = '', text = '') => ({
     tag, cls, textContent: text, children: [], dataset: {}, style: {},
-    classList: { add() {} },
+    scrollTop: 0, scrollHeight: 0, clientHeight: 0,
+    classList: { add() {}, toggle() {} },
     setAttribute() {},
     append(...xs) { this.children.push(...xs) },
     appendChild(x) { this.children.push(x); return x },

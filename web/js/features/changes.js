@@ -109,7 +109,7 @@ async function openChanges({ url, sid, list = [], onClose = null }) { // false: 
           button.focus()
           if (button.value !== id) { choose(id); load() }
         }
-      })), 'left', { name: 'versions', focusChecked: true })
+      })), 'left', { name: 'versions', focusChecked: true, keepPopovers: true })
     }
     return button
   }

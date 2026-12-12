@@ -451,11 +451,13 @@
   function show(anchor, list, name, align, opts) {
     var r = anchor.getBoundingClientRect() // before closing a parent popover: its child would otherwise measure 0x0
     close(false)
-    if (window.closeFloatPanels) window.closeFloatPanels(null, anchor) // one floating panel at a time (popovers, watch menu, comment card); the popover holding the anchor stays
-    document.querySelectorAll('#sharePop,#setPop,#tplPop,#histPop,#symPop,#inboxPop,#watchBox').forEach(function (p) { // fallback when the module hook is not ready
-      if (p.contains(anchor)) return
-      if (p.id === 'watchBox') { if (window.closeWatchBox) window.closeWatchBox(); else p.remove() } else p.style.display = 'none'
-    })
+    if (!opts || !opts.keepPopovers) {
+      if (window.closeFloatPanels) window.closeFloatPanels(null, anchor) // one floating panel at a time (popovers, watch menu, comment card); the popover holding the anchor stays
+      document.querySelectorAll('#sharePop,#setPop,#tplPop,#histPop,#symPop,#inboxPop,#watchBox').forEach(function (p) { // fallback when the module hook is not ready
+        if (p.contains(anchor)) return
+        if (p.id === 'watchBox') { if (window.closeWatchBox) window.closeWatchBox(); else p.remove() } else p.style.display = 'none'
+      })
+    }
     var width = MENUBAR[name] ? sharedMenubarWidth() : 0
     menu.replaceChildren()
     list.forEach(function (d) { paintMenuItem(menu, d) })

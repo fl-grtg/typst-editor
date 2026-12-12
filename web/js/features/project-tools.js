@@ -20,17 +20,20 @@ async function sourceJump(project, hit) {
   if (getT() !== file.text.replace(/\r\n?/g, '\n')) return toast(t('nav.stale'))
   if (/\.[ct]sv$/i.test(activeFile) && !csvRaw) gridSwitch.click()
   if (document.body.classList.contains('read')) setView('split')
+  const offset = pos => file.text.slice(0, pos).replace(/\r\n?/g, '\n').length
+  const anchor = offset(from), head = offset(to)
   if (/\.bib$/i.test(activeFile) && !bibRaw) {
-    const idx = parseBib(getT()).findIndex(e => e.key === hit.name || (e.from <= from && from <= e.to))
+    const entries = parseBib(getT())
+    let idx = entries.findIndex(e => e.from <= anchor && anchor <= e.to)
+    if (idx < 0 && hit.name) idx = entries.findIndex(e => e.key === hit.name)
     if (idx >= 0) {
       bibSelected = idx; bibQuery = ''; bibSource = null; paintBib()
       const btn = bibPanel.querySelectorAll('.bibEntry')[idx]
       btn?.scrollIntoView({ block: 'nearest' }); btn?.focus()
       return
     }
+    bibSwitch.click()
   }
-  const offset = pos => file.text.slice(0, pos).replace(/\r\n?/g, '\n').length
-  const anchor = offset(from), head = offset(to)
   const deco = head > anchor
     ? Decoration.set([Decoration.mark({ class: 'cm-syncMark' }).range(anchor, head)])
     : Decoration.set([Decoration.line({ class: 'cm-syncLine' }).range(cm.state.doc.lineAt(anchor).from)])
