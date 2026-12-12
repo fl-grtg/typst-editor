@@ -71,7 +71,7 @@
 #tabs .ti[data-kind=""], .editorDrop .ti[data-kind=""] { display: none; }
 #tabs .ti::before, .editorDrop .ti::before { content: attr(data-kind); }
 :is(#tabs, .editorDrop) .ti[data-kind] { width: auto; padding: 0 3px; color: var(--sub); background: var(--hover); font-size: 9px; }
-:is(#tabs, .editorDrop) .ti[data-kind="typ"] { color: var(--acc); background: var(--acc-soft); }
+:is(#tabs, .editorDrop) .ti[data-kind="typ"] { color: var(--active-fg); background: var(--active-bg); }
 :is(#tabs, .editorDrop) .ti[data-kind="bib"] { color: light-dark(#935407, #ffbe68); background: #ce7b1226; }
 :is(#tabs, .editorDrop) .ti[data-kind="csv"] { color: var(--addition); background: #25a98326; }
 #tabs .tn { max-width: 200px; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; padding: 1px 0; } /* descenders (main.typ, test.typ) must not clip */
