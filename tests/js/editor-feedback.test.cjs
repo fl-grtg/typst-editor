@@ -185,12 +185,38 @@ test('inline commands with one nested bracket level keep their visible text', ()
   assert.equal(ctx.syncPlain('#grid(columns: (1fr, 1fr))[hidden]'), 'hidden')
   assert.equal(ctx.syncPlain('#link("a b")[Label]'), 'label')
 })
+test('Enter leaves closed Typst groups but still indents open ones', async () => {
+  const CMV = await import('../../vendor-cm.js')
+  const src = read('20-completions.js')
+  const language = vm.runInNewContext(src.slice(src.indexOf('const typstSupport'), src.indexOf('const standaloneTypst')) + '\nprojectTypst', { CMV, typst_lezer: CMV.typst_lezer })
+  const enter = CMV.defaultKeymap.find(binding => binding.key === 'Enter')
+  for (const [source, indent] of [
+    ['#ref(<quellen>)|\n#ref(<que', ''],
+    ['#let value = (1, 2)|', ''],
+    ['  #text[hello]|', '  '],
+    ['#{\n  foo()|\n}', '  '],
+    ['#align(center)[#ref(<quellen>)|rest]', '  '],
+    ['#{ foo()|; bar() }', '  '],
+    ['#{\n  foo()|}', ''],
+    ['#foo(bar()|)', ''],
+    ['#{\n  foo()\n}|', ''],
+    ['#text(\n  12pt,\n)|', ''],
+    ['#text(|', '  '],
+    ['#text[|', '  '],
+    ['#{|', '  '],
+  ]) {
+    const [before, after] = source.split('|')
+    const state = CMV.EditorState.create({ doc: before + after, selection: { anchor: before.length }, extensions: [language, CMV.indentUnit.of('  ')] })
+    assert.ok(enter.run({ state, dispatch: tr => assert.equal(tr.state.doc.toString(), before + '\n' + indent + after, source) }))
+  }
+})
+
 test('prefiltered completion results are recomputed after typing', () => {
   const src = read('20-completions.js')
   const start = src.indexOf('const T_KW')
   const end = src.indexOf('function typstHover')
-  const c = vm.createContext({ window: {}, snippetCompletion: (_s, c) => c, typstGlobalCompletions: [], typstMathCompletions: [], tplName: '', activeFile: '', tabName: () => 'main.typ' })
-  vm.runInContext(src.slice(start, end), c)
+  const c = vm.createContext({ CMV: { syntaxTree: () => ({ resolveInner: () => null }) }, window: {}, snippetCompletion: (_s, c) => c, typstGlobalCompletions: [], typstMathCompletions: [], tplName: '', activeFile: '', tabName: () => 'main.typ' })
+  vm.runInContext(read('10-cm-setup.js') + '\n' + src.slice(start, end), c)
   const complete = text => c.typstComplete({ pos: text.length, state: { doc: { sliceString: () => text } } })
   assert.ok(complete('#').options.some(o => o.label === '#set'))
   assert.equal(complete('#').validFor, undefined)
@@ -198,7 +224,8 @@ test('prefiltered completion results are recomputed after typing', () => {
   assert.deepEqual(Array.from(complete('#sho').options, o => o.label), ['#show'])
 })
 
-test('project completions requery every prefiltered context', () => {
+test('project completions requery every prefiltered context', async () => {
+  const CMV = await import('../../vendor-cm.js')
   const src = read('20-completions.js')
   const files = Array.from({ length: 60 }, (_, i) => ({ name: `module-${i}.typ` }))
   const c = vm.createContext({ window: {}, snippetCompletion: (_s, c) => c,
@@ -206,12 +233,12 @@ test('project completions requery every prefiltered context', () => {
     typstBuiltinSignatures: { page: [['paper', 2, ['value:"a3"', 'value:"a4"']]] },
     tplName: '', activeFile: '', tabName: () => 'main.typ', t: k => k,
     fileRefs: () => files.map(f => f.name), bibKeys: ['alpha', 'beta'],
-    getT: () => '<alpha> <beta>',
-    typstParser: { parse: () => ({ resolveInner: () => ({ name: 'Error' }) }) },
+    typstStr: JSON.stringify,
+    CMV: { syntaxTree: state => state.doc.toString().startsWith('#alp') ? { resolveInner: () => ({ name: 'Error' }) } : CMV.syntaxTree(state) },
   })
-  vm.runInContext(src.slice(src.indexOf('const T_KW'), src.indexOf('function typstHover')), c)
+  vm.runInContext(read('10-cm-setup.js') + '\n' + src.slice(src.indexOf('const T_KW'), src.indexOf('function typstHover')), c)
   const complete = text => c.typstComplete({ pos: text.length, explicit: true,
-    state: { doc: { length: text.length, sliceString: () => text } },
+    state: CMV.EditorState.create({ doc: text + '\n<alpha> <beta>', extensions: CMV.typst_lezer() }),
     matchBefore: () => ({ from: 0, text }),
   })
   for (const text of ['#include "', '#ref(<', '#cite(<', '#set page(', '#set page(paper: "', '#', '#alp', 'module']) {

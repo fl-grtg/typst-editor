@@ -38,6 +38,122 @@ def test_completion_list_updates_while_typing(page, initial, suffix, wanted, sta
     expect(old).to_be_visible()
 
 
+def test_include_and_import_offer_quoted_paths_before_the_opening_quote(page):
+    register(page, "complete_paths")
+    create_doc(page, "Files")
+    doc_id = page.locator('.doc.cur').get_attribute('data-package-key').split(':')[1]
+    response = put_file(page.request, doc_project(page.request, doc_id), "chapters/intro.typ", "Introduction")
+    assert response.ok, response.text()
+    page.locator('.doc.cur').click()
+    type_source(page, "= Ready")
+    expect(page.locator("#preview .pvPage[data-done]").first).to_be_visible(timeout=60_000)
+    selected = page.locator(".cm-tooltip-autocomplete li[aria-selected] .cm-completionLabel")
+    for keyword in ("include", "import"):
+        type_source(page, "#" + keyword[:-1])
+        expect(selected).to_have_text("#" + keyword)
+        page.keyboard.press("Tab")
+        expect(selected).to_have_text("chapters/intro.typ")
+        page.keyboard.press("Tab")
+        expect(page.locator("#cm .cm-content")).to_have_text(f'#{keyword} "chapters/intro.typ"')
+        type_source(page, "#" + keyword)
+        page.keyboard.press("Space")
+        expect(selected).to_have_text("chapters/intro.typ")
+        page.keyboard.press("Escape")
+
+
+@pytest.mark.parametrize("accept_name", [True, False])
+def test_ref_supplement_opens_values_without_manual_trigger(page, accept_name):
+    register(page, f"ref_value_{accept_name}")
+    create_doc(page, "Reference")
+    type_source(page, "#ref()" if accept_name else "#ref(supplement)")
+    page.keyboard.press("ArrowLeft")
+    labels = page.locator(".cm-tooltip-autocomplete .cm-completionLabel")
+    if accept_name:
+        page.keyboard.insert_text("supp")
+        expect(labels.first).to_have_text("supplement")
+        page.keyboard.press("Tab")
+        expect(page.locator("#cm .cm-content")).to_have_text("#ref(supplement: )")
+    else:
+        page.keyboard.type(":")
+        expect(page.locator("#cm .cm-content")).to_have_text("#ref(supplement:)")
+    expect(labels).to_have_text(["auto", "content", "function", "none"])
+    expect(page.locator(".typ-hover.err")).to_have_count(0)
+    if not accept_name:
+        page.keyboard.press("Space")  # Tab during refresh must accept the new result
+    page.keyboard.press("Tab")
+    expect(page.locator("#cm .cm-content")).to_have_text("#ref(supplement: auto)")
+
+
+def test_function_completion_continues_into_empty_arguments(page):
+    register(page, "argument_gaps")
+    create_doc(page, "Function calls")
+    labels = page.locator(".cm-tooltip-autocomplete .cm-completionLabel")
+    for name, expected in [("ref", "<intro>"), ("align", "center"), ("image", "width")]:
+        type_source(page, f"= Intro <intro>\n#{name}")
+        page.keyboard.press("Control+Space")
+        labels.filter(has_text=re.compile(f"^{name}$")).first.click()
+        expect(page.locator("#cm .cm-content")).to_contain_text(f"#{name}()")
+        target = labels.filter(has_text=re.compile(f"^{expected}$")).first
+        expect(target).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(labels).to_have_count(0)
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowLeft")
+        expect(target).to_be_visible()
+        page.keyboard.press("Escape")
+
+
+def test_selection_takes_priority_over_error_lines(page):
+    register(page, "select_errors")
+    create_doc(page, "Selection")
+    type_source(page, "First line\n#ref()\n#badName")
+    lines = page.locator("#cm .cm-errLine")
+    expect(lines.first).to_be_visible(timeout=30_000)
+    page.keyboard.press("Control+a")
+    expect(page.locator("#cm .cm-quietError")).to_have_count(lines.count())
+    expect(lines.first).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    expect(page.locator(".typ-hover.err")).to_have_count(0)
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator("#cm .cm-quietError")).to_have_count(0)
+    expect(lines.first).to_be_visible()
+
+
+def test_large_completion_list_supports_page_navigation(page):
+    register(page, "autocomplete_pages")
+    create_doc(page, "Browse completions")
+    type_source(page, "#")
+    page.keyboard.press("Control+Space")
+    options = page.locator(".cm-tooltip-autocomplete ul")
+    expect(options.locator("li").nth(15)).to_be_attached()
+    selected = options.locator("[aria-selected] .cm-completionLabel")
+    first = selected.inner_text()
+    page.keyboard.press("PageDown")
+    expect(selected).not_to_have_text(first)
+    expect(selected).to_be_in_viewport()
+    page.keyboard.press("PageUp")
+    expect(selected).to_have_text(first)
+    expect(page.locator("#cm .cm-content")).to_have_text("#")
+
+
+def test_completion_takes_priority_over_compiler_feedback(page):
+    register(page, "autocomplete_error")
+    create_doc(page, "Completion priority")
+    type_source(page, "#includ")
+    page.keyboard.press("Control+Space")
+    choice = page.locator(".cm-tooltip-autocomplete li[aria-selected]")
+    expect(choice).to_contain_text("#include")
+    expect(page.locator("#cm .cm-errLine")).to_be_visible(timeout=30_000)
+    tip = page.locator(".typ-hover.err")
+    expect(page.locator("#cm .cm-errLine")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    page.keyboard.press("Escape")
+    expect(tip).to_contain_text("includ")
+    page.keyboard.press("Control+Space")
+    expect(choice).to_be_visible()
+    expect(tip).to_have_count(0)
+    page.keyboard.press("Tab")
+    expect(page.locator("#cm .cm-content")).to_have_text("#include")
+
+
 def test_bibliography_keys_complete_refs_and_cites(page):
     register(page, 'autocomplete_bib')
     create_doc(page, 'Citations')

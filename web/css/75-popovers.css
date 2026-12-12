@@ -547,7 +547,8 @@ body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from t
 #pop.errs { width: min(440px, calc(100vw - 32px)); }
 #pop .er { align-items: flex-start; }
 #pop .er .ln { padding-top: 2px; }
-#pop .er .em { white-space: normal; }
+#pop .er .em { display: grid; gap: 3px; white-space: normal; }
+#pop .er .errHint { color: var(--sub); font-size: 12px; }
 
 .suggestionCard pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; padding: 8px; border-radius: var(--r-sm); font: 12px/1.5 var(--mono); }
 .suggestionCard .before { background: var(--danger-soft); }

@@ -174,11 +174,11 @@ async function closeTab(k) { // closing only hides the tab; the file stays in th
     }
     if (!await switchTab(next)) return
   }
-  openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; paintTabs()
+  openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; paintTabs(); paintErr()
 }
 async function closeOtherTabs(k) {
   if (k !== activeFile && !await switchTab(k)) return
-  openTabs = openTabs.filter(x => x === tabAbs(k)); tabStoreSave(); tabSig = ''; paintTabs()
+  openTabs = openTabs.filter(x => x === tabAbs(k)); tabStoreSave(); tabSig = ''; paintTabs(); paintErr()
 }
 async function closeAllTabs() {
   if (!await flushTab()) return
@@ -215,7 +215,7 @@ function tabMenu(k, name, anchor) {
   if (window.showMenuAt) window.showMenuAt(anchor, items)
   else askPick(name, items.map(x => x.label)).then(i => { if (i != null && items[i]) items[i].run() })
 }
-const tabErrs = k => cmpDiags.filter(d => d && d.path === tabPath(k)).length
+const tabErrs = k => errLines.filter(e => e.path === tabPath(k)).length
 function scrollTabIntoView(button) { // keep the active tab fully visible without scrolling the page (review #1)
   const bar = $('tabs')
   if (!bar || !button) return
@@ -259,7 +259,7 @@ function paintTabs() {
     b.append(ic, nameSplitEl('tn', nm.split('/').pop()))
     const ec = tabErrs(k)
     if (ec) { const e = el('span', 'te', String(ec)); e.title = t('files.tabErrors', { n: ec }); b.appendChild(e) }
-    b.setAttribute('aria-label', t('files.editTab', { name: nm }))
+    b.setAttribute('aria-label', t('files.editTab', { name: nm }) + (ec ? ' · ' + t('files.tabErrors', { n: ec }) : ''))
     b.onclick = () => switchTab(k)
     b.ondblclick = tabRun(() => { if (canEdit) { const p = projects.find(p => p.id === docProject); if (main) return renameProjectDocument({ id: entry.document, title }); if (p) return renameProjectEntry(p, entry.name); toast(t('projects.contextGone')) } })
     w.appendChild(b)

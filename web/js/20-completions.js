@@ -49,43 +49,75 @@ const parenApply = (view, completion, from, to) => {
 for (const arr of [typstGlobalCompletions, typstMathCompletions])
   if (arr) for (const c of arr) if (c && c.type === 'function' && !c.apply) { c.apply = parenApply; delete c.commitCharacters } // no (-commit: apply already adds (); typed ( pairs via closeBrackets
 const T_BLOCKED = new Set(['Shebang', 'LineComment', 'BlockComment', 'Raw', 'Str', 'Link', 'Label', 'Ref', 'Error']) // mirror of vendor blockedNodes + Error
-let pcDoc = null, pcTree = null // memoized parse for the #word branches (doc objects are persistent: same ref = same tree)
 function typstComplete(ctx) {
   if (window.__booted && !/\.typ$/i.test(tplName || tabName(activeFile))) return null
   const pos = ctx.pos
-  const before = ctx.state.doc.sliceString(Math.max(0, pos - 256), pos)
-  const fuzzy = (q, s) => s.toLowerCase().includes(q) // substring, not prefix-only
-  const imp = before.match(/(import|include|image|bibliography|read|csv|json|yaml|toml|xml)\s*[( ]"([^"]*)$/)
-  if (imp) { // after import/include/#image(": global templates + manager files
-    const q = imp[2].toLowerCase()
-    const files = fileRefs().filter(n => fuzzy(q, n))
-    return files.length ? { from: pos - imp[2].length, filter: false, options: files.slice(0, 50).map(n => ({ label: n, type: 'file' })) } : null
+  const doc = ctx.state.doc, before = doc.sliceString(Math.max(0, pos - 1024), pos)
+  const tree = CMV.syntaxTree(ctx.state)
+  let blocked = null
+  for (let n = tree.resolveInner(pos, -1); n; n = n.parent) {
+    if (['LineComment', 'BlockComment', 'Raw', 'Link', 'Shebang'].includes(n.name)) return null
+    if (T_BLOCKED.has(n.name)) blocked = n.name
   }
-  const rf = before.match(/#ref\s*\((<?)([^)>]*)$/)
-  if (rf) { // after #ref(: labels from doc (vendor covers @label, not the #ref( form)
-    const q = rf[2].toLowerCase(), out = [], seenL = new Set()
-    for (const m of getT().matchAll(/<([^<>\s]+)>/g)) // labels use colons (<sec:intro>)
-      if (!seenL.has(m[1]) && fuzzy(q, m[1])) {
-        seenL.add(m[1])
-        const ins = '<' + m[1] + '>'
-        out.push({ label: ins, type: 'label', apply: (view, completion, from, to) => { // consume existing `>` instead of duplicating it
-          const end = view.state.sliceDoc(to, to + 1) === '>' ? to + 1 : to
-          view.dispatch({ changes: { from, to: end, insert: ins }, selection: { anchor: from + ins.length }, userEvent: 'input.complete' })
-        } })
+  const ranked = (items, query, preferred) => {
+    const q = query.toLowerCase(), matches = []
+    for (const label of new Set(items)) {
+      const s = label.toLowerCase(), base = s.slice(s.lastIndexOf('/') + 1)
+      let rank = s === q ? 0 : s.startsWith(q) ? 1 : base.startsWith(q) ? 2 : s.includes(q) ? 3 : 4
+      if (rank === 4) {
+        if (q.length < 3) continue
+        let i = 0
+        for (const ch of s) if (ch === q[i]) i++
+        if (i < q.length) continue
       }
-    return out.length ? { from: pos - rf[2].length - rf[1].length, filter: false, options: out.slice(0, 50) } : null
+      if (preferred && !preferred.test(s)) rank += 2
+      matches.push({ label, rank })
+    }
+    return matches.sort((a, b) => a.rank - b.rank).slice(0, 50).map(m => m.label)
+  }
+  const quoted = before.match(/\b(import|include|image|bibliography|read|csv|json|yaml|toml|xml)(?:\s*\(\s*|\s+)"([^"\n]*)$/)
+  const imp = quoted || before.match(/#(import|include)[ \t]+([\p{ID_Continue}./-]*)$/u)
+  if (imp && (quoted || !blocked || blocked === 'Error')) {
+    const ext = { import: /\.typ$/, include: /\.typ$/, image: /\.(png|jpe?g|gif|svg|webp|pdf)$/, bibliography: /\.(bib|ya?ml)$/, csv: /\.csv$/, json: /\.json$/, yaml: /\.ya?ml$/, toml: /\.toml$/, xml: /\.xml$/ }
+    const files = ranked(fileRefs(), imp[2], ext[imp[1]])
+    const after = doc.sliceString(pos, pos + 1024)
+    // A missing closing quote must not consume the next command's opening quote.
+    const from = pos - imp[2].length
+    const start = quoted ? from - 1 : from
+    const token = tree.resolveInner(start, 1)
+    const suffix = token?.name === 'Str' && token.from === start && token.to >= pos ? doc.sliceString(pos, token.to) : ''
+    const recovery = token?.nextSibling || token?.parent?.nextSibling
+    const borrowedQuote = /\/\/|\/\*/.test(suffix) || (recovery?.name === 'Error' && recovery.from === token.to &&
+      (/#[\p{ID_Start}_][\p{ID_Continue}.-]*(?:\s|\(|\[)/u.test(suffix) || /(?:,\s*(?:[\w-]+\s*:\s*)?|[)\]}]\s*\+\s*)"$/.test(suffix)))
+    const to = suffix && !borrowedQuote ? token.to : pos + after.match(/^"?(?:[\p{ID_Continue}.-]|\/(?![/*]))*/u)[0].length
+    const options = files.map(label => {
+      const path = typstStr(label)
+      return { label, type: 'file', apply: quoted ? path.slice(1) : path }
+    })
+    if (!quoted && !imp[2] && !options.length) options.push(snippetCompletion('"${}"', { label: '"..."', type: 'file' }))
+    return options.length ? { from, to, filter: false, options } : null
+  }
+  const labelEnd = () => pos + doc.sliceString(pos, pos + 1024).match(/^[\p{ID_Continue}:.-]*>?/u)[0].length
+  const rf = before.match(/#ref\s*\(\s*(<?)([\p{ID_Continue}_:.-]*)$/u)
+  if (rf) { // after #ref(: labels from doc (vendor covers @label, not the #ref( form)
+    const labels = [], out = []
+    tree.iterate({ enter(n) {
+      if (n.name !== 'Label') return
+      const parent = n.node.parent
+      // An unfinished #ref(< can absorb later definitions into its argument list.
+      const recovered = parent.name === 'Args' && parent.from < pos && n.from > pos && parent.firstChild?.name === 'Error'
+      if (recovered || parent.name === 'Typst' || parent.name === 'Markup') labels.push(doc.sliceString(n.from + 1, n.to - 1))
+    } })
+    for (const name of ranked(labels, rf[2])) out.push({ label: '<' + name + '>', type: 'label' })
+    return out.length ? { from: pos - rf[2].length - rf[1].length, to: labelEnd(), filter: false, options: out } : null
   }
   const ct = before.match(/#cite\w*\(\s*<([^>\s]*)$/) // #cite(<: keys from all .bib (see shadowAll; vendor has no .bib view)
   if (ct) {
     if (!bibKeys.length) return null
-    const q = ct[1].toLowerCase()
-    const out = bibKeys.filter(k => fuzzy(q, k)).map(k => ({ label: k, type: 'citation', detail: t('editor.citation'), apply: (view, completion, from, to) => { // close the label, consume an existing `>`
-      const end = view.state.sliceDoc(to, to + 1) === '>' ? to + 1 : to
-      view.dispatch({ changes: { from, to: end, insert: k + '>' }, selection: { anchor: from + k.length + 1 }, userEvent: 'input.complete' })
-    } }))
-    return out.length ? { from: pos - ct[1].length, filter: false, options: out.slice(0, 50) } : null
+    const out = ranked(bibKeys, ct[1]).map(k => ({ label: k, type: 'citation', detail: t('editor.citation'), apply: k + '>' }))
+    return out.length ? { from: pos - ct[1].length, to: labelEnd(), filter: false, options: out } : null
   }
-  const fc = matchFontContext(ctx.state.doc.sliceString(Math.max(0, pos - 512), pos), pos)
+  const fc = matchFontContext(before, pos)
   const sr = (() => { // innermost unclosed `#set FUNC(` (nesting-aware; parens in strings ignored)
     const re = /#set\s+([\w.]+)\s*\(/g
     let m, last = null
@@ -100,24 +132,12 @@ function typstComplete(ctx) {
         if (stack[stack.length - 1] === pairs[ch]) stack.pop() // matched; stray closers in content ignored
       }
     }
-    return { name: last[1], args } // depth >= 0: still inside (nested or not)
+    return stack.length ? null : { name: last[1], args }
   })()
   const at = before.match(/@([\p{ID_Continue}_:.-]*)$/u) // @: keys from all .bib (vendor's label list is document-only)
   const kwm = before.match(/#([\p{ID_Continue}_-]*)$/u)
   const member = before.match(/#([\p{ID_Continue}_-]+)\.([\p{ID_Continue}_-]*)$/u)
-  let blocked = null // ancestor blocking completion (mirror of vendor blockedNodes + Error); one parse shared by the #word branches
-  if ((fc || at || sr || kwm || member) && typeof typstParser !== 'undefined') {
-    try {
-      const doc = ctx.state.doc
-      if (doc.length <= 100000) { // huge docs: skip check (vendor turf, no fallback) instead of frame drops
-        if (pcDoc !== doc) { pcDoc = doc; pcTree = typstParser.parse(doc.toString()) }
-        let n = pcTree && pcTree.resolveInner(Math.min(pos, doc.length), -1)
-        for (; n; n = n.parent) if (T_BLOCKED.has(n.name)) { blocked = n.name; break }
-      } else blocked = 'SizeCap' // same silence as comment/string: no keywords, no fallback in huge docs
-    } catch (e) { pcDoc = null; pcTree = null }
-  }
-  if (blocked === 'LineComment' || blocked === 'BlockComment') return null // comments: full silence (file/label/cite ran before; keywords/params stay silent like vendor)
-  if (fc && blocked !== 'Raw') {
+  if (fc) {
     const fonts = availableFonts()
     if (fonts.length) {
       const q = fc.query.toLowerCase()
@@ -126,7 +146,7 @@ function typstComplete(ctx) {
       const out = []
       for (const f of fonts) {
         if (fc.used.has(f.family.toLowerCase())) continue
-        if (q && !fuzzy(q, f.family)) continue
+        if (!f.family.toLowerCase().includes(q)) continue
         const quotedVal = typstStr(f.family)
         const pre = q && f.family.toLowerCase().startsWith(q) ? 10 : 0
         out.push({
@@ -147,9 +167,8 @@ function typstComplete(ctx) {
     }
   }
   if (at && (!blocked || blocked === 'Ref') && bibKeys.length) { // refs and citations share .bib keys; vendor adds the document's <labels>
-    const q = at[1].toLowerCase()
-    const out = bibKeys.filter(k => fuzzy(q, k)).map(k => ({ label: k, type: 'citation', detail: t('editor.citation') }))
-    if (out.length) return { from: pos - at[1].length, filter: false, options: out.slice(0, 50) }
+    const out = ranked(bibKeys, at[1]).map(k => ({ label: k, type: 'citation', detail: t('editor.citation') }))
+    if (out.length) return { from: pos - at[1].length, filter: false, options: out }
   }
   if (sr && typeof typstBuiltinSignatures !== 'undefined') { // set-rule gaps: vendor hides non-settable flags (paper, gutter, radius...) although valid
     const sig = typstBuiltinSignatures[sr.name]
@@ -190,16 +209,25 @@ function typstComplete(ctx) {
       }
     }
   }
-  if (member && (!blocked || blocked === 'Error')) {
-    const options = importedOptions(ctx.state.doc, pos, member[2], member[1])
+  if (member && doc.length <= 100000 && (!blocked || blocked === 'Error')) {
+    const options = importedOptions(ctx.state, pos, member[2], member[1])
     if (options.length) return { from: pos - member[2].length, options }
   }
   if (kwm && (!blocked || blocked === 'Error')) { // keywords + snippets share one range incl. # (templates carry # or are markup)
     const q = kwm[1].toLowerCase()
-    const out = T_KW.filter(k => k.includes(q)).map(k => ({ label: '#' + k, apply: '#' + k, type: 'keyword', boost: 60 }))
-    if (window.__booted) out.unshift(...importedOptions(ctx.state.doc, pos, q))
-    for (const s of T_SNIP) if (s.label.toLowerCase().includes('#' + q) || s.label.toLowerCase().includes(q)) out.push(s) // F10 snippets alongside keywords
-    if (out.length) return { from: pos - kwm[1].length - 1, filter: false, options: out.slice(0, 50) }
+    const out = T_KW.filter(k => k.startsWith(q)).map(k => {
+      const path = (k === 'include' || k === 'import') && !/^[ \t"]/.test(doc.sliceString(pos, pos + 1))
+      return { label: '#' + k, detail: T_EXAMPLE[k], type: 'keyword', apply: '#' + k + (path ? ' ' : '') }
+    })
+    if (window.__booted && doc.length <= 100000) out.unshift(...importedOptions(ctx.state, pos, q))
+    const prefix = '#' + q
+    for (const s of T_SNIP) if (s.label.startsWith(prefix)) out.push(s)
+    if (out.length) {
+      const rank = o => o.label.toLowerCase() === prefix ? 0 : o.label.toLowerCase().startsWith(prefix) ? 1 : 2
+      out.sort((a, b) => rank(a) - rank(b))
+      return { from: pos - prefix.length, filter: false, options: out.slice(0, 50),
+        getMatch: o => q && rank(o) < 2 ? [1, prefix.length] : [] }
+    }
   }
   if (kwm && blocked === 'Error' && typeof typstGlobalCompletions !== 'undefined') {
     // broken syntax (##, unclosed forms): vendor is tree-based and silent -> text fallback from vendor data
@@ -208,13 +236,36 @@ function typstComplete(ctx) {
     if (out.length) return { from: pos - kwm[1].length, filter: false, options: out }
   }
   if (ctx.explicit) { // Ctrl-Space/Tab without context: files/templates only, no language noise
-    if (imp || rf || ct || fc || sr) return null // context recognized but empty (no labels/keys/params): no file noise
+    if (blocked || fc || sr || at || kwm || member || emptyTypstArgument(ctx.state, pos)) return null
     const w = ctx.matchBefore(/[\p{ID_Continue}.\-/]*$/u)
     const pre = (w ? w.text : '').toLowerCase()
-    const files = fileRefs().filter(n => fuzzy(pre, n))
+    const files = ranked(fileRefs(), pre)
     return files.length ? { from: w ? w.from : pos, filter: false, options: files.slice(0, 50).map(n => ({ label: n, type: 'file' })) } : null
   }
   return null
+}
+function emptyTypstArgument(state, pos) {
+  const left = state.doc.sliceString(Math.max(0, pos - 256), pos)
+  const right = state.doc.sliceString(pos, pos + 256)
+  const space = left.match(/\s*$/)[0].length
+  const token = CMV.syntaxTree(state).resolveInner(pos - space, -1)
+  if (token.name === 'Str' && token.from === pos - 1 && right.startsWith('"')) return true
+  if (!/^[ \t]*(?:[,)\n]|$)/.test(right)) return false
+  if (space && (token.name === 'Include' || token.name === 'Import')) return true
+  if (!/[(,:]\s*$/.test(left)) return false
+  const parent = token.parent
+  return parent?.name === 'Args' || (parent?.name === 'Named' && parent.parent?.name === 'Args')
+}
+// CodeMirror starts completion on typing, but not when a snippet inserts () or the cursor returns to a gap.
+function completeArgument(u) {
+  const { state, view } = u, { head, empty } = state.selection.main
+  if (!view.hasFocus || state.readOnly || !empty || state.selection.ranges.length !== 1 || CMV.completionStatus(state)) return
+  if (!u.transactions.some(tr => tr.isUserEvent('input.complete') || tr.isUserEvent('select') || tr.isUserEvent('delete'))) return
+  if (CMV.syntaxTree(state).topNode.name !== 'Typst' || !emptyTypstArgument(state, head)) return
+  queueMicrotask(() => {
+    // Presence and decoration updates can replace the state without moving the caret.
+    if (view.hasFocus && view.state.doc === state.doc && view.state.selection.eq(state.selection) && !CMV.completionStatus(view.state)) startCompletion(view)
+  })
 }
 function matchFontContext(before, pos) { // innermost unclosed text(... font: <str | tuple | (name: str)>)
   const matches = [...before.matchAll(/(?<![\p{ID_Continue}_-])text\s*\(/gu)]
@@ -280,11 +331,12 @@ function matchFontContext(before, pos) { // innermost unclosed text(... font: <s
   return done(last)
 }
 function typstHover(view, pos) {
+  if (view.domAtPos(pos).node.parentElement?.closest('.cm-errLine')) return null
   if (urlAt(view.state.doc, pos)) return null // words inside web links: the link preview owns the hover
   const w = view.state.wordAt(pos)
   if (!w) return null
   if (!tplName && (!activeFile || /\.typ$/i.test(activeFile)) && window.navAvailable('definition')) {
-    const hover = symbolHover(view.state.doc, pos)
+    const hover = symbolHover(view.state, pos)
     if (hover) return hover
   }
   const d = T_DOC[view.state.doc.sliceString(w.from, w.to)]
@@ -347,54 +399,42 @@ function commentHover(view, pos) { // full comment view + command docs below, cl
     div.style.cursor = 'pointer'; div.onclick = () => openThreadCard(view.state.doc.lineAt(a).number, list[0])
     return { dom: div } } }
 }
-let errTipEl = null // full-line error tooltip: manual div (no aim needed, works on empty line area too)
-let errTipHover = null // message under the mouse, or null
-function errTipHide() { if (errTipEl) { errTipEl.remove(); errTipEl = null } }
-function errTipPlace(msg, x, yBottom) {
-  if ($('cmWrap').hidden || !cm.hasFocus || $('pop').style.display !== 'none') { errTipHide(); return }
-  if (!errTipEl) {
-    errTipEl = document.createElement('div')
-    errTipEl.className = 'typ-hover err'
-    errTipEl.style.cssText = 'position:fixed;z-index:90;pointer-events:none;max-width:320px;background:var(--card);border:1px solid var(--line-2);border-left:3px solid var(--danger);border-radius:12px;box-shadow:var(--sh-pop)'
-    document.body.appendChild(errTipEl)
-  }
-  if (errTipEl.textContent !== msg) errTipEl.textContent = msg
-  errTipEl.style.left = Math.max(8, Math.min(x, innerWidth - 330)) + 'px'
-  const top = document.querySelector('header').getBoundingClientRect().bottom + 8
-  errTipEl.style.top = Math.max(top, Math.min(yBottom + 6, innerHeight - errTipEl.offsetHeight - 8)) + 'px'
+let errTipEl = null, errTipTimer, errTipHover = null
+function errTipHide() {
+  clearTimeout(errTipTimer)
+  errTipHover = null
+  errTipEl?.remove()
+  errTipEl = null
 }
-function errTipAnchor(lineEl) { // precise error spot on a red line: lint mark/widget first (carrier opens first in DOM order), carrier as fallback
-  if (!lineEl) return null
-  return lineEl.querySelector('.cm-lintRange-error, .cm-lintPoint-error') || lineEl.querySelector('.cm-errMark') || null
+function scheduleErrTip(line = null) {
+  errTipHide()
+  if (!cm.hasFocus || !cm.state.selection.main.empty || CMV.completionStatus(cm.state) || !cm.dom.querySelector('.cm-errLine')) return
+  errTipHover = line
+  errTipTimer = setTimeout(() => {
+    if (!cm.hasFocus || CMV.completionStatus(cm.state) || $('cmWrap').hidden || $('pop').style.display !== 'none') return
+    if (!line) {
+      const { head, empty } = cm.state.selection.main
+      if (!empty || head < cm.viewport.from || head > cm.viewport.to) return
+      const { node } = cm.domAtPos(head)
+      line = (node.parentElement?.closest('.cm-errLine') || node.closest?.('.cm-errLine'))
+    }
+    const mark = line?.querySelector('.cm-errMark')
+    if (!mark?.isConnected) return
+    const anchor = line.querySelector('.cm-lintRange-error, .cm-lintPoint-error') || mark
+    const r = anchor.getBoundingClientRect(), bounds = cm.scrollDOM.getBoundingClientRect()
+    if (r.bottom < bounds.top || r.top > bounds.bottom) return
+    const tip = errTipEl = el('div', 'typ-hover err', mark.dataset.err)
+    document.body.appendChild(tip)
+    tip.style.left = Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8)) + 'px'
+    const below = r.bottom + 6
+    tip.style.top = Math.max(8, below + tip.offsetHeight < innerHeight - 8 ? below : r.top - tip.offsetHeight - 6) + 'px'
+  }, line ? 220 : 750)
 }
-function errTipCursor() {
-  if ($('cmWrap').hidden || !cm.hasFocus || $('pop').style.display !== 'none') { errTipHide(); return false } // cursor sits on an error line: keep the message visible without hovering
-  let ln = null
-  try { ln = cm.state.doc.lineAt(cm.state.selection.main.head).number } catch (_) {}
-  if (ln == null) return false
-  let carrier = null
-  try {
-    document.querySelectorAll('#cmWrap .cm-errMark').forEach(m => {
-      if (!carrier && m.dataset.line != null && +m.dataset.line === ln) carrier = m
-    })
-  } catch (_) {}
-  if (!carrier) return false
-  const a = errTipAnchor(carrier.closest('.cm-errLine'))
-  if (!a) return false
-  const r = a.getBoundingClientRect()
-  errTipPlace(carrier.dataset.err, r.left, r.bottom)
-  return true
+function errTipMove(ev) {
+  const line = ev.target.closest('.cm-errLine')
+  if (line !== errTipHover) scheduleErrTip(line)
 }
-function errTipMove(ev) { // any spot on a red line shows the message anchored at the error; tooltip itself never eats clicks
-  const t = ev.target && ev.target.closest ? ev.target.closest('.cm-errLine') : null
-  const m = t && t.querySelector('.cm-errMark')
-  errTipHover = (m && m.dataset.err) || null
-  if (!errTipHover) { if (!errTipCursor()) errTipHide(); return }
-  const a = errTipAnchor(t) || m
-  const r = a.getBoundingClientRect() // anchored at the error, not at the mouse: trigger anywhere, tip stays put
-  errTipPlace(errTipHover, r.left, r.bottom)
-}
-const hoverAll = (v, p) => $('pop').style.display !== 'none' ? null : commentHover(v, p) || typstHover(v, p) // an open card owns the view: no hover preview next to it (errors use the manual full-line tooltip errTipMove, not CM hover)
+const hoverAll = (v, p) => CMV.completionStatus(v.state) || $('pop').style.display !== 'none' ? null : commentHover(v, p) || typstHover(v, p)
 const editableComp = new Compartment(), hlComp = new Compartment()
 const tabComp = new Compartment() // F25: tab width (settings, persisted)
 const setHl = StateEffect.define() // mark comment ranges, follow edits via mapping
@@ -553,4 +593,35 @@ function refreshHl() {
 }
 let threads = [], marks = new Set(), markStyle = '', popAnchor = null // null = closed (anchors are 1-based)
 let applying = false // remote sync writes: triggers no push
-const typstSupport = typst_lezer() // hoisted: project completions register via .language.data below
+const typstSupport = typst_lezer()
+// Both vendor labels and bibliography keys filter on the prefix, but replace the entire @reference.
+const replaceReference = CMV.EditorState.transactionFilter.of(tr => {
+  if (!tr.isUserEvent('input.complete') || !tr.docChanged) return tr
+  const { startState, changes } = tr
+  const suffixes = []
+  changes.iterChangedRanges((from, to, newFrom, newTo) => {
+    const marker = CMV.syntaxTree(startState).resolveInner(to, -1)
+    if (marker.name === 'RefMarker' && marker.from + 1 === from && to < marker.to)
+      suffixes.push({ from: newTo, to: changes.mapPos(marker.to) })
+  })
+  return suffixes.length ? [tr, { changes: suffixes, sequential: true }] : tr
+})
+// At the exact end of a closed group the vendor still aligns to its first argument.
+const afterTypstGroup = CMV.indentService.of((context, pos) => {
+  if (context.simulatedBreak !== pos) return
+  const token = CMV.syntaxTree(context.state).resolveInner(pos, -1)
+  if (!/^Right(Paren|Bracket|Brace)$/.test(token.name)) return
+  for (let group = token.parent.parent; group; group = group.parent) {
+    if (group.name === 'Args' && group.lastChild?.name === 'ContentBlock' && group.lastChild.to === pos) continue
+    if (!/^(CodeBlock|ContentBlock|Args|Array|Dict|Parenthesized|Params|Destructuring)$/.test(group.name)) continue
+    const base = context.lineIndent(group.from, -1)
+    const close = { '(': ')', '[': ']', '{': '}' }[context.state.sliceDoc(group.from, group.from + 1)]
+    if (close && context.textAfterPos(pos).trimStart().startsWith(close)) return base
+    if (context.state.doc.lineAt(group.from).to >= pos) return base + context.unit
+    break
+  }
+  return context.lineIndent(token.parent.from, -1)
+})
+// The bundled delayed linter replaces all compiler diagnostics, including warnings.
+const projectTypst = [typstSupport.language, afterTypstGroup, replaceReference, ...typstSupport.support.filter(ext => ext !== CMV.typstLezerLinter)]
+const standaloneTypst = [projectTypst, linter(view => syntaxErrors(view.state))]

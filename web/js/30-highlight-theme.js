@@ -18,11 +18,13 @@ const typstTheme = HighlightStyle.define([
   { tag: tags.link, color: 'var(--tok-link)', textDecoration: 'underline' },
   { tag: tags.invalid, color: 'var(--tok-invalid)' },
 ])
-const spellCode = StateField.define({
-  create: state => spellCodeMarks(state),
-  update: (marks, tr) => tr.docChanged ? spellCodeMarks(tr.state) : marks,
-  provide: field => EditorView.decorations.from(field)
-})
+const spellCode = CMV.ViewPlugin.fromClass(class {
+  constructor(view) { this.marks = spellCodeMarks(view) }
+  update(u) {
+    if (u.viewportChanged || u.docChanged || CMV.syntaxTree(u.startState) !== CMV.syntaxTree(u.state))
+      this.marks = spellCodeMarks(u.view)
+  }
+}, { decorations: plugin => plugin.marks })
 function claimedComments() { // painted comment ranges: spell tiles inside them would split the mark, so tokens there stay unclaimed
   try { // pre-boot first build may lack the comment machinery yet
     if (typeof threads === 'undefined') return []
@@ -35,11 +37,14 @@ function claimedComments() { // painted comment ranges: spell tiles inside them 
     return out
   } catch (e) { return [] }
 }
-function spellCodeMarks(state) {
+function spellCodeMarks({ state, visibleRanges }) {
   const marks = [], claimed = claimedComments()
-  typstParser.parse(state.doc.toString()).iterate({ enter(node) {
-    if (/^(FuncCall|SetRule|ShowRule|LetBinding|ModuleImport|ModuleInclude|Equation|Import|Include|Math|Raw|LineComment|BlockComment|Ident|Hash|Numeric|String|Str)$/.test(node.name)) {
-      if (node.to > node.from && !claimed.some(k => node.from < k.to && node.to > k.from)) marks.push(Decoration.mark({ attributes: { spellcheck: 'false' } }).range(node.from, node.to))
+  const skip = Decoration.mark({ attributes: { spellcheck: 'false', autocorrect: 'off', writingsuggestions: 'false' } })
+  // Skip tokens, not whole calls: #text[prose] and #let f() = [prose] contain ordinary text.
+  for (const range of visibleRanges) CMV.syntaxTree(state).iterate({ ...range, enter(node) {
+    if (/^(Equation|Math|Raw|LineComment|BlockComment|Ident|Hash|Numeric|String|Str|Label|RefMarker|Link|Escape|Set|Show|Let|Import|Include|As|Context|If|Else|For|While|In|Return|Break|Continue|And|Or|Not|Bool|None|Auto)$/.test(node.name)) {
+      const from = Math.max(range.from, node.from), to = Math.min(range.to, node.to)
+      if (to > from && !claimed.some(k => from < k.to && to > k.from)) marks.push(skip.range(from, to))
       return false
     }
   } })
@@ -54,27 +59,44 @@ const cmBaseSetup = [highlightSpecialChars(), cmHistory(), drawSelection(), synt
 const cmExtensions = [keymap.of([ // first: highest priority before the base defaults
       { key: 'ArrowDown', run: v => { if (currentCompletions(v.state).length) return moveCompletionSelection(true)(v); return false } }, // creator call: (forward)(view), else cursor moves along
       { key: 'ArrowUp', run: v => { if (currentCompletions(v.state).length) return moveCompletionSelection(false)(v); return false } },
-      { key: 'Escape', run: v => { if (currentCompletions(v.state).length) { closeCompletion(v); return true } return false } },
+      { key: 'PageDown', run: moveCompletionSelection(true, 'page') },
+      { key: 'PageUp', run: moveCompletionSelection(false, 'page') },
+      { key: 'Escape', run: closeCompletion }, // cancel pending queries too, before the popup appears
       { key: 'ArrowLeft', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } }, // box closes, cursor moves on
       { key: 'ArrowRight', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } },
       { key: 'Home', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } },
       { key: 'End', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } },
       { key: 'Tab', run: () => scEditorTab('tab') },
       { key: 'Shift-Tab', run: () => scEditorTab('shift+tab') }]),
-    cmBaseSetup, languageComp.of(typstSupport), Prec.high(syntaxHighlighting(typstTheme)), typstSupport.language.data.of({ autocomplete: typstComplete }), wrapComp.of(wrapOn ? EditorView.lineWrapping : []), tabComp.of([EditorState.tabSize.of(tabW), indentUnit.of(' '.repeat(tabW))]),
-    autocompletion({ defaultKeymap: false }), closeBrackets(), bracketMatching(), hoverTooltip(hoverAll), // F10 bracket-match; vendor Typst source + project source (files/labels/bib); Enter stays newline, Tab/Shift-Tab are fixed keys above, Ctrl-Space comes from the shortcut registry; arrows navigate
+    cmBaseSetup, languageComp.of(projectTypst), Prec.high(syntaxHighlighting(typstTheme)), typstSupport.language.data.of({ autocomplete: typstComplete }), wrapComp.of(wrapOn ? EditorView.lineWrapping : []), tabComp.of([EditorState.tabSize.of(tabW), indentUnit.of(' '.repeat(tabW))]),
+    autocompletion({ defaultKeymap: false, interactionDelay: 0, maxRenderedOptions: 150 }),
+    closeBrackets(), bracketMatching(), hoverTooltip(hoverAll),
+    EditorView.decorations.of(({ state }) => {
+      const errors = state.field(errLineField)
+      if (!errors.size) return Decoration.none
+      const quiet = []
+      for (const { from, to, empty } of state.selection.ranges) {
+        if (empty && !CMV.completionStatus(state)) continue
+        errors.between(state.doc.lineAt(from).from, empty ? from : to - 1, (a, b) => {
+          if (a === b) quiet.push(Decoration.line({ class: 'cm-quietError' }).range(a))
+        })
+      }
+      return Decoration.set(quiet, true)
+    }),
     editableComp.of(EditorView.editable.of(true)), spellComp.of([]), hlComp.of(hlField), peerField, findField, errLineField, syncLineField, dropField,
-    linter(null, { tooltipFilter: () => [] }), // F1: compiler errors only (setDiagnostics below); null source: lint never overwrites them, positions map across edits; no lint tooltip (line hover shows the message, no aim needed), no gutter lane
-    spellCode, markField, lineNumbers(), foldGutter({ markerDOM: open => { const s = document.createElement('span'); s.className = 'foldMk ' + (open ? 'fold-open' : 'fold-closed'); s.title = open ? t('editor.fold') : t('editor.unfold'); s.innerHTML = open ? '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6l4.5 4.5L12.5 6"/></svg>' : '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>'; return s } }), // F10 fold lane right of numbers: hover-revealed chevrons, folded stays visible
+    linter(null, { tooltipFilter: diagnostics => diagnostics.filter(d => d.severity === 'warning') }), // errors already have full-line hover
+    markField, lineNumbers(), foldGutter({ markerDOM: open => { const s = document.createElement('span'); s.className = 'foldMk ' + (open ? 'fold-open' : 'fold-closed'); s.title = open ? t('editor.fold') : t('editor.unfold'); s.innerHTML = open ? '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6l4.5 4.5L12.5 6"/></svg>' : '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>'; return s } }), // F10 fold lane right of numbers: hover-revealed chevrons, folded stays visible
     EditorView.theme({ '&': { height: '100%' }, '.cm-scroller': { overflow: 'auto' }, '.cm-content': { padding: '12px 0' } }),
     EditorView.updateListener.of(u => {
+      if (window.__booted) finishPendingTab(u)
+      if (u.docChanged || u.selectionSet) completeArgument(u)
       if (u.docChanged) fmtSync() // undo/redo buttons follow the history stack
       if (u.docChanged && !applying) onEdit((p, end) => u.changes.mapPos(p, end ? -1 : 1), u.changes, u.startState.doc.length) // start sticks right, end sticks left: typing before/after stays out, edits inside grow
       if (u.docChanged && window.__booted) { paintCsv(); window.paintFileExtras?.() }
       if (u.docChanged) hideLinkTip() // typing under a pinned preview invalidates it
       if (u.docChanged && findOpen) markFind(false) // recount only: typing beside an open find must not yank the cursor back to a hit
-      paintErr() // compile errors via lint: key stops loops, positions map across edits (no live lint)
-      if (u.docChanged || u.selectionSet) { errTipHover = null; errTipHide(); requestAnimationFrame(() => { if (!errTipHover) errTipCursor() }) } // cursor on an error line: message stays without hovering; positioned after layout so the anchor tracks exactly
+      if (u.docChanged) errKey = '' // re-anchor mapped marks even if the next compile reports identical positions
+      if (u.docChanged || u.selectionSet || u.focusChanged || CMV.completionStatus(u.startState) !== CMV.completionStatus(u.state)) scheduleErrTip()
       if (u.selectionSet || u.docChanged || u.focusChanged) pushPresence()
       if (u.selectionSet) try { updCNewTip() } catch (e) {}
       if (u.docChanged && !applying) { cmSelT = Date.now(); queueSyncPvEdit() } // typing: wait for render swap (or brief pause) instead of rebuilding smMap every keystroke
@@ -221,6 +243,7 @@ const setT = (v, preserveView = false) => { // a new text buffer also needs a fr
   }
   applying = true
   try {
+    errKey = ''
     cm.setState(EditorState.create({ doc: v, selection, extensions: cmExtensions }))
     marks = new Set(); markStyle = '' // a fresh state carries no gutter markers
     cm.dispatch({ effects: [editableComp.reconfigure(editMode(mode)), tabComp.reconfigure([EditorState.tabSize.of(tabW), indentUnit.of(' '.repeat(tabW))]), wrapComp.reconfigure(wrapOn ? EditorView.lineWrapping : []), ...(scroll ? [scroll] : [])] })

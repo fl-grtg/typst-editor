@@ -1,20 +1,20 @@
 <p align="center">
-  <img src="./icon-192.png" width="88" height="88" alt="Typst Editor logo" />
+  <img src="./icon-192.png" width="72" height="72" alt="" />
 </p>
 
 <h1 align="center">Typst Editor</h1>
 
 <p align="center">
-  <strong>Collaborative Typst editing on your own server.</strong><br />
-  Source and live PDF side by side, projects the whole team can work in, and review tools for people who shouldn't touch the source.
+  <strong>A self-hosted workspace for writing and reviewing Typst documents.</strong><br />
+  Edit together in real time. See the PDF as you type. Review changes before they land.
 </p>
 
 <p align="center">
-  <a href="#installation"><strong>Install</strong></a> ·
-  <a href="docs/README.md">Docs</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="SECURITY.md">Security</a> ·
-  <a href="LICENSE">License</a>
+  <a href="#installation"><strong>Quick start</strong></a> ·
+  <a href="docs/usage/using-the-editor.md">Editor guide</a> ·
+  <a href="docs/self-hosting/installation.md">Self-hosting</a> ·
+  <a href="docs/usage/agents-and-mcp.md">MCP</a> ·
+  <a href="docs/README.md">All docs</a>
 </p>
 
 <p align="center">
@@ -24,22 +24,39 @@
 </p>
 
 <a href="./.github/screenshot.png">
-  <img src="./.github/screenshot.png" width="100%" alt="Typst Editor with Typst source on the left and a live PDF preview on the right" />
+  <img src="./.github/screenshot.png" width="100%" alt="An Alpine field report in Typst Editor. The project tree and outline sit beside the source and its live PDF, including a mountain illustration and survey results." />
 </a>
 
-Typst Editor is a browser-based workspace for Typst documents that several people work on at once. Edits sync live, and the PDF is compiled in your own browser with Typst as WebAssembly, so there is no compile service to run or trust. On the server it is a single process: FastAPI for the API, Yjs for sync, SQLite for storage, and no Node at runtime.
+Typst Editor runs in your browser. Your server stores projects and synchronizes edits. Each browser compiles its own live preview with [Typst](https://typst.app/) and WebAssembly. The Docker image includes everything you need to get started, including SQLite and the Typst CLI for server-side exports.
 
-- **Live editing and preview.** Everyone sees changes as they are typed, with presence indicators. The PDF rebuilds locally in each browser.
-- **Projects, not loose files.** A project is one file tree: several documents that compile independently from their folder, next to the modules, bibliographies, images and other files they use. Versions let you compare and roll back, and can be mirrored to a Git repository.
-- **Roles and review.** Owners, editors and reviewers. Reviewers read, comment on lines, @-mention people and propose changes; owners and editors decide what gets accepted. Mentions and proposals arrive in an inbox.
-- **Optional browser notifications.** Turn on Settings > Editor > Browser notifications for each browser session. The project bell controls which events reach the inbox. Push works over HTTPS (or localhost); on iOS/iPadOS open the editor from the Home Screen. The server generates its VAPID key in SQLite and needs outbound HTTPS to the browser push service (Google, Microsoft, Mozilla or Apple). No document or comment content is sent. Signing out or revoking the session stops delivery.
-- **Export.** Each document as `.typ`, PDF, SVG or PNG, or a whole project as ZIP.
-- **Agent access.** API keys with their own role and mode (direct, proposal or automatic) and an MCP endpoint for Claude Code, OpenCode and similar clients. Agents work on paths like `/Project/Folder/Document`, edit the live text without disturbing people typing, hand in changes as proposal packages that humans accept hunk by hunk, and move big files through one-time curl links. A short skill lives in `skills/typst-editor`.
-- **Built for self-hosting.** Invite-only signup, per-user quotas and per-endpoint rate limits.
+## From field notes to a finished report
+
+The report above shares a project with a style module, a chapter, an illustration and survey data. Add a slide deck to the same project and it can use all four. Each document compiles independently, so you can change the slides without changing the report.
+
+- **Write.** Start from a template or import a ZIP. Complete Typst commands, file paths and citation keys as you type. Jump between a passage in the PDF and its source.
+- **Organize.** Search across files, follow a symbol to its definition and rename it across the project. Keep references in a `.bib` file or sync a collection from Zotero.
+- **Review.** Invite co-authors as editors and readers as reviewers. Reviewers can comment on a line, mention a teammate or propose edits without changing the original. Accept individual changes or the whole proposal.
+- **Compare.** Save a version of the entire project. Compare the source or the rendered pages, restore a previous version or record versions as Git commits.
+- **Publish.** Export a document as PDF, SVG, PNG or `.typ`. Download the whole project as a ZIP.
+
+**Optional browser notifications.** Turn on Settings > Editor > Browser notifications for each browser session. The project bell controls which events reach the inbox. Push works over HTTPS (or localhost); on iOS/iPadOS open the editor from the Home Screen. The server generates its VAPID key in SQLite and needs outbound HTTPS to the browser push service (Google, Microsoft, Mozilla or Apple). No document or comment content is sent. Signing out or revoking the session stops delivery.
 
 ## Installation
 
-You need Docker. Both setups keep data in a volume and listen on loopback only.
+With Docker and the Compose plugin installed, run these commands in an empty directory:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/fl-grtg/typst-editor/main/compose.yml
+docker compose up -d
+docker compose logs app | grep "invite code"
+```
+
+Open [127.0.0.1:8978](http://127.0.0.1:8978) and sign up with the invite code from the logs. Choose **New project** and pick a template to see your first PDF.
+
+The default setup listens on localhost and keeps the database and uploaded files in a Docker volume. The generated invite code works only during the first run. To keep registration available after a restart, set `REGISTRATION_INVITE_TOKEN` in `.env` before starting the container.
+
+<details>
+<summary>Use Docker without Compose</summary>
 
 ```bash
 docker run -d --name typst-editor \
@@ -47,42 +64,30 @@ docker run -d --name typst-editor \
   -p 127.0.0.1:8978:8978 \
   -v typst-data:/app/data \
   ghcr.io/fl-grtg/typst-editor:main
+docker logs typst-editor 2>&1 | grep "invite code"
 ```
 
-Or with Compose: grab [`compose.yml`](https://raw.githubusercontent.com/fl-grtg/typst-editor/main/compose.yml) and start it.
+</details>
 
-```bash
-curl -fsSLO https://raw.githubusercontent.com/fl-grtg/typst-editor/main/compose.yml
-docker compose up -d
-```
+## Hosting for a team
 
-The image tracks the rolling `main` build, so run `docker compose pull` (or `docker pull`) before upgrading. To reach the app from other machines, change the port mapping and put a reverse proxy with TLS in front of it. For a locked-down container, the repo also ships `compose.hardened.yml`, an overlay with a read-only filesystem, dropped capabilities and `no-new-privileges`.
+- [Installation](docs/self-hosting/installation.md) covers the hardened container and running without Docker.
+- [Reverse proxy and TLS](docs/self-hosting/reverse-proxy.md) shows how to serve the editor over HTTPS with WebSocket support.
+- [Configuration](docs/self-hosting/configuration.md) covers registration, quotas and rate limits. You can also connect an [OpenID Connect provider](docs/self-hosting/single-sign-on.md).
+- [Backups and upgrades](docs/self-hosting/backup-and-upgrades.md) explains how to protect your projects before updating the rolling `main` image.
 
-Open `http://127.0.0.1:8978` and sign up with the invite code from the logs:
+The editor serves the compiler from your own server. Documents that import `@preview` packages also need browser access to `packages.typst.org`.
 
-```bash
-docker logs typst-editor 2>&1 | grep "invite code"   # docker run
-docker compose logs app | grep "invite code"         # docker compose
-```
+## Working with agents
 
-The code is generated on first start and saved to `DATA_DIR/.invite_token`. For a public server, set `REGISTRATION_INVITE_TOKEN` before the first start.
+The built-in [MCP server](docs/usage/agents-and-mcp.md) lets clients such as Claude Code and OpenCode read projects, edit files, render pages and leave comments.
 
-For more information, read this README and the [documentation](docs/README.md).
-
-## Documentation
-
-The full documentation lives in [`docs/`](docs/README.md). The most important pages:
-
-- [Installation](docs/self-hosting/installation.md): Docker, Compose, the first account and running without Docker.
-- [Configuration](docs/self-hosting/configuration.md): every setting with its default, quotas, rate limits and startup checks.
-- [Reverse proxy and TLS](docs/self-hosting/reverse-proxy.md): Caddy and nginx examples, proxy trust and cookies.
-- [Single Sign-On (OIDC)](docs/self-hosting/single-sign-on.md): Authentik, Authelia, Kanidm and other OpenID Connect providers.
-- [Agents and MCP](docs/usage/agents-and-mcp.md): API keys, key modes and connecting Claude Code, OpenCode and other clients.
+For example, give an agent a reviewer key scoped to the field notes project and ask it to check the report against the survey data. It can propose corrections across several files. You choose which changes to accept in the editor.
 
 ## Contributing
 
-Small, focused changes are easiest to review; open an issue first for anything larger and run `make check` before a PR. Details are in [CONTRIBUTING.md](CONTRIBUTING.md), and security reports go through [SECURITY.md](SECURITY.md).
+See the [development guide](docs/development/development.md) for local setup and tests. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request and use [SECURITY.md](SECURITY.md) to report vulnerabilities privately.
 
 ## License
 
-Apache-2.0, see [LICENSE](LICENSE). Third-party components are listed in [NOTICE](NOTICE).
+[Apache 2.0](LICENSE). See [NOTICE](NOTICE) for third-party components.

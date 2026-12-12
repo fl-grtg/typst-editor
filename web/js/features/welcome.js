@@ -100,16 +100,10 @@ function welcomeProjectTile({ p, at, pin }) {
 function welcomeTemplates() {
   const section = el('section', 'wTemplates')
   const grid = el('div', 'wCovers')
-  for (const [id, title, drawing] of [
-    ['report', t('gallery.gReport'), '<path d="M12 16h29v4H12zm0 9h19v2H12zM12 68h5v10h-5zm9-8h5v18h-5zm9 4h5v14h-5zm9-16h5v30h-5zm9 5h5v25h-5zm9-16h5v41h-5z"/>'],
-    ['slides', t('gallery.gSlides'), '<circle cx="66" cy="37" r="27"/><circle cx="82" cy="25" r="22" fill="var(--sheet)" opacity=".55"/><path d="M9 18h30v4H9zm0 8h20v2H9z"/>'],
-    ['paper', t('gallery.gPaper'), '<path d="M12 12h48v4H12zm11 8h26v2H23z"/><path d="M10 32h24m4 0h24M10 37h24m4 0h24M10 42h24m4 0h24M10 47h24m4 0h24M10 52h24m4 0h24M10 57h24m4 0h24M10 62h24m4 0h24M10 67h24m4 0h24M10 72h24m4 0h24M10 77h15m13 0h18" stroke="currentColor" stroke-width="1.5" opacity=".5"/>'],
-    ['thesis', t('gallery.gThesis'), '<path d="M0 0h7v96H0zm17 19h43v4H17zm0 8h29v4H17zm0 12h21v2H17z"/><g fill="none" stroke="currentColor"><circle cx="60" cy="93" r="36"/><circle cx="60" cy="93" r="30"/><circle cx="60" cy="93" r="24"/><circle cx="60" cy="93" r="18"/><circle cx="60" cy="93" r="12"/></g>']
-  ]) {
+  // Home renders before the gallery constants are initialized.
+  for (const [id, tk] of [['report', 'gallery.gReport'], ['slides', 'gallery.gSlides'], ['paper', 'gallery.gPaper'], ['thesis', 'gallery.gThesis']]) {
     const button = el('button', 'wCover'); button.type = 'button'; button.dataset.template = id
-    const page = el('span', 'wSheet')
-    page.innerHTML = `<svg aria-hidden="true" viewBox="0 0 ${id === 'slides' ? '96 54' : '72 96'}" fill="currentColor">${drawing}</svg>`
-    button.append(page, el('span', 'wCoverTitle', title))
+    button.append(gallerySheet(id), el('span', 'wCoverTitle', t(tk)))
     button.onclick = () => newProjectFromMenu(id)
     grid.append(button)
   }

@@ -99,6 +99,22 @@ def test_9_format_shortcut_preview_shortcuts_spell(page):
     expect(page.locator('#cm .cm-content')).to_have_attribute('data-lt-active', 'false')
 
 
+def test_spell_auto_follows_typst_language_and_preserves_nested_prose(page):
+    register(page, "spell_prose")
+    create_doc(page, "Spelling")
+    editor = page.locator("#cm .cm-content")
+    for lang in ("de", "en"):
+        type_source(page, f'#set text(lang: "{lang}")\n#let note = [#text(fill: blue)[Wortfehler]] <ziel>\n`Quelltext`')
+        expect(editor).to_have_attribute("lang", lang)
+        # CodeMirror can finish decorating the viewport after it sets the language.
+        skipped = page.wait_for_function("""() => {
+            const text = [...document.querySelectorAll('#cm .cm-content [spellcheck="false"]')]
+                .map(el => el.textContent).join('')
+            return ['note', 'blue', '<ziel>', 'Quelltext'].every(word => text.includes(word)) && text
+        }""").json_value()
+        assert "Wortfehler" not in skipped
+
+
 def test_10_line_wrap_setting(page):
     register(page, "e2e_wrap")
     create_doc(page, "Wrap doc")

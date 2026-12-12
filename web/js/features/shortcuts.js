@@ -560,11 +560,27 @@ function scCapture(e) {
   }
   scApply(id, combo, 'assign', false)
 }
+let pendingTab = null
+function finishPendingTab(u) {
+  if (!pendingTab) return
+  const { state, view } = u
+  if (u.docChanged || u.selectionSet || !view.hasFocus || pendingTab !== state.doc) pendingTab = null
+  if (!pendingTab || CMV.completionStatus(state) === 'pending') return
+  pendingTab = null
+  if (currentCompletions(state).length) queueMicrotask(() => {
+    if (view.hasFocus && view.state.doc === state.doc && view.state.selection.eq(state.selection)) acceptCompletion(view)
+  })
+}
 function scAccept() {
   if (nextSnippetField(cm)) return true
   const m = cm.state.selection.main
   if (!m.empty) return indentMore(cm)
   if (currentCompletions(cm.state).length) { acceptCompletion(cm); return true }
+  // During a refresh the old list is visible but disabled. Accept only the fresh result.
+  if (CMV.completionStatus(cm.state) === 'pending' && cm.dom.querySelector('.cm-tooltip-autocomplete-disabled')) {
+    pendingTab = cm.state.doc
+    return true
+  }
   const line = cm.state.doc.lineAt(m.head)
   if (/^\s*$/.test(line.text.slice(0, m.head - line.from))) return indentMore(cm)
   return startCompletion(cm)
