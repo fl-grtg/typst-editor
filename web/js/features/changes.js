@@ -88,7 +88,7 @@ async function openChanges({ url, sid, list = [], onClose = null }) { // false: 
   const close = () => { window.closeMenu(false); preview?.destroy(); document.removeEventListener('keydown', onKey, true); ov.remove(); prev?.focus?.(); if (onClose) onClose() }
   const onKey = e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); close() } }
   document.addEventListener('keydown', onKey, true)
-  ov.onmousedown = e => { if (e.target === ov) close() }
+  ov.onclick = e => { e.stopPropagation(); if (e.target === ov) close() }
   let watch = null
   try { watch = await api('GET', url.replace(/\/snapshots$/, '/watch')) } catch (e) { /* no baseline: only checkpoints */ }
   const head = el('div', 'chgHead'), sum = el('span', 'chgSum')
@@ -121,7 +121,7 @@ async function openChanges({ url, sid, list = [], onClose = null }) { // false: 
   for (const [id, label] of versions) if (id !== watch?.base) before.set(id, label)
   if (!before.has(sid)) before.set(sid, '…')
   const sel = versionButton('chgSince', t('nav.before'), before, sid)
-  const x = icoBtn(null, ICO_X); x.title = t('common.close'); x.setAttribute('aria-label', t('common.close')); x.onclick = close
+  const x = icoBtn(null, ICO_X); x.title = t('common.close'); x.setAttribute('aria-label', t('common.close')); x.onclick = e => { e.stopPropagation(); close() }
   const modes = el('div', 'chgModes'), codeMode = el('button', null, t('nav.code')), pdfMode = el('button', null, 'PDF')
   codeMode.prepend(navGlyph(navIcons.editor)); pdfMode.prepend(navGlyph(navIcons.preview))
   pdfMode.title = t('nav.pdf')

@@ -62,11 +62,10 @@ async function renderHist(open = false) {
   }
   save.onclick = () => {
     if (!historyUrl(doc).includes('/projects/')) return doSave('')
-    const now = new Date()
     const row = el('form', 'srow histDraft'), fields = el('div', 'histCompare')
     const inp = el('input')
     inp.placeholder = t('history.namePh'); inp.maxLength = 100; inp.setAttribute('aria-label', inp.placeholder)
-    fields.append(inp, el('time', null, versionDateTime(now)))
+    fields.append(inp)
     const go = icoBtn('histMore', ICO_CHECK), cancel = icoBtn('histMore', ICO_X)
     go.type = 'submit'; go.title = t('common.save'); go.setAttribute('aria-label', go.title)
     cancel.type = 'button'; cancel.title = t('common.cancel'); cancel.setAttribute('aria-label', cancel.title)
