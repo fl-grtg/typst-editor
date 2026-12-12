@@ -61,7 +61,7 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       { key: 'ArrowUp', run: v => { if (currentCompletions(v.state).length) return moveCompletionSelection(false)(v); return false } },
       { key: 'PageDown', run: moveCompletionSelection(true, 'page') },
       { key: 'PageUp', run: moveCompletionSelection(false, 'page') },
-      { key: 'Escape', run: v => { if (currentCompletions(v.state).length) { closeCompletion(v); return true } return false } },
+      { key: 'Escape', run: closeCompletion }, // cancel pending queries too, before the popup appears
       { key: 'ArrowLeft', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } }, // box closes, cursor moves on
       { key: 'ArrowRight', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } },
       { key: 'Home', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } },
