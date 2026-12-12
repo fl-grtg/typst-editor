@@ -24,10 +24,10 @@ body.noside:not(.wson, .modon, .trashon) .sbRail { border-right-color: transpare
 body:not(.noside) .sbRail [data-rail="docs"],
 body.wson .sbRail [data-rail="ws"],
 body.modon .sbRail [data-rail="modules"],
-body.trashon .sbRail [data-rail="trash"] { background: var(--press); color: var(--text); }
+body.trashon .sbRail [data-rail="trash"] { background: var(--acc-soft); color: var(--acc); }
 body:not(.ws) .sbRail [data-rail="ws"] { opacity: .4; }
 .sbRail .avBtn { width: 28px; height: 28px; margin-top: 4px; border-radius: 50%; color: #fff !important; font: 700 9.5px/1 var(--ui); letter-spacing: -.02em; }
-.sbRail .avBtn:hover { filter: brightness(1.08); background-color: inherit; }
+.sbRail .avBtn:is(:hover, [aria-expanded="true"]) { box-shadow: 0 0 0 4px var(--hover); }
 
 .sbSlot { position: relative; flex: none; width: calc(var(--sideW) - var(--rail)); min-width: 0; overflow: clip; transition: width var(--side-t); }
 body.sideDrag .sbSlot { transition: none; }
@@ -64,6 +64,7 @@ body.noside:not(.wson, .modon, .trashon) :is(.sbPanel, #wsSide, .sbSub) { transi
 /* Project panel: the open project takes the slot next to the rail – name, files on top, outline below */
 #wsFiles, #wsOl #ol { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; margin: 0 -4px; padding: 0 4px; }
 #wsFiles { flex: 0 1 var(--wsf, 50%); min-height: 0; }
+#wsSide:has(#ol > .empty) #wsFiles { flex-basis: var(--wsf, 75%); }
 #wsOl { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; margin: 0 -10px; padding: 6px 10px 0; border-top: 1px solid var(--line); }
 #wsOl #ol { flex: 1; min-height: 0; }
 #wsOl .wsH { flex: none; margin: 0 0 2px; }
@@ -203,13 +204,15 @@ aside .menu-open .mini { visibility: visible; } /* keep every row action visible
 #peers .dot:first-child { margin-left: 0; }
 
 /* Splitters */
-#split { flex: none; width: 9px; margin: 0 -4px; cursor: col-resize; position: relative; touch-action: none; z-index: 5; }
-#sideSplit { flex: none; width: 8px; margin: 0 -4px; cursor: col-resize; position: relative; touch-action: none; z-index: 5; } /* 0px net layout width: toggling display never shifts main */
-#split::before, #sideSplit::before { content: ''; position: absolute; top: 0; bottom: 0; left: -4px; width: 17px; }
-#sideSplit::after { display: none; }
-#split::after, #vsplit::after { content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--line); transition: background-color .12s ease, width .12s ease, left .12s ease; }
-#split:hover::after, #split.drag::after, #split:focus-visible::after { background: var(--acc); left: 3px; width: 3px; border-radius: 2px; }
-#sideSplit:hover, #sideSplit.drag, #sideSplit:focus-visible { z-index: 7; background: linear-gradient(to right, transparent 2.5px, var(--acc) 2.5px, var(--acc) 5.5px, transparent 5.5px); }
+#split, #sideSplit { flex: none; width: 9px; margin: 0 -4px; cursor: col-resize; position: relative; touch-action: none; }
+#sideSplit { width: 8px; }
+#split::before, #sideSplit::before { content: ''; position: absolute; top: 0; bottom: 0; left: -4px; width: 17px; z-index: 5; }
+#split::after, #sideSplit::after, #vsplit::after { content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--line); transition: background-color .12s ease, width .12s ease, left .12s ease; }
+/* Only the highlight crosses the toolbar (20) and header (220), not the grab area. */
+#split::after { z-index: 21; pointer-events: none; }
+#sideSplit::after { z-index: 221; pointer-events: none; left: 3px; background: transparent; }
+:is(#split, #sideSplit):is(:hover, .drag, :focus-visible)::after { background: var(--acc); left: 3px; width: 3px; }
+#sideSplit:is(:hover, .drag, :focus-visible)::after { left: 2px; }
 #split:focus-visible, #sideSplit:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 #vsplit { display: none; }
 #scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: var(--z-scrim); }
@@ -230,15 +233,6 @@ body.read #leftCol, body.read #split { display: none; }
   transition: opacity .12s ease, transform .12s ease, background-color .15s ease, color .15s ease, border-color .15s ease;
 }
 :is(#mid.snap-armed.snap-code #rightCol, #mid.snap-armed.snap-preview #leftCol)::after { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
-#mid.snap-go #leftCol { transition: width .28s cubic-bezier(.3, 0, .2, 1); }
-#mid.snap-go :is(#leftCol, #rightCol) { overflow: hidden; }
-#mid.snap-go #leftCol > * { width: var(--lw); min-width: var(--lw); }
-#mid.snap-go #rightCol { align-items: flex-end; }
-#mid.snap-go #rightCol > :not(#pvTools) { width: var(--rw); min-width: var(--rw); }
-#mid.snap-go #split { visibility: hidden; }
-#mid #pvTools { transition: opacity .18s ease .04s; }
-#mid.snap-go #pvTools { opacity: 0; transition: none; }
-#mid.snap-go :is(#leftCol, #rightCol)::after { opacity: 0; }
 body.read #syncBtn, body.read #followBtn, body.editonly #syncBtn, body.editonly #followBtn { display: none; }
 body.editonly #rightCol, body.editonly #split, body.editonly #vsplit { display: none; }
 body.editonly #leftCol { width: 100% !important; }
@@ -314,21 +308,17 @@ aside .fhd.folder.drop-target, aside .fhd.project.drop-target { background: var(
 aside .fhd.folder.drop-target b, aside .fhd.project.drop-target b { color: var(--acc); }
 
 /* Watch: bell on the project row (hover only), small check-mark menu */
-#watchBox { position: fixed; z-index: var(--z-menu); min-width: 168px; padding: 4px; background: var(--card); border-radius: var(--r-md); box-shadow: var(--sh-pop); color: var(--text); font-size: 12.5px; }
-#watchBox .wItem { display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; padding: 0 10px 0 6px; text-align: left; white-space: nowrap; background: none; border: 0; border-radius: var(--r-sm); color: var(--text); font-size: 12.5px; font-weight: 500; }
-#watchBox .wItem:hover, #watchBox .wItem:focus-visible { background: var(--hover); outline: none; }
+#watchBox { min-width: 168px; }
 #watchBox .ck { flex: none; width: 12px; font-style: normal; font-weight: 700; font-size: 11px; }
 
 /* Search filters: anchored like the watch bell, several toggles stay open */
-#searchFilters { position: fixed; z-index: var(--z-menu); min-width: 196px; padding: 4px; background: var(--card); border-radius: var(--r-md); box-shadow: var(--sh-pop); color: var(--text); font-size: 12.5px; }
+#searchFilters { min-width: 196px; }
 #searchFilters .mhRow { display: flex; align-items: flex-start; gap: 8px; padding-right: 4px; }
 #searchFilters .mh { flex: 1; min-width: 0; padding: 8px 0 3px 10px; font-size: 10.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); }
 #searchFilters .mhTools { display: flex; flex: none; gap: 1px; padding-top: 5px; }
 #searchFilters .mhBtn { width: 22px; height: 22px; min-width: 22px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 5px; background: none; color: var(--faint); }
 #searchFilters .mhBtn:hover { background: var(--hover); color: var(--text); }
 #searchFilters .mhBtn svg { width: 14px; height: 14px; }
-#searchFilters .sfItem { display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; padding: 0 10px 0 6px; text-align: left; white-space: nowrap; background: none; border: 0; border-radius: var(--r-sm); color: var(--text); font-size: 12.5px; font-weight: 500; }
-#searchFilters .sfItem:hover, #searchFilters .sfItem:focus-visible { background: var(--hover); outline: none; }
 #searchFilters .ck { flex: none; width: 12px; font-style: normal; font-weight: 700; font-size: 11px; }
 #searchFilters .ln { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #searchFilters hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px; }

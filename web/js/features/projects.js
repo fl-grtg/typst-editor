@@ -1,8 +1,12 @@
 // Projects own documents and one file tree (every other file at a project path).
 function projectIcon(p) {
-  return p.role !== 'owner'
-    ? svgI('<circle cx="5.8" cy="5.5" r="2.2"/><path d="M1.8 13c.3-2 1.8-3.2 4-3.2s3.7 1.2 4 3.2"/><circle cx="11.4" cy="6.2" r="1.6"/><path d="M11.4 9.8c1.3.2 2.3 1.1 2.5 2.7"/>')
-    : svgI('<path d="M2.2 4.5A1.3 1.3 0 0 1 3.5 3.2h2.8l1.4 1.5h4.8a1.3 1.3 0 0 1 1.3 1.3v5.5a1.3 1.3 0 0 1-1.3 1.3h-9a1.3 1.3 0 0 1-1.3-1.3z"/>')
+  return p.role === 'owner' ? projectFolderIcon() : sharedProjectIcon()
+}
+function projectFolderIcon() {
+  return svgI('<path d="M2.2 4.5A1.3 1.3 0 0 1 3.5 3.2h2.8l1.4 1.5h4.8a1.3 1.3 0 0 1 1.3 1.3v5.5a1.3 1.3 0 0 1-1.3 1.3h-9a1.3 1.3 0 0 1-1.3-1.3z"/>')
+}
+function sharedProjectIcon() {
+  return svgI('<circle cx="5.8" cy="5.5" r="2.2"/><path d="M1.8 13c.3-2 1.8-3.2 4-3.2s3.7 1.2 4 3.2"/><circle cx="11.4" cy="6.2" r="1.6"/><path d="M11.4 9.8c1.3.2 2.3 1.1 2.5 2.7"/>')
 }
 function projectPickOpt(p) {
   return [p.title, '', projectIcon(p), p.role !== 'owner' && p.owner ? `${p.title} (${p.owner})` : '']
@@ -19,7 +23,7 @@ function projectEntries(p) {
 function projectAction(host, icon, label, run) {
   const b = icoBtn('mini', icon); b.title = label; b.setAttribute('aria-label', label)
   b.onclick = e => { e.stopPropagation(); Promise.resolve().then(() => run(e)).catch(e => toast(e.message)) }
-  host.appendChild(b); return b
+  host.insertBefore(b, host.querySelector(':scope > .pinBtn')); return b
 }
 function sidebarLiveHost(host, key) { // row actions can outlive a sidebar repaint (open menu, then a remote change)
   if (!host || host.isConnected) return host

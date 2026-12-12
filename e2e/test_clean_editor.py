@@ -403,6 +403,10 @@ def test_insert_menu_opens_symbols_and_returns_focus(page):
     page.keyboard.press('Escape')
     expect(page.locator('#symPop')).not_to_be_visible()
     expect(page.locator('#insertMore')).to_be_focused()
+    page.locator('#insertMore').click()
+    page.locator('#menu button').filter(has_text='Insert symbol').click()
+    page.locator('#symPop .grid button').filter(has_text='∞').click()
+    expect(page.locator('#cm .cm-content')).to_contain_text('∞')
 
 
 def test_staged_delete_and_rename_can_be_discarded_per_file(page):

@@ -1,8 +1,8 @@
 /* ==========================================================================
    Small screens
    ========================================================================== */
-@media (max-width: 1100px) {
-  #tools .fmt:has([data-fmt="heading"]) { display: none; }
+@media (pointer: coarse), (max-width: 720px) {
+  :root { --menu-row: 42px; }
 }
 @media (min-width: 721px) and (max-width: 1100px), (pointer: coarse) and (min-width: 721px) and (max-width: 1440px) {
   #menubar { display: none; }
@@ -29,15 +29,8 @@
   #app { --sideW: clamp(288px, 30vw, 310px) !important; height: var(--visible-height, 100dvh); padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
   #sideSplit { display: none; }
   #split { width: 18px; touch-action: none; }
-  #tools { container: toolbar / inline-size; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   #tools button { min-height: 34px; }
   #tools .fmt { padding-right: 2px; margin-right: 2px; }
-  @container toolbar (width < 510px) {
-    #tools .fmt:has([data-fmt="heading"]) { display: none; }
-  }
-  @container toolbar (width >= 510px) {
-    #tools .fmt:has([data-fmt="heading"]) { display: inline-flex; }
-  }
   #pvTools { max-width: calc(100% - 12px); overflow-x: auto; scrollbar-width: none; }
   #pvTools > * { flex-shrink: 0; }
   #tools > * { flex-shrink: 0; }

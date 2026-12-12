@@ -79,7 +79,7 @@ function comparePdf(box, url, versions, documents) {
       const pair = el('div', 'pdfPair')
       for (const [i, job] of jobs.entries()) {
         const side = el('section')
-        side.setAttribute('aria-label', versions[i].selectedOptions[0].text + ' · ' + t('nav.page', { n, total: pages }))
+        side.setAttribute('aria-label', versions[i].textContent + ' · ' + t('nav.page', { n, total: pages }))
         if (!job.pdf || n > job.pdf.numPages) side.append(el('p', null, job.error || t('nav.absent')))
         else {
           side.dataset.side = i; side.dataset.page = n

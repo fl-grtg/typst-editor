@@ -36,13 +36,14 @@ def test_2d_sessions_theme_and_focus(page):
     theme.select_option("dark")
     assert page.evaluate("() => document.documentElement.getAttribute('data-theme')") == "dark"
     assert page.evaluate("() => window.__noReload2d") == 7
-    palette = pop.locator("#paletteSel")
-    expect(palette).to_be_visible()
-    palette.select_option("paper")
+    palette = pop.get_by_role("group", name="Palette")
+    palette.get_by_role("button", name="Paper").click()
+    expect(palette.get_by_role("button", pressed=True)).to_have_accessible_name("Paper")
+    expect(pop.locator(".paletteName")).to_have_text("Paper")
     assert page.evaluate("() => document.documentElement.getAttribute('data-palette')") == "paper"
     assert page.evaluate("() => localStorage.getItem('typst_palette')") == "paper"
     assert page.evaluate("() => window.__noReload2d") == 7
-    palette.select_option("default")
+    palette.get_by_role("button", name="Default").click()
     assert page.evaluate("() => document.documentElement.getAttribute('data-palette')") is None
     theme.select_option("system")
     # sessions list lives in its own category now: switch to it, check, switch back

@@ -399,6 +399,8 @@ function paintOutline() { // collect = lines, click jumps to line; page badge fr
     box.appendChild(d)
   }
   if (!box.hasChildNodes()) box.appendChild(el('div', 'empty', searching ? t('docs.noHits') : t('docs.olEmpty')))
+  const split = $('wsSplit')
+  if (split && !$('wsSide').style.getPropertyValue('--wsf')) split.setAttribute('aria-valuenow', box.querySelector('.empty') ? 75 : 50)
 }
 function wc() { // word count for #words display: bare number, the card row labels it
   const txt = getT().trim()

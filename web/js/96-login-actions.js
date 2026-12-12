@@ -117,7 +117,7 @@ $('wsDot').onclick = async () => { // cloud click: save now, but never submit a 
   clickSaving = true; d.classList.add('is-saving')
   try { await (tplName ? flushTpl() : saveNow()) } finally { setTimeout(() => { clickSaving = false; d.classList.remove('is-saving') }, Math.max(0, 600 - (Date.now() - t0))) } // min 600ms: the spin stays visible
 }
-function askNewDoc(uploadTitle, headTitle) { // one dialog: title + folder radio + gallery grid (not 3 cascades)
+function askNewDoc(uploadTitle, headTitle, template = 'blank') {
   return new Promise(res => {
     if (askRes) askRes(null)
     const prev = document.activeElement
@@ -129,9 +129,9 @@ function askNewDoc(uploadTitle, headTitle) { // one dialog: title + folder radio
     const yes = $('mYes'); yes.disabled = false; yes.textContent = t('common.create'); yes.style.background = ''; yes.style.color = ''
     const box = document.createElement('div'); box.id = 'mExtra'
     box.appendChild(el('label', null, t('gallery.galLabel')))
-    let selT = 0
+    let selT = GALLERY.findIndex(g => g.id === template)
     const grp = el('div'); grp.id = 'galGrid'; grp.setAttribute('role', 'radiogroup'); grp.setAttribute('aria-label', t('gallery.galLabel'))
-    GALLERY.forEach((g, i) => grp.appendChild(galleryCard(g, !i, () => { selT = i; grp.querySelectorAll('.pk').forEach(x => { x.classList.remove('on'); x.setAttribute('aria-pressed', 'false') }); grp.children[i].classList.add('on'); grp.children[i].setAttribute('aria-pressed', 'true') })))
+    GALLERY.forEach((g, i) => grp.appendChild(galleryCard(g, i === selT, () => { selT = i; grp.querySelectorAll('.pk').forEach(x => { x.classList.remove('on'); x.setAttribute('aria-pressed', 'false') }); grp.children[i].classList.add('on'); grp.children[i].setAttribute('aria-pressed', 'true') })))
     if (!uploadTitle) box.appendChild(grp); else box.lastChild.remove()
     $('mCard').insertBefore(box, row)
     const done = v => { ov.style.display = 'none'; modalInert(false); box.remove(); askRes = null; prev?.focus?.(); res(v) }
@@ -173,8 +173,8 @@ function openNewResourceMenu(anchor) {
   if (!window.showMenuAt) { newResource('resource'); return }
   window.showMenuAt(anchor, fileTypeMenuItems(ext => newResource('resource', ext).catch(e => toast(e.message))), 'left')
 }
-async function newProjectFromMenu() {
-  const r = await askNewDoc(null, t('docs.newProjectTitle'))
+async function newProjectFromMenu(template) {
+  const r = await askNewDoc(null, t('docs.newProjectTitle'), template)
   if (!r) return
   const b = $('new'); b.disabled = true
   try { openDoc((await api('POST', '/api/docs/create', { title: (r.title || '').trim() || t('projects.new'), content: galleryContent(r.tpl), folder: '' })).id) }

@@ -83,8 +83,12 @@ def test_compare_names_the_version_that_is_also_last_viewed(page):
     expect(row).to_be_visible()
     row.locator(".histMore").click()
     page.get_by_role("menuitem", name="Compare").click()
-    picked = page.locator(".chgSince option:checked")
+    picked = page.locator(".chgSince")
     expect(picked).to_contain_text(",")  # day and time of the version, not only "Last viewed"
+    picked.click()
+    expect(page.locator('#menu [aria-checked="true"]')).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(picked).to_be_focused()
 
 
 def test_deleting_a_comment_closes_its_card_instead_of_jumping_to_a_neighbour(page):

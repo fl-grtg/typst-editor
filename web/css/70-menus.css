@@ -1,20 +1,34 @@
 /* ==========================================================================
    Menus (dropdowns + submenus)
    ========================================================================== */
+#menu, #submenu, #watchBox, #searchFilters, #pickPop {
+  position: fixed; z-index: var(--z-menu); padding: 4px;
+  background: var(--card); color: var(--text); font-size: 13px;
+  border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--sh-pop);
+}
+#watchBox, #searchFilters {
+  max-height: calc(100dvh - 16px); max-width: calc(100vw - 16px); overflow: auto;
+}
+:is(#menu, #submenu) :is(button, a), #watchBox .wItem, #searchFilters .sfItem {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--menu-row);
+  padding: 3px 8px; background: none; border: 0; border-radius: var(--r-xs);
+  text-align: left; font: 400 13px/1.4 var(--ui); color: var(--text); text-decoration: none;
+}
+:is(#watchBox .wItem, #searchFilters .sfItem):is(:hover, :focus-visible) { background: var(--hover); }
+:is(#watchBox .wItem, #searchFilters .sfItem):focus-visible { outline-offset: -2px; }
 #menu, #submenu {
-  position: fixed; z-index: var(--z-menu); width: max-content; max-width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 24px); overflow: auto; padding: 4px;
-  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--sh-pop);
+  width: max-content; max-width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 24px); overflow: auto;
 }
 /* Menubar menus share the width of their longest sibling (measured in ui-layer.js); submenus size to their content. */
-#menu button, #submenu button, #menu a, #submenu a { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 27px; padding: 3px 6px; background: none; border: 0; border-radius: var(--r-xs); text-align: left; font-size: 13px; color: var(--text); text-decoration: none; }
 #menu button:hover:not(:disabled), #menu button:focus-visible, #menu button.sub-open, #menu a:hover, #menu a:focus-visible, #submenu button:hover:not(:disabled), #submenu button:focus-visible, #submenu button.sub-open, #submenu a:hover, #submenu a:focus-visible { background: var(--hover); color: var(--text); outline: none; }
 #menu button:focus-visible, #submenu button:focus-visible, #menu a:focus-visible, #submenu a:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
 #menu button:disabled, #submenu button:disabled { opacity: .4; }
 #menu button.danger, #submenu button.danger { color: var(--danger); }
 #menu button.danger:hover:not(:disabled), #menu button.danger:focus-visible, #submenu button.danger:hover:not(:disabled), #submenu button.danger:focus-visible { background: var(--danger-soft); color: var(--danger); }
-#menu .chk, #submenu .chk { width: 14px; flex: none; font-size: 12px; text-align: center; }
+#menu .chk, #submenu .chk, #watchBox .ck, #searchFilters .ck { width: 14px; flex: none; font-size: 12px; text-align: center; color: var(--acc); }
 #menu .lb, #submenu .lb { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#menu .kbd, #submenu .kbd { flex: none; font: 11.5px var(--ui); opacity: .55; letter-spacing: .02em; }
+#menu[data-name="versions"] .lb { white-space: normal; overflow-wrap: anywhere; }
+#menu .kbd, #submenu .kbd { flex: none; font: 12px var(--ui); color: var(--sub); letter-spacing: .02em; }
 #menu .ext, #submenu .ext { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--faint); }
 #menu .ext svg, #submenu .ext svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #menu .arrow, #submenu .arrow { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 12px; height: 12px; margin-left: 2px; color: var(--faint); }
@@ -23,7 +37,7 @@
 #menu button:hover:not(:disabled) .arrow, #menu button:focus-visible .arrow, #menu button.sub-open .arrow, #submenu button:hover:not(:disabled) .arrow, #submenu button:focus-visible .arrow, #submenu button.sub-open .arrow { color: var(--sub); }
 #menu hr, #submenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 3px; }
 #menu .mh, #submenu .mh { padding: 6px 8px 2px; font-size: 10.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); }
-:is(#menu, #submenu) .mRange { display: flex; align-items: center; gap: 8px; min-height: 27px; padding: 3px 6px; font-size: 13px; color: var(--text); }
+:is(#menu, #submenu) .mRange { display: flex; align-items: center; gap: 8px; min-height: var(--menu-row); padding: 3px 8px; font-size: 13px; color: var(--text); }
 :is(#menu, #submenu) .mRange.disabled { opacity: .4; }
 :is(#menu, #submenu) .mRange .lb { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :is(#menu, #submenu) .mRange input { flex: none; width: 104px; height: 20px; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; appearance: none; -webkit-appearance: none; cursor: pointer; }
@@ -35,15 +49,10 @@
 :is(#menu, #submenu) .mRange input:focus-visible { outline: none; }
 :is(#menu, #submenu) .mRange input:focus-visible::-webkit-slider-thumb { border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
 :is(#menu, #submenu) .mRange input:focus-visible::-moz-range-thumb { border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
-:is(#menu, #submenu) .mRange .val { flex: none; min-width: 36px; text-align: right; font: 11.5px var(--ui); font-variant-numeric: tabular-nums; opacity: .55; }
+:is(#menu, #submenu) .mRange .val { flex: none; min-width: 36px; text-align: right; font: 12px var(--ui); font-variant-numeric: tabular-nums; color: var(--sub); }
 #menu[data-name="rail-account"] { min-width: 176px; }
-#menu[data-name="rail-account"] .mAcct { display: flex; align-items: center; gap: 8px; padding: 5px 8px 4px; font-size: 12.5px; font-weight: 600; color: var(--text); }
-#menu[data-name="rail-account"] .mAcct .dot { width: 18px; height: 18px; font: 700 8px/1 var(--ui); letter-spacing: -.02em; color: #fff; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
-#menu[data-name="rail-account"] .mAcct .dot img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
-#menu[data-name="rail-account"] .mAcct span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#menu[data-name="rail-account"] button { min-height: 29px; padding: 3px 8px; gap: 8px; }
+#menu[data-name="rail-account"] .mh { display: flex; align-items: center; gap: 9px; padding: 6px 8px; font-size: 13px; text-transform: none; letter-spacing: normal; color: var(--text); }
+#menu[data-name="rail-account"] .dot { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; font-size: 10px; color: #fff; }
 #menu .mIco, #submenu .mIco { display: inline-flex; flex: none; width: 14px; height: 14px; align-items: center; justify-content: center; color: var(--faint); }
 #menu .mIco svg, #submenu .mIco svg { width: 14px; height: 14px; }
 #menu button:hover:not(:disabled) .mIco, #menu button:focus-visible .mIco { color: var(--sub); }
-#menu[data-name="rail-account"] .mIco { color: var(--sub); }
-#menu[data-name="rail-account"] button.danger .mIco { color: currentColor; }
