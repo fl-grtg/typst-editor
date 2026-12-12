@@ -5,12 +5,14 @@ const vm = require('node:vm')
 
 const source = fs.readFileSync('web/js/20-completions.js', 'utf8')
 const complete = source.slice(source.indexOf('function typstComplete'), source.indexOf('function typstHover'))
+let CMV
+test.before(async () => { CMV = await import('../../vendor-cm.js') })
 
 function completionContext(bibKeys, parser, fonts = []) {
   const c = vm.createContext({
     window: {}, tplName: '', activeFile: '', tabName: () => '', bibKeys, mediaNames: [], getT: () => '',
     fileRefs: () => [], availableFonts: () => fonts, typstStr: s => '"' + s.replace(/[\\"]/g, '\\$&') + '"', t: key => key, T_KW: [], T_SNIP: [], T_BLOCKED: new Set(['LineComment', 'BlockComment', 'Raw', 'Str', 'Label', 'Ref']),
-    typstParser: parser, typstBuiltinSignatures: undefined, pcDoc: null, pcTree: null,
+    CMV: parser ? { syntaxTree: parser.parse } : CMV, typstBuiltinSignatures: undefined,
   })
   vm.runInContext(complete, c)
   return c
@@ -20,17 +22,34 @@ function editor(text, pos = text.length) {
   return {
     pos,
     explicit: false,
-    state: { doc: { length: text.length, sliceString: (from, to) => text.slice(from, to), toString: () => text } },
+    state: CMV.EditorState.create({ doc: text, extensions: CMV.typst_lezer() }),
     matchBefore: () => null,
   }
 }
+
+test('paths rank relevant files before the limit, replace the suffix, and ignore raw text', () => {
+  const c = completionContext([])
+  c.fileRefs = () => [...Array.from({ length: 60 }, (_, i) => `plot-${i}.typ`), 'plots/plot.svg', 'plots/plot.svg']
+  const result = c.typstComplete(editor('#image( "plot-old.png")', 13))
+  assert.equal(result.options[0].label, 'plots/plot.svg')
+  assert.equal(result.to, 21)
+  assert.equal(c.typstComplete(editor('#image("plsvg')).options.length, 1)
+  assert.equal(c.typstComplete(editor('// #image("pl')), null)
+  assert.equal(c.typstComplete(editor('`#image("pl`', 11)), null)
+})
+
+test('ref suggests definitions only, not other references, comments or raw examples', () => {
+  const c = completionContext([])
+  const result = c.typstComplete(editor('<real> ` <raw> ` #ref(<missing>) // <comment>\n#ref( <'))
+  assert.deepEqual(Array.from(result.options, o => o.label), ['<real>'])
+})
 
 test('@ offers bibliography keys alongside the vendor document labels', () => {
   const c = completionContext(['smith2020', 'doe2021'])
   const result = c.typstComplete(editor('@'))
   assert.equal(result.from, 1)
-  assert.deepEqual(result.options.map(o => o.label), ['smith2020', 'doe2021'])
-  assert.deepEqual(result.options.map(o => [o.type, o.detail]), [['citation', 'editor.citation'], ['citation', 'editor.citation']])
+  assert.deepEqual(Array.from(result.options, o => o.label), ['smith2020', 'doe2021'])
+  assert.deepEqual(Array.from(result.options, o => [o.type, o.detail]), [['citation', 'editor.citation'], ['citation', 'editor.citation']])
   assert.equal(c.typstComplete(editor('@doe')).options[0].label, 'doe2021')
 })
 

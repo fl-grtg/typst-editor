@@ -2,7 +2,6 @@
 let renderN = 0, shownN = 0, pvMetaGen = 0, renderT = 0, oldPdf = null, pvTexts = [] // renderN: newest request, shownN: newest result on screen, pvMetaGen: render that owns the page state (text anchors below)
 let pvLinks = [], pvOutline = [], pvOutlineGen = -1 // PDF layer: link boxes per page (viewport units) + outline with resolved pages + render generation it belongs to
 let pvImgs = [], pvImgNeed = 0 // image boxes per page (operator list), only filled when the document actually draws images
-let cmpWarns = [] // compiler warnings of the last good render (shown as yellow marks, never block)
 let cmpWait = 0, lastInfra = false // compiler missing / last render infra error (watchdog heals)
 const typstReady = () => !!window.$typst?.resetShadow // true once lazy bundle arrived (exports only; preview compiles in the worker below)
 const PV_WORKER_URL = '/vendor/typst-all-in-one-0.8.0-rc3-89646b6f5523.js' // pinned, self-hosted (see vendor/); bundles Typst 0.15.1 (= CLI 0.15.1), RC chosen deliberately for compiler parity
@@ -604,13 +603,15 @@ async function renderNow() {
     pvTextAll(doc, id, myDoc, myTplName, first) // text index for every page: sync works past the visible window
     pvLoadOutline(doc, id).catch(() => {}) // badges keep the last outline until the new one is ready
     if (typeof syncAfterRender !== 'undefined' && syncAfterRender) { syncAfterRender = false; if (typeof queueSyncPv === 'function') queueSyncPv() }
-    clearErr() // running again: clear marks
-    cmpWarns = (wDiags || []).filter(d => d && d.severity === 'warning'); if (cmpWarns.length) paintErr()
+    // A slow PDF may still be useful as a preview, but only the latest source owns diagnostics.
+    if (id !== renderN || window.__pvQueued) return
+    publishDiagnostics(wDiags)
     lastInfra = false
   } catch (e) {
     if (doc && doc !== oldPdf) { try { doc.destroy() } catch (e2) {} } // failed before the swap: never leave an unshown document alive
     if (!pvStale(id, myDoc, myTplName) && id >= pvMetaGen) { // error: keep last render, red lines, never wrong empty text
-      cmpDiags = ((e && e.diags) || wDiags || []).filter(d => d && d.severity === 'error'); paintErr() // worker diags only: main-thread shadows are stale here (errDiags stays in renderDirect)
+      if (id !== renderN || window.__pvQueued) return
+      publishDiagnostics(e?.diags || wDiags)
       const firstMsg = (errLines[0] && errLines[0].msg || '').split('\n')[0].slice(0, 200)
       const lined = errLines.some(e => e.line)
       if (!$('preview').querySelector('.pvPage[data-done]')) {
@@ -1335,14 +1336,15 @@ async function renderDirect(id, preview) { // fallback: no worker (exotic browse
     if (settled) scrollApplyPreview() // fallback render of a reopened doc: back to its saved page + offset
     pvLoadOutline(doc, id).catch(() => {}) // badges keep the last outline until the new one is ready
     if (typeof syncAfterRender !== 'undefined' && syncAfterRender) { syncAfterRender = false; if (typeof queueSyncPv === 'function') queueSyncPv() }
-    clearErr() // running again: clear marks
+    if (id !== renderN || window.__pvQueued) return
+    publishDiagnostics(cmp.diagnostics)
     lastInfra = false
   } catch (e) {
     if (doc && doc !== oldPdf) { try { doc.destroy() } catch (e2) {} } // failed before the swap: never leave an unshown document alive
     if (!pvStale(id, myDoc, myTplName) && id >= pvMetaGen) { // error: keep last render, red lines, never wrong empty text
-      const diags = cmp ? (cmp.diagnostics || []).filter(d => d.severity === 'error') : e.diags || await errDiags()
-      if (pvStale(id, myDoc, myTplName)) return
-      cmpDiags = diags; paintErr()
+      const diags = cmp?.diagnostics || e.diags || await errDiags()
+      if (pvStale(id, myDoc, myTplName) || id < pvMetaGen || id !== renderN || window.__pvQueued) return
+      publishDiagnostics(diags)
       const firstMsg = (errLines[0] && errLines[0].msg || '').split('\n')[0].slice(0, 200)
       const lined = errLines.some(e => e.line)
       if (!$('preview').querySelector('canvas')) {
@@ -1365,16 +1367,32 @@ function keyForPath(path) { // compiler path -> tab key (null: package or unknow
   if (/(^|\/)__doc__\.typ$/.test(n)) return ''
   return lastFiles.some(x => x.path === n) ? n : null
 }
-function clearErr() { errKey = ''; errLines = []; cmpDiags = []; errTipHide(); cm.dispatch({ effects: setErrLine.of(RangeSet.of([])) }); cm.dispatch(setDiagnostics(cm.state, [])); updErrBadge() }
+function publishDiagnostics(diagnostics) {
+  // Filter before grouping by tab, so switching files cannot resurrect secondary errors.
+  const sources = new Map([[tabPath(activeFile), cm.state]])
+  cmpDiags = (diagnostics || []).filter(d => {
+    if (d?.severity !== 'error') return d?.severity === 'warning'
+    if (d.package || !/\.typ$/i.test(d.path)) return true
+    if (!sources.has(d.path)) {
+      const key = keyForPath(d.path)
+      if (key == null) return true
+      const text = key ? cachedText(key) : window.changeSession ? sessionMainText() : shadow
+      sources.set(d.path, EditorState.create({ doc: text, extensions: typstSupport.language }))
+    }
+    const state = sources.get(d.path), r = diagRange(d, state.doc, false)
+    return !r || !isCascade(state, r.from, r.to)
+  })
+  paintErr()
+}
 async function errDiags() { // fallback only: pre-compile failure (render reuses its own compile)
   if (!typstReady()) return []
   try {
     const r = await (await $typst.getCompiler()).compile({ mainFilePath: docMain(), diagnostics: 'full' }) // vector default is fine here, diagnostics is what matters
-    return (r.diagnostics || []).filter(d => d.severity === 'error')
+    return r.diagnostics || []
   } catch (err) { return [{ severity: 'error', message: String((err && err.message) || err || t('preview.compileFailed')) }] }
 }
 // <diagRange>
-function diagRange(d, doc) { // F20: real column ranges from compiler diagnostics (0-based) -> doc offsets; null = no position in this doc
+function diagRange(d, doc, widen = true) { // Keep recovery points zero-width until the display pass.
   if (!d || !doc || doc.lines < 1) return null
   let sl = -1, sc = 0, el = -1, ec = 0, explicit = true
   const raw = d.range != null ? d.range : (d.span != null ? d.span : d.location)
@@ -1388,15 +1406,15 @@ function diagRange(d, doc) { // F20: real column ranges from compiler diagnostic
     const s = raw.start != null ? raw.start : raw, e = raw.end != null ? raw.end : raw
     const so = s && typeof s === 'object' ? s : null, eo = e && typeof e === 'object' ? e : null
     if (so && (num(so.line) != null)) {
-      sl = num(so.line); sc = num(so.column != null ? so.column : so.col) || 0
-      el = eo && num(eo.line) != null ? num(eo.line) : sl; ec = eo && (num(eo.column != null ? eo.column : eo.col) != null) ? num(eo.column != null ? eo.column : eo.col) : sc
+      sl = num(so.line); sc = num(so.column ?? so.col ?? so.character) ?? 0
+      el = num(eo?.line) ?? sl; ec = num(eo?.column ?? eo?.col ?? eo?.character) ?? sc
     } else if (num(raw.startLine) != null || num(raw.line) != null) {
       sl = num(raw.startLine) != null ? num(raw.startLine) : num(raw.line)
       sc = num(raw.startColumn) != null ? num(raw.startColumn) : (num(raw.startCol) != null ? num(raw.startCol) : (num(raw.column) != null ? num(raw.column) : (num(raw.col) || 0)))
       el = num(raw.endLine) != null ? num(raw.endLine) : sl
       ec = num(raw.endColumn) != null ? num(raw.endColumn) : (num(raw.endCol) != null ? num(raw.endCol) : (raw.end != null && typeof raw.end !== 'object' && num(raw.end) != null ? num(raw.end) : sc))
     } else if (num(raw.from) != null && num(raw.to) != null && raw.line == null) {
-      const bf = Math.max(0, Math.min(doc.length, num(raw.from))), bt = Math.max(0, Math.min(doc.length, Math.max(bf + 1, num(raw.to)))), bl = doc.lineAt(bf)
+      const bf = Math.max(0, Math.min(doc.length, num(raw.from))), bt = Math.max(0, Math.min(doc.length, Math.max(widen ? bf + 1 : bf, num(raw.to)))), bl = doc.lineAt(bf)
       return { from: bf, to: bt, line: bl.number, col: bf - bl.from + 1, explicit: true } // bare offsets: line/col from the doc, not hardcoded
     }
   } else if (typeof d.line === 'number') { sl = d.line; sc = typeof d.column === 'number' ? d.column : (typeof d.col === 'number' ? d.col : 0); el = typeof d.endLine === 'number' ? d.endLine : sl; ec = typeof d.endColumn === 'number' ? d.endColumn : (typeof d.endCol === 'number' ? d.endCol : sc) } // top-level line/col shape
@@ -1410,6 +1428,7 @@ function diagRange(d, doc) { // F20: real column ranges from compiler diagnostic
   let from = sLine.from + sc, to
   if (ec < 0) to = eLine.to // whole line (legacy): no column info
   else to = eLine.from + Math.max(0, Math.min(eLen, ec))
+  if (!widen) return { from, to, line: sl + 1, col: sc + 1, explicit }
   if (to <= from) { to = Math.min(sLine.to, from + 1); if (to <= from) to = Math.min(doc.length, from + 1) } // point/empty: widen to 1 char
   if (to <= from) {
     if (doc.length < 1 || from < doc.length) return null // empty doc edge: nothing to mark
@@ -1425,36 +1444,67 @@ function diagText(d, quoted) { // Typst reports a missing file as "failed to loa
   const path = ((quoted || '').match(/"([^"\n]+)"/) || [])[1]
   return path ? t('preview.fileMissing', { path }) : t('preview.fileMissingBare')
 }
-function paintErr() { // compile errors via lint (F1): every column range renders (F20), badge keeps one row per line
-  const doc = cm.state.doc, diags = [], byLine = new Map(), general = []
-  for (const d of cmpDiags) {
-    const r = d && d.path === tabPath(activeFile) ? diagRange(d, doc) : null // marks for the text in the editor (the document text or the open tab)
+function isCascade(state, from, to) {
+  // An unclosed call absorbs later markup. Ignore only the stray hash and recovery
+  // points in that same group, not syntax errors inside the following commands.
+  const line = state.doc.lineAt(from)
+  const hash = line.text.search(/\S/)
+  if (line.text[hash] !== '#' || (from !== to && from !== line.from + hash)) return false
+  const tree = CMV.syntaxTree(state)
+  const token = tree.resolveInner(line.from + hash, 1)
+  const open = token.parent?.firstChild
+  if (token.name !== 'Error' || open?.name !== 'Error' || open.from >= line.from || state.sliceDoc(open.from, open.to) !== '(') return false
+  if (from === token.from) return true
+  for (let n = token.nextSibling; n && n.from <= from; n = n.nextSibling) {
+    if (n.name === 'Error' && n.from === from && n.to === to) return true
+  }
+  return false
+}
+function syntaxErrors(state) {
+  return CMV.typstLezerDiagnostics(state).filter(d => !isCascade(state, d.from, d.to))
+}
+function paintErr() {
+  const doc = cm.state.doc, diags = [], byLine = new Map(), general = new Map()
+  const path = tabPath(activeFile)
+  const key = JSON.stringify([path, cmpDiags])
+  if (key === errKey) return
+  errKey = key
+  errTipHide()
+  // A module outside the main document's import tree has no compiler diagnostics.
+  const fallback = activeFile && /\.typ$/i.test(activeFile) && !cmpDiags.some(d => d.path === path)
+    ? syntaxErrors(cm.state).map(d => ({ ...d, path, range: { from: d.from, to: d.to } })) : []
+  const hints = d => [...new Set(d?.hints || [])].map(h => '\n→ ' + h).join('')
+  for (const d of cmpDiags.concat(fallback)) {
+    const r = d.path === path ? diagRange(d, doc) : null
+    if (d.severity === 'warning') {
+      if (r) diags.push({ from: r.from, to: r.to, severity: 'warning', message: (d.message || '') + hints(d), source: 'typst' })
+      continue
+    }
     const msg = diagText(d, r ? doc.sliceString(r.from, r.to) : '')
     if (r) {
-      diags.push({ from: r.from, to: r.to, severity: 'error', message: msg + (d.hints && d.hints.length ? '\n' + d.hints.map(h => '→ ' + h).join('\n') : ''), source: 'typst' })
-      if (!byLine.has(r.line)) byLine.set(r.line, { line: r.line, col: r.explicit ? r.col : 0, from: r.from, to: r.to, raw: msg, msg: msg + t('preview.lineSuffix', { line: r.line, col: r.explicit ? ':' + r.col : '' }) })
+      const advice = hints(d), raw = msg + advice
+      const detail = msg + t('preview.lineSuffix', { line: r.line, col: r.explicit ? ':' + r.col : '' }) + advice
+      const row = byLine.get(r.line)
+      if (row?.messages.has(detail)) continue
+      diags.push({ from: r.from, to: r.to, severity: 'error', message: raw, source: 'typst' })
+      if (row) {
+        row.messages.add(detail)
+        row.to = Math.max(row.to, r.to)
+      } else byLine.set(r.line, { path: d.path, line: r.line, col: r.explicit ? r.col : 0, from: r.from, to: r.to, raw, messages: new Set([detail]) })
     } else { // foreign file (package) or no position: no mark possible, but never drop it
       let where = (d && d.package ? d.package + ' ' : '') + (d && d.path && !/(^|\/)__doc__\.typ$/.test(d.path) ? d.path : '')
-      const at = String((d && (d.range || d.span || d.location)) || '').match(/(\d+)/)
-      if (where && at) where += ':' + (+at[1] + 1)
-      const full = (where ? where + ' · ' : '') + msg
-      if (!general.some(g => g.msg === full)) general.push({ line: 0, col: 0, from: -1, raw: msg, msg: full, tab: keyForPath(d && d.path), jl: at ? +at[1] + 1 : 0 })
+      const range = d?.range ?? d?.span ?? d?.location
+      const line = range?.start?.line ?? range?.startLine ?? range?.line ?? d?.line ?? String(range).match(/\d+/)?.[0]
+      const jl = line == null ? 0 : Number(line) + 1
+      if (where && jl) where += ':' + jl
+      const full = (where ? where + ' · ' : '') + msg + hints(d)
+      const key = jl ? JSON.stringify([d?.package, d?.path, jl]) : full
+      if (!general.has(key)) general.set(key, { path: d?.path, line: 0, col: 0, from: -1, raw: msg, messages: new Set(), tab: keyForPath(d?.path), jl })
+      general.get(key).messages.add(full)
     }
   }
-  const keyOf = d => { // stable across compiles: object ranges need JSON (String() collapses them to "[object Object]")
-    let r = ''
-    try { const v = d && (d.range != null ? d.range : (d.span != null ? d.span : d.location)); r = v != null && typeof v === 'object' ? JSON.stringify(v) : String(v || '') } catch (_) { r = '[unserializable]' }
-    const p = d ? [d.line, d.column, d.col, d.endLine, d.endColumn, d.endCol].map(v => v != null ? v : '').join(',') : ''
-    return ((d && d.path) || '') + '|' + r + '|' + String(p) + '|' + ((d && d.message) || '')
-  }
-  const key = activeFile + '\u0003' + cmpDiags.map(keyOf).join('\n') + '\u0004' + cmpWarns.map(keyOf).join('\n')
-  if (key === errKey) return // nothing new: no dispatch, no loop (lint maps positions across edits)
-  errKey = key
-  for (const d of cmpWarns) { // warnings: only for the text in the editor, yellow squiggle + message on hover
-    const r = d && d.path === tabPath(activeFile) ? diagRange(d, doc) : null
-    if (r) diags.push({ from: r.from, to: r.to, severity: 'warning', message: (d.message || '') + (d.hints && d.hints.length ? '\n' + d.hints.map(h => '→ ' + h).join('\n') : ''), source: 'typst' })
-  }
-  errLines = [...byLine].map(([, e]) => e).sort((a, b) => a.line - b.line).concat(general)
+  errLines = [...byLine.values()].sort((a, b) => a.line - b.line).concat([...general.values()])
+  for (const e of errLines) e.msg = [...e.messages].join('\n')
   const lineDeco = []
   for (const [, e] of byLine) { try {
     const ln = doc.line(e.line)
@@ -1462,9 +1512,9 @@ function paintErr() { // compile errors via lint (F1): every column range render
     if (ln.to > ln.from) lineDeco.push(Decoration.mark({ class: 'cm-errMark', attributes: { 'data-err': e.msg, 'data-line': String(e.line) } }).range(ln.from, Math.max(e.to || ln.from, ln.from + 1))) // trigger carrier: line start through error end (hover fires anywhere on the line)
     else if (ln.from < doc.length) lineDeco.push(Decoration.mark({ class: 'cm-errMark', attributes: { 'data-err': e.msg, 'data-line': String(e.line) } }).range(ln.from, ln.from + 1)) // empty error line: carrier on the newline keeps hover + cursor tooltip working
   } catch (_) {} }
-  cm.dispatch({ effects: setErrLine.of(RangeSet.of(lineDeco, true)) })
-  cm.dispatch(setDiagnostics(cm.state, diags))
+  cm.dispatch(setDiagnostics(cm.state, diags), { effects: setErrLine.of(RangeSet.of(lineDeco, true)) })
   updErrBadge()
+  if (byLine.size) scheduleErrTip()
 } // no cursor steal: typing stays put
 function errLivePos(e) { // lint maps ranges across edits: jump to the live spot, fall back to the stored one
   if (e.from < 0) return -1
@@ -1473,7 +1523,7 @@ function errLivePos(e) { // lint maps ranges across edits: jump to the live spot
   return best
 }
 function updErrBadge() { // error counter in header: touch-friendly, hover not needed
-  queueTabs() // per-tab error counts follow the compiler
+  paintTabs() // update both badges in the same frame
   const b = $('eBadge')
   if (!b) return
   if (!errLines.length) { b.style.display = 'none'; if ($('pop').classList.contains('errs')) closePop(true); return }
@@ -1495,7 +1545,13 @@ function showErrList() { // click badge: list errors, click row jumps to the exa
   errLines.forEach(e => { // no line (package error): text row, nowhere to jump
     const r = el(e.line || e.tab != null ? 'button' : 'div', 'er')
     if (e.line) r.appendChild(el('span', 'ln', t('preview.errRow', { line: e.line, col: e.col ? ':' + e.col : '' })))
-    r.appendChild(el('span', 'em', e.msg.split('\n')[0].replace(/ · (line|Zeile) \d+(:\d+)?$/, '')))
+    r.title = e.msg
+    const body = el('span', 'em')
+    for (const text of e.msg.split('\n')) {
+      const hint = text.startsWith('→ ')
+      body.appendChild(el('span', hint ? 'errHint' : null, text.replace(/ · (line|Zeile) \d+(:\d+)?$/, '')))
+    }
+    r.appendChild(body)
     if (!e.line && e.tab != null) r.onclick = async () => { await switchTab(e.tab); if (e.jl && e.jl <= cm.state.doc.lines) { const p = cm.state.doc.line(e.jl).from; cm.dispatch({ selection: { anchor: p } }); cmGlide(p); cm.focus() } }
     if (e.line) r.onclick = () => { const p = errLivePos(e); cm.dispatch({ selection: { anchor: Math.max(0, Math.min(cm.state.doc.length, p)) } }); cmGlide(p); cm.focus() } // list stays open: only the x closes it
     box.appendChild(r)

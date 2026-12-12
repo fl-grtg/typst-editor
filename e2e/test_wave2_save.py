@@ -51,14 +51,21 @@ def test_10_offline_and_back_keeps_text(page, ctx):
     create_doc(page, "2E conn doc")
     type_source(page, "baseline")
     expect(page.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
+    cloud = page.locator("#wsDot")
+    normal = cloud.evaluate("el => getComputedStyle(el).color")
+    danger = page.locator("#eBadge").evaluate("el => getComputedStyle(el).color")
+    assert normal != danger
     ctx.set_offline(True)
     try:
         expect(page.locator("#wsTxt")).not_to_have_text("Live", timeout=10_000)
+        expect(cloud).to_have_css("color", danger)
         _type_offline(page, " plus offline")
         expect(page.locator("#save")).to_contain_text("Offline", timeout=10_000)
+        expect(cloud).to_have_css("color", danger)
     finally:
         ctx.set_offline(False)
     expect(page.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
+    expect(cloud).to_have_css("color", normal)
     expect(page.locator("#cm .cm-content")).to_contain_text("plus offline")
     txt = page.locator("#cm .cm-content").inner_text()
     assert txt.count("plus offline") == 1, f"offline edit duplicated on reconnect: {txt[-120:]!r}"

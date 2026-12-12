@@ -66,10 +66,13 @@ body.welcome header .hr { grid-column: 3; }
   width: 55px; background: var(--sheet); color: light-dark(var(--print), color-mix(in srgb, var(--print) 55%, #121820));
   border-radius: 2px; box-shadow: 0 2px 6px #0002;
 }
-.wCover[data-template="slides"] .wSheet { --print: var(--tok-string); }
-.wCover[data-template="slides"] svg { width: min(76%, 92px); }
-.wCover[data-template="paper"] .wSheet { --print: var(--tok-marker); }
-.wCover[data-template="thesis"] .wSheet { --print: var(--tok-number); }
+.wSheet[data-cover="slides"] { --print: var(--tok-string); }
+.wSheet[data-cover="slides"] svg { width: min(76%, 92px); }
+.wSheet[data-cover="paper"] { --print: var(--tok-marker); }
+.wSheet[data-cover="thesis"] { --print: var(--tok-number); }
+.wSheet[data-cover="cv"] { --print: var(--tok-math); }
+.wSheet[data-cover="letter"] { --print: var(--tok-keyword); }
+.wSheet[data-cover="blank"] { --print: var(--faint); }
 .wCover:hover .wSheet { border-color: var(--acc); }
 .wCover:hover .wCoverTitle { color: var(--acc); }
 @container (width < 680px) {

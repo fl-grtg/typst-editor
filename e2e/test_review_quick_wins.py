@@ -76,6 +76,65 @@ def test_error_list_shows_each_position_once(page):
     expect(row.locator(".em")).not_to_contain_text("· line")
 
 
+def test_same_line_errors_share_a_row_without_hiding_the_second_message(page):
+    _open_doc(page, "qw_two_errors")
+    put_source(page, "#let = 1; #let x = ;")
+    mark = page.locator("#cm .cm-errMark").first
+    expect(mark).to_be_visible(timeout=30_000)
+    message = mark.get_attribute("data-err") or ""
+    assert "expected pattern" in message and "expected expression" in message
+    expect(page.locator("#eBadge")).to_have_text("1 error")
+    expect(page.locator("#tabs .on .te")).to_have_text("1")
+    page.click("#eBadge")
+    expect(page.locator("#pop .er")).to_have_count(1)
+
+
+def test_unclosed_call_does_not_mark_subsequent_markup(page):
+    _open_doc(page, "qw_cascade")
+    lines = page.locator("#cm .cm-errLine")
+    badge = page.locator("#eBadge")
+    tab = page.locator("#tabs .on .te")
+    put_source(page, '#ref(<que\n// note\n\n#include "a.typ"\n#bibliography("b.bib")')
+    expect(badge).to_have_text("1 error", timeout=30_000)
+    expect(tab).to_have_text("1")
+    expect(lines).to_have_text(["#ref(<que"])
+    # The bundled syntax linter used to overwrite the compiler's ranges after 750 ms.
+    page.wait_for_timeout(1000)
+    expect(page.locator("#cm .cm-line:not(.cm-errLine) :is(.cm-lintRange-error, .cm-lintPoint-error)")).to_have_count(0)
+    expect(lines.locator(".cm-lintRange-error").first).to_be_visible()
+    expect(lines).not_to_have_css("box-shadow", "none")
+    page.keyboard.press("Control+Home")
+    page.keyboard.press("End")
+    page.keyboard.press("Enter")
+    page.wait_for_function("window.__pvIdle()")
+    expect(lines).to_have_text(["#ref(<que"])
+    expect(lines.locator(".cm-errMark").first).to_have_attribute("data-line", "1")
+    put_source(page, '#ref(form: \n// note\n\n#include "a.typ"\n#bibliography("b.bib")')
+    page.wait_for_function("window.__pvIdle()")
+    expect(lines).to_have_text(["#ref(form:"])
+    expect(badge).to_have_text("1 error")
+    expect(tab).to_have_text("1")
+    page.keyboard.press("Escape")  # close suggestions at the end of the pasted source
+    page.locator("#cm .cm-line").get_by_text("include", exact=True).hover()
+    expect(page.locator(".cm-tooltip-hover .typ-hover")).to_contain_text("#include")
+    expect(page.locator("body > .typ-hover.err")).not_to_be_visible()
+    lines.first.get_by_text("ref", exact=True).hover()
+    expect(page.locator("body > .typ-hover.err")).to_be_visible()
+    expect(page.locator(".cm-tooltip-hover")).not_to_be_visible()
+    put_source(page, '#text(\n\n#align(center)[Title]\n#let = 1;')
+    expect(badge).to_have_text("2 errors")
+    expect(tab).to_have_text("2")
+    expect(lines).to_have_text(["#text(", "#let = 1;"])
+    put_source(page, '#{\n#foo()\n}')
+    expect(lines).to_have_text(["#foo()"])
+    expect(badge).to_have_text("1 error")
+    expect(tab).to_have_text("1")
+    put_source(page, "= Fixed")
+    expect(badge).to_be_hidden()
+    expect(tab).to_have_count(0)
+    expect(lines).to_have_count(0)
+
+
 def test_compare_names_the_version_that_is_also_last_viewed(page):
     _open_doc(page, "qw_compare")
     page.click("#histBtn")

@@ -52,8 +52,8 @@ header button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px
 #roBanner { font-size: 11px; font-weight: 500; color: var(--sub); white-space: nowrap; padding: 0 7px; border-radius: 10px; background: var(--hover); }
 #wsTxt, #save, #pos, #words { white-space: nowrap; }
 #wsDot.syncIco { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; min-width: 0; padding: 0; border-radius: var(--r-sm); background: transparent; color: var(--faint); cursor: pointer; flex: none; }
-#wsDot.is-warn { color: var(--danger); }
 #wsDot.syncIco:hover, #wsDot.syncIco:focus-visible { background: var(--hover); color: var(--text); }
+#wsDot.syncIco:is(.is-warn, .is-off, .is-unsent) { color: var(--danger); }
 #wsDot svg { display: none; transform: translateY(-.5px); }
 #wsDot:not(.is-saving):not(:hover):not(:focus-visible):not(.is-warn):not(.is-off):not(.is-unsent) .iOk { display: block; }
 #wsDot:not(.is-saving):not(:hover):not(:focus-visible):not(.is-warn).is-off .iOff, #wsDot:not(.is-saving):not(:hover):not(:focus-visible):not(.is-warn).is-unsent .iOff { display: block; }

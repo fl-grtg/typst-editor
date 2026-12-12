@@ -75,7 +75,7 @@
 :is(#tabs, .editorDrop) .ti[data-kind="bib"] { color: light-dark(#935407, #ffbe68); background: #ce7b1226; }
 :is(#tabs, .editorDrop) .ti[data-kind="csv"] { color: var(--addition); background: #25a98326; }
 #tabs .tn { max-width: 200px; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; padding: 1px 0; } /* descenders (main.typ, test.typ) must not clip */
-#tabs .te { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--danger); color: #fff; font: 700 10px/16px var(--ui); text-align: center; }
+#tabs .te { min-width: 16px; padding: 0 4px; border-radius: 5px; background: var(--danger-soft); color: var(--danger); font: 600 11px/16px var(--ui); text-align: center; }
 #tabs button.tx { display: none; align-self: center; margin-left: -8px; margin-right: 4px; min-width: 20px; min-height: 20px; padding: 0 3px; border-radius: 10px; color: var(--faint); background: none; border: 0; box-shadow: none; }
 #tabs .tabw:hover button.tx, #tabs .tabw:focus-within button.tx { display: inline-flex; align-items: center; }
 #tabs button.tx:hover { background: var(--press); color: var(--text); }

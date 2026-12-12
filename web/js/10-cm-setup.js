@@ -1,4 +1,9 @@
 // --- CodeMirror: vendor Typst completions (typst_lezer language data: builtins, params, let-scope, labels) + project source below (files/templates/bib/#ref). Hover docs stay static (T_DOC). ---
+const T_EXAMPLE = {
+  set: 'text(size: 12pt)', show: 'heading: it => [..]', let: 'name = value',
+  import: '"file.typ": *', include: '"file.typ"', context: 'counter(page).get()',
+  if: 'test [..]', else: '[..]', for: 'x in items [..]', while: 'test { .. }', return: 'value',
+}
 const T_DOC = {
   set: '#set page(..) / #set text(..) - rule for following content; first arg bare (page, text)',
   show: '#show heading: it => .. - restyle elements',

@@ -1,4 +1,4 @@
-const fileLanguages = { typ: typstSupport, json: CMV.json(), yaml: CMV.yaml(), yml: CMV.yaml(), xml: CMV.xml(), csl: CMV.xml(), toml: CMV.StreamLanguage.define(CMV.toml) }
+const fileLanguages = { typ: projectTypst, json: CMV.json(), yaml: CMV.yaml(), yml: CMV.yaml(), xml: CMV.xml(), csl: CMV.xml(), toml: CMV.StreamLanguage.define(CMV.toml) }
 const fileStatus = el('div', 'fileStatus'); fileStatus.hidden = true; $('leftCol').insertBefore(fileStatus, $('editWrap'))
 const bibPanel = el('div', 'bibEditor'); bibPanel.hidden = true; $('editWrap').append(bibPanel)
 const emptyFileLanguage = []
@@ -703,7 +703,8 @@ function paintBib() {
   const footer = el('div', 'bibFooter'); footer.append(remove); formInner.append(footer)
 }
 function paintFileExtras() {
-  const name = tplName || tabName(activeFile), ext = name.split('.').pop().toLowerCase(), language = fileLanguages[ext] || emptyFileLanguage
+  const name = tplName || tabName(activeFile), ext = name.split('.').pop().toLowerCase()
+  const language = tplName && ext === 'typ' ? standaloneTypst : fileLanguages[ext] || emptyFileLanguage
   if (languageComp.get(cm.state) !== language) cm.dispatch({ effects: languageComp.reconfigure(language) })
   paintBib(); syncFileToolbar(ext)
   fileStatus.hidden = !['json', 'yaml', 'yml', 'toml', 'xml', 'csl'].includes(ext) || !(docId || tplName)

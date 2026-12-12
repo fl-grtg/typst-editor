@@ -260,7 +260,7 @@ test('late fallback diagnostics cannot paint a different document', async () => 
   let painted = false
   const c = context({ activeFile: '', renderN: 1, pvObs: null, window: { pdfjsLib: {} }, synced: true, openedTrashed: false,
     typstReady: () => true, cmpDiags: [], errDiags: () => pending.promise,
-    paintErr: () => { painted = true }, shadowAll: async () => { throw new Error('compile unavailable') },
+    publishDiagnostics: () => { painted = true }, shadowAll: async () => { throw new Error('compile unavailable') },
   })
   c.pvStale = (id, doc, tpl) => id !== c.renderN || doc !== c.docId || tpl !== c.tplName
   vm.runInContext(part('web/js/50-preview.js', 'async function renderDirect(', 'let lastErrToast'), c)

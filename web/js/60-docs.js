@@ -835,7 +835,7 @@ function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
     clearTimeout(fileT)
     fetch(tabReq(activeFile), { method: 'PUT', body: getT(), keepalive: true }).catch(() => {})
   }
-  cmpWarns = []; cmpDiags = []; errKey = ''; errLines = []; tabDirty = false; tabState.clear(); tabVersions.clear(); tabSig = ''; clearTimeout(tabT)
+  cmpDiags = []; errKey = ''; errLines = []; tabDirty = false; tabState.clear(); tabVersions.clear(); tabSig = ''; clearTimeout(tabT)
   prov?.destroy(); ydoc?.destroy(); prov = ydoc = ytext = null
   closeFileLive()
   const wd = $('wsDot'); if (wd) { wd.classList.remove('is-off', 'is-warn', 'is-saving'); wd.title = t('docs.offline') }; const wt0 = $('wsTxt'); if (wt0) wt0.textContent = t('docs.offline')
@@ -965,6 +965,7 @@ function paintSaveCloud() { // single source of truth for cloud classes + toolti
   const dot = $('wsDot'), sv = $('save')
   if (!dot || !sv) return
   const txt = sv.textContent
+  if (tplName) dot.classList.toggle('is-off', navigator.onLine === false)
   const warn = !!txt && txt !== t('docs.saved') && txt !== t('docs.saving') && txt !== t('docs.offlineRetry')
   dot.classList.toggle('is-warn', warn)
   dot.classList.toggle('is-unsent', txt === t('docs.offlineRetry')) // file-tab/module edits while offline: same offline glyph as a down main socket
@@ -972,7 +973,7 @@ function paintSaveCloud() { // single source of truth for cloud classes + toolti
   if (warn || txt === t('docs.offlineRetry')) dot.title = txt
   else if (txt === t('docs.saving')) dot.title = txt
   else if (docId && !tplName && !openedTrashed) dot.title = `${t(navigator.onLine === false ? 'docs.offline' : wsLive() ? 'docs.saved' : 'docs.disconnected')} · ${t('docs.saveNow')}`
-  else if (tplName) { dot.classList.remove('is-off'); dot.title = `${t('docs.saved')} · ${t('docs.saveNow')}` }
+  else if (tplName) dot.title = `${t(navigator.onLine === false ? 'docs.offline' : 'docs.saved')} · ${t('docs.saveNow')}`
 }
 function paintConn() { // one status: Live / Offline (browser) / Getrennt (WS down); #save stays with queueSave/saveNow
   connT = 0
@@ -981,7 +982,7 @@ function paintConn() { // one status: Live / Offline (browser) / Getrennt (WS do
   const off = navigator.onLine === false, live = wsLive()
   const key = off ? 'docs.offline' : live ? 'docs.live' : 'docs.disconnected'
   wt.textContent = t(key) // #wsTxt has role=status: announced once, not per keystroke
-  dot.classList.toggle('is-off', !live); wt.classList.toggle('is-off', !live)
+  dot.classList.toggle('is-off', off || !live); wt.classList.toggle('is-off', off || !live)
   if (sv && !off && live && prov?.synced && !tabDirty && !fileLive?.dirty && (!sv.textContent || sv.textContent === t('docs.offlineRetry'))) sv.textContent = t('docs.saved') // back from offline: Yjs already converged, drop the stale retry note quietly
   paintSaveCloud()
 }
@@ -991,6 +992,7 @@ new MutationObserver(() => { updPos(); paintFileInfo() }).observe($('cmWrap'), {
 function updConn() { // calm: live/offline paint at once, getrennt after 1200ms grace (reconnect inside cancels it)
   paintSuggestionControls()
   clearTimeout(connT); connT = 0
+  if (tplName) { paintSaveCloud(); return }
   if (wsLive() || navigator.onLine === false) { paintConn(); return }
   connT = setTimeout(paintConn, 1200)
 }
