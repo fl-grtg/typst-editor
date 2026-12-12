@@ -7,6 +7,7 @@ let histSeq = 0, histOpening = false
 function cancelHistOpen() {
   if (!histOpening) return
   histOpening = false; histSeq++
+  $('histBtn').setAttribute('aria-busy', 'false')
 }
 $('histBtn').onclick = e => {
   e.stopPropagation()
@@ -17,15 +18,23 @@ $('histBtn').onclick = e => {
 }
 async function renderHist(open = false) {
   const doc = docId, epoch = openN, project = docProject, seq = ++histSeq
-  if (open) histOpening = true
-  const shouldOpen = open || histOpening
-  if (!doc) { histOpening = false; return }
+  if (!doc) { cancelHistOpen(); return }
+  if (open) {
+    histOpening = true
+    $('histBtn').setAttribute('aria-busy', 'true')
+  }
+  const shouldOpen = histOpening
   const canEdit = ['owner', 'editor'].includes(projects.find(p => p.id === project)?.role || docRole)
   const isOwner = projects.find(p => p.id === project)?.role === 'owner'
   let list = [], git = { git: false, remote: false }, loadErr = ''
   try { const r = await api('GET', historyUrl(doc)); list = r.snapshots; git = { git: !!r.git, remote: !!r.remote } }
   catch (e) { loadErr = e.message }
-  if (doc !== docId || epoch !== openN || seq !== histSeq) return
+  if (seq !== histSeq) return
+  if (shouldOpen) {
+    histOpening = false
+    $('histBtn').setAttribute('aria-busy', 'false')
+  }
+  if (doc !== docId || epoch !== openN) return
   const p = $('histPop')
   if (!shouldOpen && p.style.display === 'none') return
   const frag = document.createDocumentFragment()
@@ -74,7 +83,6 @@ async function renderHist(open = false) {
   frag.appendChild(top)
   if (loadErr) {
     frag.appendChild(el('div', 'srow', t('history.loadError', { msg: loadErr })))
-    histOpening = false
     p.replaceChildren(frag)
     if (shouldOpen) showPop('histPop')
     return
@@ -159,7 +167,6 @@ async function renderHist(open = false) {
     row.appendChild(more)
     frag.appendChild(row)
   })
-  histOpening = false
   p.replaceChildren(frag)
   if (shouldOpen) showPop('histPop')
 }

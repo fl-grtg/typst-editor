@@ -6,10 +6,10 @@ $('userMain').onclick = e => {
 }
 kb($('userMain'), () => $('userMain').click())
 let apiKeys = null, apiKeysLoading = false, lastKeySecret = '', gitEmailSaved = '', gitSaving = false, gitHasToken = false, gitTokenForget = false
-let settingsCategory = 'appearance'
+let settingsCategory = 'account'
 const SETTINGS_CATS = [
-  ['appearance', 'menu.appearance'], ['editor', 'settings.navEditor'], ['shortcuts', 'settings.navShortcuts'],
-  ['notifications', 'inbox.watchMenu'], ['account', 'settings.navAccount'], ['sessions', 'settings.navSessions'],
+  ['account', 'settings.navAccount'], ['appearance', 'menu.appearance'], ['editor', 'settings.navEditor'],
+  ['shortcuts', 'settings.navShortcuts'], ['notifications', 'inbox.watchMenu'], ['sessions', 'settings.navSessions'],
   ['integrations', 'settings.navIntegrations'], ['api', 'settings.navApi'], ['storage', 'settings.navStorage']
 ]
 const settingsError = message => toast(message || t('common.requestFailed'), null, null, 5000, 'error')

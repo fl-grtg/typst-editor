@@ -1531,6 +1531,7 @@ function paintErr() {
   } catch (_) {} }
   cm.dispatch(setDiagnostics(cm.state, diags), { effects: setErrLine.of(RangeSet.of(lineDeco, true)) })
   updErrBadge()
+  if (byLine.size) scheduleErrTip(cm.dom.querySelector('.cm-errLine:hover'))
 } // no cursor steal: typing stays put
 function errLivePos(e) { // lint maps ranges across edits: jump to the live spot, fall back to the stored one
   if (e.from < 0) return -1

@@ -322,7 +322,6 @@ body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from t
   background: var(--panel); pointer-events: auto; overflow-y: auto;
 }
 #setPop .setNav { display: flex; flex-direction: column; gap: 2px; }
-#setPop .setNavItem[data-category="account"], #setPop .setNavItem[data-category="integrations"] { margin-top: 12px; }
 #setPop .paletteRow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; }
 #setPop .paletteName { margin-left: auto; color: var(--sub); font-size: 12px; }
 #setPop .paletteGrid { display: flex; width: 220px; max-width: 100%; }

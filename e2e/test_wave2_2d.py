@@ -11,6 +11,9 @@ def _open_settings(page):
 def test_2d_lang_switch_no_reload(page):
     register(page, "e2e_2d_lang")
     pop = _open_settings(page)
+    expect(pop.locator(".setNavItem").first).to_have_attribute("aria-current", "page")
+    expect(pop.locator(".setNavItem").first).to_have_attribute("data-category", "account")
+    pop.locator('.setNavItem[data-category="appearance"]').click()
     page.evaluate("() => { window.__noReload2d = 41 }")
     lang = pop.locator("#langSel")
     expect(lang).to_be_visible()
@@ -29,6 +32,7 @@ def test_2d_lang_switch_no_reload(page):
 def test_2d_sessions_theme_and_focus(page):
     register(page, "e2e_2d_focus")
     pop = _open_settings(page)
+    pop.locator('.setNavItem[data-category="appearance"]').click()
     page.evaluate("() => { window.__noReload2d = 7 }")
     # theme & palette switch without reload
     theme = pop.locator("#themeSel")

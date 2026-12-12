@@ -21,7 +21,8 @@ def _setup(page, name):
 def test_name_checkpoint_rename_compare_and_delete(page):
     did, pid = _setup(page, "versions_user")
     assert page.request.post(f"/api/projects/{pid}/snapshots", data={}).ok
-    page.click("#histBtn")
+    page.click('#menubar [data-menu="file"]')
+    page.get_by_role("menuitem", name="Version history").click()
     page.click("#histPop .save")
     page.fill("#histPop .histSaveRow input", "Draft one")
     page.click("#histPop .histSaveRow button.primary")
