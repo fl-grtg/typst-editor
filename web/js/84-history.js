@@ -62,20 +62,17 @@ async function renderHist(open = false) {
   }
   save.onclick = () => {
     if (!historyUrl(doc).includes('/projects/')) return doSave('')
-    const now = new Date(), today = dayLabel(now)
-    const heading = body.querySelector('.hDay')
-    const newDay = heading?.textContent !== today ? el('div', 'hDay', today) : null
-    if (newDay) body.prepend(newDay)
+    const now = new Date()
     const row = el('form', 'srow histDraft'), fields = el('div', 'histCompare')
     const inp = el('input')
     inp.placeholder = t('history.namePh'); inp.maxLength = 100; inp.setAttribute('aria-label', inp.placeholder)
-    fields.append(el('time', null, versionTime(now)), inp)
+    fields.append(inp, el('time', null, versionDateTime(now)))
     const go = icoBtn('histMore', ICO_CHECK), cancel = icoBtn('histMore', ICO_X)
     go.type = 'submit'; go.title = t('common.save'); go.setAttribute('aria-label', go.title)
     cancel.type = 'button'; cancel.title = t('common.cancel'); cancel.setAttribute('aria-label', cancel.title)
     cancel.onclick = e => {
       e.stopPropagation()
-      row.remove(); newDay?.remove(); fade(); save.focus()
+      row.remove(); fade(); save.focus()
     }
     row.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); cancel.click() } }
     row.onsubmit = async e => {
@@ -85,8 +82,7 @@ async function renderHist(open = false) {
       go.disabled = cancel.disabled = inp.disabled = false
     }
     row.append(fields, go, cancel)
-    const day = newDay || heading
-    day.after(row)
+    body.prepend(row)
     body.scrollTop = 0; fade()
     inp.focus()
   }
@@ -106,10 +102,7 @@ async function renderHist(open = false) {
     return
   }
   if (!list.length) { const em = el('div', 'histEmpty'); em.textContent = t('history.autoHint'); body.appendChild(em) }
-  let lastDay = ''
   list.forEach(s => {
-    const day = dayLabel(s.created_at)
-    if (day !== lastDay) { body.appendChild(el('div', 'hDay', day)); lastDay = day }
     const projUrl = historyUrl(doc).includes('/projects/')
     const row = el('div', 'srow')
     const compare = async () => {
@@ -121,10 +114,10 @@ async function renderHist(open = false) {
       } finally { histComparing = false }
     }
     const tx = el('button', 'histCompare')
-    const time = versionTime(s.created_at)
+    const when = versionDateTime(s.created_at)
     const name = versionName(s)
-    tx.append(el('time', null, time), el('span', 'nm', name))
-    tx.setAttribute('aria-label', [t('history.compare'), name, day, time, s.label && versionKind(s), s.summary].filter(Boolean).join(', '))
+    tx.append(el('span', 'nm', name), el('time', null, when))
+    tx.setAttribute('aria-label', [t('history.compare'), name, when, s.label && versionKind(s), s.summary].filter(Boolean).join(', '))
     tx.onclick = compare
     row.appendChild(tx)
     const gitRun = async (action, done) => {
@@ -185,7 +178,7 @@ async function renderHist(open = false) {
     if (projUrl && isOwner && git.git && !s.commit_hash) items.push({ label: t('history.commitVer'), run: () => gitRun('commit', 'history.committed') })
     if (projUrl && isOwner && git.remote && s.commit_hash && !s.pushed) items.push({ label: t('history.pushVer'), run: () => gitRun('push', 'history.setPushOk') })
     if (canDel) items.push({ label: t('history.delSnap'), danger: true, run: del })
-    const more = icoBtn('histMore', ICO_MORE); more.title = t('shell.menuMore'); more.setAttribute('aria-label', `${name}, ${day}, ${time}: ${more.title}`)
+    const more = icoBtn('histMore', ICO_MORE); more.title = t('shell.menuMore'); more.setAttribute('aria-label', `${name}, ${when}: ${more.title}`)
     more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false')
     more.dataset.sideMenu = ''; more.sideMenuItems = () => items
     more.onmouseenter = () => queueVerCard(row, s, git)
@@ -201,6 +194,7 @@ async function renderHist(open = false) {
 }
 const ICO_SLIDERS = svgI('<path d="M2.5 4.5h2M7.5 4.5h6M2.5 11.5h6.5M12 11.5h1.5"/><circle cx="6" cy="4.5" r="1.5"/><circle cx="10.5" cy="11.5" r="1.5"/>')
 function versionTime(iso) { return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) }
+function versionDateTime(iso) { return new Date(iso).toLocaleString(undefined, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }
 function versionName(s) {
   if (s.label) return s.label === 'Before restore' ? t('history.autoRestore') : s.label
   return t(s.kind === 'auto' ? 'history.autoVersion' : s.kind ? 'history.manualVersion' : 'history.version')

@@ -115,7 +115,8 @@ body:has(#cmWrap .cm-tooltip-hover) > .typ-hover.err { display: none; }
 #cmWrap .cm-hl-resolved:hover { background: rgba(128, 134, 145, .26); }
 .typ-hover .hvSug { margin-top: 4px; font: 12px/1.45 var(--mono); }
 .typ-hover .hvAdd { color: #0e9488; font-weight: 600; }
-#cmWrap .cm-syncLine { animation: syncFlash .8s ease-out; } /* preview -> editor: the target line lights up (dark mode) or darkens (light mode) */
+#cmWrap .cm-syncLine, #cmWrap .cm-syncMark { animation: syncFlash .8s ease-out; } /* preview -> editor: the target line lights up (dark mode) or darkens (light mode) */
+#cmWrap .cm-syncMark { border-radius: 3px; }
 @keyframes syncFlash { 0%, 55% { background-color: var(--sync-flash); } 100% { background-color: transparent; } }
 #cmWrap .cm-find { background: color-mix(in srgb, var(--editor) 82%, #ffc400); border-radius: 3px; }
 #cmWrap .cm-find-cur { background: color-mix(in srgb, var(--editor) 56%, #ffc400); border-radius: 3px; }
@@ -184,6 +185,8 @@ body:has(#cmWrap .cm-tooltip-hover) > .typ-hover.err { display: none; }
 .bibList button.bibEntry { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'key usage' 'title type'; column-gap: 8px; row-gap: 2px; width: 100%; margin: 0; padding: 8px 9px; border: 0; border-radius: var(--r-sm); color: var(--sub); background: transparent; box-shadow: none; text-align: left; }
 .bibList button.bibEntry:hover { background: var(--hover); }
 .bibList button.bibEntry.on { background: var(--sel); color: var(--text); box-shadow: none; }
+.bibList button.bibEntry:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+.bibList button.bibEntry:focus:not(:focus-visible) { outline: none; }
 .bibEntryKey { grid-area: key; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 600 12px var(--mono); color: var(--text); }
 .bibEntryUsage { grid-area: usage; justify-self: end; color: var(--sub); font: 500 10.5px var(--mono); line-height: 1.35; }
 .bibEntryUsage.zero { color: var(--faint); opacity: .58; }

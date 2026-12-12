@@ -30,9 +30,14 @@ async function sourceJump(project, hit) {
     }
   }
   const offset = pos => file.text.slice(0, pos).replace(/\r\n?/g, '\n').length
-  const anchor = offset(from)
-  cm.dispatch({ selection: { anchor, head: offset(to) }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) })
+  const anchor = offset(from), head = offset(to)
+  const deco = head > anchor
+    ? Decoration.set([Decoration.mark({ class: 'cm-syncMark' }).range(anchor, head)])
+    : Decoration.set([Decoration.line({ class: 'cm-syncLine' }).range(cm.state.doc.lineAt(anchor).from)])
+  cm.dispatch({ selection: { anchor }, effects: [EditorView.scrollIntoView(anchor, { y: 'center' }), setSyncLine.of(deco)] })
   cm.focus()
+  clearTimeout(syncFlashT)
+  syncFlashT = setTimeout(() => { try { cm.dispatch({ effects: setSyncLine.of(Decoration.none) }) } catch (e) {} }, 850)
 }
 
 async function projectTools(mode, key = '', pos = cm.state.selection.main.head) {

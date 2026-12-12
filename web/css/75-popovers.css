@@ -167,19 +167,17 @@
 #histPop .srow:not(.srow ~ .srow)::before, #histPop .srow:focus-within::before { background: var(--acc); box-shadow: none; }
 #histPop .srow button { padding: 0; border: 0; box-shadow: none; background: transparent; }
 #histPop .srow .histCompare {
-  flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px;
-  height: auto; min-height: 40px; padding: 6px 4px; text-align: left; line-height: 1.35;
+  flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  height: auto; min-height: 28px; padding: 3px 4px; text-align: left; line-height: 1.3;
 }
 #histPop .srow .histCompare:not(:disabled):hover { background: transparent; }
 #histPop .srow .histCompare:is(:hover, :focus-visible) .nm { color: var(--acc); }
-#histPop .srow .nm { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#histPop .srow time { font-size: 12px; font-weight: 400; color: var(--sub); font-variant-numeric: tabular-nums; }
-#histPop .hDay { position: relative; padding: 10px 10px 3px 28px; font-size: 11px; font-weight: 600; color: var(--sub); text-transform: uppercase; letter-spacing: .06em; }
-#histPop .srow ~ .hDay:has(~ .srow)::before { content: ''; position: absolute; left: 13.5px; top: 0; bottom: 0; width: 1px; background: var(--line-2); }
+#histPop .srow .nm { font-size: 12.5px; font-weight: 550; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#histPop .srow time { font-size: 11.5px; font-weight: 400; color: var(--sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #histPop pre.diff { margin: 4px 8px 8px; padding: 10px 12px; max-height: 220px; overflow: auto; background: var(--panel); color: var(--text); border-radius: var(--r-md); font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 #histPop pre.diff .a { color: var(--danger); }
 #histPop pre.diff .b { color: var(--addition); }
-#histPop .srow .histMore { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: var(--r-sm); color: var(--sub); }
+#histPop .srow .histMore { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: var(--r-sm); color: var(--sub); }
 #histPop:has(.histDraft) .save:not(:disabled) { visibility: hidden; }
 #histPop:has(.histDraft) .histEmpty { display: none; }
 #histPop .histDraft input { min-width: 0; min-height: 28px; padding: 3px 8px; }
