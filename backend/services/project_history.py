@@ -227,17 +227,23 @@ def _due(con: sqlite3.Connection, project_id: str) -> bool:
     return bool(s['auto']) and last['created_at'] < (datetime.now(UTC) - timedelta(minutes=s['auto_minutes'])).isoformat()
 
 
-def auto(project_id: str, present: frozenset[str] = frozenset()) -> None:
+def auto(project_id: str, present: frozenset[str] = frozenset(), changed_by: str = "") -> None:
     from backend.services import notifications, project_git
 
     try:
         con = db.connect()
         try:
             p = con.execute('SELECT owner,archived FROM projects WHERE id=?', (project_id,)).fetchone()
-            if not p or p['archived'] or not _due(con, project_id):
+            if not p or p['archived']:
                 return
+            due = _due(con, project_id)
         finally:
             con.close()
+        # A short editing session may end long before the next checkpoint.
+        if changed_by:
+            notifications.notify_changes(project_id, present, changed_by)
+        if not due:
+            return
         with prepared(project_id, p['owner']) as (state, expected), db.tx() as con:
             from backend.services import projects
 
@@ -253,7 +259,8 @@ def auto(project_id: str, present: frozenset[str] = frozenset()) -> None:
             save(con, project_id, state, kind='auto', editors=notifications.take_writers(project_id))
         quota.invalidate_quota_cache(p['owner'])
         project_git.schedule(project_id)
-        notifications.notify_changes(project_id, present)
+        if not changed_by:
+            notifications.notify_changes(project_id, present)
     except (HTTPException, sqlite3.Error, OSError) as e:
         log.warning('Project auto checkpoint skipped: %s', e)
 
@@ -278,4 +285,4 @@ def auto_document(doc_id: str, present: frozenset[str] = frozenset(), actor: str
             notifications.note_editor(row[0], actor)
         for writer in writers:
             notifications.note_writer(row[0], writer)
-        auto(row[0], present)
+        auto(row[0], present | writers, actor or next(iter(writers), ""))

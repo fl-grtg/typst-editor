@@ -2,7 +2,7 @@ import asyncio
 import threading
 
 import pytest
-from conftest import login, put_file, register_user
+from conftest import login, put_file, register_user, wait_for
 from fastapi.websockets import WebSocketDisconnect
 from pycrdt import Doc, Text
 from ws_helpers import _parse, _step1
@@ -43,6 +43,27 @@ def _wait_text(key, want):
             return
         asyncio.run(asyncio.sleep(0.02))
     raise AssertionError(sync.room_text(key))
+
+
+@pytest.mark.parametrize("module", [False, True])
+def test_live_edit_notifies_owner_on_disconnect(c, module):
+    register_user(c, "alice")
+    pid = _project(c)
+    did = c.get("/api/docs").json()["own"][0]["id"]
+    register_user(c, "bob")
+    login(c, "alice")
+    assert c.post(f"/api/projects/{pid}/members", json={"username": "bob", "role": "editor"}).is_success
+    assert c.put(f"/api/projects/{pid}/watch", json={"level": "all"}).is_success
+    login(c, "bob")
+    url = f"/ws/file/{pid}/chapters/intro.typ" if module else f"/ws/{did}"
+    with c.websocket_connect(url) as ws:
+        _send_insert(ws, _join(ws), 0, "Live ")
+        ws.send_bytes(_step1())
+        ws.receive_bytes()
+    login(c, "alice")
+    wait_for(lambda: c.get("/api/notifications").json()["unread"] == 1)
+    item, = c.get("/api/notifications").json()["items"]
+    assert (item["type"], item["actor"], item["project_id"]) == ("changes", "bob", pid)
 
 
 def test_editor_edits_file_live_and_it_saves(c):

@@ -1,12 +1,51 @@
 """Inbox bell: mention -> jump to the comment; level "all" -> change screen; watch level via project menu."""
-import sqlite3
-
 from playwright.sync_api import expect
 
-from e2e.helpers import put_file, register
+from e2e.helpers import open_settings, put_file, register
 
 
-def test_mention_and_change_notice_in_the_inbox(browser, base_url, tmp_path_factory):
+def test_browser_push_is_opt_in_and_can_be_disabled(page):
+    register(page, "push_settings")
+    # Keep the service worker and application server real; don't contact a push provider.
+    page.evaluate("""() => {
+      let sub = null
+      Object.defineProperty(Notification, 'permission', {value: 'granted'})
+      Notification.requestPermission = async () => 'granted'
+      PushManager.prototype.getSubscription = async () => sub
+      PushManager.prototype.subscribe = async ({ applicationServerKey, userVisibleOnly }) => {
+        if (!userVisibleOnly || applicationServerKey.length !== 65) throw Error('invalid push options')
+        sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/test', unsubscribe: async () => { sub = null } }
+        return sub
+      }
+    }""")
+    pop = open_settings(page)
+    pop.locator('button[data-category="editor"]').click()
+    switch = pop.locator('#pushSet')
+    expect(pop.locator('#pushHint')).to_contain_text('Get notified')
+    expect(switch).to_be_enabled()
+    expect(switch).not_to_be_checked()
+    switch.click()
+    expect(switch).to_be_enabled()
+    expect(switch).to_be_checked()
+    assert page.request.get('/api/notifications/push').json()['endpoint'].endswith('/test')
+    switch.click()
+    expect(switch).to_be_enabled()
+    expect(switch).not_to_be_checked()
+    assert not page.request.get('/api/notifications/push').json()['endpoint']
+    page.goto('/?lang=en#inbox')
+    expect(page.locator('#inboxPop')).to_be_visible()
+
+
+def test_push_blocked_in_browser(page):
+    register(page, "push_blocked")
+    page.evaluate("() => { Object.defineProperty(Notification, 'permission', {value: 'denied'}) }")
+    pop = open_settings(page)
+    pop.locator('button[data-category="editor"]').click()
+    expect(pop.locator('#pushHint')).to_contain_text("blocked")
+    expect(pop.locator('#pushSet')).to_be_disabled()
+
+
+def test_mention_and_change_notice_in_the_inbox(browser, base_url):
     ctxs = [browser.new_context(base_url=base_url, locale="en-US") for _ in range(2)]
     try:
         alice, bob = (c.new_page() for c in ctxs)
@@ -31,22 +70,13 @@ def test_mention_and_change_notice_in_the_inbox(browser, base_url, tmp_path_fact
         item = bob.locator("#inboxPop .inItem.unread")
         expect(item).to_have_count(1)
         expect(item).to_contain_text("inbox_alice mentioned you")
-        bob.wait_for_timeout(500)
         item.click()
         expect(bob.locator("#title")).to_have_text("Shared")
         expect(bob.locator("#pop")).to_be_visible()  # the comment card on that line is open
         expect(bob.locator("#pop")).to_contain_text("please check @inbox_bob")
         expect(bob.locator("#inboxN")).to_be_hidden()
-        # level "all": the change notice (written by the server after a checkpoint) opens the change screen
+        # A real save must reach the bell without a reload or another checkpoint.
         assert put_file(alice.request, pid, "lib.typ", "#let a = 1\nsecond line").ok
-        db = next(tmp_path_factory.getbasetemp().glob("e2e-data*/app.db"))
-        con = sqlite3.connect(str(db))
-        con.execute("INSERT INTO notifications (id,recipient,type,doc_id,text,is_read,created_at,project_id,ref,actor) VALUES "
-                    "('n_changes_e2e','inbox_bob','changes','','',0,'2999-01-01T00:00:00+00:00',?, '', 'inbox_alice')", (pid,))
-        con.commit()
-        con.close()
-        bob.reload()
-        bob.wait_for_function("window.__booted === true")
         expect(bob.locator("#inboxN")).to_have_text("1")
         bob.click("#inboxBtn")
         bob.locator("#inboxPop .inItem.unread").click()

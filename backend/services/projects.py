@@ -47,7 +47,7 @@ def keep_file_comments(con: sqlite3.Connection, doc_id: str) -> None:
         con.execute("UPDATE comments SET doc_id=? WHERE doc_id=? AND path<>''", (other[0], doc_id))
 
 
-def notify(project_id: str) -> None:
+def notify(project_id: str, changed_by: str = "", present: frozenset[str] = frozenset()) -> None:
     from backend.services.sidebar import emit_doc, notify_sidebar
 
     con = db.connect()
@@ -59,7 +59,7 @@ def notify(project_id: str) -> None:
         con.close()
     if p:
         from backend.services.project_history import auto
-        auto(project_id)
+        auto(project_id, present, changed_by)
         for user in [p["owner"], *users]:
             notify_sidebar(user)
         for doc_id in docs:

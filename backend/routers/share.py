@@ -213,10 +213,10 @@ def redeem(con, token: str, user: str) -> dict:
         raise HTTPException(404, "Doc gone")
     if d["trashed"]:
         raise HTTPException(410, "In trash - restore first")
-    if d["owner"] != user:
-        con.execute("INSERT INTO shares (doc_id, username, role) VALUES (?,?,?) "
-                    "ON CONFLICT (doc_id, username) DO NOTHING", (inv["doc_id"], user, inv["role"]))
-    return {"id": inv["doc_id"]}
+    added = d["owner"] != user and con.execute(
+        "INSERT INTO shares (doc_id, username, role) VALUES (?,?,?) "
+        "ON CONFLICT (doc_id, username) DO NOTHING", (inv["doc_id"], user, inv["role"])).rowcount == 1
+    return {"id": inv["doc_id"], "_notify": (d["owner"], inv["role"]) if added else None}
 
 
 def joined(res: dict, user: str) -> dict:
@@ -225,6 +225,8 @@ def joined(res: dict, user: str) -> dict:
     sync.drop_role_cache(user)
     if "project" not in res:
         notify_sidebar(user)  # joiner's shared list changed
+        if note:
+            notifications.notify_share(note[0], user, doc_id=res["id"], role=note[1], joined=True)
     elif note:
         notifications.notify_share(note[0], user, project_id=res["project"], role=note[1], joined=True)
         projects.notify(res["project"])

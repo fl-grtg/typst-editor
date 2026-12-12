@@ -130,7 +130,7 @@ async def save_doc(doc_id: str, b: DocSave, req: Request, user: str = Depends(de
     deps.limited(req, "save")
     deps.need_edit(user, doc_id)
 
-    def write() -> tuple[str, str, str | None]:
+    def write() -> tuple[str, str, str | None, bool]:
         # No room loads (and saves its older read) while the row changes, and no flush of the open room
         # lands between the live check and this commit.
         with sync.loading(doc_id), sync.held(doc_id) as r:
@@ -141,7 +141,7 @@ async def save_doc(doc_id: str, b: DocSave, req: Request, user: str = Depends(de
             if len(content.encode("utf-8")) > MAX_TXT:
                 raise HTTPException(400, "Doc too large (max 200 KB)")
             with db.tx() as con:
-                row = con.execute("SELECT trashed, owner FROM docs WHERE id=?", (doc_id,)).fetchone()
+                row = con.execute("SELECT trashed, owner, content FROM docs WHERE id=?", (doc_id,)).fetchone()
                 if not row:
                     raise HTTPException(404, "Doc gone")
                 if row["trashed"]:
@@ -157,10 +157,10 @@ async def save_doc(doc_id: str, b: DocSave, req: Request, user: str = Depends(de
                     quota_svc.check_quota(row["owner"], 0, con)  # in the write tx: an over-quota save rolls back, nothing to undo afterwards
             if r is not None and b.force:
                 sync.set_text(doc_id, r, content)  # before the save_lock opens: a trash in between snapshots this text
-        return row["owner"], content, live
+        return row["owner"], content, live, (live is None or b.force) and content != row["content"]
 
     try:
-        owner, content, live = await asyncio.to_thread(write)
+        owner, content, live, changed = await asyncio.to_thread(write)
     except sqlite3.OperationalError as e:
         raise deps.busy_503("save_doc", e) from e
     quota_svc.invalidate_quota_cache(owner)
@@ -172,7 +172,7 @@ async def save_doc(doc_id: str, b: DocSave, req: Request, user: str = Depends(de
             if st.get("dirty"):  # the flusher keeps retrying; the caller must not believe it was saved
                 raise HTTPException(413 if st.get("quota_blocked") else 503, "Not saved yet; it is retried")
     try:
-        auto_snap(doc_id, content, actor=user)
+        auto_snap(doc_id, content, actor=user if changed else "")
     except HTTPException as e:
         log.warning("save_doc snap: %s", e.detail)
     return {"ok": True}

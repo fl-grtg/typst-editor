@@ -103,6 +103,19 @@ def test_agent_deletes_its_own_proposal_and_owner_verdicts_reach_the_authors_inb
     assert b("inbox")["items"] == []
 
 
+def test_own_agent_reaches_the_human_inbox(shared):
+    c, pid = shared
+    doc(c, pid, "Plan", "x\n")
+    login(c, "bob")
+    agent = make_agent(c, mode="propose", name="helper")
+    agent("comment", path="/Report@alice/Plan", text="Check this", line=1)
+    agent("edit", path="/Report@alice/Plan", edits=[{"old": "x", "new": "X"}])
+    c.put(f"/api/projects/{pid}/watch", json={"level": "mentions"})
+    agent("comment", path="/Report@alice/Plan", text="Muted", line=1)
+    items = c.get("/api/notifications").json()["items"]
+    assert [(n["type"], n["actor"]) for n in items if n["type"] != "share"] == [("proposal", "helper"), ("comment", "helper")]
+
+
 def test_key_modes_decide_between_direct_and_proposal(shared):
     c, pid = shared
     doc(c, pid, "Doc", "text\n")

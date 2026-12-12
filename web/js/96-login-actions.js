@@ -416,7 +416,10 @@ if (readTok) {
     loadServerFonts()
     watchSidebar()
     await loadTpl(); const joined = await checkJoin()
-    if (!docId && !openingDoc && !tplName && !hadJoin && !joined && bootDoc?.user === user && [...lastOwn, ...lastShared].some(x => x.id === bootDoc.id)) openDoc(bootDoc.id, { keepMenu: true })
+    if (location.hash === '#inbox') {
+      history.replaceState(null, '', location.pathname + location.search)
+      $('inboxBtn').click()
+    } else if (!docId && !openingDoc && !tplName && !hadJoin && !joined && bootDoc?.user === user && [...lastOwn, ...lastShared].some(x => x.id === bootDoc.id)) openDoc(bootDoc.id, { keepMenu: true })
   }).catch(e => { console.warn('session restore failed', e); loadAuthConfig(hadOidcErr, hadInvite, undefined, tokenInvalid).then(() => { if (tokenInvalid) $('err').textContent = t('login.linkInvalid') }) })
   try { (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(() => ensureTypst().catch(() => {})) } catch (e) {} // warm compiler when idle: UI paints first
 }

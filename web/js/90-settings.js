@@ -352,6 +352,7 @@ function renderSettings() {
   const edSec = sec(fr, zr, tr, wr)
   for (const s of [formatSettingsSec(), spellSettingsSec()]) while (s.firstChild) edSec.appendChild(s.firstChild)
   put('editor', grp(t('settings.editorGroup'), edSec))
+  put('editor', grp(t('inbox.title'), pushSettings()))
   const avatarActions = el('div', 'row avatarRow')
   const im = el('img', 'av'); im.alt = t('settings.avatarAlt'); im.style.background = colOf(user || '?')
   if (avatarV) im.src = `/api/avatar/${encodeURIComponent(user)}?v=${avatarV}`; else { im.style.display = 'none'; const fb = el('span', 'avFallback'); fb.textContent = (user || '?').slice(0, 2).toUpperCase(); fb.style.background = colOf(user || '?'); avatarActions.appendChild(fb) }
