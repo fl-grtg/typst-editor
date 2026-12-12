@@ -136,14 +136,15 @@ def _owner(key: str) -> str:
     return _store(key).owner(key, "") if _is_file(key) else _quota.doc_owner(key, "")
 
 
-def _save(key: str, r: Room, yjs: bytes, text: str) -> None:
+def _save(key: str, r: Room, yjs: bytes, text: str) -> bool:
     if not _is_file(key):
-        db.save_room(key, yjs, text)
-        return
+        return db.save_room(key, yjs, text)
     from backend.services import file_rooms
     v = file_rooms.save_room(key, yjs, text, r.base)  # RuntimeError: written elsewhere since, the flusher merges first
+    changed = bool(v and v != r.base)
     if v:
         r.base, r.file_text = v, text
+    return changed
 
 
 def _mark_quota_blocked(r: Room, blocked: bool) -> None:
@@ -513,21 +514,7 @@ async def _flush_one(doc_id: str, r: Room) -> bool:
     """Persist one dirty room via to_thread (flusher + disconnect path)."""
     if not r.dirty:
         return True
-    if not await asyncio.to_thread(_persist, doc_id, r):
-        return False
-    if _is_file(doc_id):
-        try:
-            await asyncio.to_thread(_store(doc_id).note_writers, doc_id, frozenset(u for u in r.take_writers() if u))
-        except Exception as e:
-            log.warning("file room %s writers failed: %s", doc_id, e)
-        return True
-    try:
-        from backend.services.project_history import auto_document
-        writers = frozenset(u for u in r.take_writers() if u)
-        await asyncio.to_thread(auto_document, doc_id, frozenset(u for u in r.users.values() if u), writers=writers)
-    except Exception as e:
-        log.warning("Project checkpoint %s failed: %s", doc_id, e)
-    return True
+    return await asyncio.to_thread(_persist, doc_id, r)
 
 
 async def _flusher_loop() -> None:
@@ -886,9 +873,11 @@ def _persist(doc_id: str, r: Room) -> bool:
             return False
         with r.doc_lock:
             yjs, text = r.doc.get_update(), str(r.doc.get("typst", type=Text))
+            writers = frozenset(u for u in r.take_writers() if u)
         try:
-            _save(doc_id, r, yjs, text)
+            changed = _save(doc_id, r, yjs, text)
         except Exception as e:
+            r.writers.update(writers)
             log.warning("persist %s: save failed, keep dirty: %s", doc_id, e)
             _mark_dirty(doc_id, r)
             _mark_quota_blocked(r, getattr(e, "status_code", 0) == 413)
@@ -900,6 +889,17 @@ def _persist(doc_id: str, r: Room) -> bool:
             r.text_len = len(str(r.doc.get("typst", type=Text)).encode("utf-8"))  # typing during the save counts
         r.saved = time.monotonic()
         _mark_quota_blocked(r, False)
+    # A last disconnect or explicit save can persist the edit before the periodic flusher.
+    if changed and (writers or _is_file(doc_id)):
+        try:
+            present = frozenset(filter(None, r.users.copy().values()))
+            if _is_file(doc_id):
+                _store(doc_id).notify_saved(doc_id, writers, present)
+            else:
+                from backend.services.project_history import auto_document
+                auto_document(doc_id, present, writers=writers)
+        except Exception as e:
+            log.warning("Project checkpoint %s failed: %s", doc_id, e)
     return True
 
 
@@ -1257,6 +1257,7 @@ async def handle(ws: WebSocket, doc_id: str) -> None:
                             refused = r.trashing
                             if not refused:
                                 doc.apply_update(payload)
+                                r.writers.add(user)
                     except Exception as e:
                         log.warning("handle %s: apply_update failed: %s", doc_id, e)
                         continue
@@ -1272,7 +1273,6 @@ async def handle(ws: WebSocket, doc_id: str) -> None:
                     # every WRITE_BEHIND_FLUSH_SECONDS; the final disconnect
                     # below flushes immediately. No DB here.
                     _mark_dirty(doc_id, r)
-                    r.writers.add(user)
                     try:
                         await bcast(r.conns, ws, blob(write_var(MSG_SYNC), write_var(UPDATE),
                                                          write_var(len(payload)), payload))

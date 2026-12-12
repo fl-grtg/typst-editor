@@ -134,17 +134,47 @@ def test_change_notice_goes_to_the_owner_with_the_editor_as_actor(c):
     assert c.put(f'/api/projects/{pid}/watch', json={'level': 'all'}).status_code == 200
     login(c, 'bob')
     assert c.put(f'/api/projects/{pid}/watch', json={'level': 'all'}).status_code == 200
-    con = db.connect()
-    try:
-        con.execute("UPDATE project_snapshots SET created_at='2020-01-01T00:00:00+00:00' WHERE project_id=?", (pid,))
-        con.commit()
-    finally:
-        con.close()
     assert c.put(f'/api/projects/{pid}/files/bob.typ', content=b'x').status_code == 200
     assert _inbox(c, 'bob')['items'] == []  # never notify the actor about their own change
     changes = [n for n in _inbox(c, 'alice')['items'] if n['type'] == 'changes']
     assert len(changes) == 1
     assert changes[0]['actor'] == 'bob'
+
+
+def test_doc_save_notifies_only_on_real_changes_between_checkpoints(c):
+    did, pid = _project(c)
+    c.put(f'/api/projects/{pid}/watch', json={'level': 'all'})
+    login(c, 'bob')
+    for text in ('updated', 'updated again'):
+        assert c.post(f'/api/docs/{did}/save', json={'content': text}).is_success
+    item, = _inbox(c, 'alice')['items']
+    assert (item['type'], item['actor']) == ('changes', 'bob')
+    c.post(f'/api/projects/{pid}/watch/seen')
+    login(c, 'bob')
+    assert c.post(f'/api/docs/{did}/save', json={'content': text}).is_success
+    assert _inbox(c, 'alice')['unread'] == 0
+
+
+def test_project_replace_notifies_between_checkpoints(c):
+    did, pid = _project(c)
+    assert c.put(f'/api/projects/{pid}/files/lib.typ', content=b'one').is_success
+    c.put(f'/api/projects/{pid}/watch', json={'level': 'all'})
+    login(c, 'bob')
+    edits = [{'doc_id': did, 'base': 'one\ntwo', 'content': 'ONE\ntwo'},
+             {'path': 'lib.typ', 'base': 'one', 'content': 'ONE'}]
+    assert c.post(f'/api/projects/{pid}/sources', json={'edits': edits}).is_success
+    item, = _inbox(c, 'alice')['items']
+    assert (item['type'], item['actor']) == ('changes', 'bob')
+
+
+def test_doc_invite_notifies_owner_once(c):
+    did, _ = _project(c)
+    token = c.post(f'/api/docs/{did}/invite', json={'role': 'editor'}).json()['token']
+    register_user(c, 'guest')
+    for _ in range(2):
+        assert c.post('/api/join', json={'token': token}).json() == {'id': did}
+    item, = _inbox(c, 'alice')['items']
+    assert (item['type'], item['actor'], item['doc_id']) == ('joined', 'guest', did)
 
 
 def test_mention_in_a_reply_points_at_the_thread_root(c):

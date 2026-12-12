@@ -1,0 +1,7 @@
+{
+  "title": "Browser-Benachrichtigungen",
+  "hint": "Neue Einträge auch bei geschlossenem Editor melden. Gilt für diesen Browser bis zur Abmeldung.",
+  "blocked": "Benachrichtigungen sind blockiert. Erlaube sie in den Website-Einstellungen deines Browsers.",
+  "unsupported": "Push benötigt HTTPS und einen unterstützten Browser. Auf dem iPhone oder iPad den Editor zum Home-Bildschirm hinzufügen und von dort öffnen.",
+  "failed": "Push konnte nicht eingerichtet werden. Bitte prüfe die Browser-Berechtigungen und versuche es erneut."
+}

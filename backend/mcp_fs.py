@@ -590,7 +590,7 @@ async def set_doc(ctx: Ctx, doc_id: str, fn) -> tuple[str, str]:
     old, new = await sync.edit_doc(doc_id, guarded)
     if old != new:
         try:
-            snapsvc.auto_snap(doc_id, old, label=f"agent:{ctx.author or ctx.user}")
+            snapsvc.auto_snap(doc_id, old, label=f"agent:{ctx.author or ctx.user}", actor=ctx.user)
         except HTTPException:
             pass
     return old, new
