@@ -96,12 +96,12 @@ async function renderHist(open = false) {
     const row = el('div', 'srow')
     const compare = () => projUrl ? openChanges({ url: historyUrl(doc), sid: s.id, list }) : showDiff(s.id, row, doc)
     const tx = el('button', 'histCompare')
-    const name = versionName(s), time = s.label && versionTime(s.created_at)
-    const meta = [versionKind(s), s.author || versionEditors(s), s.summary].filter(Boolean).join(' · ')
-    tx.append(el('span', 'nm', name))
-    if (time) tx.append(el('time', null, time))
+    const time = versionTime(s.created_at)
+    const name = versionName(s)
+    const meta = [s.label && versionKind(s), s.author || versionEditors(s)].filter(Boolean).join(' · ')
+    tx.append(el('time', null, time), el('span', 'nm', name))
     if (meta) tx.append(el('span', 'meta', meta))
-    tx.setAttribute('aria-label', [t('history.compare'), name, day, time, meta].filter(Boolean).join(', '))
+    tx.setAttribute('aria-label', [t('history.compare'), name, day, time, meta, s.summary].filter(Boolean).join(', '))
     tx.onclick = compare
     row.appendChild(tx)
     const gitRun = async (action, done) => {
@@ -153,12 +153,16 @@ async function renderHist(open = false) {
     }
     const canDel = projUrl ? (projects.find(p => p.id === project)?.role === 'owner' || (s.author && s.author === user)) : docRole === 'owner'
     const items = [{ label: t('history.compare'), title: t('history.compareTitle'), run: compare }]
+    items.push({ label: t('history.details'), run: async () => {
+      const body = versionDetails(s, git, 'mBody')
+      if (await ask(t('history.details'), { body, noInput: true, ok: t('history.compare') }) && doc === docId && epoch === openN) compare()
+    } })
     if (canEdit && projUrl) items.push({ label: t('history.renameSnap'), run: rename })
     if (canEdit) items.push({ label: t('docs.restore'), title: t('history.restoreTitle'), run: doRestore0 })
     if (projUrl && isOwner && git.git && !s.commit_hash) items.push({ label: t('history.commitVer'), run: () => gitRun('commit', 'history.committed') })
     if (projUrl && isOwner && git.remote && s.commit_hash && !s.pushed) items.push({ label: t('history.pushVer'), run: () => gitRun('push', 'history.setPushOk') })
     if (canDel) items.push({ label: t('history.delSnap'), danger: true, run: del })
-    const more = icoBtn('histMore', ICO_MORE); more.title = t('shell.menuMore'); more.setAttribute('aria-label', versionName(s) + ': ' + more.title)
+    const more = icoBtn('histMore', ICO_MORE); more.title = t('shell.menuMore'); more.setAttribute('aria-label', `${name}, ${day}, ${time}: ${more.title}`)
     more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false')
     more.dataset.sideMenu = ''; more.sideMenuItems = () => items
     more.onmouseenter = () => queueVerCard(row, s, git)
@@ -172,15 +176,24 @@ async function renderHist(open = false) {
 }
 const ICO_SLIDERS = svgI('<path d="M2.5 4.5h2M7.5 4.5h6M2.5 11.5h6.5M12 11.5h1.5"/><circle cx="6" cy="4.5" r="1.5"/><circle cx="10.5" cy="11.5" r="1.5"/>')
 function versionTime(iso) { return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) }
-function versionName(s) { return s.label === 'Before restore' ? t('history.autoRestore') : s.label || versionTime(s.created_at) } // unnamed versions go by their time (the list groups by day)
+function versionName(s) {
+  if (s.label) return s.label === 'Before restore' ? t('history.autoRestore') : s.label
+  return t(s.kind === 'auto' ? 'history.autoVersion' : s.kind ? 'history.manualVersion' : 'history.version')
+}
 function versionKind(s) { return s.kind ? t(s.kind === 'auto' ? 'history.autoName' : 'history.kindManual') : '' }
 function versionEditors(s) { return [...new Set((s.editors || '').split(',').filter(Boolean))].join(', ') }
 function versionInfo(s, git) { // [label key, value] rows of the hover card; document versions have no kind, editors or commit
   const rows = [['history.infoName', versionName(s)], ['history.infoWhen', new Date(s.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })]]
   if (s.kind) rows.push(['history.infoKind', versionKind(s)], ['history.infoEditors', versionEditors(s) || t('history.nobody')])
+  if (s.summary) rows.push(['changes.title', s.summary])
   if (s.commit_hash) rows.push(['history.infoCommit', s.commit_hash.slice(0, 7) + (git.remote ? ' · ' + t(s.pushed ? 'history.pushed' : 'history.notPushed') : '')])
   else if (git.git && s.kind) rows.push(['history.infoCommit', t('history.notCommitted')])
   return rows
+}
+function versionDetails(s, git, cls) {
+  const c = el('div', 'verDetails ' + cls)
+  for (const [k, v] of versionInfo(s, git)) c.append(el('span', 'k', t(k)), el('span', 'v', v))
+  return c
 }
 const VER_CARD_DELAY = 500
 let verCard = null, verCardTimer = 0
@@ -190,8 +203,7 @@ function showVerCard(row, s, git) { // hover card left of the popover, below the
   hideVerCard()
   const hist = $('histPop')
   if (!row.isConnected || !hist || hist.style.display === 'none') return
-  const c = el('div', 'verCard'); c.setAttribute('role', 'tooltip')
-  for (const [k, v] of versionInfo(s, git)) c.append(el('span', 'k', t(k)), el('span', 'v', v))
+  const c = versionDetails(s, git, 'verCard'); c.setAttribute('role', 'tooltip')
   document.body.appendChild(c)
   const pop = hist.getBoundingClientRect(), r = row.getBoundingClientRect(), w = c.offsetWidth, h = c.offsetHeight
   let left = pop.left - w - 8, top = r.top

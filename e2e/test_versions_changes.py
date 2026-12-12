@@ -21,6 +21,7 @@ def _setup(page, name):
 def test_name_checkpoint_rename_compare_and_delete(page):
     did, pid = _setup(page, "versions_user")
     assert page.request.post(f"/api/projects/{pid}/snapshots", data={}).ok
+    assert put_file(page.request, pid, "details.typ", "Changed").ok
     page.click('#menubar [data-menu="file"]')
     page.get_by_role("menuitem", name="Version history").click()
     page.click("#histPop .save")
@@ -31,6 +32,12 @@ def test_name_checkpoint_rename_compare_and_delete(page):
     expect(row.locator(".meta")).to_contain_text("Manual")
     expect(row.locator(".meta")).to_contain_text("versions_user")
     expect(row.locator("time")).to_be_visible()
+    row.locator(".histMore").click()
+    page.get_by_role("menuitem", name="Version details").click()
+    expect(page.locator("#mCard .verDetails")).to_contain_text("details.typ")
+    page.click("#mNo")
+    if not page.locator("#histPop").is_visible():
+        page.click("#histBtn")
     row.locator(".histMore").click()
     page.get_by_role("menuitem", name="Rename version").click()
     page.fill("#histPop .srow input.renameInput", "Release")

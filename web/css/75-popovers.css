@@ -147,8 +147,8 @@
 #tplPop .x:hover { background: var(--danger-soft); color: var(--danger); }
 #histPop { width: 380px; font-size: 12.5px; }
 #histPop .sTop { padding: 4px 6px 10px; margin-bottom: 2px; flex-wrap: wrap; }
-#histPop .save { gap: 4px; padding: 0 9px; color: var(--acc); background: var(--acc-soft); border: 0; box-shadow: none; }
-#histPop .save:hover { background: var(--sel); }
+#histPop .save { gap: 4px; padding: 0 6px; color: var(--acc); background: transparent; border: 0; box-shadow: none; }
+#histPop .save:hover { background: var(--acc-soft); }
 @media (max-width: 370px) {
   #histPop .save { order: 1; flex-basis: 100%; }
 }
@@ -159,22 +159,25 @@
 #histPop .srow:not(.srow ~ .srow)::before, #histPop .srow:focus-within::before { background: var(--acc); box-shadow: none; }
 #histPop .srow button { padding: 0; border: 0; box-shadow: none; background: transparent; }
 #histPop .srow .histCompare {
-  flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 8px;
-  height: auto; min-height: 44px; padding: 7px 4px; text-align: left; font-variant-numeric: tabular-nums;
+  flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 14px;
+  height: auto; min-height: 46px; padding: 7px 4px; text-align: left; line-height: 1.35;
 }
 #histPop .srow .histCompare:not(:disabled):hover { background: transparent; }
 #histPop .srow .histCompare:is(:hover, :focus-visible) .nm { color: var(--acc); }
 #histPop .srow .nm { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #histPop .srow time, #histPop .srow .meta { font-size: 12px; font-weight: 400; color: var(--sub); }
-#histPop .srow .meta { grid-column: 1 / -1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#histPop .hDay { padding: 10px 8px 2px; font-size: 12px; font-weight: 600; color: var(--sub); }
+#histPop .srow time { grid-row: 1 / span 2; align-self: center; font-variant-numeric: tabular-nums; }
+#histPop .srow .nm:last-child { grid-row: span 2; }
+#histPop .srow .meta { grid-column: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#histPop .hDay { padding: 10px 10px 3px; font-size: 11px; font-weight: 600; color: var(--sub); text-transform: uppercase; letter-spacing: .06em; }
 #histPop pre.diff { margin: 4px 8px 8px; padding: 10px 12px; max-height: 220px; overflow: auto; background: var(--panel); color: var(--text); border-radius: var(--r-md); font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 #histPop pre.diff .a { color: var(--danger); }
 #histPop pre.diff .b { color: var(--addition); }
-#histPop .srow .histMore { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: var(--r-sm); }
-.verCard { position: fixed; z-index: var(--z-menu); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 14px; max-width: 320px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--sh-pop); color: var(--text); font-size: 12.5px; line-height: 1.4; pointer-events: none; }
-.verCard .k { color: var(--sub); white-space: nowrap; }
-.verCard .v { overflow-wrap: anywhere; }
+#histPop .srow .histMore { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: var(--r-sm); color: var(--sub); }
+.verCard { position: fixed; z-index: var(--z-menu); max-width: 320px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--sh-pop); font-size: 12.5px; line-height: 1.4; pointer-events: none; }
+.verDetails { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 14px; }
+.verDetails .k { color: var(--sub); white-space: nowrap; }
+.verDetails .v { color: var(--text); overflow-wrap: anywhere; }
 #histPop .histEmpty { padding: 8px; font-size: 12.5px; color: var(--sub); line-height: 1.5; }
 #symPop input { margin-bottom: 8px; }
 #symPop .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; max-height: 240px; overflow: auto; }
