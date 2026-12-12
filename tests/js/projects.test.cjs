@@ -467,6 +467,14 @@ test('the switcher sorts pins first, then other projects, alphabetically across 
   assert.deepEqual(order(), ['Atlas', 'Book', 'draft', 'Team', 'Work'])
 })
 
+test('the switcher shows two avatars and counts everyone else', () => {
+  const c = setup({ colOf: () => '', paintAvatar: (dot, name) => { dot.text = name } })
+  const labels = names => c.projectAvatars(names).map(item => item.text)
+  assert.deepEqual(labels(['Ana', 'Bo']), ['Ana', 'Bo'])
+  assert.deepEqual(labels(['Ana', 'Bo', 'Cia']), ['Ana', 'Bo', '+1'])
+  assert.deepEqual(labels(['Ana', 'Bo', 'Cia', 'Dan', 'Eli']), ['Ana', 'Bo', '+3'])
+})
+
 test('project pick options give own and shared projects distinct icons', () => {
   const c = setup({ svgI: d => `<svg>${d}</svg>` })
   const own = c.projectPickOpt({ id: 'p2', title: 'Own B', role: 'owner', owner: 'me', shared: true })

@@ -241,6 +241,16 @@ function projectSwitchOrder(pins) {
   const titles = new Intl.Collator(undefined, { sensitivity: 'base' })
   return (a, b) => pins.has(b.id) - pins.has(a.id) || titles.compare(a.title, b.title)
 }
+function projectAvatars(names) {
+  const avatars = names.slice(0, 2).map(n => {
+    const s = el('span', 'dot')
+    paintAvatar(s, n, colOf(n))
+    return s
+  })
+  const more = names.length - avatars.length
+  if (more) avatars.push(el('span', 'ppMore', '+' + more))
+  return avatars
+}
 let projPopClose = null
 function projectSwitch(cur, anchor) { // the panel's project switcher: search on top, every project below, avatars of who is online
   if (projPopClose) { projPopClose(); return } // clicking the arrow again toggles it shut
@@ -356,12 +366,7 @@ function projectSwitch(cur, anchor) { // the panel's project switcher: search on
     for (const row of rows) {
       const names = (r.online || {})[row.x.id] || []
       if (!names.length) continue
-      row.avs.replaceChildren(...names.slice(0, 3).map(n => {
-        const s = el('span', 'dot')
-        paintAvatar(s, n, colOf(n))
-        return s
-      }))
-      if (names.length > 3) row.avs.appendChild(el('span', 'ppMore', '+' + (names.length - 3)))
+      row.avs.replaceChildren(...projectAvatars(names))
       row.avs.title = names.join(', '); row.avs.setAttribute('aria-label', row.avs.title)
     }
   }).catch(() => {})
