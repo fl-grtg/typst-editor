@@ -623,8 +623,10 @@ function updSplitAria() {
 }
 function updVsplitAria() { try { $('vsplit').setAttribute('aria-valuenow', Math.round($('leftCol').getBoundingClientRect().height)) } catch (e) {} }
 try { const w = +localStorage.getItem('typst_split'); if (w >= SPLIT_MIN && w <= SPLIT_MAX) $('leftCol').style.width = clampSplit(w) + '%' } catch (e) {}
-$('split').addEventListener('mousedown', e => {
+$('split').addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button !== 0) return
   e.preventDefault()
+  $('split').setPointerCapture(e.pointerId)
   const r0 = $('mid').getBoundingClientRect(), x0 = e.clientX, w0 = $('leftCol').getBoundingClientRect().width
   const { min, max } = splitLimits() // measured once per drag
   let snap = ''
@@ -642,7 +644,7 @@ $('split').addEventListener('mousedown', e => {
     updSplitAria()
   }
   const up = () => {
-    removeEventListener('mousemove', mv); removeEventListener('mouseup', up)
+    $('split').removeEventListener('pointermove', mv)
     $('split').classList.remove('drag')
     const m = $('mid')
     if (snap) return swipeView(snap === 'code' ? 'editor' : 'read')
@@ -650,11 +652,8 @@ $('split').addEventListener('mousedown', e => {
     setTimeout(() => { if (!$('split').classList.contains('drag')) m.classList.remove('snap-code', 'snap-preview') }, 150)
     lsSet('typst_split', parseFloat($('leftCol').style.width))
   }
-  addEventListener('mousemove', mv); addEventListener('mouseup', up)
-})
-$('split').addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse') return
-  $('split').dispatchEvent(new MouseEvent('mousedown', { clientX: e.clientX }))
+  $('split').addEventListener('pointermove', mv)
+  $('split').addEventListener('lostpointercapture', up, { once: true })
 })
 function setSide(main, ws = true, sub = '') { // main: all projects; sub: 'modules'/'trash'; otherwise open project (ws) or rail only
   if (typeof closePickPop === 'function') closePickPop()
@@ -779,6 +778,15 @@ $('vsplit').addEventListener('keydown', e => { // arrows: resize editor height
   $('leftCol').style.height = Math.max(120, Math.min(r.height - 120, h + (e.key === 'ArrowDown' ? 20 : -20))) + 'px'
   updVsplitAria()
 })
+const portraitTablet = matchMedia('(min-width:721px) and (max-width:1100px) and (orientation:portrait)')
+portraitTablet.addEventListener('change', () => { $('leftCol').style.height = ''; $('leftCol').style.flex = '' })
+if (window.visualViewport) {
+  const fitKeyboard = () => {
+    if (window.visualViewport.scale === 1) $('app').style.setProperty('--visible-height', window.visualViewport.height + 'px')
+  }
+  window.visualViewport.addEventListener('resize', fitKeyboard)
+  fitKeyboard()
+}
 matchMedia('(max-width:720px)').addEventListener('change', m => { // back on desktop: clear fixed height
   if (!m.matches) { $('leftCol').style.height = ''; $('leftCol').style.flex = ''; document.body.classList.remove('noside') }
   else document.body.classList.add('noside')
@@ -807,7 +815,7 @@ function swipeView(to) { // the panes slide to the new view, then setView; the s
   const from = b.classList.contains('read') ? 'read' : b.classList.contains('editonly') ? 'editor' : 'split'
   const end = () => { clearTimeout(timer); swipeDone = null; m.classList.remove('snap-code', 'snap-preview', 'snap-armed', 'snap-go'); m.style.removeProperty('--snap'); lc.style.width = keep + '%'; setView(to) }
   let timer = 0
-  if (from === to || !m.getClientRects().length || matchMedia('(max-width:720px), (prefers-reduced-motion: reduce)').matches) return end()
+  if (from === to || !m.getClientRects().length || portraitTablet.matches || matchMedia('(max-width:720px), (prefers-reduced-motion: reduce)').matches) return end()
   const w = { editor: 100, read: 0, split: keep }, total = m.getBoundingClientRect().width
   const lw = w[to] || w[from], rw = 100 - w[to] || 100 - w[from] // content keeps its final size (or its last one when leaving): no reflow
   m.style.setProperty('--lw', lw * total / 100 + 'px'); m.style.setProperty('--rw', rw * total / 100 + 'px')

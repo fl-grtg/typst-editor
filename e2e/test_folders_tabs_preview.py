@@ -1,7 +1,7 @@
 """Project folders in the sidebar, the open-tabs bar and the document preview beside file tabs."""
 from playwright.sync_api import expect
 
-from e2e.helpers import expand_project, file_paths, put_file, register, type_source
+from e2e.helpers import expand_project, file_paths, hover_click, put_file, register, type_source
 
 
 def _project(page):
@@ -89,10 +89,8 @@ def test_create_folder_module_in_folder_and_rename_folder_through_the_ui(page):
     assert file_paths(page.request, pid) == ["chapters/intro.typ"]
     expect(page.locator("#pvFor")).to_have_text("Preview: Main.typ")
     # rename the folder: the open tab follows
-    folder.hover()
-    folder.locator("button.mini").nth(1).click() if folder.locator("button.mini").count() > 1 else None
-    if page.locator("#menu:not([hidden])").count():
-        page.locator("#menu button, #menu [role=menuitem]", has_text="Rename").click()
+    hover_click(folder, folder.locator("button[data-side-menu]"))
+    page.locator("#menu [role=menuitem]", has_text="Rename").click()
     page.locator("aside input.renameInput").fill("parts")
     page.keyboard.press("Enter")  # no reference into the folder changes: renamed at once
     expect(page.locator("aside .fhd.folder", has_text="parts")).to_have_count(1)

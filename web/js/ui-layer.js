@@ -127,7 +127,7 @@
         it(t('menu.rename'), function () { click('renBtn') }, { on: shown('renBtn') }),
         it(t('menu.share'), function () { click('shareBtn') }, { kbd: scKey('share'), on: shown('shareBtn') }),
         it(t('menu.history'), function () { click('histBtn') }, { kbd: scKey('history'), on: shown('histBtn') }),
-        it(t('menu.saveNow'), function () { scRun('save') }, { kbd: scKey('save', M + 'S') }),
+        it(t('menu.saveNow'), function () { scRun('save') }, { kbd: scKey('save', M + 'S'), on: window.canSaveNow() }),
         SEP,
         it(t('menu.export'), null, { submenu: exportItems, on: shown('dlTyp') }),
         SEP,
@@ -136,14 +136,16 @@
     },
     edit: function () {
       var formats = formatItems(), inserts = insertItems()
-      return [
+      return ['commands', 'files', 'replace', 'definition', 'rename', 'citations'].map(function (id) {
+        return it(t(`nav.${id}`), function () { scRun(id) }, { kbd: scKey(id), on: window.navAvailable(id) })
+      }).concat([SEP,
         it(t('menu.find'), function () { scRun('find') }, { kbd: scKey('find', M + 'F') }),
         SEP,
         it(t('menu.formatting'), null, { submenu: formatItems, on: formats.some(function (d) { return !d.sep && d.on !== false }) }),
         it(t('shell.fmtIns'), null, { submenu: insertItems, on: inserts.some(function (d) { return d.on !== false }) }),
         SEP,
         it(t('menu.comment'), function () { click('cNew') }, { kbd: scKey('comment'), on: shown('cNew') })
-      ]
+      ])
     },
     view: function () {
       var modes = viewModeItems(), previews = previewItems()
@@ -173,6 +175,7 @@
     }
   }
 
+  window.commandMenu = function () { return DEF.all().concat(DEF.insert()) }
   function liveAnchor(f) { // a sidebar repaint may replace the row under an open menu: focus the same row again
     if (f.isConnected) return f
     var row = f.closest && f.closest('[data-package-key],[data-doc-id]'), key = row && row.dataset.packageKey, doc = row && row.dataset.docId
