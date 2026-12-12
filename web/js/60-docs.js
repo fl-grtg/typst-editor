@@ -660,7 +660,7 @@ function applySearchFilters(next) {
     const ck = b.querySelector('.ck')
     if (ck) ck.textContent = on ? '✓' : ''
   })
-  if (searchOn()) { paintSidebarSearch(); announceSearch() }
+  if (searchOn()) runSearch()
 }
 function resetSearchFilters() { applySearchFilters(Object.fromEntries(SF_KEYS[sfFor].map(k => [k, SEARCH_DEFAULTS[k]]))) }
 function clearSearchSelection() { // uncheck every area; the query stays
