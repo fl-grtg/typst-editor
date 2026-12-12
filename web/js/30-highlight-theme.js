@@ -68,7 +68,7 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       { key: 'End', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } },
       { key: 'Tab', run: () => scEditorTab('tab') },
       { key: 'Shift-Tab', run: () => scEditorTab('shift+tab') }]),
-    cmBaseSetup, languageComp.of(projectTypst), Prec.high(syntaxHighlighting(typstTheme)), typstSupport.language.data.of({ autocomplete: typstComplete }), wrapComp.of(wrapOn ? EditorView.lineWrapping : []), tabComp.of([EditorState.tabSize.of(tabW), indentUnit.of(' '.repeat(tabW))]),
+    cmBaseSetup, languageComp.of(projectTypst), Prec.high(syntaxHighlighting(typstTheme)), wrapComp.of(wrapOn ? EditorView.lineWrapping : []), tabComp.of([EditorState.tabSize.of(tabW), indentUnit.of(' '.repeat(tabW))]),
     autocompletion({ defaultKeymap: false, interactionDelay: 0, maxRenderedOptions: 150 }),
     closeBrackets(), bracketMatching(), hoverTooltip(hoverAll),
     EditorView.decorations.of(({ state }) => {
@@ -89,14 +89,14 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
     EditorView.theme({ '&': { height: '100%' }, '.cm-scroller': { overflow: 'auto' }, '.cm-content': { padding: '12px 0' } }),
     EditorView.updateListener.of(u => {
       if (window.__booted) finishPendingTab(u)
-      if (u.docChanged || u.selectionSet) completeArgument(u)
+      if (u.docChanged) completeArgument(u)
       if (u.docChanged) fmtSync() // undo/redo buttons follow the history stack
       if (u.docChanged && !applying) onEdit((p, end) => u.changes.mapPos(p, end ? -1 : 1), u.changes, u.startState.doc.length) // start sticks right, end sticks left: typing before/after stays out, edits inside grow
       if (u.docChanged && window.__booted) { paintCsv(); window.paintFileExtras?.() }
       if (u.docChanged) hideLinkTip() // typing under a pinned preview invalidates it
       if (u.docChanged && findOpen) markFind(false) // recount only: typing beside an open find must not yank the cursor back to a hit
       if (u.docChanged) errKey = '' // re-anchor mapped marks even if the next compile reports identical positions
-      if (u.docChanged || u.selectionSet || u.focusChanged || CMV.completionStatus(u.startState) !== CMV.completionStatus(u.state)) scheduleErrTip()
+      if (u.docChanged || u.selectionSet || u.focusChanged || CMV.completionStatus(u.state)) errTipHide()
       if (u.selectionSet || u.docChanged || u.focusChanged) pushPresence()
       if (u.selectionSet) try { updCNewTip() } catch (e) {}
       if (u.docChanged && !applying) { cmSelT = Date.now(); queueSyncPvEdit() } // typing: wait for render swap (or brief pause) instead of rebuilding smMap every keystroke

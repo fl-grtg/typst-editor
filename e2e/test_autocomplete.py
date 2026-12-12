@@ -99,8 +99,38 @@ def test_function_completion_continues_into_empty_arguments(page):
         expect(labels).to_have_count(0)
         page.keyboard.press("ArrowRight")
         page.keyboard.press("ArrowLeft")
+        page.wait_for_timeout(300)
+        expect(labels).to_have_count(0)
+        page.keyboard.press("Control+Space")
         expect(target).to_be_visible()
         page.keyboard.press("Escape")
+
+
+@pytest.mark.parametrize(("source", "param"), [
+    ("#table(columns: 2,\n  [A], [B])", "align"),
+    ("#set page(width: 10cm)", "paper"),
+    ("#box(width: 20pt)", "height"),
+])
+def test_argument_separator_waits_for_intent(page, source, param):
+    register(page, "argument_" + param)
+    create_doc(page, "Arguments")
+    type_source(page, source)
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.type(",")
+    editor = page.locator("#cm .cm-content")
+    expect(editor).to_have_text(source[:-1] + ",)")
+    labels = page.locator(".cm-tooltip-autocomplete .cm-completionLabel")
+    for key in (None, "Space", "ArrowLeft"):
+        if key:
+            page.keyboard.press(key)
+        page.wait_for_timeout(300)  # wait past CodeMirror's automatic completion delay
+        expect(labels).to_have_count(0)
+    page.keyboard.press("Control+Space")
+    target = labels.filter(has_text=re.compile(f"^{param}$"))
+    expect(target).to_be_visible()
+    page.keyboard.press("Escape")
+    page.keyboard.type(param[:3])
+    expect(target).to_be_visible()
 
 
 def test_selection_takes_priority_over_error_lines(page):
@@ -146,6 +176,9 @@ def test_completion_takes_priority_over_compiler_feedback(page):
     tip = page.locator(".typ-hover.err")
     expect(page.locator("#cm .cm-errLine")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
     page.keyboard.press("Escape")
+    page.wait_for_timeout(900)  # the old caret tooltip appeared after 750 ms
+    expect(tip).to_have_count(0)
+    page.locator("#cm .cm-errLine").first.hover()
     expect(tip).to_contain_text("includ")
     page.keyboard.press("Control+Space")
     expect(choice).to_be_visible()

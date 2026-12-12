@@ -31,12 +31,19 @@ async function renderHist(open = false) {
   const frag = document.createDocumentFragment()
   hideVerCard()
   p.onscroll = hideVerCard
-  const top = el('div', 'histTop'), save = el('button', 'save primary', t('history.saveSnap'))
+  const top = el('div', 'sTop'), save = icoBtn('save', ICO_PLUS)
+  const saveLabel = el('span', null, t('history.saveSnap'))
+  save.append(saveLabel)
+  top.append(el('b', null, t('history.title')))
   const doSave = async label => {
     if (doc !== docId || epoch !== openN) return
-    save.disabled = true; const old = save.textContent; save.textContent = t('history.saving')
-    try { if (!await flushTab() || !await flushTpl()) { save.disabled = false; save.textContent = old; return }; await api('POST', historyUrl(doc), label ? { label } : {}); if (doc === docId && epoch === openN) renderHist() }
-    catch (e) { toast(e.message); save.disabled = false; save.textContent = old }
+    save.disabled = true; saveLabel.textContent = t('history.saving')
+    try {
+      if (!await flushTab() || !await flushTpl() || doc !== docId || epoch !== openN) return
+      await api('POST', historyUrl(doc), label ? { label } : {})
+      if (doc === docId && epoch === openN) renderHist()
+    } catch (e) { toast(e.message) }
+    finally { save.disabled = false; saveLabel.textContent = t('history.saveSnap') }
   }
   save.onclick = () => {
     if (doc !== docId || epoch !== openN) return
@@ -58,13 +65,13 @@ async function renderHist(open = false) {
     top.after(bar)
     setTimeout(() => inp.focus(), 0)
   }
-  save.hidden = !canEdit; top.appendChild(save)
+  if (canEdit) top.appendChild(save)
   if (historyUrl(doc).includes('/projects/') && isOwner) {
-    const set = icoBtn('histSet', ICO_SLIDERS); set.classList.add('btn'); set.title = t('history.settings'); set.setAttribute('aria-label', set.title)
+    const set = icoBtn('histSet', ICO_SLIDERS); set.title = t('history.settings'); set.setAttribute('aria-label', set.title)
     set.onclick = () => versionSettings(project)
     top.appendChild(set)
   }
-  if (canEdit || top.childElementCount > 1) frag.appendChild(top)
+  frag.appendChild(top)
   if (loadErr) {
     frag.appendChild(el('div', 'srow', t('history.loadError', { msg: loadErr })))
     histOpening = false
@@ -79,12 +86,16 @@ async function renderHist(open = false) {
     if (day !== lastDay) { frag.appendChild(el('div', 'hDay', day)); lastDay = day }
     const projUrl = historyUrl(doc).includes('/projects/')
     const row = el('div', 'srow')
-    const named = !!s.label && s.label !== 'Before restore'
-    const tx = el('span', 't'); tx.append(el('span', 'nm' + (named ? '' : ' dim'), versionName(s)))
-    row.appendChild(tx)
-    row.onmouseenter = () => queueVerCard(row, s, git)
-    row.onmouseleave = hideVerCard
     const compare = () => projUrl ? openChanges({ url: historyUrl(doc), sid: s.id, list }) : showDiff(s.id, row, doc)
+    const tx = el('button', 'histCompare')
+    const name = versionName(s), time = s.label && versionTime(s.created_at)
+    const meta = [versionKind(s), s.author || versionEditors(s), s.summary].filter(Boolean).join(' · ')
+    tx.append(el('span', 'nm', name))
+    if (time) tx.append(el('time', null, time))
+    if (meta) tx.append(el('span', 'meta', meta))
+    tx.setAttribute('aria-label', [t('history.compare'), name, day, time, meta].filter(Boolean).join(', '))
+    tx.onclick = compare
+    row.appendChild(tx)
     const gitRun = async (action, done) => {
       try { await api('POST', `${historyUrl(doc)}/${s.id}/${action}`); toast(t(done)); if (doc === docId && epoch === openN) renderHist() }
       catch (e) { toast(e.message) }
@@ -105,18 +116,16 @@ async function renderHist(open = false) {
     }
     const rename = () => {
       hideVerCard()
-      const nm = tx.querySelector('.nm')
-      if (!nm) return
       const cur = s.label === 'Before restore' ? '' : s.label || ''
       const inp = el('input', 'renameInput')
       inp.value = cur; inp.placeholder = t('history.namePh'); inp.maxLength = 100
       inp.setAttribute('aria-label', t('history.renameSnap'))
-      nm.replaceWith(inp)
+      tx.replaceWith(inp)
       let done = false
       const finish = async apply => {
         if (done) return; done = true
         const next = inp.value.trim()
-        inp.replaceWith(nm)
+        inp.replaceWith(tx)
         if (!apply || next === cur || doc !== docId || epoch !== openN) return
         try { await api('PATCH', `${historyUrl(doc)}/${s.id}`, { label: next }); if (doc === docId && epoch === openN) renderHist() } catch (err) { toast(err.message) }
       }
@@ -144,6 +153,8 @@ async function renderHist(open = false) {
     const more = icoBtn('histMore', ICO_MORE); more.title = t('shell.menuMore'); more.setAttribute('aria-label', versionName(s) + ': ' + more.title)
     more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false')
     more.dataset.sideMenu = ''; more.sideMenuItems = () => items
+    more.onmouseenter = () => queueVerCard(row, s, git)
+    more.onmouseleave = hideVerCard
     more.onfocus = () => { if (more.matches?.(':focus-visible')) showVerCard(row, s, git) }; more.onblur = hideVerCard
     row.appendChild(more)
     frag.appendChild(row)
@@ -155,11 +166,11 @@ async function renderHist(open = false) {
 const ICO_SLIDERS = svgI('<path d="M2.5 4.5h2M7.5 4.5h6M2.5 11.5h6.5M12 11.5h1.5"/><circle cx="6" cy="4.5" r="1.5"/><circle cx="10.5" cy="11.5" r="1.5"/>')
 function versionTime(iso) { return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) }
 function versionName(s) { return s.label === 'Before restore' ? t('history.autoRestore') : s.label || versionTime(s.created_at) } // unnamed versions go by their time (the list groups by day)
+function versionKind(s) { return s.kind ? t(s.kind === 'auto' ? 'history.autoName' : 'history.kindManual') : '' }
+function versionEditors(s) { return [...new Set((s.editors || '').split(',').filter(Boolean))].join(', ') }
 function versionInfo(s, git) { // [label key, value] rows of the hover card; document versions have no kind, editors or commit
   const rows = [['history.infoName', versionName(s)], ['history.infoWhen', new Date(s.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })]]
-  if (s.kind) rows.push(['history.infoKind', t(s.kind === 'auto' ? 'history.autoName' : 'history.kindManual')])
-  const who = [...new Set((s.editors || '').split(',').filter(Boolean))].join(', ')
-  if (s.kind) rows.push(['history.infoEditors', who || t('history.nobody')])
+  if (s.kind) rows.push(['history.infoKind', versionKind(s)], ['history.infoEditors', versionEditors(s) || t('history.nobody')])
   if (s.commit_hash) rows.push(['history.infoCommit', s.commit_hash.slice(0, 7) + (git.remote ? ' · ' + t(s.pushed ? 'history.pushed' : 'history.notPushed') : '')])
   else if (git.git && s.kind) rows.push(['history.infoCommit', t('history.notCommitted')])
   return rows

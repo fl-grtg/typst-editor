@@ -97,8 +97,8 @@ body:has(#cmWrap .cm-tooltip-hover) > .typ-hover.err { display: none; }
   border: 1px solid var(--line-2); border-left: 3px solid var(--danger); border-radius: var(--r-sm); box-shadow: var(--sh-pop);
 }
 #cmWrap .cm-errLine:not(.cm-quietError) {
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-  box-shadow: inset 3px 0 var(--danger);
+  background: color-mix(in srgb, var(--danger) 5%, transparent);
+  box-shadow: inset 2px 0 var(--danger);
 }
 #cmWrap .cm-quietError .cm-lintRange-error { background-image: none; }
 #cmWrap .cm-quietError .cm-lintPoint-error::after { visibility: hidden; }

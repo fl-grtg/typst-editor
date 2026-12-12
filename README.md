@@ -39,7 +39,7 @@ The report above shares a project with a style module, a chapter, an illustratio
 - **Compare.** Save a version of the entire project. Compare the source or the rendered pages, restore a previous version or record versions as Git commits.
 - **Publish.** Export a document as PDF, SVG, PNG or `.typ`. Download the whole project as a ZIP.
 
-**Optional browser notifications.** Turn on Settings > Editor > Browser notifications for each browser session. The project bell controls which events reach the inbox. Push works over HTTPS (or localhost); on iOS/iPadOS open the editor from the Home Screen. The server generates its VAPID key in SQLite and needs outbound HTTPS to the browser push service (Google, Microsoft, Mozilla or Apple). No document or comment content is sent. Signing out or revoking the session stops delivery.
+**Optional browser notifications.** Turn on Settings > Notifications > Browser notifications for each browser session. The project bell controls which events reach the inbox. Push works over HTTPS (or localhost); on iOS/iPadOS open the editor from the Home Screen. The server generates its VAPID key in SQLite and needs outbound HTTPS to the browser push service (Google, Microsoft, Mozilla or Apple). No document or comment content is sent. Signing out or revoking the session stops delivery.
 
 ## Installation
 

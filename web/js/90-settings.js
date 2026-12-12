@@ -6,10 +6,11 @@ $('userMain').onclick = e => {
 }
 kb($('userMain'), () => $('userMain').click())
 let apiKeys = null, apiKeysLoading = false, lastKeySecret = '', gitEmailSaved = '', gitSaving = false, gitHasToken = false, gitTokenForget = false
-let settingsCategory = 'account'
+let settingsCategory = 'appearance'
 const SETTINGS_CATS = [
-  ['account', 'settings.navAccount'], ['editor', 'settings.navEditor'], ['shortcuts', 'settings.navShortcuts'],
-  ['sessions', 'settings.navSessions'], ['api', 'settings.navApi'], ['integrations', 'settings.navIntegrations'], ['storage', 'settings.navStorage']
+  ['appearance', 'menu.appearance'], ['editor', 'settings.navEditor'], ['shortcuts', 'settings.navShortcuts'],
+  ['notifications', 'inbox.watchMenu'], ['account', 'settings.navAccount'], ['sessions', 'settings.navSessions'],
+  ['integrations', 'settings.navIntegrations'], ['api', 'settings.navApi'], ['storage', 'settings.navStorage']
 ]
 const settingsError = message => toast(message || t('common.requestFailed'), null, null, 5000, 'error')
 const AGENT_PROMPT = [ // no server address: the browser only knows its own, the agent may run elsewhere
@@ -337,7 +338,8 @@ function renderSettings() {
   }
   const paletteRow = el('div', 'paletteRow')
   paletteRow.append(el('span', null, t('settings.palette')), currentPalette, palettes)
-  const accountPrefs = grp(t('settings.preferences'), sec(lr, hr, paletteRow))
+  put('appearance', grp(t('settings.preferences'), sec(lr)))
+  put('appearance', grp(t('menu.appearance'), sec(hr, paletteRow)))
   const tr = el('div', 'row settingRow'); tr.append(el('label', null, t('settings.tabWidth')))
   const ts = el('select'); ts.setAttribute('aria-label', t('settings.tabWidth')); ts.title = t('settings.tabWidthHint')
   ;[2, 4, 8].forEach(n => { const o = el('option', null, t('settings.tabSpaces', { n })); o.value = String(n); if (n === tabW) o.selected = true; ts.appendChild(o) })
@@ -349,10 +351,11 @@ function renderSettings() {
   wc.setAttribute('aria-label', t('settings.lineWrap')); wc.title = t('settings.lineWrapHint')
   wc.onchange = () => setWrap(wc.checked)
   wr.append(wl, wc)
-  const edSec = sec(fr, zr, tr, wr)
+  const edSec = sec(fr, tr, wr)
   for (const s of [formatSettingsSec(), spellSettingsSec()]) while (s.firstChild) edSec.appendChild(s.firstChild)
   put('editor', grp(t('settings.editorGroup'), edSec))
-  put('editor', grp(t('inbox.title'), pushSettings()))
+  put('editor', grp(t('shortcuts.catPreview'), sec(zr)))
+  put('notifications', grp(t('inbox.watchMenu'), pushSettings()))
   const avatarActions = el('div', 'row avatarRow')
   const im = el('img', 'av'); im.alt = t('settings.avatarAlt'); im.style.background = colOf(user || '?')
   if (avatarV) im.src = `/api/avatar/${encodeURIComponent(user)}?v=${avatarV}`; else { im.style.display = 'none'; const fb = el('span', 'avFallback'); fb.textContent = (user || '?').slice(0, 2).toUpperCase(); fb.style.background = colOf(user || '?'); avatarActions.appendChild(fb) }
@@ -371,7 +374,6 @@ function renderSettings() {
     .then(() => { avatarV++; paintMe(); renderPeers(); renderSettings() })
     .catch(e => settingsError(e.message))
   avatarActions.append(im, pick, rm); put('account', grp(t('settings.changeAvatar'), sec(avatarActions)))
-  put('account', accountPrefs)
   const storage = el('div', 'storageUsage')
   put('storage', grp(t('settings.storageTitle'), sec(storage)))
   api('GET', '/api/me').then(d => {

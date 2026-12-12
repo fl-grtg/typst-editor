@@ -145,23 +145,32 @@
 #tplPop .fh { margin: 8px 10px 2px; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); }
 #tplPop .x { flex: none; width: auto; color: var(--sub); }
 #tplPop .x:hover { background: var(--danger-soft); color: var(--danger); }
-#histPop { font-size: 12.5px; }
-#histPop .srow { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: var(--r-sm); }
-#histPop .srow:hover { background: var(--hover); }
-#histPop .srow .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+#histPop { width: 380px; font-size: 12.5px; }
+#histPop .sTop { padding: 4px 6px 10px; margin-bottom: 2px; flex-wrap: wrap; }
+#histPop .save { gap: 4px; padding: 0 9px; color: var(--acc); background: var(--acc-soft); border: 0; box-shadow: none; }
+#histPop .save:hover { background: var(--sel); }
+@media (max-width: 370px) {
+  #histPop .save { order: 1; flex-basis: 100%; }
+}
+#histPop .srow { display: flex; align-items: center; position: relative; gap: 6px; padding: 0 4px 0 10px; border-radius: var(--r-sm); }
+#histPop .srow:is(:hover, :focus-within) { background: var(--hover); }
+#histPop .srow:has(.histCompare, .renameInput)::before { content: ''; width: 8px; height: 8px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--faint); }
+#histPop .srow:has(+ .srow)::after { content: ''; position: absolute; left: 13.5px; top: calc(50% + 6px); height: calc(100% - 12px); width: 1px; background: var(--line-2); }
+#histPop .srow:not(.srow ~ .srow)::before, #histPop .srow:focus-within::before { background: var(--acc); box-shadow: none; }
+#histPop .srow button { padding: 0; border: 0; box-shadow: none; background: transparent; }
+#histPop .srow .histCompare {
+  flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 8px;
+  height: auto; min-height: 44px; padding: 7px 4px; text-align: left; font-variant-numeric: tabular-nums;
+}
+#histPop .srow .histCompare:not(:disabled):hover { background: transparent; }
+#histPop .srow .histCompare:is(:hover, :focus-visible) .nm { color: var(--acc); }
 #histPop .srow .nm { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#histPop .srow .nm.dim { font-weight: 500; color: var(--sub); }
-#histPop .srow .meta { font-size: 11.5px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#histPop .hDay { padding: 8px 8px 2px; font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--sub); }
-#histPop .srow button { min-height: 26px; padding: 2px 10px; font-size: 12px; white-space: nowrap; }
+#histPop .srow time, #histPop .srow .meta { font-size: 12px; font-weight: 400; color: var(--sub); }
+#histPop .srow .meta { grid-column: 1 / -1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#histPop .hDay { padding: 10px 8px 2px; font-size: 12px; font-weight: 600; color: var(--sub); }
 #histPop pre.diff { margin: 4px 8px 8px; padding: 10px 12px; max-height: 220px; overflow: auto; background: var(--panel); color: var(--text); border-radius: var(--r-md); font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 #histPop pre.diff .a { color: var(--danger); }
 #histPop pre.diff .b { color: var(--addition); }
-#histPop .save { display: flex; align-items: center; width: 100%; margin-bottom: 6px; text-align: left; min-height: 34px; }
-#histPop .histTop { display: flex; gap: 6px; margin-bottom: 6px; }
-#histPop .histTop .save { flex: 1; margin-bottom: 0; }
-#histPop .histSet { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; min-height: 34px; padding: 0; }
-#histPop .save.primary:not(:disabled):hover, #histPop .save.primary:not(:disabled):active { color: var(--on-ink); } /* header button hover would turn the label into --text on ink */
 #histPop .srow .histMore { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: var(--r-sm); }
 .verCard { position: fixed; z-index: var(--z-menu); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 14px; max-width: 320px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--sh-pop); color: var(--text); font-size: 12.5px; line-height: 1.4; pointer-events: none; }
 .verCard .k { color: var(--sub); white-space: nowrap; }
@@ -310,9 +319,10 @@ body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from t
 #setPop .setLayout .setRail {
   width: auto !important; min-width: 0; position: static; left: auto; top: auto; bottom: auto; z-index: auto;
   padding: 16px 10px; border-right: 1px solid var(--line); border-radius: 0; box-shadow: none; transition: none;
-  background: var(--panel); pointer-events: auto;
+  background: var(--panel); pointer-events: auto; overflow-y: auto;
 }
 #setPop .setNav { display: flex; flex-direction: column; gap: 2px; }
+#setPop .setNavItem[data-category="account"], #setPop .setNavItem[data-category="integrations"] { margin-top: 12px; }
 #setPop .paletteRow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; }
 #setPop .paletteName { margin-left: auto; color: var(--sub); font-size: 12px; }
 #setPop .paletteGrid { display: flex; width: 220px; max-width: 100%; }
@@ -503,7 +513,7 @@ body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from t
   #setPop .setLayout { grid-template-columns: 132px minmax(0, 1fr); }
   #setPop .setRail { padding: 12px 8px; }
   #setPop .setLayout .setRail { padding: 12px 8px; }
-  #setPop .setNavItem { padding: 8px; font-size: 12px; }
+  #setPop .setNavItem { padding: 8px; font-size: 12px; white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
   #setPop .setContent { padding: 16px 12px 22px; }
   #setPop .shortcutMain { flex-wrap: wrap; gap: 6px 10px; }
   #setPop .shortcutLabel { flex: 1 1 100%; }

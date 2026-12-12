@@ -244,6 +244,13 @@ function typstComplete(ctx) {
   }
   return null
 }
+// A separator alone gives no hint which argument comes next. Keep value contexts
+// like `name: ` and nested lists independent of the surrounding call.
+function afterArgumentComma(state, pos) {
+  let node = CMV.syntaxTree(state).resolveInner(pos, -1)
+  while (node && /^(Space|LineComment|BlockComment)$/.test(node.name)) node = node.prevSibling
+  return node?.name === 'Comma' && node.parent.name === 'Args'
+}
 function emptyTypstArgument(state, pos) {
   const left = state.doc.sliceString(Math.max(0, pos - 256), pos)
   const right = state.doc.sliceString(pos, pos + 256)
@@ -256,12 +263,12 @@ function emptyTypstArgument(state, pos) {
   const parent = token.parent
   return parent?.name === 'Args' || (parent?.name === 'Named' && parent.parent?.name === 'Args')
 }
-// CodeMirror starts completion on typing, but not when a snippet inserts () or the cursor returns to a gap.
+// Continue an accepted completion into its empty argument, never on cursor movement.
 function completeArgument(u) {
   const { state, view } = u, { head, empty } = state.selection.main
+  if (!u.transactions.some(tr => tr.isUserEvent('input.complete'))) return
   if (!view.hasFocus || state.readOnly || !empty || state.selection.ranges.length !== 1 || CMV.completionStatus(state)) return
-  if (!u.transactions.some(tr => tr.isUserEvent('input.complete') || tr.isUserEvent('select') || tr.isUserEvent('delete'))) return
-  if (CMV.syntaxTree(state).topNode.name !== 'Typst' || !emptyTypstArgument(state, head)) return
+  if (CMV.syntaxTree(state).topNode.name !== 'Typst' || !emptyTypstArgument(state, head) || afterArgumentComma(state, head)) return
   queueMicrotask(() => {
     // Presence and decoration updates can replace the state without moving the caret.
     if (view.hasFocus && view.state.doc === state.doc && view.state.selection.eq(state.selection) && !CMV.completionStatus(view.state)) startCompletion(view)
@@ -406,19 +413,15 @@ function errTipHide() {
   errTipEl?.remove()
   errTipEl = null
 }
-function scheduleErrTip(line = null) {
+function errTipMove(ev) {
+  const line = ev.target.closest('.cm-errLine')
+  if (line === errTipHover) return
   errTipHide()
-  if (!cm.hasFocus || !cm.state.selection.main.empty || CMV.completionStatus(cm.state) || !cm.dom.querySelector('.cm-errLine')) return
+  if (!line || !cm.state.selection.main.empty || CMV.completionStatus(cm.state)) return
   errTipHover = line
   errTipTimer = setTimeout(() => {
-    if (!cm.hasFocus || CMV.completionStatus(cm.state) || $('cmWrap').hidden || $('pop').style.display !== 'none') return
-    if (!line) {
-      const { head, empty } = cm.state.selection.main
-      if (!empty || head < cm.viewport.from || head > cm.viewport.to) return
-      const { node } = cm.domAtPos(head)
-      line = (node.parentElement?.closest('.cm-errLine') || node.closest?.('.cm-errLine'))
-    }
-    const mark = line?.querySelector('.cm-errMark')
+    if ($('cmWrap').hidden || $('pop').style.display !== 'none') return
+    const mark = line.querySelector('.cm-errMark')
     if (!mark?.isConnected) return
     const anchor = line.querySelector('.cm-lintRange-error, .cm-lintPoint-error') || mark
     const r = anchor.getBoundingClientRect(), bounds = cm.scrollDOM.getBoundingClientRect()
@@ -428,11 +431,7 @@ function scheduleErrTip(line = null) {
     tip.style.left = Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8)) + 'px'
     const below = r.bottom + 6
     tip.style.top = Math.max(8, below + tip.offsetHeight < innerHeight - 8 ? below : r.top - tip.offsetHeight - 6) + 'px'
-  }, line ? 220 : 750)
-}
-function errTipMove(ev) {
-  const line = ev.target.closest('.cm-errLine')
-  if (line !== errTipHover) scheduleErrTip(line)
+  }, 400)
 }
 const hoverAll = (v, p) => CMV.completionStatus(v.state) || $('pop').style.display !== 'none' ? null : commentHover(v, p) || typstHover(v, p)
 const editableComp = new Compartment(), hlComp = new Compartment()
@@ -622,6 +621,10 @@ const afterTypstGroup = CMV.indentService.of((context, pos) => {
   }
   return context.lineIndent(token.parent.from, -1)
 })
+const [builtinComplete] = CMV.EditorState.create({ extensions: typstSupport.language }).languageDataAt('autocomplete', 0)
+const typstCompletion = CMV.autocompletion({ override: [ctx => typstComplete(ctx), builtinComplete].map(source =>
+  ctx => !ctx.explicit && afterArgumentComma(ctx.state, ctx.pos) ? null : source(ctx)
+) })
 // The bundled delayed linter replaces all compiler diagnostics, including warnings.
-const projectTypst = [typstSupport.language, afterTypstGroup, replaceReference, ...typstSupport.support.filter(ext => ext !== CMV.typstLezerLinter)]
+const projectTypst = [typstSupport.language, typstCompletion, afterTypstGroup, replaceReference, ...typstSupport.support.filter(ext => ext !== CMV.typstLezerLinter)]
 const standaloneTypst = [projectTypst, linter(view => syntaxErrors(view.state))]

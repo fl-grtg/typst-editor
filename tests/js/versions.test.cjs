@@ -87,7 +87,7 @@ test('version popover fetches and renders all entries before opening in one step
     el: mk,
     icoBtn: (cls) => mk('button', cls),
     svgI: d => d,
-    ICO_MORE: '', ICO_X: '',
+    ICO_MORE: '', ICO_X: '', ICO_PLUS: '',
     t: k => k,
     user: 'me', docId: 'd1', docProject: 'p1', docRole: 'owner', openN: 1,
     projects: [{ id: 'p1', role: 'owner' }],

@@ -423,7 +423,7 @@ def test_11_shortcut_settings_conflict_reset(page):
     save.locator('[data-shortcut-reset="save"]').click()
     expect(save.locator(".shortcutKbd")).to_have_text("Ctrl+S")
 
-    pop.locator('.setNavItem[data-category="account"]').click()  # German key names: Strg, Umschalt, Eingabe, Bild ↑/↓
+    pop.locator('.setNavItem[data-category="appearance"]').click()  # German key names: Strg, Umschalt, Eingabe, Bild ↑/↓
     page.select_option("#langSel", "de")
     pop.locator('.setNavItem[data-category="shortcuts"]').click()
     expect(pop.locator('[data-shortcut-row="save"] .shortcutKbd')).to_have_text("Strg+S")
@@ -645,7 +645,7 @@ def test_12_shortcut_safety_and_behavior(page):
     search = pop.locator("[data-shortcut-search]")
     search.fill("ctrl+s")
     expect(pop.locator('[data-shortcut-row="save"]')).to_be_visible()
-    pop.locator('.setNavItem[data-category="account"]').click()
+    pop.locator('.setNavItem[data-category="appearance"]').click()
     page.select_option("#langSel", "de")
     pop.locator('.setNavItem[data-category="shortcuts"]').click()
     expect(search).to_have_value("")

@@ -50,7 +50,7 @@ def test_2d_sessions_theme_and_focus(page):
     pop.locator('.setNavItem[data-category="sessions"]').click()
     expect(pop.locator(".sessRow").first).to_be_visible(timeout=10_000)
     page.wait_for_timeout(800)  # keys fetch also re-renders: let both settle so focus sticks
-    pop.locator('.setNavItem[data-category="account"]').click()
+    pop.locator('.setNavItem[data-category="appearance"]').click()
     # keyboard: focus the language select, Tab moves on with a visible frame
     pop.locator("#langSel").focus()
     expect(pop.locator("#langSel")).to_be_focused()
