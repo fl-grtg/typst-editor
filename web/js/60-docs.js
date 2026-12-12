@@ -3,7 +3,7 @@ let lastOwn = [], lastShared = [], lastTrash = [], findQ = '', findT = 0
 let contentHits = new Map(), contentHitQ = '', searchN = 0
 let searchFold = new Set() // folders collapsed during this search; the saved state stays untouched
 const SEARCH_AREAS = ['projects', 'shared', 'content'] // the projects list's areas; outline and file-name toggles live in the project panel
-const SEARCH_DEFAULTS = Object.freeze({ projects: true, shared: true, outline: true, content: true, files: true }) // files: entry names inside projects
+const SEARCH_DEFAULTS = Object.freeze({ projects: true, shared: true, outline: true, content: true, files: true, template: true, library: true, table: true, data: true }) // files: entry names inside projects
 const SEARCH_FILTER_KEY = 'typst_search_filters'
 const LAST_DOC_KEY = 'typst_last_doc' // per tab: a reload reopens the document, a new tab starts on the welcome page
 const bootDoc = (() => { try { return JSON.parse(sessionStorage.getItem(LAST_DOC_KEY) || 'null') } catch (e) { return null } })() // read before the boot closeView() clears it
@@ -59,13 +59,13 @@ function searchHitBadge(row, key) { // content hits are an optional extra: hidde
 }
 let hitBadgeRaf = 0
 function positionHitBadges() { // black hit tabs: fixed to the sidebar edge, centered on their row
-  const side = $('side'), ws = document.body.classList.contains('wson')
-  const box = ws ? $('wsFiles') : $('nav')
+  const side = $('side'), bc = document.body.classList
+  const box = bc.contains('wson') ? $('wsFiles') : bc.contains('modon') ? $('moduleDrop') : $('nav')
   if (!side || !box) return
   const sr = side.getBoundingClientRect(), br = box.getBoundingClientRect()
-  const live = $('app').classList.contains('on') && (!document.body.classList.contains('noside') || ws) &&
+  const live = $('app').classList.contains('on') && (!bc.contains('noside') || bc.contains('wson') || bc.contains('modon')) &&
     sr.width > 60 && br.height > 0 && br.right > 0
-  for (const b of document.querySelectorAll('#nav .doc > .hitN, #wsFiles .doc > .hitN')) {
+  for (const b of document.querySelectorAll('#nav .doc > .hitN, #wsFiles .doc > .hitN, #tpls .doc > .hitN')) {
     if (!live || !box.contains(b) || b.getClientRects().length === 0) { b.style.visibility = 'hidden'; continue }
     const rr = b.parentElement.getBoundingClientRect()
     const mid = rr.top + rr.height / 2
@@ -82,21 +82,24 @@ function queueHitBadges() {
 function watchHitBadges() { // repaints, scrolling, resizing and the sidebar drag all move the rows under the tabs
   if (window.__hitBadgesArmed) { queueHitBadges(); return }
   window.__hitBadgesArmed = true
-  const nav = $('nav'), wsFiles = $('wsFiles'), side = $('side')
+  const nav = $('nav'), wsFiles = $('wsFiles'), modDrop = $('moduleDrop'), side = $('side')
   nav.addEventListener('scroll', queueHitBadges, { passive: true })
   if (wsFiles) wsFiles.addEventListener('scroll', queueHitBadges, { passive: true })
+  if (modDrop) modDrop.addEventListener('scroll', queueHitBadges, { passive: true })
   addEventListener('resize', queueHitBadges)
   addEventListener('scroll', queueHitBadges, true)
   if (window.ResizeObserver) {
     const ro = new ResizeObserver(queueHitBadges)
     ro.observe(nav); ro.observe(side)
     if (wsFiles) ro.observe(wsFiles)
+    if (modDrop) ro.observe(modDrop)
     window.__hitBadgeRO = ro
   }
   if (window.MutationObserver) {
     const mo = new MutationObserver(queueHitBadges)
     mo.observe(nav, { childList: true, subtree: true, characterData: true })
     if (wsFiles) mo.observe(wsFiles, { childList: true, subtree: true, characterData: true })
+    if (modDrop) mo.observe(modDrop, { childList: true, subtree: true, characterData: true })
   }
   queueHitBadges()
 }
@@ -400,8 +403,10 @@ function syncWs() { // an open project gets its own panel: the slot shows either
     document.querySelector('.sbRail [data-rail="modules"]')?.setAttribute('aria-pressed', String(view === 'modules'))
     document.querySelector('.sbRail [data-rail="trash"]')?.setAttribute('aria-pressed', String(view === 'trash'))
   }
-  if ($('wsQ').value !== $('q').value) $('wsQ').value = $('q').value // one query: the panel shows its project's hits, the full list all
-  $('wsQClear').hidden = !$('wsQ').value
+  for (const id of ['wsQ', 'modQ']) { // one query: each panel shows its own hits of the same search
+    if ($(id).value !== $('q').value) $(id).value = $('q').value
+    $(id + 'Clear').hidden = !$(id).value
+  }
 }
 function paintOwn() { // top-level first, then folders (A-Z); search replaces list
   syncWs()
@@ -534,14 +539,16 @@ $('q').onkeydown = e => {
   e.preventDefault(); clearTimeout(findT); runSearch()
 }
 $('qClear').onclick = () => clearSearch(true)
-$('wsQ').oninput = () => { $('q').value = $('wsQ').value; $('wsQClear').hidden = !$('wsQ').value; $('q').oninput() }
-$('wsQ').onkeydown = e => {
-  if (e.key !== 'Escape' || !$('wsQ').value) return $('q').onkeydown(e)
-  e.stopPropagation(); clearSearch(); $('wsQ').focus()
+for (const id of ['wsQ', 'modQ']) { // panel search boxes mirroring #q
+  $(id).oninput = () => { $('q').value = $(id).value; $(id + 'Clear').hidden = !$(id).value; $('q').oninput() }
+  $(id).onkeydown = e => {
+    if (e.key !== 'Escape' || !$(id).value) return $('q').onkeydown(e)
+    e.stopPropagation(); clearSearch(); $(id).focus()
+  }
+  $(id + 'Clear').onclick = () => { clearSearch(); $(id).focus() }
 }
-$('wsQClear').onclick = () => { clearSearch(); $('wsQ').focus() }
 $('searchInContent').onclick = () => toggleSearchFilter('content')
-for (const id of ['qFilter', 'wsQFilter']) $(id).onclick = e => {
+for (const id of ['qFilter', 'wsQFilter', 'modQFilter']) $(id).onclick = e => {
   e.stopPropagation()
   document.getElementById('searchFilters') && sfFor === id ? closeSearchFilters() : openSearchFilters(id)
 }
@@ -588,14 +595,21 @@ function queueContentRefresh() { // counts follow edits: re-ask once typing and 
   contentRefreshT = setTimeout(() => { if (searchOn() && searchFilters.content && contentHitQ === findQ) runSearch() }, 3000)
 }
 const WS_FILTERS = ['outline', 'files', 'content'] // what means something inside one project
+const MOD_FILTERS = ['template', 'library', 'table', 'data'] // module categories in the modules panel
+const SF_KEYS = { qFilter: SEARCH_AREAS, wsQFilter: WS_FILTERS, modQFilter: [...MOD_FILTERS, 'content'] } // the toggles each funnel owns
+const SF_ITEMS = {
+  qFilter: [['projects', 'docs.secDocs'], ['shared', 'docs.secShared']],
+  wsQFilter: [['outline', 'docs.secOutline'], ['files', 'docs.sfFiles']],
+  modQFilter: [['template', 'docs.sfTypst'], ['library', 'docs.sfBib'], ['table', 'docs.sfTables'], ['data', 'docs.sfData']],
+}
 function searchFiltersDirty(keys = SEARCH_AREAS) {
   return keys.some(k => searchFilters[k] !== SEARCH_DEFAULTS[k])
 }
-let sfFor = 'qFilter' // the funnel the filter menu belongs to: full list or project panel
+let sfFor = 'qFilter' // the funnel the filter menu belongs to: full list, project panel or modules panel
 function updateSearchFilterButton() {
-  for (const b of [$('qFilter'), $('wsQFilter')]) {
+  for (const b of [$('qFilter'), $('wsQFilter'), $('modQFilter')]) {
     if (!b) continue
-    b.classList.toggle('has-filters', searchFiltersDirty(b.id === 'wsQFilter' ? WS_FILTERS : undefined))
+    b.classList.toggle('has-filters', searchFiltersDirty(SF_KEYS[b.id]))
     b.title = t('docs.sfTitle') // keep the tooltip stable; the filled funnel shows non-default settings
   }
 }
@@ -646,12 +660,12 @@ function applySearchFilters(next) {
     const ck = b.querySelector('.ck')
     if (ck) ck.textContent = on ? '✓' : ''
   })
-  if (searchOn()) { paintSidebarSearch(); announceSearch() }
+  if (searchOn()) runSearch()
 }
-function resetSearchFilters() { applySearchFilters(SEARCH_DEFAULTS) }
+function resetSearchFilters() { applySearchFilters(Object.fromEntries(SF_KEYS[sfFor].map(k => [k, SEARCH_DEFAULTS[k]]))) }
 function clearSearchSelection() { // uncheck every area; the query stays
   const none = {}
-  for (const k of SEARCH_AREAS) none[k] = false
+  for (const k of SF_KEYS[sfFor]) none[k] = false
   applySearchFilters(none)
 }
 function openSearchFilters(id = 'qFilter') {
@@ -674,7 +688,7 @@ function openSearchFilters(id = 'qFilter') {
   tool('reset', ICO_RESET, t('docs.sfReset')).onclick = e => {
     e.stopPropagation(); resetSearchFilters()
   }
-  if (id !== 'wsQFilter') head.appendChild(tools) // two toggles need no bulk clear/reset
+  head.appendChild(tools)
   box.appendChild(head)
   const addItem = (key, labelKey) => {
     const b = el('button', 'sfItem'); b.type = 'button'; b.dataset.sf = key
@@ -685,7 +699,7 @@ function openSearchFilters(id = 'qFilter') {
     b.onclick = e => { e.stopPropagation(); toggleSearchFilter(key) }
     box.appendChild(b)
   }
-  ;(id === 'wsQFilter' ? [['outline', 'docs.secOutline'], ['files', 'docs.sfFiles']] : [['projects', 'docs.secDocs'], ['shared', 'docs.secShared']]).forEach(([k, label]) => addItem(k, label))
+  SF_ITEMS[id].forEach(([k, label]) => addItem(k, label))
   box.appendChild(el('hr'))
   addItem('content', 'docs.sfContent')
   document.body.appendChild(box)
@@ -707,7 +721,7 @@ function resRow(tpl) { // click opens in editor, drag copies into a project
   div.className = 'doc private-module' + (tpl.name === tplName ? ' cur' : '')
   div.dataset.resourceName = tpl.name // stable across sidebar repaints: an open row menu can refocus its new button
   div.setAttribute('role', 'button')
-  div.appendChild(nameSplitEl('t', tpl.name)); div.title = tpl.name
+  div.appendChild(searchOn() ? searchTextEl('t', tpl.name) : nameSplitEl('t', tpl.name)); div.title = tpl.name
   const open = () => openTpl(tpl.name)
   div.onclick = open
   kb(div, open)
@@ -737,6 +751,15 @@ function paintTpls() { // personal modules: click opens in editor
   if (sidebarRenaming()) return
   const box = $('tpls'); if (!box) return
   box.replaceChildren()
+  if (searchOn()) {
+    if (!MOD_FILTERS.some(k => searchFilters[k])) box.appendChild(el('div', 'empty', t('docs.sfNone')))
+    else {
+      resOf('resource').filter(x => searchFilters[resKind(x)] && (searchMatch(x.name) || searchContent('t:' + x.name) > 0)).forEach(x => box.appendChild(resRow(x)))
+      if (!box.hasChildNodes() && !searchPending()) box.appendChild(searchEmpty())
+    }
+    reanchorSideMenu()
+    return
+  }
   resOf('resource').forEach(t => box.appendChild(resRow(t)))
   if (!box.hasChildNodes()) box.appendChild(el('div', 'empty', t('templates.noTpls'))) // create via + in header
   reanchorSideMenu()
