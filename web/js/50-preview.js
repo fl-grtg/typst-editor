@@ -1527,11 +1527,11 @@ function paintErr() {
     const ln = doc.line(e.line)
     lineDeco.push(Decoration.line({ class: 'cm-errLine' }).range(ln.from))
     if (ln.to > ln.from) lineDeco.push(Decoration.mark({ class: 'cm-errMark', attributes: { 'data-err': e.msg, 'data-line': String(e.line) } }).range(ln.from, Math.max(e.to || ln.from, ln.from + 1))) // trigger carrier: line start through error end (hover fires anywhere on the line)
-    else if (ln.from < doc.length) lineDeco.push(Decoration.mark({ class: 'cm-errMark', attributes: { 'data-err': e.msg, 'data-line': String(e.line) } }).range(ln.from, ln.from + 1)) // empty error line: carrier on the newline keeps hover + cursor tooltip working
+    else if (ln.from < doc.length) lineDeco.push(Decoration.mark({ class: 'cm-errMark', attributes: { 'data-err': e.msg, 'data-line': String(e.line) } }).range(ln.from, ln.from + 1)) // empty line: carry the hover text on the newline
   } catch (_) {} }
   cm.dispatch(setDiagnostics(cm.state, diags), { effects: setErrLine.of(RangeSet.of(lineDeco, true)) })
   updErrBadge()
-  if (byLine.size) scheduleErrTip()
+  if (byLine.size) scheduleErrTip(cm.dom.querySelector('.cm-errLine:hover'))
 } // no cursor steal: typing stays put
 function errLivePos(e) { // lint maps ranges across edits: jump to the live spot, fall back to the stored one
   if (e.from < 0) return -1

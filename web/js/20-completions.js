@@ -244,6 +244,17 @@ function typstComplete(ctx) {
   }
   return null
 }
+// Continue a list of named options, but don't interrupt positional data with parameter names.
+function afterPositionalComma(state, pos) {
+  const tree = CMV.syntaxTree(state), trivia = /^(Space|LineComment|BlockComment)$/
+  let token = tree.resolveInner(pos, -1)
+  // In incomplete calls the parser places trailing whitespace outside the argument list.
+  while (token.from > 0 && trivia.test(token.name)) token = tree.resolveInner(token.from, -1)
+  if (token.name !== 'Comma' || !/^(Args|MathArgs)$/.test(token.parent.name)) return false
+  let arg = token.prevSibling
+  while (arg && trivia.test(arg.name)) arg = arg.prevSibling
+  return arg?.name !== 'Named'
+}
 function emptyTypstArgument(state, pos) {
   const left = state.doc.sliceString(Math.max(0, pos - 256), pos)
   const right = state.doc.sliceString(pos, pos + 256)
@@ -256,12 +267,13 @@ function emptyTypstArgument(state, pos) {
   const parent = token.parent
   return parent?.name === 'Args' || (parent?.name === 'Named' && parent.parent?.name === 'Args')
 }
-// CodeMirror starts completion on typing, but not when a snippet inserts () or the cursor returns to a gap.
+// On navigation only resume a named option list or a missing value, not every empty call.
 function completeArgument(u) {
   const { state, view } = u, { head, empty } = state.selection.main
   if (!view.hasFocus || state.readOnly || !empty || state.selection.ranges.length !== 1 || CMV.completionStatus(state)) return
   if (!u.transactions.some(tr => tr.isUserEvent('input.complete') || tr.isUserEvent('select') || tr.isUserEvent('delete'))) return
-  if (CMV.syntaxTree(state).topNode.name !== 'Typst' || !emptyTypstArgument(state, head)) return
+  if (!u.docChanged && !/[,:]\s*$/.test(state.sliceDoc(Math.max(0, head - 256), head))) return
+  if (CMV.syntaxTree(state).topNode.name !== 'Typst' || !emptyTypstArgument(state, head) || afterPositionalComma(state, head)) return
   queueMicrotask(() => {
     // Presence and decoration updates can replace the state without moving the caret.
     if (view.hasFocus && view.state.doc === state.doc && view.state.selection.eq(state.selection) && !CMV.completionStatus(view.state)) startCompletion(view)
@@ -399,40 +411,57 @@ function commentHover(view, pos) { // full comment view + command docs below, cl
     div.style.cursor = 'pointer'; div.onclick = () => openThreadCard(view.state.doc.lineAt(a).number, list[0])
     return { dom: div } } }
 }
-let errTipEl = null, errTipTimer, errTipHover = null
+let errTipEl = null, errTipTimer, errTipLeaveTimer, errTipHover = null
 function errTipHide() {
   clearTimeout(errTipTimer)
+  clearTimeout(errTipLeaveTimer)
+  errTipLeaveTimer = null
   errTipHover = null
   errTipEl?.remove()
   errTipEl = null
 }
+function caretErrorLine() {
+  const { head } = cm.state.selection.main
+  if (!cm.hasFocus || head < cm.viewport.from || head > cm.viewport.to) return null
+  const { node } = cm.domAtPos(head)
+  return node.closest?.('.cm-errLine') || node.parentElement?.closest('.cm-errLine')
+}
+function errTipLeave() {
+  if (!errTipHover || errTipLeaveTimer) return
+  if (!errTipEl) { scheduleErrTip(); return }
+  // Let the pointer cross the gap. A caret-anchored error stays until the user moves or edits.
+  errTipLeaveTimer = setTimeout(() => {
+    errTipLeaveTimer = null
+    if (!errTipEl?.matches(':hover') && errTipHover !== caretErrorLine()) scheduleErrTip()
+  }, 300)
+}
 function scheduleErrTip(line = null) {
   errTipHide()
-  if (!cm.hasFocus || !cm.state.selection.main.empty || CMV.completionStatus(cm.state) || !cm.dom.querySelector('.cm-errLine')) return
+  if (!cm.state.selection.main.empty || CMV.completionStatus(cm.state)) return
+  if (!line && (!cm.hasFocus || !cm.state.field(errLineField).size)) return
   errTipHover = line
   errTipTimer = setTimeout(() => {
-    if (!cm.hasFocus || CMV.completionStatus(cm.state) || $('cmWrap').hidden || $('pop').style.display !== 'none') return
-    if (!line) {
-      const { head, empty } = cm.state.selection.main
-      if (!empty || head < cm.viewport.from || head > cm.viewport.to) return
-      const { node } = cm.domAtPos(head)
-      line = (node.parentElement?.closest('.cm-errLine') || node.closest?.('.cm-errLine'))
-    }
+    if ($('cmWrap').hidden || $('pop').style.display !== 'none' || CMV.completionStatus(cm.state)) return
+    if (!line) line = caretErrorLine()
     const mark = line?.querySelector('.cm-errMark')
     if (!mark?.isConnected) return
     const anchor = line.querySelector('.cm-lintRange-error, .cm-lintPoint-error') || mark
     const r = anchor.getBoundingClientRect(), bounds = cm.scrollDOM.getBoundingClientRect()
     if (r.bottom < bounds.top || r.top > bounds.bottom) return
+    errTipHover = line
     const tip = errTipEl = el('div', 'typ-hover err', mark.dataset.err)
+    tip.onmouseleave = errTipLeave
     document.body.appendChild(tip)
     tip.style.left = Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8)) + 'px'
     const below = r.bottom + 6
     tip.style.top = Math.max(8, below + tip.offsetHeight < innerHeight - 8 ? below : r.top - tip.offsetHeight - 6) + 'px'
-  }, line ? 220 : 750)
+  }, line ? 300 : 1200)
 }
 function errTipMove(ev) {
   const line = ev.target.closest('.cm-errLine')
+  if (!line) { errTipLeave(); return }
   if (line !== errTipHover) scheduleErrTip(line)
+  else { clearTimeout(errTipLeaveTimer); errTipLeaveTimer = null }
 }
 const hoverAll = (v, p) => CMV.completionStatus(v.state) || $('pop').style.display !== 'none' ? null : commentHover(v, p) || typstHover(v, p)
 const editableComp = new Compartment(), hlComp = new Compartment()
@@ -622,6 +651,10 @@ const afterTypstGroup = CMV.indentService.of((context, pos) => {
   }
   return context.lineIndent(token.parent.from, -1)
 })
+const [builtinComplete] = CMV.EditorState.create({ extensions: typstSupport.language }).languageDataAt('autocomplete', 0)
+const typstCompletion = CMV.autocompletion({ override: [ctx => typstComplete(ctx), builtinComplete].map(source =>
+  ctx => !ctx.explicit && afterPositionalComma(ctx.state, ctx.pos) ? null : source(ctx)
+) })
 // The bundled delayed linter replaces all compiler diagnostics, including warnings.
-const projectTypst = [typstSupport.language, afterTypstGroup, replaceReference, ...typstSupport.support.filter(ext => ext !== CMV.typstLezerLinter)]
+const projectTypst = [typstSupport.language, typstCompletion, afterTypstGroup, replaceReference, ...typstSupport.support.filter(ext => ext !== CMV.typstLezerLinter)]
 const standaloneTypst = [projectTypst, linter(view => syntaxErrors(view.state))]

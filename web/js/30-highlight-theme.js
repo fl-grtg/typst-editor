@@ -61,14 +61,14 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       { key: 'ArrowUp', run: v => { if (currentCompletions(v.state).length) return moveCompletionSelection(false)(v); return false } },
       { key: 'PageDown', run: moveCompletionSelection(true, 'page') },
       { key: 'PageUp', run: moveCompletionSelection(false, 'page') },
-      { key: 'Escape', run: closeCompletion }, // cancel pending queries too, before the popup appears
+      { key: 'Escape', run: v => { if (errTipEl) { errTipHide(); return true } return closeCompletion(v) } },
       { key: 'ArrowLeft', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } }, // box closes, cursor moves on
       { key: 'ArrowRight', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } },
       { key: 'Home', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } },
       { key: 'End', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } },
       { key: 'Tab', run: () => scEditorTab('tab') },
       { key: 'Shift-Tab', run: () => scEditorTab('shift+tab') }]),
-    cmBaseSetup, languageComp.of(projectTypst), Prec.high(syntaxHighlighting(typstTheme)), typstSupport.language.data.of({ autocomplete: typstComplete }), wrapComp.of(wrapOn ? EditorView.lineWrapping : []), tabComp.of([EditorState.tabSize.of(tabW), indentUnit.of(' '.repeat(tabW))]),
+    cmBaseSetup, languageComp.of(projectTypst), Prec.high(syntaxHighlighting(typstTheme)), wrapComp.of(wrapOn ? EditorView.lineWrapping : []), tabComp.of([EditorState.tabSize.of(tabW), indentUnit.of(' '.repeat(tabW))]),
     autocompletion({ defaultKeymap: false, interactionDelay: 0, maxRenderedOptions: 150 }),
     closeBrackets(), bracketMatching(), hoverTooltip(hoverAll),
     EditorView.decorations.of(({ state }) => {
@@ -84,7 +84,10 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       return Decoration.set(quiet, true)
     }),
     editableComp.of(EditorView.editable.of(true)), spellComp.of([]), hlComp.of(hlField), peerField, findField, errLineField, syncLineField, dropField,
-    linter(null, { tooltipFilter: diagnostics => diagnostics.filter(d => d.severity === 'warning') }), // errors already have full-line hover
+    linter(null, { tooltipFilter: diagnostics => {
+      const warnings = diagnostics.filter(d => d.severity === 'warning')
+      return warnings.length ? warnings : null // [] opens an empty tooltip that hides the full-line error
+    } }),
     markField, lineNumbers(), foldGutter({ markerDOM: open => { const s = document.createElement('span'); s.className = 'foldMk ' + (open ? 'fold-open' : 'fold-closed'); s.title = open ? t('editor.fold') : t('editor.unfold'); s.innerHTML = open ? '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6l4.5 4.5L12.5 6"/></svg>' : '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>'; return s } }), // F10 fold lane right of numbers: hover-revealed chevrons, folded stays visible
     EditorView.theme({ '&': { height: '100%' }, '.cm-scroller': { overflow: 'auto' }, '.cm-content': { padding: '12px 0' } }),
     EditorView.updateListener.of(u => {
@@ -119,7 +122,7 @@ cm.scrollDOM.addEventListener('scroll', () => {
   errTipHide() // error tooltip is error-anchored: never stale after scroll
 })
 $('cm').addEventListener('mousemove', errTipMove) // full-line error tooltip: any spot on a red line, no aim needed
-$('cm').addEventListener('mouseleave', errTipHide)
+$('cm').addEventListener('mouseleave', errTipLeave)
 $('cm').addEventListener('mousedown', e => {
   if (findOpen && findI >= 0) { findI = -1; paintFind(false) } // manual click drops the current hit: all blue, typing stays where clicked
   const g = e.target.closest('.cm-lineNumbers .cm-gutterElement')

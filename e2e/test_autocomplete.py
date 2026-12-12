@@ -99,8 +99,83 @@ def test_function_completion_continues_into_empty_arguments(page):
         expect(labels).to_have_count(0)
         page.keyboard.press("ArrowRight")
         page.keyboard.press("ArrowLeft")
+        page.wait_for_timeout(300)  # navigating back must not reopen the completion list
+        expect(labels).to_have_count(0)
+        page.keyboard.press("Control+Space")
         expect(target).to_be_visible()
         page.keyboard.press("Escape")
+
+
+@pytest.mark.parametrize(("source", "param"), [
+    ("#table(columns: 2,\n  [A], [B])", "align"),
+    ("#text(12pt)", "fill"),
+])
+def test_positional_separator_waits_for_intent(page, source, param):
+    register(page, "argument_" + param)
+    create_doc(page, "Arguments")
+    type_source(page, source)
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.type(",")
+    editor = page.locator("#cm .cm-content")
+    expect(editor).to_have_text(source[:-1] + ",)")
+    labels = page.locator(".cm-tooltip-autocomplete .cm-completionLabel")
+    for key in (None, "Space", "ArrowLeft"):
+        if key:
+            page.keyboard.press(key)
+        page.wait_for_timeout(300)  # wait past CodeMirror's automatic completion delay
+        expect(labels).to_have_count(0)
+    page.keyboard.press("Control+Space")
+    target = labels.filter(has_text=re.compile(f"^{param}$"))
+    expect(target).to_be_visible()
+    page.keyboard.press("Escape")
+    page.keyboard.type(param[:3])
+    expect(target).to_be_visible()
+
+
+@pytest.mark.parametrize(("source", "param"), [
+    ('#set text(lang: "de", size: 12pt)', "fill"),
+    ("#box(width: 20pt)", "height"),
+])
+def test_named_arguments_continue_after_comma(page, source, param):
+    register(page, "named_" + param)
+    create_doc(page, "Options")
+    type_source(page, source)
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.type(",")
+    target = page.locator(".cm-tooltip-autocomplete .cm-completionLabel").filter(has_text=re.compile(f"^{param}$"))
+    expect(target).to_be_visible()
+    page.keyboard.press("Escape")
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowLeft")
+    expect(target).to_be_visible()
+
+
+def test_error_tip_after_pause_on_unknown_call(page):
+    register(page, "unknown_call")
+    create_doc(page, "Errors")
+    type_source(page, "#unbekannt()")
+    page.mouse.move(5, 5)
+    expect(page.locator("#cm .cm-errLine")).to_be_visible(timeout=30_000)
+    tip = page.locator(".typ-hover.err")
+    expect(tip).to_contain_text("unbekannt")
+    def stays_visible_while_hovering(target):
+        original = tip.element_handle()
+        target.hover()
+        page.wait_for_timeout(800)  # neither lint hover nor crossing the gap may hide or replace the tip
+        assert original.is_visible()
+
+    word = page.locator(".cm-errLine").get_by_text("unbekannt", exact=True)
+    stays_visible_while_hovering(word)
+    expect(page.locator(".cm-tooltip-lint:empty")).to_have_count(0)
+    stays_visible_while_hovering(tip)
+    page.mouse.move(5, 5)
+    page.keyboard.press("Enter")
+    expect(tip).to_have_count(0)
+    word.hover()
+    expect(tip).to_be_visible()
+    stays_visible_while_hovering(tip)
+    page.mouse.move(5, 5)
+    expect(tip).to_have_count(0)
 
 
 def test_selection_takes_priority_over_error_lines(page):
@@ -146,6 +221,7 @@ def test_completion_takes_priority_over_compiler_feedback(page):
     tip = page.locator(".typ-hover.err")
     expect(page.locator("#cm .cm-errLine")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
     page.keyboard.press("Escape")
+    page.locator("#cm .cm-errLine").first.hover()
     expect(tip).to_contain_text("includ")
     page.keyboard.press("Control+Space")
     expect(choice).to_be_visible()

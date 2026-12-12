@@ -21,12 +21,27 @@ def _setup(page, name):
 def test_name_checkpoint_rename_compare_and_delete(page):
     did, pid = _setup(page, "versions_user")
     assert page.request.post(f"/api/projects/{pid}/snapshots", data={}).ok
-    page.click("#histBtn")
+    assert put_file(page.request, pid, "details.typ", "Changed").ok
+    page.click('#menubar [data-menu="file"]')
+    page.get_by_role("menuitem", name="Version history").click()
     page.click("#histPop .save")
-    page.fill("#histPop .histSaveRow input", "Draft one")
-    page.click("#histPop .histSaveRow button.primary")
+    draft = page.locator("#histPop .srow").first.locator("input")
+    expect(draft).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator("#histPop .save")).to_be_focused()
+    page.click("#histPop .save")
+    draft.fill("Draft one")
+    page.locator("#histPop .histDraft").get_by_role("button", name="Save").click()
     expect(page.locator("#histPop .srow", has_text="Draft one")).to_have_count(1)
     row = page.locator("#histPop .srow", has_text="Draft one")
+    expect(row).not_to_contain_text("versions_user")
+    expect(row.locator("time")).to_be_visible()
+    row.locator(".histMore").click()
+    page.get_by_role("menuitem", name="Version details").click()
+    expect(page.locator("#mCard .verDetails")).to_contain_text("details.typ")
+    page.click("#mNo")
+    if not page.locator("#histPop").is_visible():
+        page.click("#histBtn")
     row.locator(".histMore").click()
     page.get_by_role("menuitem", name="Rename version").click()
     page.fill("#histPop .srow input.renameInput", "Release")
@@ -34,7 +49,6 @@ def test_name_checkpoint_rename_compare_and_delete(page):
     expect(page.locator("#histPop .srow", has_text="Release")).to_have_count(1)
     if not page.locator("#histPop").is_visible():
         page.click("#histBtn")
-    page.wait_for_timeout(300)
     # change something, then compare the checkpoint with the current project
     page.click("#cm .cm-content")
     page.keyboard.press("Control+Home")
@@ -42,10 +56,9 @@ def test_name_checkpoint_rename_compare_and_delete(page):
     page.keyboard.type(" EDITED")
     page.keyboard.press("Control+End")
     page.keyboard.type("\nline 21 appended")
-    page.wait_for_timeout(1200)
+    expect(page.locator("#cm .cm-content")).to_contain_text("line 21 appended")
     page.click("#histBtn")
-    page.locator("#histPop .srow", has_text="Release").locator(".histMore").click()
-    page.get_by_role("menuitem", name="Compare").click()
+    page.locator("#histPop .srow", has_text="Release").locator(".histCompare").click()
     card = page.locator(".chgCard")
     expect(card).to_be_visible()
     expect(card.locator(".chgFile", has_text="Main.typ")).to_have_count(1)  # sidebar path, never main.typ

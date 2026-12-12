@@ -11,6 +11,9 @@ def _open_settings(page):
 def test_2d_lang_switch_no_reload(page):
     register(page, "e2e_2d_lang")
     pop = _open_settings(page)
+    expect(pop.locator(".setNavItem").first).to_have_attribute("aria-current", "page")
+    expect(pop.locator(".setNavItem").first).to_have_attribute("data-category", "account")
+    pop.locator('.setNavItem[data-category="appearance"]').click()
     page.evaluate("() => { window.__noReload2d = 41 }")
     lang = pop.locator("#langSel")
     expect(lang).to_be_visible()
@@ -29,6 +32,7 @@ def test_2d_lang_switch_no_reload(page):
 def test_2d_sessions_theme_and_focus(page):
     register(page, "e2e_2d_focus")
     pop = _open_settings(page)
+    pop.locator('.setNavItem[data-category="appearance"]').click()
     page.evaluate("() => { window.__noReload2d = 7 }")
     # theme & palette switch without reload
     theme = pop.locator("#themeSel")
@@ -50,7 +54,7 @@ def test_2d_sessions_theme_and_focus(page):
     pop.locator('.setNavItem[data-category="sessions"]').click()
     expect(pop.locator(".sessRow").first).to_be_visible(timeout=10_000)
     page.wait_for_timeout(800)  # keys fetch also re-renders: let both settle so focus sticks
-    pop.locator('.setNavItem[data-category="account"]').click()
+    pop.locator('.setNavItem[data-category="appearance"]').click()
     # keyboard: focus the language select, Tab moves on with a visible frame
     pop.locator("#langSel").focus()
     expect(pop.locator("#langSel")).to_be_focused()

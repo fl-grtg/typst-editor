@@ -10,13 +10,13 @@ function setup(extra = {}) {
   return c
 }
 
-test('unnamed versions are named by their time', () => {
+test('unnamed versions use their kind when available', () => {
   const c = setup()
-  const at = '2026-11-26T13:05:00+00:00', time = c.versionTime(at)
-  assert.match(time, /\d/)
-  assert.equal(c.versionName({ label: '', created_at: at }), time)
-  assert.equal(c.versionName({ label: 'Draft 1', created_at: at }), 'Draft 1')
-  assert.equal(c.versionName({ label: 'Before restore', created_at: at }), 'history.autoRestore')
+  assert.equal(c.versionName({ label: '' }), 'history.version')
+  assert.equal(c.versionName({ kind: 'auto' }), 'history.autoVersion')
+  assert.equal(c.versionName({ kind: 'manual' }), 'history.manualVersion')
+  assert.equal(c.versionName({ label: 'Draft 1' }), 'Draft 1')
+  assert.equal(c.versionName({ label: 'Before restore' }), 'history.autoRestore')
 })
 
 test('the hover card names kind, editors and the commit', () => {
@@ -87,7 +87,7 @@ test('version popover fetches and renders all entries before opening in one step
     el: mk,
     icoBtn: (cls) => mk('button', cls),
     svgI: d => d,
-    ICO_MORE: '', ICO_X: '',
+    ICO_MORE: '', ICO_X: '', ICO_PLUS: '',
     t: k => k,
     user: 'me', docId: 'd1', docProject: 'p1', docRole: 'owner', openN: 1,
     projects: [{ id: 'p1', role: 'owner' }],

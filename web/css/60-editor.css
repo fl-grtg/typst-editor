@@ -92,13 +92,13 @@ body:has(#cmWrap .cm-tooltip-hover) > .typ-hover.err { display: none; }
 .typ-hover.full { max-width: 320px; }
 .typ-hover b { font-weight: 650; }
 .typ-hover.err {
-  position: fixed; z-index: 90; pointer-events: none; width: max-content; max-width: min(380px, calc(100vw - 16px));
-  max-height: 35vh; overflow: hidden; overflow-wrap: anywhere; background: var(--card);
+  position: fixed; z-index: 90; width: max-content; max-width: min(380px, calc(100vw - 16px));
+  max-height: 35vh; overflow: auto; overflow-wrap: anywhere; background: var(--card);
   border: 1px solid var(--line-2); border-left: 3px solid var(--danger); border-radius: var(--r-sm); box-shadow: var(--sh-pop);
 }
 #cmWrap .cm-errLine:not(.cm-quietError) {
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-  box-shadow: inset 3px 0 var(--danger);
+  background: color-mix(in srgb, var(--danger) 5%, transparent);
+  box-shadow: inset 2px 0 var(--danger);
 }
 #cmWrap .cm-quietError .cm-lintRange-error { background-image: none; }
 #cmWrap .cm-quietError .cm-lintPoint-error::after { visibility: hidden; }

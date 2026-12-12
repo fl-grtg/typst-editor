@@ -19,7 +19,7 @@ def test_browser_push_is_opt_in_and_can_be_disabled(page):
       }
     }""")
     pop = open_settings(page)
-    pop.locator('button[data-category="editor"]').click()
+    pop.locator('button[data-category="notifications"]').click()
     switch = pop.locator('#pushSet')
     expect(pop.locator('#pushHint')).to_contain_text('Get notified')
     expect(switch).to_be_enabled()
@@ -40,7 +40,7 @@ def test_push_blocked_in_browser(page):
     register(page, "push_blocked")
     page.evaluate("() => { Object.defineProperty(Notification, 'permission', {value: 'denied'}) }")
     pop = open_settings(page)
-    pop.locator('button[data-category="editor"]').click()
+    pop.locator('button[data-category="notifications"]').click()
     expect(pop.locator('#pushHint')).to_contain_text("blocked")
     expect(pop.locator('#pushSet')).to_be_disabled()
 
