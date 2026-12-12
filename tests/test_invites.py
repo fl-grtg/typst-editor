@@ -28,11 +28,12 @@ def test_invite_list_hint_only(c):
     register_user(c, "alice")
     login(c, "alice")
     did = make_doc(c, "Einladung2")
-    tok = c.post(f"/api/docs/{did}/invite", json={"role": "editor"}).json()["token"]
+    created = c.post(f"/api/docs/{did}/invite", json={"role": "editor"}).json()
     invites = c.get(f"/api/docs/{did}/invites").json()["invites"]
     assert len(invites) == 1
     assert len(invites[0]["hint"]) == 8
-    assert invites[0]["hint"] != tok[:8]  # independent randomness, not a token prefix
+    assert invites[0]["hint"] == created["hint"]
+    assert invites[0]["hint"] != created["token"][:8]  # independent randomness, not a token prefix
     assert "token" not in invites[0]
 
 

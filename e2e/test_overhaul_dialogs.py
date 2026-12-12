@@ -25,6 +25,30 @@ def _open(page, title):
     expect(page.locator("#cm .cm-content")).to_contain_text("Original" if title.endswith("first") else "Untouched")
 
 
+def test_copy_field_follows_the_revoked_link(page):
+    _docs(page, "share_revoke")
+    _open(page, "Audit first")
+    page.click("#shareBtn")
+    expect(page.locator("#sharePop input")).to_be_focused()
+    page.keyboard.press("Escape")
+    page.click("#shareBtn")
+    expect(page.locator("#sharePop input")).to_be_focused()
+    create = page.locator("#sharePop .readCreateRow button")
+    for i, selector in enumerate(("#invList", "#readList")):
+        rows = page.locator(selector + " .readRow")
+        create.nth(i).click()
+        expect(rows.locator(".readLinkUrl")).to_be_visible()
+        create.nth(i).click()
+        expect(rows).to_have_count(2)
+        expect(rows.last.locator(".readLinkUrl")).to_be_visible()
+        rows.first.get_by_role("button", name="Revoke").click()
+        expect(rows).to_have_count(1)
+        expect(rows.locator(".readLinkUrl")).to_be_visible()
+        rows.get_by_role("button", name="Revoke").click()
+        expect(rows).to_have_count(0)
+        expect(page.locator("#sharePop .readLinkBox")).to_have_count(0)
+
+
 def test_late_comments_do_not_leak_to_next_document(page):
     first, _ = _docs(page, "audit_comments")
     pending = []
@@ -92,6 +116,5 @@ def test_history_diff_compares_main_when_attachment_tab_is_open(page):
     expect(page.locator("#cm .cm-content")).to_contain_text("Completely different attachment")
     expect(page.locator("#histBtn")).to_be_visible()
     page.click("#histBtn")
-    page.locator("#histPop .srow .histMore").first.click()
-    page.get_by_role("menuitem", name="Compare").click()
+    page.locator("#histPop .histCompare").first.click()
     expect(page.locator(".chgCard")).to_contain_text("No differences")  # change screen: nothing differs from the checkpoint

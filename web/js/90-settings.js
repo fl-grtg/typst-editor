@@ -806,7 +806,7 @@ const portraitTablet = matchMedia('(min-width:721px) and (max-width:1100px) and 
 portraitTablet.addEventListener('change', () => { $('leftCol').style.height = ''; $('leftCol').style.flex = '' })
 if (window.visualViewport) {
   const fitKeyboard = () => {
-    if (window.visualViewport.scale === 1) $('app').style.setProperty('--visible-height', window.visualViewport.height + 'px')
+    if (window.visualViewport.scale === 1) document.documentElement.style.setProperty('--visible-height', window.visualViewport.height + 'px')
   }
   window.visualViewport.addEventListener('resize', fitKeyboard)
   fitKeyboard()

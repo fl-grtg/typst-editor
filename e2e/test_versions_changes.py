@@ -1,7 +1,7 @@
 """Named checkpoints and the change screen (green/red diff in a blurred overlay)."""
 from playwright.sync_api import expect
 
-from e2e.helpers import put_file, register
+from e2e.helpers import put_file, register, wait_doc_sync
 
 
 def _setup(page, name):
@@ -14,7 +14,7 @@ def _setup(page, name):
     page.wait_for_function("window.__booted === true")
     page.locator("#nav .fhd.project b", has_text="Main").first.click()
     expect(page.locator("#title")).to_have_text("Main")
-    expect(page.locator("#wsTxt")).to_contain_text("Live")
+    wait_doc_sync(page)
     return doc["id"], pid
 
 
@@ -36,13 +36,14 @@ def test_name_checkpoint_rename_compare_and_delete(page):
     row = page.locator("#histPop .srow", has_text="Draft one")
     expect(row).not_to_contain_text("versions_user")
     expect(row.locator("time")).to_be_visible()
+    row.locator(".nm").hover()
+    details = page.locator(".verCard")
+    expect(details).to_contain_text("details.typ")
+    page.locator("#histPop .sTop").hover()
+    expect(details).to_have_count(0)
     row.locator(".histMore").click()
-    page.get_by_role("menuitem", name="Version details").click()
-    expect(page.locator("#mCard .verDetails")).to_contain_text("details.typ")
-    page.click("#mNo")
-    if not page.locator("#histPop").is_visible():
-        page.click("#histBtn")
-    row.locator(".histMore").click()
+    expect(details).to_have_count(0)
+    expect(page.get_by_role("menuitem", name="Version details")).to_have_count(0)
     page.get_by_role("menuitem", name="Rename version").click()
     page.fill("#histPop .srow input.renameInput", "Release")
     page.keyboard.press("Enter")
@@ -58,6 +59,14 @@ def test_name_checkpoint_rename_compare_and_delete(page):
     page.keyboard.type("\nline 21 appended")
     expect(page.locator("#cm .cm-content")).to_contain_text("line 21 appended")
     page.click("#histBtn")
+    older = page.locator("#histPop .srow").last
+    expect(older).to_be_visible()
+    dot = "row => getComputedStyle(row.querySelector('circle')).fill"
+    before = older.evaluate(dot)
+    older.locator(".histMore").click()
+    page.keyboard.press("Escape")
+    expect(older.locator(".histMore")).to_be_focused()
+    assert older.evaluate(dot) == before
     page.locator("#histPop .srow", has_text="Release").locator(".histCompare").click()
     card = page.locator(".chgCard")
     expect(card).to_be_visible()

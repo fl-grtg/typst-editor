@@ -100,7 +100,7 @@ def make_invite(doc_id: str, b: InviteNew, req: Request, user: str = Depends(dep
         con.commit()
         # Link invites are intentionally multi-use: redeeming does NOT delete
         # the invite (see redeem); owners revoke via DELETE invites.
-        return {"token": tok}
+        return {"token": tok, "hint": hint}
     finally:
         con.close()
 
@@ -152,7 +152,7 @@ def make_project_invite(project_id: str, b: InviteNew, req: Request, user: str =
             raise HTTPException(400, "Too many invites")
         con.execute("INSERT INTO project_invites (token, project_id, role, hint, created_at) VALUES (?,?,?,?,?)",
                     (auth.sha(tok), project_id, b.role, hint, db.now_iso()))
-    return {"token": tok}
+    return {"token": tok, "hint": hint}
 
 
 @router.get("/api/projects/{project_id}/invites")

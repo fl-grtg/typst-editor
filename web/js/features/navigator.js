@@ -100,7 +100,7 @@ function navDialog(title) {
   const dialog = el('dialog', 'navigator'), head = el('div', 'navHead'), list = el('div', 'navList')
   const close = icoBtn('ibtn', ICO_X)
   close.setAttribute('aria-label', t('common.close')); close.onclick = () => dialog.close()
-  head.append(el('strong', null, title), close)
+  head.append(close)
   dialog.setAttribute('aria-label', title)
   dialog.append(head, list)
   const fade = () => {
@@ -134,16 +134,19 @@ const navIcons = {
 function navGlyph(svg) {
   const icon = el('span', 'navIcon'); icon.innerHTML = svg; return icon
 }
+function navField(icon, input) {
+  const field = el('label', 'navField')
+  field.append(navGlyph(icon), input)
+  return field
+}
 function navPick(title, items, initial = '') {
   const { dialog, list, head, fade } = navDialog(title)
   dialog.classList.add('navPicker')
   const input = el('input')
   input.placeholder = title; input.setAttribute('aria-label', title); input.value = initial
   input.autocomplete = 'off'; input.autofocus = true
-  head.firstChild.replaceWith(navGlyph(navIcons.search), input)
-  const foot = el('div', 'navKeys')
-  foot.append(el('kbd', null, '↑'), el('kbd', null, '↓'), t('nav.navigate'), el('kbd', null, 'Enter'), t('nav.select'), el('kbd', null, 'Esc'), t('common.close'))
-  dialog.append(foot)
+  input.setAttribute('aria-description', `↑ ↓ ${t('nav.navigate')}, Enter ${t('nav.select')}, Esc ${t('common.close')}`)
+  head.prepend(navField(navIcons.search, input))
   let selected = -1, rows = []
   const choose = i => {
     rows[selected]?.classList.remove('selected')
@@ -156,7 +159,7 @@ function navPick(title, items, initial = '') {
     const words = input.value.toLowerCase().trim().split(/\s+/)
     list.replaceChildren(); selected = 0; rows = []; input.removeAttribute('aria-activedescendant')
     const matches = items.filter(item => {
-      const key = [item.label, item.detail, item.group, item.kbd].join(' ').toLowerCase()
+      const key = [item.label, item.project?.title, item.detail, item.group, item.kbd].join(' ').toLowerCase()
       return words.every(w => key.includes(w))
     })
     const rank = item => item.label.toLowerCase().startsWith(words[0])
@@ -171,16 +174,16 @@ function navPick(title, items, initial = '') {
         list.append(heading)
       }
       const row = el('button', 'navRow')
-      const icon = el('span', 'navIcon'), text = el('span', 'navTitle')
-      if (item.ext) { icon.classList.add('navType'); icon.dataset.ext = item.ext; icon.textContent = item.ext.slice(0, 4) }
-      else icon.innerHTML = item.icon || navIcons.action
-      text.append(el('span', null, item.label))
-      if (item.detail && (words[0] || item.pinned || item.detail !== item.group)) {
-        const detail = el('small', null, item.detail)
-        if (item.project) detail.prepend(navGlyph(projectIcon(item.project)))
+      const text = el('span', 'navTitle')
+      text.append(item.file ? nameSplitEl('', item.label) : el('span', null, item.label))
+      const showProject = item.project && (words[0] || item.pinned)
+      const path = showProject ? [item.project.title, item.detail].filter(Boolean).join(' / ') : item.detail
+      if (path) {
+        const detail = el('small', null, path)
+        if (showProject) detail.prepend(navGlyph(projectIcon(item.project)))
         text.append(detail)
       }
-      row.append(icon, text)
+      row.append(navGlyph(item.icon || navIcons.action), text)
       if (item.pinned) row.append(navGlyph(navPinIcon))
       if (item.kbd) row.append(el('kbd', null, item.kbd))
       const i = rows.length
@@ -220,12 +223,12 @@ function quickFiles() {
   for (const p of projects) {
     const { documents, files } = projectEntries(p)
     const add = (label, run, id) => items.push({ label: label.split('/').pop(), run, project: p, group: pins.has(id) ? t('nav.pinned') : p.title,
-      detail: [p.title, folderParent(label)].filter(Boolean).join(' / '), pinned: pins.has(id), ext: id.startsWith('file:') ? fileExt(label) : 'typ', icon: navIcons.document,
+      detail: folderParent(label), pinned: pins.has(id), file: true, icon: navIcons.document,
       rank: (pins.has(id) ? 4 : 0) + (p.id === docProject ? 2 : 0) + Number(pins.has(p.id)) })
     for (const d of documents) add([d.folder, d.title].filter(Boolean).join('/'), () => d.id === docId ? switchTab('') : openDoc(d.id), d.id)
     for (const f of files) add(f.path, () => openProjectEntry(p, fileHost(p), f.path), `file:${p.id}:${f.path}`)
   }
-  for (const m of myTpl) items.push({ label: m.name, group: t('shortcuts.modules'), ext: fileExt(m.name), rank: -1, run: () => openTpl(m.name) })
+  for (const m of myTpl) items.push({ label: m.name, group: t('shortcuts.modules'), file: true, icon: navIcons.document, rank: -1, run: () => openTpl(m.name) })
   navPick(t('nav.files'), items.sort((a, b) => b.rank - a.rank))
 }
 

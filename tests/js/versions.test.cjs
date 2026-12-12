@@ -19,20 +19,20 @@ test('unnamed versions use their kind when available', () => {
   assert.equal(c.versionName({ label: 'Before restore' }), 'history.autoRestore')
 })
 
-test('the hover card names kind, editors and the commit', () => {
+test('version metadata omits redundant kinds and empty editor lists', () => {
   const c = setup()
   const at = '2026-11-26T13:05:00+00:00'
   const info = s => Object.fromEntries(c.versionInfo(s, { git: true, remote: true }))
   const auto = info({ label: '', kind: 'auto', created_at: at, editors: 'alice,bob', commit_hash: '0123456789abcdef', pushed: false })
-  assert.equal(auto['history.infoKind'], 'history.autoName')
+  assert.equal(auto['history.infoKind'], undefined)
   assert.equal(auto['history.infoEditors'], 'alice, bob')
   assert.equal(auto['history.infoCommit'], '0123456 · history.notPushed')
   const manual = info({ label: 'Draft', kind: 'manual', created_at: at, editors: '', commit_hash: '' })
   assert.equal(manual['history.infoKind'], 'history.kindManual')
-  assert.equal(manual['history.infoEditors'], 'history.nobody')
+  assert.equal(manual['history.infoEditors'], undefined)
   assert.equal(manual['history.infoCommit'], 'history.notCommitted')
   const doc = info({ label: '', created_at: at })  // document versions: no kind, editors or commit
-  assert.deepEqual(Object.keys(doc), ['history.infoName', 'history.infoWhen'])
+  assert.deepEqual(doc, {})
 })
 
 test('the hover card waits 500 ms on the same version before showing', () => {
@@ -45,7 +45,7 @@ test('the hover card waits 500 ms on the same version before showing', () => {
   }
   const c = setup({
     $: () => hist, el, innerWidth: 1024, innerHeight: 768,
-    document: { addEventListener() {}, body: { appendChild: x => (cards.push(x), x) } },
+    document: { documentElement: { lang: 'en' }, addEventListener() {}, body: { appendChild: x => (cards.push(x), x) } },
     setTimeout: (fn, ms) => (timer = { id: ++seq, fn, ms }).id,
     clearTimeout: id => { if (timer?.id === id) timer = null },
   })
@@ -61,7 +61,7 @@ test('the hover card waits 500 ms on the same version before showing', () => {
   c.queueVerCard(b, { label: 'B', created_at: at }, git)
   assert.notEqual(timer.id, first)
   timer.fn()
-  assert.equal(cards[0].children[1].textContent, 'B')
+  assert.equal(cards[0].children[0].textContent, 'B')
   hist.style.display = 'none'; c.queueVerCard(b, { label: 'B', created_at: at }, git); timer.fn()
   assert.equal(cards.length, 0)
   hist.style.display = ''; b.isConnected = false; c.queueVerCard(b, { label: 'B', created_at: at }, git); timer.fn()
@@ -85,6 +85,7 @@ test('version popover fetches and renders all entries before opening in one step
   histPop.style.display = 'none'
   const c = vm.createContext({
     $: id => ({ histPop, histBtn }[id]),
+    window: { matchMedia: () => ({ matches: false }) },
     el: mk,
     icoBtn: (cls) => mk('button', cls),
     svgI: d => d,
