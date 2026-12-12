@@ -21,6 +21,34 @@ def _put(c, pid, path, data, **params):
     return c.put(f"/api/projects/{pid}/files/{path}", content=data, params=params)
 
 
+def test_project_sources_atomic_edits_and_access(c):
+    register_user(c, "alice")
+    pid, did = _project(c, content="old")
+    other, foreign = _project(c, title="Other")
+    url = f"/api/projects/{pid}/sources"
+    assert _put(c, pid, "lib.typ", b"old").is_success
+    assert _put(c, pid, "pic.png", b"old").is_success
+    sources = c.get(url).json()["sources"]
+    assert [s.get("doc_id") or s["path"] for s in sources] == [did, "lib.typ"]
+    doc = {"doc_id": did, "base": "old", "content": "new"}
+    file = {"path": "lib.typ", "base": "old", "content": "new"}
+    assert c.post(url, json={"edits": [doc, {**file, "base": "stale"}]}).status_code == 409
+    assert c.get(f"/api/docs/{did}").json()["content"] == "old"
+    assert c.post(url, json={"edits": [doc, {**doc, "doc_id": foreign}]}).status_code == 404
+    assert c.post(url, json={"edits": [{**file, "path": "pic.png"}]}).status_code == 400
+    assert c.post(url, json={"edits": [doc, file]}).json() == {"updated": 2}
+    assert [s["text"] for s in c.get(url).json()["sources"]] == ["new", "new"]
+    assert c.get(f"/api/projects/{pid}/proposals").json()["packages"] == []
+    register_user(c, "bob")
+    assert c.get(url).status_code in (403, 404)
+    login(c, "alice")
+    assert c.post(f"/api/projects/{pid}/members", json={"username": "bob", "role": "reviewer"}).is_success
+    login(c, "bob")
+    assert c.get(url).is_success
+    assert c.post(url, json={"edits": [file]}).status_code == 403
+    assert c.get(f"/api/projects/{other}/sources").status_code in (403, 404)
+
+
 def test_bib_usage_counts_project_documents_and_typ_files(c):
     register_user(c, "alice")
     pid, _ = _project(c, content="Intro @paper and @paper again. @site. @fig")

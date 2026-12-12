@@ -81,7 +81,7 @@ body.noside:not(.wson, .modon, .trashon) :is(.sbPanel, #wsSide, .sbSub) { transi
 .wsPick { flex: none; width: 20px; height: 24px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sub); }
 .wsPick svg { width: 14px; height: 14px; }
 .wsName:hover .wsPick, .wsPick[aria-expanded="true"] { color: var(--text); }
-#wsSearch { margin: 0 0 8px; }
+#wsSearch, #modSearch { margin: 0 0 8px; }
 #wsFiles .project-group :is(.doc.sub, .fhd.folder, .folderEmpty) { margin-left: calc(var(--lv, 0) * 14px); } /* no project chevron to sit under */
 #wsFiles .doc.cur { font-weight: inherit; } /* the open doc is a row like its files, not a second title under the name */
 #wsSplit { flex: none; height: 9px; margin: 4px -10px -5px; cursor: row-resize; position: relative; z-index: 2; touch-action: none; } /* no line of its own: it straddles the outline's top border */

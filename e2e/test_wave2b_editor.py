@@ -148,6 +148,7 @@ def test_11_shortcut_settings_conflict_reset(page):
     save = pop.locator('[data-shortcut-row="save"]')
     categories = page.evaluate("() => Object.fromEntries([...document.querySelectorAll('[data-shortcut-row]')].map(r => [r.dataset.shortcutRow, r.closest('.grp').querySelector('h4').textContent]))")
     assert categories == {
+        "commands": "Navigation", "files": "Navigation", "replace": "Navigation", "definition": "Navigation", "rename": "Navigation", "citations": "Navigation",
         "home": "Navigation", "allProjects": "Navigation", "currentProject": "Navigation", "modules": "Navigation", "trash": "Navigation",
         "search": "Navigation", "nextTab": "Navigation", "prevTab": "Navigation", "settings": "Navigation", "openHelp": "Navigation", "closeLayer": "Navigation",
         "toggleSidebar": "View", "toggleTheme": "View", "cycleView": "View", "viewEditor": "View", "viewSplit": "View", "viewPreview": "View",
@@ -163,8 +164,8 @@ def test_11_shortcut_settings_conflict_reset(page):
     expect(reset_all).to_be_visible()
     expect(reset_all).to_be_disabled()
     expect(reset_all).to_have_attribute("title", "Reset all shortcuts")
-    search_box = pop.locator("[data-shortcut-search]").bounding_box()
-    reset_box = reset_all.bounding_box()
+    search_box, reset_box = pop.evaluate("""el => ['[data-shortcut-search]', '[data-shortcut-reset-all]']
+        .map(selector => el.querySelector(selector).getBoundingClientRect().toJSON())""")
     assert abs(search_box["height"] - reset_box["height"]) <= 1  # square button matches the search height
     assert reset_box["x"] >= search_box["x"] + search_box["width"] + 4  # sits right of the shortened search
     expect(fmt.locator(".shortcutKbd")).to_have_text("Alt+Shift+F")

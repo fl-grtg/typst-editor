@@ -92,6 +92,20 @@ function paintWelcome() {
   inner.append(head, acts)
   const inbox = welcomeInboxCard()
   if (inbox) inner.append(inbox)
+  const pinned = pinnedIds(), rows = []
+  for (const p of projects) {
+    if (pinned.has(p.id)) rows.push(welcomeRow(projectIcon(p), p.title, t('menu.whatProject'), '', () => openProject(p)))
+    if (pinned.size) for (const path of projectFolderPaths(p)) {
+      if (pinned.has(`folder:${p.id}:${path}`)) rows.push(welcomeRow(projectIcon(p), path, p.title, '', () => showPinnedFolder(p, path)))
+    }
+    for (const d of projectEntries(p).documents) {
+      if (pinned.has(d.id)) rows.push(welcomeRow(welcomeIcon(wIco('doc')), d.title, [p.title, d.folder].filter(Boolean).join(' / '), '', () => openDoc(d.id)))
+    }
+    for (const f of projectEntries(p).files) {
+      if (pinned.has(`file:${p.id}:${f.path}`)) rows.push(welcomeRow(navIcons.document, f.path, p.title, '', () => openProjectEntry(p, fileHost(p), f.path)))
+    }
+  }
+  if (rows.length) inner.append(welcomeCard('wPins', t('nav.pinned'), rows))
   const docs = welcomeRecent(6)
   const sec = el('section', 'wSection'); sec.setAttribute('aria-labelledby', 'wRecentH')
   const h = el('h2', 'wCardHead wSecHead', t('docs.wRecent')); h.id = 'wRecentH'

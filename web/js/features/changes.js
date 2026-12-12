@@ -84,14 +84,15 @@ async function openChanges({ url, sid, list = [], onClose = null }) { // false: 
   const prev = document.activeElement
   const ov = el('div', 'chgOverlay'), card = el('div', 'chgCard')
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', t('changes.title'))
-  const close = () => { document.removeEventListener('keydown', onKey, true); ov.remove(); prev?.focus?.(); if (onClose) onClose() }
+  let preview = null
+  const close = () => { preview?.destroy(); document.removeEventListener('keydown', onKey, true); ov.remove(); prev?.focus?.(); if (onClose) onClose() }
   const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }
   document.addEventListener('keydown', onKey, true)
   ov.onmousedown = e => { if (e.target === ov) close() }
   let watch = null
   try { watch = await api('GET', url.replace(/\/snapshots$/, '/watch')) } catch (e) { /* no baseline: only checkpoints */ }
   const head = el('div', 'chgHead'), sum = el('span', 'chgSum')
-  const sel = el('select', 'chgSince'); sel.setAttribute('aria-label', t('changes.since'))
+  const sel = el('select', 'chgSince'); sel.setAttribute('aria-label', t('nav.before'))
   const opt = (v, txt) => { const o = el('option', null, txt); o.value = v; sel.appendChild(o) }
   const verLabel = s => (s.label ? versionName(s) + ' · ' : '') + dayLabel(s.created_at) + ', ' + versionTime(s.created_at)
   const base = list.find(s => s.id === watch?.base) // the last-viewed baseline can be a listed version: keep its name visible
@@ -100,20 +101,42 @@ async function openChanges({ url, sid, list = [], onClose = null }) { // false: 
   if (![...sel.options].some(o => o.value === sid)) opt(sid, '…')
   sel.value = sid
   const x = icoBtn(null, ICO_X); x.title = t('common.close'); x.setAttribute('aria-label', t('common.close')); x.onclick = close
-  head.append(el('b', null, t('changes.title')), sum, el('span', 'chgSp'), el('span', 'chgVs', t('changes.since')), sel, x)
+  const modes = el('div', 'chgModes'), codeMode = el('button', null, t('nav.code')), pdfMode = el('button', null, 'PDF')
+  codeMode.prepend(navGlyph(navIcons.editor)); pdfMode.prepend(navGlyph(navIcons.preview))
+  pdfMode.title = t('nav.pdf')
+  modes.append(codeMode, pdfMode)
+  const pair = el('div', 'chgPair'), against = el('select', 'chgAgainst')
+  pair.title = t('changes.since')
+  against.setAttribute('aria-label', t('nav.after'))
+  against.add(new Option(t('nav.current'), 'current'))
+  for (const s of list) against.add(new Option(verLabel(s), s.id))
+  pair.append(sel, navGlyph(ICO_NEXT), against)
+  head.append(el('b', null, t('changes.title')), modes, pair, x)
   const body = el('div', 'chgBody'), files = el('div', 'chgFiles'), view = el('div', 'chgView')
-  body.append(files, view); card.append(head, body); ov.appendChild(card); document.body.appendChild(ov)
-  let loadN = 0
+  const pdfBody = el('div', 'chgBody pdfCompare')
+  body.append(files, view); card.append(head, body, pdfBody); ov.appendChild(card); document.body.appendChild(ov)
+  let loadN = 0, documents = null
+  function showPdf() {
+    if (!pdfBody.hidden && documents && !preview) preview = comparePdf(pdfBody, url, [sel, against], documents)
+  }
   const load = async () => {
     const n = ++loadN
-    files.replaceChildren(); view.replaceChildren(el('div', 'chgEmpty', '…'))
+    preview?.destroy(); preview = null; documents = null
+    files.replaceChildren()
+    for (const panel of [view, pdfBody]) panel.replaceChildren(el('div', 'chgEmpty', '…'))
     let s
-    try { s = await api('GET', `${url}/${sel.value}`) }
-    catch (e) { view.replaceChildren(el('div', 'chgEmpty', e.message)); return }
+    try { s = await api('GET', `${url}/${sel.value}?against=${against.value}`) }
+    catch (e) {
+      if (n === loadN) for (const panel of [view, pdfBody]) panel.replaceChildren(el('div', 'chgEmpty', e.message))
+      return
+    }
     if (!ov.isConnected || n !== loadN) return
+    documents = s.documents
+    showPdf()
     const changes = s.changes.map(c => ({ ...c, ops: c.binary ? [] : markInline(lineOps(c.before, c.after)) }))
     const total = changes.reduce((a, c) => { const st = opStats(c.ops); return { add: a.add + st.add, del: a.del + st.del } }, { add: 0, del: 0 })
     sum.replaceChildren(el('span', null, t('changes.files', { n: changes.length })), el('span', 'plus', ' +' + total.add), el('span', 'minus', ' −' + total.del))
+    files.append(sum)
     if (!changes.length) { view.replaceChildren(el('div', 'chgEmpty', t('changes.none'))); return }
     const cards = changes.map(c => {
       const st = opStats(c.ops), box = el('section', 'chgFile'), cut = c.name.lastIndexOf('/')
@@ -138,8 +161,15 @@ async function openChanges({ url, sid, list = [], onClose = null }) { // false: 
     })
     view.replaceChildren(...cards)
   }
-  sel.onchange = load
-  load()
+  function changeMode(pdf) {
+    codeMode.setAttribute('aria-pressed', String(!pdf)); pdfMode.setAttribute('aria-pressed', String(pdf))
+    body.hidden = pdf; pdfBody.hidden = !pdf
+    showPdf()
+  }
+  codeMode.onclick = () => changeMode(false)
+  pdfMode.onclick = () => changeMode(true)
+  sel.onchange = against.onchange = load
+  changeMode(false); load()
   x.focus()
 }
 function renderOps(box, all) {

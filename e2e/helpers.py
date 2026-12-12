@@ -226,7 +226,7 @@ def put_file(request, project: str, path: str, data, version: str = ""):
 
 
 def file_paths(request, project: str) -> list[str]:
-    return [f["path"] for f in request.get(f"/api/projects/{project}/files").json()["files"]]
+    return [f["path"] for f in request.get(f"/api/projects/{project}/files", max_retries=1).json()["files"]]
 
 
 def file_text(request, project: str, path: str) -> str:
