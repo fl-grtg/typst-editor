@@ -3,6 +3,7 @@
    ========================================================================== */
 @media (pointer: coarse), (max-width: 720px) {
   :root { --menu-row: 42px; }
+  #editWrap { --find-row: 40px; }
 }
 @media (min-width: 721px) and (max-width: 1100px), (pointer: coarse) and (min-width: 721px) and (max-width: 1440px) {
   #menubar { display: none; }
@@ -75,8 +76,6 @@
   #userBox { display: flex; }
   #cBadge, #eBadge { min-height: 28px; min-width: 0; height: 28px; }
   body.noside #scrim { display: none; }
-  #find { flex-wrap: nowrap; overflow-x: auto; }
-  #find button { min-height: 40px; }
   #pop { left: calc(8px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right)); width: auto; }
   #setPop button, #sharePop button, #histPop button, #symPop button, #pop button { min-height: 40px; }
   #histPop .histSet, #histPop .srow :is(.histMore, .histInfo) { width: 40px; height: 40px; }

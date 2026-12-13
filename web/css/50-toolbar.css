@@ -46,15 +46,47 @@
 #tabs button { background: none; border: 0; padding: 3px 11px; min-height: 26px; white-space: nowrap; color: var(--sub); font-weight: 500; }
 #tabs button:hover { background: var(--hover); color: var(--text); }
 #tabs button.on { background: var(--sel); color: var(--text); font-weight: 600; }
-#find { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px; min-height: 44px; font-size: 12.5px; background: var(--panel); border-top: 1px solid var(--line); }
-#find input { flex: 1 1 140px; min-width: 110px; max-width: 240px; min-height: 28px; padding: 3px 9px; }
-#find .n { min-width: 44px; text-align: center; color: var(--sub); font-variant-numeric: tabular-nums; }
-#find .fgroup { display: flex; gap: 2px; }
-#find button { min-height: 28px; padding: 2px 10px; }
-#find button.on { background: var(--ink); color: var(--on-ink); border-color: transparent; }
-#find button.on:hover { background: var(--ink); color: var(--on-ink); filter: opacity(.86); }
-#find button.on:not(:disabled):active { background: var(--ink); color: var(--on-ink); filter: opacity(.78); }
-#find .x { margin-left: auto; border: 0; background: none; box-shadow: none; color: var(--sub); }
+#editWrap { --find-row: 32px; }
+#find {
+  --find-width: 456px;
+  position: absolute; top: 10px; left: max(12px, 100% - var(--find-width) - 12px); z-index: 15; container: find / inline-size;
+  width: clamp(min(300px, 100vw - 24px), 100% - 24px, var(--find-width)); padding: 5px; font-size: 13px;
+  background: var(--card); border: 1px solid var(--line-2); border-radius: var(--r-lg); box-shadow: var(--sh-pop);
+}
+#find .findRow { display: flex; align-items: center; gap: 5px; }
+#find .ibtn { flex: none; width: 26px; height: var(--find-row); padding: 0; }
+#find #fToggle { width: auto; padding: 0 8px; font-weight: 500; }
+#fToggle .navIcon { color: inherit; }
+#fToggle .navIcon svg { width: 14px; height: 14px; }
+#find .findField {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; padding: 3px 3px 3px 9px;
+  background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r-sm);
+}
+#find .findField:has(input:focus) { border-color: var(--acc); box-shadow: var(--ring); }
+#find .findField > svg { color: var(--faint); margin-right: 4px; }
+#find input { flex: 1; min-width: 0; }
+#find #fQ { min-height: 24px; padding: 0; border: 0; background: none; box-shadow: none; }
+#find #fOptions { position: relative; height: calc(var(--find-row) - 8px); border-radius: var(--r-xs); }
+#fOptions.on, #find .ibtn[aria-expanded="true"] { background: var(--active-bg); color: var(--active-fg); }
+#fToggle[aria-expanded="true"]:hover { background: var(--press); color: var(--text); }
+#fOptions.on::after { content: ''; position: absolute; top: 1px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--acc); }
+#find .findNav { display: flex; align-items: center; }
+#fN { font-size: 12px; color: var(--sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#fN:not(:empty) { margin-inline: 3px; }
+#fN.miss { color: var(--danger); }
+#fReplace { margin-top: 5px; }
+#fReplace input, #fReplace .btn { min-height: var(--find-row); padding: 3px 9px; }
+/* Keep the first lines reachable under the floating panel. */
+#editWrap:has(> #find:not([hidden])) #cm .cm-content { padding-top: calc(var(--find-row) + 28px); }
+#editWrap:has(> #find:not([hidden]) #fReplace:not([hidden])) #cm .cm-content { padding-top: calc(2 * var(--find-row) + 33px); }
+@container find (width < 370px) {
+  #find .findField > svg, #fToggle .navIcon { display: none; }
+  #find .findRow { gap: 2px; }
+  #find .ibtn { width: 24px; }
+  #find #fToggle { padding: 0 5px; font-size: 12px; }
+  #find:has(#fQ[aria-invalid="true"]) .findNav button { display: none; }
+  #fN { font-size: 11px; }
+}
 /* Format button only; format-on-save + spellcheck live in Settings (toolbar stays one line) */
 
 /* Document tabs: main.typ, project files, templates in use */

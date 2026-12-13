@@ -62,7 +62,7 @@ select option { background: var(--card); color: var(--text); }
 
 /* Buttons: default = quiet tinted, primary = ink, danger */
 .btn, #preview .empty button, .row button, #mYes, #mNo, .mTop button, .save, #login #go,
-#setPop .step, #setPop .btnSecondary, #setPop .btnDanger, #media > button, #find button,
+#setPop .step, #setPop .btnSecondary, #setPop .btnDanger, #media > button,
 #histPop .srow button, aside .empty button, aside #new, aside #upDoc, #userBox button, #toast button {
   border: 1px solid var(--line-2); border-radius: var(--r-sm);
   background: var(--card); color: var(--text);
@@ -70,7 +70,7 @@ select option { background: var(--card); color: var(--text); }
   box-shadow: var(--sh-1);
 }
 .btn:not(:disabled):hover, #preview .empty button:not(:disabled):hover, .row button:not(:disabled):hover, #mNo:not(:disabled):hover, .mTop button:not(:disabled):hover, .save:not(:disabled):hover,
-#setPop .step:not(:disabled):hover, #setPop .btnSecondary:not(:disabled):hover, #media > button:not(:disabled):hover, #find button:not(:disabled):hover,
+#setPop .step:not(:disabled):hover, #setPop .btnSecondary:not(:disabled):hover, #media > button:not(:disabled):hover,
 #histPop .srow button:not(:disabled):hover, aside .empty button:not(:disabled):hover, aside #upDoc:not(:disabled):hover, #userBox button:not(:disabled):hover { background: var(--hover); }
 .row button:not(.ghost), #mYes, .save.primary, #login #go, aside #new, #pop .rr .ib {
   background: var(--ink); color: var(--on-ink); border-color: transparent; box-shadow: none; font-weight: 600;
@@ -82,7 +82,7 @@ select option { background: var(--card); color: var(--text); }
 #setPop .btnDanger:not(:disabled):hover { background: var(--danger-soft); filter: brightness(.96); }
 #setPop .btnDanger:not(:disabled):active { background: var(--danger-soft); filter: brightness(.92); }
 .btn:not(:disabled):active, #preview .empty button:not(:disabled):active, .row button.ghost:not(:disabled):active, #mNo:not(:disabled):active, .mTop button:not(:disabled):active, .save:not(.primary):not(:disabled):active,
-#setPop .step:not(:disabled):active, #setPop .btnSecondary:not(:disabled):active, #media > button:not(:disabled):active, #find button:not(:disabled):active,
+#setPop .step:not(:disabled):active, #setPop .btnSecondary:not(:disabled):active, #media > button:not(:disabled):active,
 #histPop .srow button:not(:disabled):active, aside .empty button:not(:disabled):active, aside #upDoc:not(:disabled):active, #userBox button:not(:disabled):active { background: var(--press); }
 .row button:not(.ghost):not(:disabled):active, #mYes:not(:disabled):active, .save.primary:not(:disabled):active, #login #go:not(:disabled):active, aside #new:not(:disabled):active, #pop .rr .ib:not(:disabled):active {
   filter: opacity(.78);

@@ -1,9 +1,11 @@
-// --- Find + replace: bottom bar (Ctrl+F), hits as marks, Enter = next ---
+// --- Find + replace (Ctrl+F), hits as marks, Enter = next ---
 let findOpen = false, findHits = [], findI = 0, findCase = false, findRe = false // F10: regex toggle; hits are {a,b} (literal: b = a + q.length)
 let findWithTimer = 0, findWithN = 0
 function openFind() {
   if (!$('app').classList.contains('on')) return
-  findOpen = true; $('find').style.display = ''
+  findOpen = true; $('find').hidden = false
+  if (!$('fToggle').querySelector('.navIcon')) $('fToggle').prepend(navGlyph(navIcons.replace))
+  paintFindOptions()
   const m = cm.state.selection.main
   if (!m.empty) $('fQ').value = getT().slice(m.from, m.to).split('\n')[0].slice(0, 80) // selection becomes search
   markFind(); $('fQ').focus(); $('fQ').select()
@@ -20,7 +22,6 @@ function findWith(q) { // sidebar content hit: wait for the freshly opened text,
     scrollRestore = null // a content hit wins over the saved reading spot
     // the sidebar counts plain case-insensitive text: a leftover regex/case toggle would find something else (or "bad regex")
     findCase = false; findRe = false
-    for (const [id, on] of [['fCase', findCase], ['fRe', findRe]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', String(on)) }
     openFind()
     $('fQ').value = q
     markFind(true)
@@ -29,32 +30,44 @@ function findWith(q) { // sidebar content hit: wait for the freshly opened text,
   run()
 }
 function closeFind() {
-  findOpen = false; $('find').style.display = 'none'
+  findOpen = false; $('find').hidden = true
+  showReplace(false)
   cm.dispatch({ effects: setFind.of(RangeSet.of([])) }); cm.focus()
 }
-function paintFind(sel) { // hits blue, current orange; sel = also jump
+function showReplace(show) {
+  $('fReplace').hidden = !show; $('fToggle').setAttribute('aria-expanded', String(show))
+}
+function findActions() {
+  const editable = cm.state.facet(EditorView.editable)
+  $('fToggle').hidden = !editable
+  if (!editable && !$('fReplace').hidden) showReplace(false)
+  $('fPrev').disabled = $('fNext').disabled = !findHits.length
+  $('fRep').disabled = $('fAll').disabled = !findHits.length || !editable
+}
+function paintFind(sel, invalid = false) {
   cm.dispatch({ effects: setFind.of(RangeSet.of(findHits.map((h, i) =>
     Decoration.mark({ class: i === findI ? 'cm-find-cur' : 'cm-find' }).range(h.a, h.b)), true)) })
   if (sel && findHits.length) {
     const h = findHits[findI]
-    cm.dispatch({ selection: { anchor: h.a, head: h.b } })
-    cmGlide(h.a)
+    cm.dispatch({ selection: { anchor: h.a, head: h.b }, effects: EditorView.scrollIntoView(h.a, { y: 'center' }) })
   }
-  const q = $('fQ').value
-  $('fN').textContent = findHits.length ? (findI >= 0 ? (findI + 1) + '/' + findHits.length : '' + findHits.length) : (q ? '0' : '')
+  const q = $('fQ').value, count = findHits.length
+  $('fN').textContent = invalid ? t('find.badRegex') : !q ? '' : findI < 0 ? count : (findI + 1) + '/' + count
+  $('fN').classList.toggle('miss', !!q && !count)
+  $('fQ').setAttribute('aria-invalid', String(invalid))
+  findActions()
 }
 function markFind(sel = true) { // sel=false: recount only, never steal selection/scroll (typing beside an open find)
   findHits = []; findI = -1
   const q = $('fQ').value
   if (!q) { paintFind(false); return }
   if (findRe) { // F10 regex: invalid pattern shows 'bad regex', never throws
-    let re
-    try { re = new RegExp(q, findCase ? 'g' : 'gi') } catch (e) { cm.dispatch({ effects: setFind.of(RangeSet.of([])) }); $('fN').textContent = t('find.badRegex'); return }
     try {
+      const re = new RegExp(q, findCase ? 'g' : 'gi')
       for (const m of getT().matchAll(re)) {
         if (m[0].length && findHits.length < 500) findHits.push({ a: m.index, b: m.index + m[0].length })
       } // zero-length matches skipped (matchAll steps on by itself, no hang)
-    } catch (e) { $('fN').textContent = t('find.badRegex'); return }
+    } catch (e) { paintFind(false, true); return }
   } else {
     const t = findCase ? getT() : getT().toLowerCase(), n = findCase ? q : q.toLowerCase()
     let p = 0, hit
@@ -62,7 +75,7 @@ function markFind(sel = true) { // sel=false: recount only, never steal selectio
   }
   if (!findHits.length) { paintFind(false); return }
   if (!sel) { paintFind(false); return } // all blue, none current: cursor stays where the user works
-  findI = findHits.findIndex(h => h.a >= cm.state.selection.main.head)
+  findI = findHits.findIndex(h => h.a >= cm.state.selection.main.from)
   if (findI < 0) findI = 0
   paintFind(true)
 }
@@ -92,12 +105,33 @@ function doRep(all) {
   markFind() // onEdit recounts anyway, here at once for counter
 }
 $('fQ').oninput = () => markFind(true)
+$('fToggle').onclick = () => {
+  const show = $('fReplace').hidden, sc = cm.scrollDOM, top = sc.scrollTop, height = $('find').offsetHeight
+  showReplace(show)
+  // Compensate for the changing top padding without jumping back to a match the reader scrolled past.
+  if (top > 0) { sc.scrollTop = top + $('find').offsetHeight - height; pvSelfWrite(sc) }
+  $(show ? 'fR' : 'fQ').focus()
+}
 for (const id of ['fQ', 'fR']) $(id).addEventListener('keydown', e => {
   if (e.key !== 'Enter') return
   e.preventDefault(); stepFind(e.shiftKey ? -1 : 1)
 })
-$('fCase').onclick = () => { findCase = !findCase; $('fCase').classList.toggle('on', findCase); $('fCase').setAttribute('aria-pressed', findCase); markFind(); $('fQ').focus() }
-$('fRe').onclick = () => { findRe = !findRe; $('fRe').classList.toggle('on', findRe); $('fRe').setAttribute('aria-pressed', findRe); markFind(); $('fQ').focus() }
+function paintFindOptions() {
+  const button = $('fOptions'), active = [findCase && t('shell.matchCase'), findRe && t('shell.regex')].filter(Boolean)
+  button.classList.toggle('on', !!active.length)
+  button.title = t('find.options') + (active.length ? ': ' + active.join(', ') : '')
+  button.setAttribute('aria-label', button.title)
+}
+$('fOptions').onclick = e => {
+  e.stopPropagation()
+  const button = $('fOptions')
+  if (button.getAttribute('aria-expanded') === 'true') return window.closeMenu(true)
+  const apply = () => { paintFindOptions(); markFind(); $('fQ').focus() }
+  window.showMenuAt(button, [
+    { label: t('shell.matchCase'), checked: findCase, run: () => { findCase = !findCase; apply() } },
+    { label: t('shell.regex'), checked: findRe, run: () => { findRe = !findRe; apply() } }
+  ], 'center', { name: 'findOptions' })
+}
 $('fPrev').onclick = () => stepFind(-1)
 $('fNext').onclick = () => stepFind(1)
 $('fRep').onclick = () => doRep(false)
