@@ -1,7 +1,7 @@
 import * as Y from '/vendor/yjs-13.6.27-232b4982bc3f.js'
 import { WebsocketProvider } from '/vendor/y-websocket-1.5.0-8a98fc0aad78.js'
-import * as CMV from './vendor-cm.js?v=9' // bundled locally: single instance, no CDN risk
-const { EditorView, Compartment, EditorState, StateField, StateEffect, RangeSet, Prec, hoverTooltip, keymap, Decoration, WidgetType, lineNumbers, gutterLineClass, GutterMarker, autocompletion, startCompletion, acceptCompletion, currentCompletions, closeCompletion, moveCompletionSelection, closeBrackets, snippetCompletion, nextSnippetField, prevSnippetField, indentMore, indentLess, undo, redo, undoDepth, redoDepth, defaultKeymap, historyKeymap, history: cmHistory, toggleComment, moveLineUp, moveLineDown, copyLineUp, copyLineDown, deleteLine, foldGutter, bracketMatching, indentUnit, defaultHighlightStyle, toggleFold, foldAll, unfoldAll, typst_lezer, typstBuiltinSignatures, typstGlobalCompletions, typstMathCompletions, typstParser, typstTags, syntaxHighlighting, HighlightStyle, tags, linter, setDiagnostics, forEachDiagnostic, drawSelection, highlightSpecialChars } = CMV // must match vendor build (cache-busted via ?v=9)
+import * as CMV from './vendor-cm.js?v=13' // bundled locally: single instance, no CDN risk
+const { EditorView, Compartment, EditorState, StateField, StateEffect, RangeSet, Prec, hoverTooltip, keymap, Decoration, WidgetType, lineNumbers, gutterLineClass, GutterMarker, autocompletion, startCompletion, acceptCompletion, currentCompletions, closeCompletion, moveCompletionSelection, closeBrackets, snippetCompletion, nextSnippetField, prevSnippetField, indentMore, indentLess, undo, redo, undoDepth, redoDepth, defaultKeymap, historyKeymap, history: cmHistory, toggleComment, moveLineUp, moveLineDown, copyLineUp, copyLineDown, deleteLine, foldGutter, bracketMatching, indentUnit, defaultHighlightStyle, toggleFold, foldAll, unfoldAll, typst_lezer, typstBuiltinSignatures, typstGlobalCompletions, typstMathCompletions, typstParser, typstTags, syntaxHighlighting, HighlightStyle, tags, linter, setDiagnostics, forEachDiagnostic, drawSelection, highlightSpecialChars } = CMV // must match vendor build
 // self-hosted vendor bundle (see vendor/manifest.json): versions pinned, no SRI overhead
 // TODO(modules/): split this inline script into modules/ (api.js, sidebar.js, comments.js, preview.js, dialogs.js)
 //   once the backend refactor lands — kept inline + unminified for reviewability in this run.
@@ -69,9 +69,10 @@ function splitToolsMin() { // one toolbar row, the flexible spacer may collapse
 function splitLimits() { // % range, bounded by both toolbars in px (editor history/format, preview zoom pill)
   const total = $('mid').getBoundingClientRect().width
   if (!total) return { min: SPLIT_MIN, max: SPLIT_MAX }
-  if (getComputedStyle($('tools')).overflowX === 'auto') return { min: 35, max: 65 } // touch: both toolbars scroll within their pane
-  const min = Math.max(SPLIT_MIN, Math.min(SPLIT_MAX, splitToolsMin() / total * 100))
-  const max = Math.max(min, Math.min(SPLIT_MAX, (total - SPLIT_PV_PX) / total * 100))
+  if (getComputedStyle($('pvTools')).overflowX === 'auto') return { min: 35, max: 65 } // touch: both toolbars scroll within their pane
+  // Reserve the preview pill first: the editor can collapse its secondary tools.
+  const max = Math.max(SPLIT_MIN, Math.min(SPLIT_MAX, (total - SPLIT_PV_PX) / total * 100))
+  const min = Math.max(SPLIT_MIN, Math.min(max, splitToolsMin() / total * 100))
   return { min, max }
 }
 function clampSplit(w) { const { min, max } = splitLimits(); return Math.max(min, Math.min(max, w)) } // fn not const: top init runs first (TDZ fix)

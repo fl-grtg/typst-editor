@@ -142,7 +142,7 @@ function renderContext() {
     $: id => id === 'preview' ? previewEl : el(),
     t: key => key, toast() {}, el: () => el(), noteCompiler() {},
     renderN: 0, shownN: 0, pvMetaGen: 0, oldPdf: null, pvSlots: [], pvJobN: 0,
-    cmpWarns: [], lastInfra: false, errLines: [], errKey: '', lastErrToast: '',
+    lastInfra: false, errLines: [], errKey: '', lastErrToast: '',
     docId: 'doc', tplName: '', openN: 1, activeFile: '', shadow: '', fileCache: new Map(), synced: true, openedTrashed: false,
     getT: () => 'main', pvWorkerFail: false, pvWorkerOk: true, pvEnsureWorker: () => true,
     pvBar() {}, pvFiles: async () => ({ sig: 'sig' }), docMain: () => '/__doc__.typ',
@@ -152,7 +152,7 @@ function renderContext() {
     pvCssW: w => w, pvBlank() {}, pvModeApply() {}, pvDraw: async () => {},
     pvAnchorRead: () => ({ page: -1 }), pvAnchorBack() {}, scrollApplyPreview() {},
     pvWatch() {}, pvTextAll() {}, pvLoadOutline: async () => {},
-    clearErr() {}, paintErr: () => { c.__errors = (c.__errors || 0) + 1 },
+    publishDiagnostics(diags) { c.__errors += diags.filter(d => d.severity === 'error').length },
   })
   c.__errors = 0
   vm.runInContext(src, c)

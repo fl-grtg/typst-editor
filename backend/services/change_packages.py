@@ -378,7 +378,7 @@ def save(user: str, project: str, title: str, files: list[dict], package: str = 
     quota.invalidate_quota_cache(owner)
     projects.notify(project)
     from backend.services import notifications
-    notifications.notify_proposal(project, user, result["id"], title)
+    notifications.notify_proposal(project, user, result["id"], title, agent=author_name)
     for doc_id, text, cid in posted:
         notifications.notify_mentions(doc_id, user, text, cid)
     return result
@@ -795,7 +795,8 @@ def accept(
         except (HTTPException, sqlite3.Error, OSError) as e:
             log.warning("proposal accept snap %s: %s", doc_id, e)
     quota.invalidate_quota_cache(owner)
-    projects.notify(project)
+    changed = any(file["base"] != file["content"] for file in edits or [])
+    projects.notify(project, user if changed else "")
     for doc_id in comment_docs:
         emit_doc(doc_id, "comment", exclude=user)
     if edits is None:

@@ -4,7 +4,7 @@ addEventListener('online', updOff); addEventListener('offline', updOff); updOff(
 addEventListener('online', () => { try { updConn() } catch (e) {} }) // repaint calmly, no toast
 addEventListener('offline', () => { try { updConn() } catch (e) {} }) // WS drops too: status flips to Offline at once
 // --- Share as popup next to comment button (not sidebar) ---
-let shares = [], shareProjectRole = '', shareN = 0, invN = 0, readTokN = 0
+let shares = [], shareProjectRole = '', shareN = 0
 async function loadShares() {
   const id = ++shareN, doc = docId, project = docProject
   let next
@@ -75,9 +75,9 @@ function renderShares() {
   loadMembers()
 }
 const ICO_LINK = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.8 9.2a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.7.7"/><path d="M9.2 6.8a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.7-.7"/></svg>'
-function linkBox() { // created link: shown once with a copy button (the server keeps only its hash)
-  const box = el('div', 'row readLinkBox'); box.style.display = 'none'
-  const code = el('code', 'readLinkUrl')
+function linkBox(url) { // Only the creation response contains the URL.
+  const box = el('div', 'row readLinkBox')
+  const code = el('code', 'readLinkUrl', url); code.title = url
   const copy = icoBtn('ghost', ICO_DUP); copy.type = 'button'; copy.title = t('share.copyLink'); copy.setAttribute('aria-label', copy.title)
   box.append(code, copy)
   code.onclick = () => { const s = getSelection(), r = document.createRange(); r.selectNodeContents(code); s.removeAllRanges(); s.addRange(r) }
@@ -85,7 +85,7 @@ function linkBox() { // created link: shown once with a copy button (the server 
     try { await navigator.clipboard.writeText(code.textContent); toast(t('common.copied')) }
     catch (e) { code.click(); try { document.execCommand('copy') } catch (_) {} toast(t('common.copied')) }
   }
-  return { box, show: url => { code.textContent = url; code.title = url; box.style.display = '' } }
+  return box
 }
 function linkSection(p, title, hint) { // section head: the explanation sits in its tooltip, not in the popover
   const head = el('b', 'shareSec', title); head.title = hint; p.appendChild(head)
@@ -99,21 +99,56 @@ async function linkBusy(btn, fn) { // one request at a time; the icon stays, the
   try { await fn() } catch (e) { toast(e.message) } finally { btn.disabled = false }
 }
 const shortDate = iso => { try { return new Date(iso).toLocaleDateString(document.documentElement.lang || undefined, { day: '2-digit', month: '2-digit' }) } catch (e) { return (iso || '').slice(5, 10) } }
+function linkList(p, row, id, url, key, label) {
+  const list = el('div'), doc = docId
+  list.id = id; p.append(row, list)
+  let seq = 0, fresh = null
+  async function load() {
+    const n = ++seq
+    let links
+    try { links = (await api('GET', url))[key] } catch (e) { console.warn(key, e); return }
+    if (n !== seq || doc !== docId || !list.isConnected) return
+    if (fresh && !links.some(item => item.hint === fresh.hint)) { fresh.box.remove(); fresh = null }
+    list.replaceChildren()
+    for (const item of links) {
+      const div = el('div', 'readRow'), ico = el('span', 'readRowIco')
+      ico.innerHTML = ICO_LINK
+      const x = icoBtn(null, ICO_X); x.title = t('share.revoke'); x.setAttribute('aria-label', x.title)
+      x.onclick = () => linkBusy(x, async () => {
+        await api('DELETE', `${url}/${item.hint}`)
+        if (fresh?.hint === item.hint) { fresh.box.remove(); fresh = null }
+        div.remove()
+        load()
+      })
+      div.append(ico, label(item), x)
+      if (fresh?.hint === item.hint) div.append(fresh.box)
+      list.append(div)
+    }
+  }
+  load()
+  return (hint, link) => {
+    if (doc !== docId || !list.isConnected) return
+    fresh?.box.remove()
+    fresh = { hint, box: linkBox(link) }
+    row.after(fresh.box) // Keep the one-time URL available even if the refresh fails.
+    load()
+  }
+}
 function renderInviteLinks(p, base, project) { // join links: project links add the person as a member, doc links share one document
   const doc = docId
   const { row, btn } = linkSection(p, t('share.inviteTitle'), t(project ? 'share.inviteProjectHint' : 'share.inviteHint'))
   const sel = roleSel('reviewer'); sel.setAttribute('aria-label', t('common.roleAria'))
-  const link = linkBox()
+  row.append(sel, btn)
+  const show = linkList(p, row, 'invList', base + '/invites', 'invites', inv => {
+    const roleName = ({ editor: t('common.roleEditor'), reviewer: t('common.roleReviewer') })[inv.role] || inv.role
+    const who = el('span', 'who', t('share.inviteRow', { role: roleName, date: shortDate(inv.created_at) }))
+    who.title = t('share.inviteRowTip', { date: (inv.created_at || '').slice(0, 10) })
+    return who
+  })
   btn.onclick = () => doc === docId && linkBusy(btn, async () => {
     const r = await api('POST', base + '/invite', { role: sel.value })
-    if (doc !== docId || !link.box.isConnected) return
-    link.show(location.origin + '/?join=' + r.token)
-    loadInvites(base)
+    show(r.hint, location.origin + '/?join=' + r.token)
   })
-  row.append(sel, btn); p.appendChild(row)
-  p.appendChild(link.box)
-  const list = el('div'); list.id = 'invList'; p.appendChild(list)
-  loadInvites(base)
 }
 function renderReadLinks(p, doc) { // account-less read-only links (/api/docs/{id}/read-token*)
   const { row, btn } = linkSection(p, t('share.readTitle'), t('share.readHint'))
@@ -121,52 +156,15 @@ function renderReadLinks(p, doc) { // account-less read-only links (/api/docs/{i
   ;[['', t('share.readNever')], ['7', t('share.readDays', { n: 7 })], ['30', t('share.readDays', { n: 30 })], ['90', t('share.readDays', { n: 90 })]].forEach(([v, lab]) => {
     const o = el('option', null, lab); o.value = v; exp.appendChild(o)
   })
-  const link = linkBox()
-  btn.onclick = () => doc === docId && linkBusy(btn, async () => {
-    const r = await api('POST', `/api/docs/${doc}/read-token`, exp.value ? { expires_in_days: +exp.value } : {})
-    if (doc !== docId || !link.box.isConnected) return
-    link.show(location.origin + '/?read=' + r.token)
-    loadReadTokens()
-  })
-  row.append(exp, btn); p.appendChild(row)
-  p.appendChild(link.box)
-  const list = el('div'); list.id = 'readList'; p.appendChild(list)
-  loadReadTokens()
-}
-async function loadReadTokens() {
-  const box = $('readList')
-  if (!box || !docId) return
-  const id = ++readTokN, doc = docId
-  let list = []
-  try { list = (await api('GET', `/api/docs/${doc}/read-tokens`)).tokens } catch (e) { console.warn('read-tokens', e); return }
-  if (id !== readTokN || doc !== docId) return
-  box.replaceChildren()
-  list.forEach(tok => {
-    const div = el('div', 'readRow')
-    const ico = el('span', 'readRowIco'); ico.innerHTML = ICO_LINK
+  row.append(exp, btn)
+  const show = linkList(p, row, 'readList', `/api/docs/${doc}/read-tokens`, 'tokens', tok => {
     const label = tok.expires_at ? t('share.readRowExp', { exp: shortDate(tok.expires_at) }) : t('share.readRow', { date: shortDate(tok.created_at) })
     const who = el('span', 'who', label); who.title = (tok.created_at || '').slice(0, 10)
-    const x = icoBtn(null, ICO_X); x.title = t('share.revoke'); x.setAttribute('aria-label', x.title)
-    x.onclick = () => api('DELETE', `/api/docs/${doc}/read-tokens/${tok.hint}`).then(() => { if (doc === docId) loadReadTokens() }).catch(e => toast(e.message))
-    div.append(ico, who, x); box.appendChild(div)
+    return who
   })
-}
-async function loadInvites(base) { // open links: display + revoke only (link only at creation)
-  const box = $('invList')
-  if (!box || !docId) return
-  const id = ++invN, doc = docId
-  let list = []
-  try { list = (await api('GET', base + '/invites')).invites } catch (e) { console.warn('invites failed', e); return }
-  if (id !== invN || doc !== docId) return
-  box.replaceChildren()
-  list.forEach(inv => {
-    const div = el('div', 'readRow')
-    const ico = el('span', 'readRowIco'); ico.innerHTML = ICO_LINK
-    const roleName = ({ editor: t('common.roleEditor'), reviewer: t('common.roleReviewer') })[inv.role] || inv.role
-    const who = el('span', 'who', t('share.inviteRow', { role: roleName, date: shortDate(inv.created_at) })); who.title = t('share.inviteRowTip', { date: (inv.created_at || '').slice(0, 10) })
-    const x = icoBtn(null, ICO_X); x.title = t('share.revoke'); x.setAttribute('aria-label', x.title)
-    x.onclick = () => api('DELETE', `${base}/invites/${inv.hint}`).then(() => { if (doc === docId) loadInvites(base) }).catch(e => toast(e.message))
-    div.append(ico, who, x); box.appendChild(div)
+  btn.onclick = () => doc === docId && linkBusy(btn, async () => {
+    const r = await api('POST', `/api/docs/${doc}/read-token`, exp.value ? { expires_in_days: +exp.value } : {})
+    show(r.hint, location.origin + '/?read=' + r.token)
   })
 }
 async function checkJoin() { // redeem ?join=TOKEN invite link via POST body (no token in URL/logs); returns doc id or null
@@ -193,9 +191,13 @@ function checkInvite() { // ?invite=CODE opens registration view with code prefi
   if (!regMode) $('mode').click()
   $('inv').value = code
 }
-$('shareBtn').onclick = e => {
+$('shareBtn').onclick = async e => {
   e.stopPropagation()
-  if (showPop('sharePop')) loadShares()
+  if (!showPop('sharePop')) return
+  const pop = $('sharePop'), focus = document.activeElement
+  pop.replaceChildren()
+  await loadShares()
+  if (pop.offsetWidth && document.activeElement === focus) pop.querySelector('input')?.focus()
 }
 document.addEventListener('click', e => {
   if (e.target.closest('#modal,#toast,#menu,#submenu,[role^=menuitem]')) return // dialogs, the undo toast and a row menu opened from a popover own their clicks (a menu row is already detached when this runs)

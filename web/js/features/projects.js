@@ -1,8 +1,12 @@
 // Projects own documents and one file tree (every other file at a project path).
 function projectIcon(p) {
-  return p.role !== 'owner'
-    ? svgI('<circle cx="5.8" cy="5.5" r="2.2"/><path d="M1.8 13c.3-2 1.8-3.2 4-3.2s3.7 1.2 4 3.2"/><circle cx="11.4" cy="6.2" r="1.6"/><path d="M11.4 9.8c1.3.2 2.3 1.1 2.5 2.7"/>')
-    : svgI('<path d="M2.2 4.5A1.3 1.3 0 0 1 3.5 3.2h2.8l1.4 1.5h4.8a1.3 1.3 0 0 1 1.3 1.3v5.5a1.3 1.3 0 0 1-1.3 1.3h-9a1.3 1.3 0 0 1-1.3-1.3z"/>')
+  return p.role === 'owner' ? projectFolderIcon() : sharedProjectIcon()
+}
+function projectFolderIcon() {
+  return svgI('<path d="M2.2 4.5A1.3 1.3 0 0 1 3.5 3.2h2.8l1.4 1.5h4.8a1.3 1.3 0 0 1 1.3 1.3v5.5a1.3 1.3 0 0 1-1.3 1.3h-9a1.3 1.3 0 0 1-1.3-1.3z"/>')
+}
+function sharedProjectIcon() {
+  return svgI('<circle cx="5.8" cy="5.5" r="2.2"/><path d="M1.8 13c.3-2 1.8-3.2 4-3.2s3.7 1.2 4 3.2"/><circle cx="11.4" cy="6.2" r="1.6"/><path d="M11.4 9.8c1.3.2 2.3 1.1 2.5 2.7"/>')
 }
 function projectPickOpt(p) {
   return [p.title, '', projectIcon(p), p.role !== 'owner' && p.owner ? `${p.title} (${p.owner})` : '']
@@ -19,7 +23,7 @@ function projectEntries(p) {
 function projectAction(host, icon, label, run) {
   const b = icoBtn('mini', icon); b.title = label; b.setAttribute('aria-label', label)
   b.onclick = e => { e.stopPropagation(); Promise.resolve().then(() => run(e)).catch(e => toast(e.message)) }
-  host.appendChild(b); return b
+  host.insertBefore(b, host.querySelector(':scope > .pinBtn')); return b
 }
 function sidebarLiveHost(host, key) { // row actions can outlive a sidebar repaint (open menu, then a remote change)
   if (!host || host.isConnected) return host
@@ -237,6 +241,141 @@ function revealActiveFolder(p, tree) { // opening a file shows its folder: unfol
   const dir = tree.dirOf(entry)
   if (dir) { for (const f of folderParents(dir)) shut.delete('folder:' + p.id + ':' + f); saveShut() }
 }
+function projectSwitchOrder(pins) {
+  const titles = new Intl.Collator(undefined, { sensitivity: 'base' })
+  return (a, b) => pins.has(b.id) - pins.has(a.id) || titles.compare(a.title, b.title)
+}
+function projectAvatars(names) {
+  const avatars = names.slice(0, 2).map(n => {
+    const s = el('span', 'dot')
+    paintAvatar(s, n, colOf(n))
+    return s
+  })
+  const more = names.length - avatars.length
+  if (more) avatars.push(el('span', 'ppMore', '+' + more))
+  return avatars
+}
+let projPopClose = null
+function projectSwitch(cur, anchor) { // the panel's project switcher: search on top, every project below, avatars of who is online
+  if (projPopClose) { projPopClose(); return } // clicking the arrow again toggles it shut
+  window.closeFloatPanels?.()
+  const pop = el('div'); pop.id = 'projPop'
+  pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', t('shell.wsSwitch'))
+  const box = el('div', 'ppSearch')
+  const q = el('input'); q.placeholder = t('shell.wsSearchProjects'); q.setAttribute('aria-label', q.placeholder); q.autocomplete = 'off'
+  box.append(navGlyph(navIcons.search), q)
+  const list = el('div', 'ppList')
+  list.id = 'ppList'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', t('shell.wsSwitch'))
+  q.setAttribute('role', 'combobox'); q.setAttribute('aria-controls', list.id); q.setAttribute('aria-expanded', 'true')
+  const edges = () => {
+    list.classList.toggle('moreAbove', list.scrollTop > 1)
+    list.classList.toggle('moreBelow', list.scrollHeight - list.clientHeight - list.scrollTop > 1)
+  }
+  list.onscroll = edges
+  const pins = pinnedIds()
+  const rows = [...projects]
+    .sort(projectSwitchOrder(pins))
+    .map((x, i) => {
+      const b = el('button', 'ppRow' + (x.id === cur.id ? ' cur' : '')); b.type = 'button'; b.title = x.title
+      b.id = 'ppChoice' + i; b.tabIndex = -1; b.setAttribute('role', 'option')
+      if (x.id === cur.id) b.setAttribute('aria-current', 'true')
+      const icon = navGlyph(projectIcon(x))
+      if (x.shared) icon.title = x.role !== 'owner' && x.owner ? t('docs.wSharedBy', { owner: x.owner }) : t('projects.sharedOwn')
+      if (x.role !== 'owner' && x.owner) b.title = `${x.title} (${x.owner})`
+      b.append(icon, el('span', 'ppName', x.title))
+      if (pins.has(x.id)) {
+        const pin = navGlyph(navPinIcon); pin.classList.add('ppPin')
+        pin.setAttribute('role', 'img'); pin.setAttribute('aria-label', t('nav.pinned'))
+        b.appendChild(pin)
+      }
+      const avs = el('span', 'ppAvs')
+      b.appendChild(avs)
+      const row = { x, b, avs }
+      b.onclick = () => choose(x)
+      b.onpointermove = e => { if (e.pointerType !== 'touch') setAct(row) }
+      return row
+    })
+  rows.forEach(row => list.appendChild(row.b))
+  const emptyRow = el('div', 'ppEmpty', t('docs.noHits')); emptyRow.hidden = true
+  list.appendChild(emptyRow)
+  pop.append(box, list)
+  document.body.appendChild(pop)
+  const resize = new ResizeObserver(edges)
+  resize.observe(list)
+  anchor.setAttribute('aria-expanded', 'true')
+  const ref = anchor.closest('.wsName') || anchor
+  const rc = ref.getBoundingClientRect()
+  const w = pop.offsetWidth, h = pop.offsetHeight
+  pop.style.left = Math.max(8, Math.min(rc.left, innerWidth - w - 8)) + 'px'
+  pop.style.top = (rc.bottom + 6 + h <= innerHeight - 8 ? rc.bottom + 6 : Math.max(8, rc.top - h - 6)) + 'px'
+  const vis = () => rows.filter(row => !row.b.hidden)
+  let active = null
+  const setAct = row => {
+    if (row === active) return
+    active?.b.classList.remove('act')
+    active = row
+    if (!row) { q.removeAttribute('aria-activedescendant'); return }
+    row.b.classList.add('act')
+    q.setAttribute('aria-activedescendant', row.b.id)
+  }
+  const refill = () => {
+    const n = q.value.trim().toLowerCase()
+    for (const row of rows) row.b.hidden = !!n && !row.x.title.toLowerCase().includes(n) && !(row.x.owner || '').toLowerCase().includes(n)
+    emptyRow.hidden = vis().length > 0
+    setAct(null)
+    list.scrollTop = 0
+    edges()
+  }
+  q.oninput = refill
+  let closed = false
+  const close = restoreFocus => {
+    if (closed) return; closed = true
+    projPopClose = null
+    resize.disconnect()
+    document.removeEventListener('pointerdown', onDown, true)
+    window.removeEventListener('blur', onBlur)
+    document.removeEventListener('visibilitychange', onVis)
+    pop.remove()
+    const pick = document.querySelector('#wsHead .wsPick') // a sidebar refresh can replace the anchor
+    pick?.setAttribute('aria-expanded', 'false')
+    if (restoreFocus) pick?.focus()
+  }
+  const choose = x => {
+    const other = x.id !== cur.id
+    close(!other)
+    if (other) openProject(x)
+  }
+  const onDown = e => { if (!pop.contains(e.target) && !e.target.closest?.('.wsName')) close() }
+  pop.onkeydown = e => {
+    if (e.isComposing) return
+    if (e.key === 'Tab') { close(true); return }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return }
+    if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return
+    e.preventDefault()
+    const v = vis()
+    if (!v.length) return
+    if (e.key === 'Enter') { choose((active || v[0]).x); return }
+    const i = v.indexOf(active)
+    setAct(v[e.key === 'ArrowDown' ? (i + 1) % v.length : (i <= 0 ? v.length : i) - 1])
+    active.b.scrollIntoView({ block: 'nearest' })
+  }
+  const onBlur = () => close()
+  const onVis = () => { if (document.hidden) close() }
+  projPopClose = close
+  document.addEventListener('pointerdown', onDown, true)
+  window.addEventListener('blur', onBlur)
+  document.addEventListener('visibilitychange', onVis)
+  api('GET', '/api/projects/online').then(r => { // late answer: rows keep their empty avatar group
+    if (!pop.isConnected || !r) return
+    for (const row of rows) {
+      const names = (r.online || {})[row.x.id] || []
+      if (!names.length) continue
+      row.avs.replaceChildren(...projectAvatars(names))
+      row.avs.title = names.join(', '); row.avs.setAttribute('aria-label', row.avs.title)
+    }
+  }).catch(() => {})
+  q.focus({ preventScroll: true })
+}
 function paintProjects(box, shared, only = '') { // only: the project panel, one project, always unfolded
   const searching = searchOn()
   if (searching && !only && !searchFilters[shared ? 'shared' : 'projects']) return
@@ -278,19 +417,12 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
       opening ? shut.add('open:' + p.id) : shut.delete('open:' + p.id); saveShut(); paintOwn(); paintShared(lastShared)
     }
     if (only) {
+      $('wsQDetails').hidden = p.id !== docProject || p.role === 'guest' || openedTrashed
       const pick = icoBtn('wsPick', svgI('<path d="M4.5 6.5L8 10l3.5-3.5"/>')); pick.title = t('shell.wsSwitch'); pick.setAttribute('aria-label', pick.title)
-      pick.setAttribute('aria-haspopup', 'menu'); pick.setAttribute('aria-expanded', 'false')
-      pick.dataset.sideMenu = ''; pick.dataset.menuCapped = '' // ui-layer opens it below the button: a few rows high, fading while more follow
-      pick.sideMenuItems = () => projects.filter(x => x.id !== p.id)
-        .sort((a, b) => lastEdited(b.id).localeCompare(lastEdited(a.id)) || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
-        .map(x => ({
-          label: x.title,
-          icon: projectIcon(x),
-          title: x.role !== 'owner' && x.owner ? `${x.title} (${x.owner})` : undefined,
-          run: () => openProject(x),
-        }))
+      pick.setAttribute('aria-haspopup', 'dialog'); pick.setAttribute('aria-expanded', String(!!projPopClose))
+      pick.onclick = e => { e.stopPropagation(); projectSwitch(p, pick) }
       const name = el('span', 'wsName') // name and arrow are one control
-      name.onclick = e => { if (e.target.closest('.wsPick')) return; e.stopPropagation(); pick.click() } // stop: the document click would close the menu it just opened
+      name.onclick = e => { if (e.target.closest('.wsPick')) return; e.stopPropagation(); pick.click() }
       name.append(title, pick); h.append(name)
     } else {
       const fold = el('button', 'fold'); fold.type = 'button'; fold.title = t('docs.expandCollapse'); fold.setAttribute('aria-label', p.title + ' ' + t('docs.expandCollapse'))
@@ -437,7 +569,6 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
 }
 const projectFolded = id => id !== wsShown && !shut.has('open:' + id) // the project panel always shows its own project
 function revealProject(id) { if (projectFolded(id)) shut.add('open:' + id) }
-const lastEdited = id => [...lastOwn, ...lastShared].reduce((m, x) => x.project_id === id && String(x.updated_at || '') > m ? String(x.updated_at) : m, '')
 async function openProject(p) { // a project opens with its last edited document, or empty in its panel
   if (p.id === docProject && (docId || !projectEntries(p).documents.length)) return setSide(false) // already open: back to its panel
   const at = d => String([...lastOwn, ...lastShared].find(x => x.id === d.id)?.updated_at || '')

@@ -331,6 +331,7 @@ async function leaveSuggestionDraft() {
 }
 function paintSuggestionControls() {
   const toggle = $('suggestionToggle'), draft = window.suggestionDraft
+  $('wsQDetails').disabled = !!draft || !!window.changeSession
   toggle.hidden = !docId || !!activeFile || !!tplName || openedTrashed
   toggle.classList.toggle('on', !!draft); toggle.setAttribute('aria-pressed', String(!!draft))
   toggle.disabled = !!draft?.busy || !!docId && !synced && !draft

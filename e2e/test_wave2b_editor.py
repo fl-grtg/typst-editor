@@ -99,6 +99,22 @@ def test_9_format_shortcut_preview_shortcuts_spell(page):
     expect(page.locator('#cm .cm-content')).to_have_attribute('data-lt-active', 'false')
 
 
+def test_spell_auto_follows_typst_language_and_preserves_nested_prose(page):
+    register(page, "spell_prose")
+    create_doc(page, "Spelling")
+    editor = page.locator("#cm .cm-content")
+    for lang in ("de", "en"):
+        type_source(page, f'#set text(lang: "{lang}")\n#let note = [#text(fill: blue)[Wortfehler]] <ziel>\n`Quelltext`')
+        expect(editor).to_have_attribute("lang", lang)
+        # CodeMirror can finish decorating the viewport after it sets the language.
+        skipped = page.wait_for_function("""() => {
+            const text = [...document.querySelectorAll('#cm .cm-content [spellcheck="false"]')]
+                .map(el => el.textContent).join('')
+            return ['note', 'blue', '<ziel>', 'Quelltext'].every(word => text.includes(word)) && text
+        }""").json_value()
+        assert "Wortfehler" not in skipped
+
+
 def test_10_line_wrap_setting(page):
     register(page, "e2e_wrap")
     create_doc(page, "Wrap doc")
@@ -407,7 +423,7 @@ def test_11_shortcut_settings_conflict_reset(page):
     save.locator('[data-shortcut-reset="save"]').click()
     expect(save.locator(".shortcutKbd")).to_have_text("Ctrl+S")
 
-    pop.locator('.setNavItem[data-category="account"]').click()  # German key names: Strg, Umschalt, Eingabe, Bild ↑/↓
+    pop.locator('.setNavItem[data-category="appearance"]').click()  # German key names: Strg, Umschalt, Eingabe, Bild ↑/↓
     page.select_option("#langSel", "de")
     pop.locator('.setNavItem[data-category="shortcuts"]').click()
     expect(pop.locator('[data-shortcut-row="save"] .shortcutKbd')).to_have_text("Strg+S")
@@ -629,7 +645,7 @@ def test_12_shortcut_safety_and_behavior(page):
     search = pop.locator("[data-shortcut-search]")
     search.fill("ctrl+s")
     expect(pop.locator('[data-shortcut-row="save"]')).to_be_visible()
-    pop.locator('.setNavItem[data-category="account"]').click()
+    pop.locator('.setNavItem[data-category="appearance"]').click()
     page.select_option("#langSel", "de")
     pop.locator('.setNavItem[data-category="shortcuts"]').click()
     expect(search).to_have_value("")

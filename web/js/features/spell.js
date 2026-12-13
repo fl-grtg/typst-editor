@@ -10,11 +10,23 @@ function loadSpell(value, who = user) {
   try { localStorage.setItem('typst_spell_user_' + who, value || 'auto') } catch (e) {}
   applySpell()
 }
-function spellAttrs() { // CodeMirror defaults these off on .cm-content; grammar extensions opt in per element (data-lt-active is LanguageTool's flag)
-  const v = spellStored(), on = v !== 'off' && /\.typ$/i.test(tplName || tabName(activeFile))
+function spellLanguage(state) {
+  const text = n => state.sliceDoc(n.from, n.to)
+  for (let n = CMV.syntaxTree(state).topNode.firstChild; n && n.from < 4096; n = n.nextSibling) {
+    if (n.name !== 'SetRule' || text(n.getChild('Ident') || n) !== 'text') continue
+    for (const arg of n.getChild('Args')?.getChildren('Named') || []) {
+      const lang = text(arg).match(/^lang\s*:\s*"([a-z]{2,3})"$/i)
+      if (lang) return lang[1].toLowerCase()
+    }
+  }
+}
+function spellAttrs(v, on) {
   const attrs = { spellcheck: on ? 'true' : 'false', autocorrect: on ? 'on' : 'off', writingsuggestions: on ? 'true' : 'false', 'data-lt-active': on ? 'true' : 'false' }
-  if (on && v !== 'auto') attrs.lang = v
-  return EditorView.contentAttributes.of(attrs)
+  if (!on) return EditorView.contentAttributes.of(attrs)
+  return [spellCode, EditorView.contentAttributes.compute(['doc'], state => {
+    const lang = v === 'auto' ? spellLanguage(state) : v
+    return lang ? { ...attrs, lang } : attrs
+  })]
 }
 let spellOffAttrs = null // off: LanguageTool restores spellcheck="true" when it detaches; enforce ours after it
 const spellDomObs = new MutationObserver(() => {
@@ -29,7 +41,7 @@ spellDomObs.observe(cm.contentDOM, { attributes: true, attributeFilter: ['spellc
 function applySpell() { // the account preference applies to each text editor
   const v = spellStored(), on = v !== 'off' && /\.typ$/i.test(tplName || tabName(activeFile))
   spellOffAttrs = on ? null : { spellcheck: 'false', autocorrect: 'off', writingsuggestions: 'false', 'data-lt-active': 'false', lang: null }
-  cm.dispatch({ effects: spellComp.reconfigure(spellAttrs()) })
+  cm.dispatch({ effects: spellComp.reconfigure(spellAttrs(v, on)) })
   const sel = $('spellSel')
   if (sel && sel.value !== v) sel.value = v
 }

@@ -19,6 +19,7 @@
   "pinned": "Pinned",
   "unpin": "Unpin",
   "replace": "Find and replace in project",
+  "detailSearch": "Open exact project search",
   "definition": "Go to definition",
   "rename": "Rename symbol",
   "citations": "Citations and usages",

@@ -1,7 +1,7 @@
 """Sidebar search: filter menu, scoped tree matches, content hits and find handoff."""
 from playwright.sync_api import expect
 
-from e2e.helpers import full_sidebar, put_file, register
+from e2e.helpers import full_sidebar, modules_panel, put_file, register
 
 
 def _setup(page, name):
@@ -193,13 +193,16 @@ def test_content_search_badges_and_opens_find_in_document(page):
     expect(badge).to_have_attribute("title", "1 content hits – click to open")
     assert badge.get_attribute("aria-label") == badge.get_attribute("title")
 
-    # The resize splitter rises above the tabs while its blue line is visible, so it is never cut.
+    # Only the highlight crosses the badge. The wider drag target must stay behind it.
     page.hover("#sideSplit")
-    expect(page.locator("#sideSplit")).to_have_css("z-index", "7")
-    assert badge.evaluate("b => getComputedStyle(b).zIndex") == "6"
+    assert badge.evaluate("""b => {
+      const splitter = document.getElementById('sideSplit')
+      const line = getComputedStyle(splitter, '::after')
+      const r = b.getBoundingClientRect()
+      return Number(line.zIndex) > Number(getComputedStyle(b).zIndex)
+        && document.elementFromPoint(r.left + 4, r.top + r.height / 2) === b
+    }""")
     page.mouse.move(900, 600)
-    page.wait_for_timeout(200)
-    expect(page.locator("#sideSplit")).to_have_css("z-index", "5")
 
     # Clicking the blob opens the file, just like clicking the row (the event bubbles).
     badge.click(position={"x": 15, "y": 10})
@@ -209,15 +212,22 @@ def test_content_search_badges_and_opens_find_in_document(page):
     expect(page.locator("#cm .cm-find-cur").first).to_be_visible()
 
     # Leftover regex / match-case toggles must not change what a sidebar hit finds.
-    page.click("#fRe")
-    page.click("#fCase")
+    options = page.locator('#menu[data-name="findOptions"]')
+    for label in ("Regular expression", "Match case"):
+        page.click("#fOptions")
+        options.get_by_role("menuitemcheckbox", name=label).click()
+        expect(page.locator("#fQ")).to_be_focused()
+    page.click("#fOptions")
+    expect(options.locator('[aria-checked="true"]')).to_have_count(2)
+    page.keyboard.press("Escape")
     page.fill("#q", "needle.exte")  # as a regex this would match; as plain text it must not
     expect(page.locator(":is(#own, #wsFiles) .doc", has_text="Alpha doc")).to_have_count(0)
     page.fill("#q", "NEEDLETEXTE")
     page.locator(":is(#own, #wsFiles) .doc", has_text="Alpha doc").click()
     expect(page.locator("#fN")).to_have_text("1/1")
-    expect(page.locator("#fRe")).to_have_attribute("aria-pressed", "false")
-    expect(page.locator("#fCase")).to_have_attribute("aria-pressed", "false")
+    page.click("#fOptions")
+    expect(options.locator('[aria-checked="false"]')).to_have_count(2)
+    page.keyboard.press("Escape")
 
     page.fill("#q", "bananaphone")
     module = page.locator(":is(#own, #wsFiles) .doc.sub", has_text="assets/sub/bild1.typ")
@@ -291,3 +301,54 @@ def test_content_search_supports_a_single_character(page):
     expect(row).to_be_visible()
     expect(row.locator(".hitN")).to_have_text("1")
     page.click("#qClear")
+
+
+def test_modules_search_filters_categories_and_highlights(page):
+    register(page, "search_modules")
+    assert page.request.post("/api/templates", data={"name": "needle.typ", "content": "#let needlemod = 1"}).ok
+    assert page.request.post("/api/templates", data={"name": "needle.bib", "content": "@book{needlebib, title={x}}"}).ok
+    assert page.request.post("/api/templates", data={"name": "example.typ", "content": "#let needle = 1"}).ok
+    page.reload()
+    expect(page.locator("#tpls .doc")).to_have_count(3)
+    modules_panel(page)
+
+    page.fill("#modQ", "needle")
+    expect(page.locator("#tpls .doc", has_text="needle.typ")).to_be_visible()
+    expect(page.locator("#tpls .doc", has_text="needle.bib")).to_be_visible()
+    expect(page.locator("#tpls mark.qhit").first).to_have_text("needle")
+    content_only = page.locator("#tpls .doc", has_text="example.typ")
+    expect(content_only).to_be_visible()
+
+    page.click("#modQFilter")
+    menu = page.locator("#searchFilters")
+    expect(menu).to_be_visible()
+    expect(menu.locator('[data-sf="template"]')).to_have_attribute("aria-checked", "true")
+    expect(menu.locator('[data-sf="library"]')).to_have_attribute("aria-checked", "true")
+    expect(menu.locator('[data-act="clear"]')).to_be_visible()  # bulk tools exist on every funnel now
+    menu.locator('[data-sf="library"]').click()
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    expect(page.locator("#tpls .doc", has_text="needle.bib")).to_have_count(0)  # category off: excluded despite the name hit
+    expect(page.locator("#tpls .doc", has_text="needle.typ")).to_be_visible()
+
+    page.click("#modQFilter")
+    menu = page.locator("#searchFilters")
+    menu.locator('[data-act="clear"]').click()
+    expect(content_only).to_have_count(0)
+    menu.locator('[data-act="reset"]').click()
+    page.keyboard.press("Escape")
+    expect(page.locator("#tpls .doc", has_text="needle.bib")).to_be_visible()
+    expect(content_only).to_be_visible()
+    page.click("#modQClear")
+    expect(page.locator("#tpls .doc")).to_have_count(3)
+
+    # The project funnel has the bulk clear/reset tools too.
+    assert page.request.post("/api/docs/create", data={"title": "Mod doc", "content": "x"}).ok
+    page.reload()
+    page.wait_for_function("window.__booted === true")
+    page.click(".sbRail [data-rail='docs']")
+    page.locator("#nav .fhd.project b", has_text="Mod doc").first.click()
+    page.click("#wsQFilter")
+    expect(page.locator("#searchFilters [data-act='clear']")).to_be_visible()
+    expect(page.locator("#searchFilters [data-act='reset']")).to_be_visible()
+    page.keyboard.press("Escape")

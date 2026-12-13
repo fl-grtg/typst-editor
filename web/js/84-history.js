@@ -3,68 +3,127 @@ function historyUrl(doc = docId) {
   return docProject && project?.role !== 'guest' ? `/api/projects/${docProject}/snapshots` : `/api/docs/${doc}/snapshots`
 }
 // --- History: save state, view diff, restore ---
+function histMarker() {
+  const marker = el('span', 'histMarker')
+  marker.innerHTML = svgI('<circle cx="8" cy="8" r="6.8" stroke-width="2.4"/>')
+  return marker
+}
+let histSeq = 0, histOpening = false, histComparing = false
+function cancelHistOpen() {
+  if (!histOpening) return
+  histOpening = false; histSeq++
+  $('histBtn').setAttribute('aria-busy', 'false')
+}
 $('histBtn').onclick = e => {
   e.stopPropagation()
-  if (showPop('histPop')) renderHist()
+  if (histOpening) { cancelHistOpen(); return }
+  if ($('histPop').style.display !== 'none') { histSeq++; showPop('histPop'); return }
+  hidePops(); closePop(true)
+  renderHist(true)
 }
-async function renderHist() {
-  const doc = docId, epoch = openN, project = docProject
-  if (!doc) return
+async function renderHist(open = false) {
+  const doc = docId, epoch = openN, project = docProject, seq = ++histSeq
+  if (!doc) { cancelHistOpen(); return }
+  if (open) {
+    histOpening = true
+    $('histBtn').setAttribute('aria-busy', 'true')
+  }
+  const shouldOpen = histOpening
   const canEdit = ['owner', 'editor'].includes(projects.find(p => p.id === project)?.role || docRole)
   const isOwner = projects.find(p => p.id === project)?.role === 'owner'
-  const p = $('histPop'); p.replaceChildren(); hideVerCard()
-  p.onscroll = hideVerCard
-  const top = el('div', 'histTop'), save = el('button', 'save primary', t('history.saveSnap'))
+  let list = [], git = { git: false, remote: false }, loadErr = ''
+  try { const r = await api('GET', historyUrl(doc)); list = r.snapshots; git = { git: !!r.git, remote: !!r.remote } }
+  catch (e) { loadErr = e.message }
+  if (seq !== histSeq) return
+  if (shouldOpen) {
+    histOpening = false
+    $('histBtn').setAttribute('aria-busy', 'false')
+  }
+  if (doc !== docId || epoch !== openN) return
+  const p = $('histPop')
+  if (!shouldOpen && p.style.display === 'none') return
+  const frag = document.createDocumentFragment()
+  const body = el('div', 'histList')
+  const fade = () => {
+    const top = body.scrollTop, bottom = body.scrollHeight - body.clientHeight - top
+    body.classList.toggle('moreAbove', top > 1)
+    body.classList.toggle('moreBelow', bottom > 1)
+  }
+  hideVerCard()
+  body.onscroll = () => { hideVerCard(); fade() }
+  const top = el('div', 'sTop'), save = icoBtn('save', ICO_PLUS)
+  const saveLabel = el('span', null, t('history.saveSnap'))
+  save.append(saveLabel)
+  top.append(el('b', null, t('history.title')))
   const doSave = async label => {
-    if (doc !== docId || epoch !== openN) return
-    save.disabled = true; const old = save.textContent; save.textContent = t('history.saving')
-    try { if (!await flushTab() || !await flushTpl()) { save.disabled = false; save.textContent = old; return }; await api('POST', historyUrl(doc), label ? { label } : {}); if (doc === docId && epoch === openN) renderHist() }
-    catch (e) { toast(e.message); save.disabled = false; save.textContent = old }
+    if (doc !== docId || epoch !== openN || save.disabled) return
+    save.disabled = true; saveLabel.textContent = t('history.saving')
+    try {
+      if (!await flushTab() || !await flushTpl() || doc !== docId || epoch !== openN) return
+      await api('POST', historyUrl(doc), label ? { label } : {})
+      if (doc === docId && epoch === openN) await renderHist()
+    } catch (e) { toast(e.message) }
+    finally { save.disabled = false; saveLabel.textContent = t('history.saveSnap') }
   }
   save.onclick = () => {
-    if (doc !== docId || epoch !== openN) return
-    if (!historyUrl(doc).includes('/projects/')) { doSave(''); return }
-    const existing = p.querySelector('.histSaveRow')
-    if (existing) { existing.querySelector('input')?.focus(); return }
-    const bar = el('div', 'histSaveRow')
-    const inp = el('input'); inp.placeholder = t('history.namePh'); inp.setAttribute('aria-label', t('history.saveSnap')); inp.maxLength = 100
-    const go = el('button', 'primary', t('common.save')); go.type = 'button'
-    const cx = icoBtn(null, ICO_X); cx.type = 'button'; cx.title = t('common.cancel'); cx.setAttribute('aria-label', t('common.cancel'))
-    const submit = () => { const v = inp.value.trim(); bar.remove(); doSave(v) }
-    go.onclick = e => { e.stopPropagation(); submit() } // bar.remove() detaches e.target: outside-click would close histPop
-    cx.onclick = e => { e.stopPropagation(); bar.remove(); save.focus() }
-    inp.onkeydown = e => {
-      if (e.key === 'Enter') { e.preventDefault(); submit() }
-      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); bar.remove(); save.focus() }
+    if (!historyUrl(doc).includes('/projects/')) return doSave('')
+    const row = el('form', 'srow histDraft'), fields = el('div', 'histCompare')
+    const inp = el('input')
+    inp.placeholder = t('history.namePh'); inp.maxLength = 100; inp.setAttribute('aria-label', inp.placeholder)
+    fields.append(inp)
+    const go = icoBtn('histMore', ICO_CHECK), cancel = icoBtn('histMore', ICO_X)
+    go.type = 'submit'; go.title = t('common.save'); go.setAttribute('aria-label', go.title)
+    cancel.type = 'button'; cancel.title = t('common.cancel'); cancel.setAttribute('aria-label', cancel.title)
+    cancel.onclick = e => {
+      e.stopPropagation()
+      row.remove(); fade(); save.focus()
     }
-    bar.append(inp, go, cx)
-    top.after(bar)
-    setTimeout(() => inp.focus(), 0)
+    row.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); cancel.click() } }
+    row.onsubmit = async e => {
+      e.preventDefault()
+      go.disabled = cancel.disabled = inp.disabled = true
+      await doSave(inp.value.trim())
+      go.disabled = cancel.disabled = inp.disabled = false
+    }
+    row.append(histMarker(), fields, go, cancel)
+    body.prepend(row)
+    body.scrollTop = 0; fade()
+    inp.focus()
   }
-  save.hidden = !canEdit; top.appendChild(save)
+  if (canEdit) top.appendChild(save)
   if (historyUrl(doc).includes('/projects/') && isOwner) {
-    const set = icoBtn('histSet', ICO_SLIDERS); set.classList.add('btn'); set.title = t('history.settings'); set.setAttribute('aria-label', set.title)
+    const set = icoBtn('histSet', ICO_SLIDERS); set.title = t('history.settings'); set.setAttribute('aria-label', set.title)
     set.onclick = () => versionSettings(project)
     top.appendChild(set)
   }
-  if (canEdit || top.childElementCount > 1) p.appendChild(top)
-  let list = [], git = { git: false, remote: false }
-  try { const r = await api('GET', historyUrl(doc)); list = r.snapshots; git = { git: !!r.git, remote: !!r.remote } }
-  catch (e) { if (doc === docId && epoch === openN) p.appendChild(el('div', 'srow', t('history.loadError', { msg: e.message }))); return }
-  if (doc !== docId || epoch !== openN) return
-  if (!list.length) { const em = el('div', 'histEmpty'); em.textContent = t('history.autoHint'); p.appendChild(em) }
-  let lastDay = ''
+  frag.appendChild(top)
+  if (loadErr) {
+    body.appendChild(el('div', 'srow', t('history.loadError', { msg: loadErr })))
+    frag.appendChild(body)
+    p.replaceChildren(frag)
+    if (shouldOpen) showPop('histPop')
+    fade()
+    return
+  }
+  if (!list.length) { const em = el('div', 'histEmpty'); em.textContent = t('history.autoHint'); body.appendChild(em) }
   list.forEach(s => {
-    const day = dayLabel(s.created_at)
-    if (day !== lastDay) { p.appendChild(el('div', 'hDay', day)); lastDay = day }
     const projUrl = historyUrl(doc).includes('/projects/')
     const row = el('div', 'srow')
-    const named = !!s.label && s.label !== 'Before restore'
-    const tx = el('span', 't'); tx.append(el('span', 'nm' + (named ? '' : ' dim'), versionName(s)))
-    row.appendChild(tx)
-    row.onmouseenter = () => queueVerCard(row, s, git)
-    row.onmouseleave = hideVerCard
-    const compare = () => projUrl ? openChanges({ url: historyUrl(doc), sid: s.id, list }) : showDiff(s.id, row, doc)
+    const compare = async () => {
+      if (histComparing) return
+      histComparing = true
+      try {
+        if (projUrl) await openChanges({ url: historyUrl(doc), sid: s.id, list })
+        else await showDiff(s.id, row, doc)
+      } finally { histComparing = false }
+    }
+    const tx = el('button', 'histCompare')
+    const when = versionDateTime(s.created_at)
+    const name = versionName(s)
+    tx.append(el('span', 'nm', name), el('time', null, when))
+    tx.setAttribute('aria-label', [t('history.compare'), name, when, s.label && versionKind(s), s.summary].filter(Boolean).join(', '))
+    tx.onclick = compare
+    row.append(histMarker(), tx)
     const gitRun = async (action, done) => {
       try { await api('POST', `${historyUrl(doc)}/${s.id}/${action}`); toast(t(done)); if (doc === docId && epoch === openN) renderHist() }
       catch (e) { toast(e.message) }
@@ -85,18 +144,16 @@ async function renderHist() {
     }
     const rename = () => {
       hideVerCard()
-      const nm = tx.querySelector('.nm')
-      if (!nm) return
       const cur = s.label === 'Before restore' ? '' : s.label || ''
       const inp = el('input', 'renameInput')
       inp.value = cur; inp.placeholder = t('history.namePh'); inp.maxLength = 100
       inp.setAttribute('aria-label', t('history.renameSnap'))
-      nm.replaceWith(inp)
+      tx.replaceWith(inp)
       let done = false
       const finish = async apply => {
         if (done) return; done = true
         const next = inp.value.trim()
-        inp.replaceWith(nm)
+        inp.replaceWith(tx)
         if (!apply || next === cur || doc !== docId || epoch !== openN) return
         try { await api('PATCH', `${historyUrl(doc)}/${s.id}`, { label: next }); if (doc === docId && epoch === openN) renderHist() } catch (err) { toast(err.message) }
       }
@@ -121,25 +178,55 @@ async function renderHist() {
     if (projUrl && isOwner && git.git && !s.commit_hash) items.push({ label: t('history.commitVer'), run: () => gitRun('commit', 'history.committed') })
     if (projUrl && isOwner && git.remote && s.commit_hash && !s.pushed) items.push({ label: t('history.pushVer'), run: () => gitRun('push', 'history.setPushOk') })
     if (canDel) items.push({ label: t('history.delSnap'), danger: true, run: del })
-    const more = icoBtn('histMore', ICO_MORE); more.title = t('shell.menuMore'); more.setAttribute('aria-label', versionName(s) + ': ' + more.title)
+    const more = icoBtn('histMore', ICO_MORE); more.title = t('shell.menuMore'); more.setAttribute('aria-label', `${name}, ${when}: ${more.title}`)
     more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false')
-    more.dataset.sideMenu = ''; more.sideMenuItems = () => items
-    more.onfocus = () => { if (more.matches?.(':focus-visible')) showVerCard(row, s, git) }; more.onblur = hideVerCard
+    more.dataset.sideMenu = ''; more.sideMenuItems = () => { hideVerCard(); return items }
+    row.onpointerenter = e => { if (e.pointerType !== 'touch' && tx.isConnected && more.getAttribute('aria-expanded') !== 'true') queueVerCard(row, s, git) }
+    row.onpointerleave = e => { if (e.pointerType !== 'touch') hideVerCard() }
+    tx.onfocus = () => { if (tx.matches(':focus-visible')) queueVerCard(row, s, git) }
+    tx.onblur = hideVerCard
+    if (window.matchMedia('(any-pointer: coarse)').matches) {
+      const info = icoBtn('histInfo', svgI('<circle cx="8" cy="8" r="6.5"/><path d="M8 7.5v4M8 4.5v.3"/>'))
+      info.setAttribute('aria-label', `${t('history.details')}: ${name}`)
+      info.onclick = () => showVerCard(row, s, git)
+      row.appendChild(info)
+    }
     row.appendChild(more)
-    p.appendChild(row)
+    body.appendChild(row)
   })
+  frag.appendChild(body)
+  p.replaceChildren(frag)
+  if (shouldOpen) showPop('histPop')
+  fade()
 }
 const ICO_SLIDERS = svgI('<path d="M2.5 4.5h2M7.5 4.5h6M2.5 11.5h6.5M12 11.5h1.5"/><circle cx="6" cy="4.5" r="1.5"/><circle cx="10.5" cy="11.5" r="1.5"/>')
 function versionTime(iso) { return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) }
-function versionName(s) { return s.label === 'Before restore' ? t('history.autoRestore') : s.label || versionTime(s.created_at) } // unnamed versions go by their time (the list groups by day)
-function versionInfo(s, git) { // [label key, value] rows of the hover card; document versions have no kind, editors or commit
-  const rows = [['history.infoName', versionName(s)], ['history.infoWhen', new Date(s.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })]]
-  if (s.kind) rows.push(['history.infoKind', t(s.kind === 'auto' ? 'history.autoName' : 'history.kindManual')])
-  const who = [...new Set((s.editors || '').split(',').filter(Boolean))].join(', ')
-  if (s.kind) rows.push(['history.infoEditors', who || t('history.nobody')])
+function versionDateTime(iso) { return new Date(iso).toLocaleString(undefined, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }
+function versionName(s) {
+  if (s.label) return s.label === 'Before restore' ? t('history.autoRestore') : s.label
+  return t(s.kind === 'auto' ? 'history.autoVersion' : s.kind ? 'history.manualVersion' : 'history.version')
+}
+function versionKind(s) { return s.kind ? t(s.kind === 'auto' ? 'history.autoName' : 'history.kindManual') : '' }
+function versionEditors(s) { return [...new Set((s.editors || '').split(',').filter(Boolean))].join(', ') }
+function versionInfo(s, git) {
+  const rows = [], editors = versionEditors(s)
+  if (s.kind && s.label) rows.push(['history.infoKind', versionKind(s)])
+  if (editors) rows.push(['history.infoEditors', editors])
+  if (s.summary) rows.push(['changes.title', s.summary])
   if (s.commit_hash) rows.push(['history.infoCommit', s.commit_hash.slice(0, 7) + (git.remote ? ' · ' + t(s.pushed ? 'history.pushed' : 'history.notPushed') : '')])
   else if (git.git && s.kind) rows.push(['history.infoCommit', t('history.notCommitted')])
   return rows
+}
+function versionDetails(s, git) {
+  const c = el('div', 'verCard')
+  const time = new Date(s.created_at).toLocaleString(document.documentElement.lang || undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  c.append(el('strong', null, versionName(s)), el('time', null, time))
+  for (const [k, v] of versionInfo(s, git)) {
+    const line = el('div')
+    line.append(el('span', null, t(k) + (k === 'history.infoEditors' ? ' ' : ': ')), el('b', null, v))
+    c.append(line)
+  }
+  return c
 }
 const VER_CARD_DELAY = 500
 let verCard = null, verCardTimer = 0
@@ -149,11 +236,10 @@ function showVerCard(row, s, git) { // hover card left of the popover, below the
   hideVerCard()
   const hist = $('histPop')
   if (!row.isConnected || !hist || hist.style.display === 'none') return
-  const c = el('div', 'verCard'); c.setAttribute('role', 'tooltip')
-  for (const [k, v] of versionInfo(s, git)) c.append(el('span', 'k', t(k)), el('span', 'v', v))
+  const c = versionDetails(s, git); c.setAttribute('role', 'tooltip')
   document.body.appendChild(c)
   const pop = hist.getBoundingClientRect(), r = row.getBoundingClientRect(), w = c.offsetWidth, h = c.offsetHeight
-  let left = pop.left - w - 8, top = r.top
+  let left = pop.left - w - 10, top = (r.top + r.bottom - h) / 2
   if (left < 8) { left = Math.min(Math.max(8, r.left), innerWidth - w - 8); top = r.bottom + 6 }
   c.style.left = left + 'px'; c.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + 'px'
   verCard = c

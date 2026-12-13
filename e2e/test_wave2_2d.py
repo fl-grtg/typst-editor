@@ -11,6 +11,9 @@ def _open_settings(page):
 def test_2d_lang_switch_no_reload(page):
     register(page, "e2e_2d_lang")
     pop = _open_settings(page)
+    expect(pop.locator(".setNavItem").first).to_have_attribute("aria-current", "page")
+    expect(pop.locator(".setNavItem").first).to_have_attribute("data-category", "account")
+    pop.locator('.setNavItem[data-category="appearance"]').click()
     page.evaluate("() => { window.__noReload2d = 41 }")
     lang = pop.locator("#langSel")
     expect(lang).to_be_visible()
@@ -29,6 +32,7 @@ def test_2d_lang_switch_no_reload(page):
 def test_2d_sessions_theme_and_focus(page):
     register(page, "e2e_2d_focus")
     pop = _open_settings(page)
+    pop.locator('.setNavItem[data-category="appearance"]').click()
     page.evaluate("() => { window.__noReload2d = 7 }")
     # theme & palette switch without reload
     theme = pop.locator("#themeSel")
@@ -36,20 +40,21 @@ def test_2d_sessions_theme_and_focus(page):
     theme.select_option("dark")
     assert page.evaluate("() => document.documentElement.getAttribute('data-theme')") == "dark"
     assert page.evaluate("() => window.__noReload2d") == 7
-    palette = pop.locator("#paletteSel")
-    expect(palette).to_be_visible()
-    palette.select_option("paper")
+    palette = pop.get_by_role("group", name="Palette")
+    palette.get_by_role("button", name="Paper").click()
+    expect(palette.get_by_role("button", pressed=True)).to_have_accessible_name("Paper")
+    expect(pop.locator(".paletteName")).to_have_text("Paper")
     assert page.evaluate("() => document.documentElement.getAttribute('data-palette')") == "paper"
     assert page.evaluate("() => localStorage.getItem('typst_palette')") == "paper"
     assert page.evaluate("() => window.__noReload2d") == 7
-    palette.select_option("default")
+    palette.get_by_role("button", name="Default").click()
     assert page.evaluate("() => document.documentElement.getAttribute('data-palette')") is None
     theme.select_option("system")
     # sessions list lives in its own category now: switch to it, check, switch back
     pop.locator('.setNavItem[data-category="sessions"]').click()
     expect(pop.locator(".sessRow").first).to_be_visible(timeout=10_000)
     page.wait_for_timeout(800)  # keys fetch also re-renders: let both settle so focus sticks
-    pop.locator('.setNavItem[data-category="account"]').click()
+    pop.locator('.setNavItem[data-category="appearance"]').click()
     # keyboard: focus the language select, Tab moves on with a visible frame
     pop.locator("#langSel").focus()
     expect(pop.locator("#langSel")).to_be_focused()

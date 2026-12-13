@@ -27,6 +27,15 @@ def test_gallery_paper_under_30s(page):
     expect(page.locator("#cm .cm-content")).to_contain_text("A Short Paper")
 
 
+def test_welcome_gallery_shortcut_preselects_template(page):
+    register(page, "welcome_slides")
+    page.locator("#welcome").get_by_role("button", name="Slides").click()
+    expect(page.locator('#galGrid [aria-pressed="true"]')).to_contain_text("Slides")
+    page.fill("#mInp", "Talk")
+    page.click("#mYes")
+    expect(page.locator("#cm .cm-content")).to_contain_text("presentation-16-9")
+
+
 def test_gallery_dialog_wide_and_scrollable(page):
     _skip_tour(page, "e2e_galwide")
     page.click("#new")

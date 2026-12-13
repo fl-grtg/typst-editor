@@ -1,0 +1,7 @@
+{
+  "title": "Browser notifications",
+  "hint": "Get notified about new inbox items even when the editor is closed. Applies to this browser until sign-out.",
+  "blocked": "Notifications are blocked. Allow them in your browser's site settings.",
+  "unsupported": "Push requires HTTPS and a supported browser. On iPhone or iPad, add the editor to your Home Screen and open it from there.",
+  "failed": "Could not set up push. Check your browser permissions and try again."
+}

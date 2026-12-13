@@ -403,6 +403,10 @@ def test_insert_menu_opens_symbols_and_returns_focus(page):
     page.keyboard.press('Escape')
     expect(page.locator('#symPop')).not_to_be_visible()
     expect(page.locator('#insertMore')).to_be_focused()
+    page.locator('#insertMore').click()
+    page.locator('#menu button').filter(has_text='Insert symbol').click()
+    page.locator('#symPop .grid button').filter(has_text='∞').click()
+    expect(page.locator('#cm .cm-content')).to_contain_text('∞')
 
 
 def test_staged_delete_and_rename_can_be_discarded_per_file(page):
@@ -587,7 +591,7 @@ def test_upload_in_proposal_is_submitted_without_writing_source(page):
     page.fill('#mInp', 'Review upload')
     page.click('#mYes')
     expect(page.locator('#suggestionToggle')).to_have_attribute('aria-pressed', 'false')
-    docs = page.request.get('/api/docs').json()['own']
+    docs = page.request.get('/api/docs', max_retries=1).json()['own']
     document = next(d for d in docs if d['title'] == 'Proposal')
     assert 'draft.csv' not in file_paths(page.request, document['project_id'])
     url = f'/api/projects/{document["project_id"]}/proposals'

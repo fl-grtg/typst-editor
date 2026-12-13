@@ -24,13 +24,56 @@ class ProjectDoc(BaseModel):
     folder: str = Field(default="", max_length=240)
     content: str = Field(default="", max_length=200001)
 
+def _project_ids(con: sqlite3.Connection, user: str) -> list[str]:
+    rows = con.execute("SELECT DISTINCT p.id FROM projects p LEFT JOIN project_members m ON m.project_id=p.id AND m.username=? LEFT JOIN docs d ON d.project_id=p.id LEFT JOIN shares s ON s.doc_id=d.id AND s.username=? WHERE p.archived=0 AND (p.owner=? OR m.username IS NOT NULL OR (s.username IS NOT NULL AND d.trashed=0)) ORDER BY p.title", (user, user, user)).fetchall()
+    return [r[0] for r in rows]
+
+
 @router.get("/api/projects")
 def list_projects(req: Request, user: str = Depends(deps.me)) -> dict:
     deps.limited(req, "sidebar")
     con = db.connect()
     try:
-        ids = con.execute("SELECT DISTINCT p.id FROM projects p LEFT JOIN project_members m ON m.project_id=p.id AND m.username=? LEFT JOIN docs d ON d.project_id=p.id LEFT JOIN shares s ON s.doc_id=d.id AND s.username=? WHERE p.archived=0 AND (p.owner=? OR m.username IS NOT NULL OR (s.username IS NOT NULL AND d.trashed=0)) ORDER BY p.title", (user, user, user)).fetchall()
-        return {"projects": [projects.payload(con, r[0], user) for r in ids]}
+        return {"projects": [projects.payload(con, pid, user) for pid in _project_ids(con, user)]}
+    finally:
+        con.close()
+
+
+@router.get("/api/projects/online")
+def projects_online(req: Request, user: str = Depends(deps.me)) -> dict:
+    deps.limited(req, "sidebar")
+    online = sync.online_users(user)
+    if not online:
+        return {"online": {}}
+    con = db.connect()
+    try:
+        want = set(_project_ids(con, user))
+        doc_keys = [k for k in online if not k.startswith(sync.FILE_ROOM)]
+        doc_projects: dict[str, str] = {}
+        if doc_keys:
+            doc_projects = {r["id"]: r["project_id"] for r in con.execute(
+                f"SELECT id,project_id FROM docs WHERE id IN ({','.join('?' * len(doc_keys))}) AND trashed=0", doc_keys) if r["project_id"] in want}
+        visible: dict[str, set[str] | None] = {}
+        out: dict[str, set[str]] = {}
+        for key, names in online.items():
+            if key.startswith(sync.FILE_ROOM):
+                pid, _, path = key[len(sync.FILE_ROOM):].partition("/")
+                if pid not in want:
+                    continue
+                if pid not in visible:
+                    try:
+                        visible[pid] = project_files.visible(con, pid, user)
+                    except HTTPException:
+                        visible[pid] = set()
+                allowed = visible[pid]
+                if allowed is not None and path not in allowed:
+                    continue
+            else:
+                pid = doc_projects.get(key, "")
+                if not pid or not db.role_on(con, user, key):
+                    continue
+            out.setdefault(pid, set()).update(names)
+        return {"online": {pid: sorted(names) for pid, names in out.items()}}
     finally:
         con.close()
 

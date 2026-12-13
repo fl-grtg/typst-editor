@@ -95,13 +95,13 @@
       it(t('menu.light'), function () { setTheme('light') }, { checked: themeMode() === 'light' }),
       it(t('menu.dark'), function () { setTheme('dark') }, { checked: themeMode() === 'dark' }),
       SEP,
-      it(t('menu.paletteDefault'), function () { setPalette('default') }, { checked: p === 'default' }),
-      it(t('menu.palettePaper'), function () { setPalette('paper') }, { checked: p === 'paper' }),
-      it(t('menu.paletteSage'), function () { setPalette('sage') }, { checked: p === 'sage' }),
-      it(t('menu.paletteSlate'), function () { setPalette('slate') }, { checked: p === 'slate' }),
-      it(t('menu.paletteTeal'), function () { setPalette('teal') }, { checked: p === 'teal' }),
-      it(t('menu.paletteInk'), function () { setPalette('ink') }, { checked: p === 'ink' })
-    ]
+    ].concat([
+      ['default', t('menu.paletteDefault')], ['paper', t('menu.palettePaper')], ['sage', t('menu.paletteSage')],
+      ['slate', t('menu.paletteSlate')], ['teal', t('menu.paletteTeal')], ['ink', t('menu.paletteInk')]
+    ].map(function (entry) {
+      var name = entry[0]
+      return it(entry[1], function () { setPalette(name) }, { checked: p === name, palette: name })
+    }))
   }
   function fontItem() { // same range row as Settings: the editor module owns the value
     var font = window.editorFont || {}
@@ -373,6 +373,11 @@
     if (d.checked !== undefined) b.appendChild(c)
     if (d.icon) { var ic = document.createElement('span'); ic.className = 'mIco'; ic.innerHTML = d.icon; ic.setAttribute('aria-hidden', 'true'); b.appendChild(ic) }
     b.appendChild(l)
+    if (d.palette) {
+      var swatch = document.createElement('span')
+      swatch.className = 'palettePreview'; swatch.dataset.palette = d.palette
+      swatch.setAttribute('aria-hidden', 'true'); b.appendChild(swatch)
+    }
     if (d.kbd) { var k = document.createElement('span'); k.className = 'kbd'; k.textContent = d.kbd; b.appendChild(k) }
     if (d.ext) { var x = document.createElement('span'); x.className = 'ext'; x.innerHTML = EXT_ICON; b.appendChild(x) } // link leaves Typst
     var hasSub = !!(d.submenu && (typeof d.submenu === 'function' || d.submenu.length))
@@ -443,31 +448,25 @@
     }
     menu.style.left = left + 'px'; menu.style.top = top + 'px'
   }
-  function menuFade() { // capped menus: the rows fade out while more follow below, the box stays
-    var s = menu.querySelector('.mScroll')
-    if (s) s.classList.toggle('more', s.scrollHeight - s.scrollTop - s.clientHeight > 2)
-  }
   function show(anchor, list, name, align, opts) {
     var r = anchor.getBoundingClientRect() // before closing a parent popover: its child would otherwise measure 0x0
     close(false)
-    if (window.closeFloatPanels) window.closeFloatPanels(null, anchor) // one floating panel at a time (popovers, watch menu, comment card); the popover holding the anchor stays
-    document.querySelectorAll('#sharePop,#setPop,#tplPop,#histPop,#symPop,#inboxPop,#watchBox').forEach(function (p) { // fallback when the module hook is not ready
-      if (p.contains(anchor)) return
-      if (p.id === 'watchBox') { if (window.closeWatchBox) window.closeWatchBox(); else p.remove() } else p.style.display = 'none'
-    })
+    if (!opts || !opts.keepPopovers) {
+      if (window.closeFloatPanels) window.closeFloatPanels(null, anchor) // one floating panel at a time (popovers, watch menu, comment card); the popover holding the anchor stays
+      document.querySelectorAll('#sharePop,#setPop,#tplPop,#histPop,#symPop,#inboxPop,#watchBox').forEach(function (p) { // fallback when the module hook is not ready
+        if (p.contains(anchor)) return
+        if (p.id === 'watchBox') { if (window.closeWatchBox) window.closeWatchBox(); else p.remove() } else p.style.display = 'none'
+      })
+    }
     var width = MENUBAR[name] ? sharedMenubarWidth() : 0
     menu.replaceChildren()
-    var capped = !!(anchor.dataset && anchor.dataset.menuCapped !== undefined), host = menu
-    menu.classList.toggle('capped', capped)
-    if (capped) { host = document.createElement('div'); host.className = 'mScroll'; host.addEventListener('scroll', menuFade); menu.appendChild(host) }
-    list.forEach(function (d) { paintMenuItem(host, d) })
+    list.forEach(function (d) { paintMenuItem(menu, d) })
     menu.hidden = false
     menu.dataset.name = name
     if (width) menu.style.width = width + 'px'
     else if (opts && opts.matchWidth && r.width) menu.style.width = Math.round(r.width) + 'px'
     else menu.style.removeProperty('width')
     place(anchor, align, r)
-    menuFade()
     anchor.setAttribute('aria-expanded', 'true')
     var row = anchor.closest && anchor.closest('aside .doc, aside .fhd, aside h3')
     if (row) row.classList.add('menu-open') // the whole row keeps the hover while its menu is open
@@ -477,8 +476,8 @@
     show(anchor, DEF[name] ? DEF[name]() : [], name, name === 'export' ? 'right' : name === 'font' ? 'center' : 'left')
   }
   window.showMenuAt = function (anchor, list, align, opts) { // anchored menu for tabs and other row-level actions
-    show(anchor, list, 'anchored', align || 'left', opts)
-    focusItem(0)
+    show(anchor, list, opts?.name || 'anchored', align || 'left', opts)
+    focusItem(opts && opts.focusChecked ? Math.max(0, list.findIndex(function (d) { return d.checked })) : 0)
   }
 
   document.addEventListener('click', function (e) { // capture: row clicks (open document) must not run for the menu button
@@ -559,8 +558,10 @@
   }, true)
   addEventListener('resize', function () { close(false) })
   addEventListener('blur', function () { close(false) })
-  var side = $('side')
-  if (side) side.addEventListener('transitionend', function (e) { if (openFor && e.propertyName === 'width') place(openFor, openAlign) }) // sidebar toggle moved the anchor
+  // Track the moving anchor during the slide, including instant reduced-motion toggles.
+  new ResizeObserver(function () {
+    if (openFor && openFor.isConnected) place(openFor, openAlign)
+  }).observe($('side'))
   document.querySelectorAll('#menubar [data-menu], #exportBtn, #insertMore, #fontBtn').forEach(function (b) {
     b.addEventListener('keydown', function (e) {
       if ((e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') && openFor !== b) { e.preventDefault(); open(b, b.dataset.menu); focusItem(0) }
@@ -624,29 +625,15 @@
       var av = $('railAv')
       if (e) e.stopPropagation()
       if (openFor === av) { close(false); return }
+      var nameNode = $('who').firstChild
       show(av, [
-        it(t('shell.railSet'), function () { click('userMain') }, { kbd: scKey('settings') }),
-        it(t('shell.signOut'), function () { click('out') }, { danger: true })
+        head(nameNode.textContent.trim()), SEP,
+        it(t('shell.railSet'), function () { click('userMain') }, { kbd: scKey('settings'), icon: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 5h2m4 0h6M2 11h6m4 0h2"/><circle cx="6" cy="5" r="2"/><circle cx="10" cy="11" r="2"/></svg>' }),
+        it(t('shell.signOut'), function () { click('out') }, { icon: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3m4-9 3 3-3 3m3-3H6"/></svg>' })
       ], 'rail-account', 'left')
-      var ico = [
-        '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.7" fill="var(--card)"/><circle cx="10.5" cy="11.5" r="1.7" fill="var(--card)"/></svg>',
-        '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 2.5H4A1.5 1.5 0 0 0 2.5 4v8A1.5 1.5 0 0 0 4 13.5h2.5"/><path d="M10 5.2L12.8 8 10 10.8M12.8 8H6"/></svg>'
-      ]
-      menu.querySelectorAll('button').forEach(function (b, i) {
-        if (!ico[i]) return
-        var s = document.createElement('span'); s.className = 'mIco'; s.innerHTML = ico[i]
-        b.insertBefore(s, b.firstChild)
-      })
-      var nameNode = $('who') && $('who').firstChild, uname = (nameNode && nameNode.textContent || '').trim()
-      if (uname) {
-        var head = document.createElement('div'); head.className = 'mAcct'
-        var dot = $('meDot') ? $('meDot').cloneNode(true) : null
-        if (dot) { dot.removeAttribute('id'); head.appendChild(dot) }
-        var nm = document.createElement('span'); nm.textContent = uname
-        head.appendChild(nm)
-        menu.insertBefore(document.createElement('hr'), menu.firstChild)
-        menu.insertBefore(head, menu.firstChild)
-      }
+      var avatar = $('meDot').cloneNode(true)
+      avatar.removeAttribute('id'); avatar.removeAttribute('title')
+      menu.querySelector('.mh').prepend(avatar)
       place(av, 'left')
       focusItem(0)
     }

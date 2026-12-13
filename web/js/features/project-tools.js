@@ -18,16 +18,32 @@ async function sourceJump(project, hit) {
     if (provider !== prov || activeFile) return
   }
   if (getT() !== file.text.replace(/\r\n?/g, '\n')) return toast(t('nav.stale'))
-  if (/\.bib$/i.test(activeFile) && !bibRaw) bibSwitch.click()
   if (/\.[ct]sv$/i.test(activeFile) && !csvRaw) gridSwitch.click()
   if (document.body.classList.contains('read')) setView('split')
   const offset = pos => file.text.slice(0, pos).replace(/\r\n?/g, '\n').length
-  const anchor = offset(from)
-  cm.dispatch({ selection: { anchor, head: offset(to) }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) })
+  const anchor = offset(from), head = offset(to)
+  if (/\.bib$/i.test(activeFile) && !bibRaw) {
+    const entries = parseBib(getT())
+    let idx = entries.findIndex(e => e.from <= anchor && anchor <= e.to)
+    if (idx < 0 && hit.name) idx = entries.findIndex(e => e.key === hit.name)
+    if (idx >= 0) {
+      bibSelected = idx; bibQuery = ''; bibSource = null; paintBib()
+      const btn = bibPanel.querySelectorAll('.bibEntry')[idx]
+      btn?.scrollIntoView({ block: 'nearest' }); btn?.focus()
+      return
+    }
+    bibSwitch.click()
+  }
+  const deco = head > anchor
+    ? Decoration.set([Decoration.mark({ class: 'cm-syncMark' }).range(anchor, head)])
+    : Decoration.set([Decoration.line({ class: 'cm-syncLine' }).range(cm.state.doc.lineAt(anchor).from)])
+  cm.dispatch({ selection: { anchor }, effects: [EditorView.scrollIntoView(anchor, { y: 'center' }), setSyncLine.of(deco)] })
   cm.focus()
+  clearTimeout(syncFlashT)
+  syncFlashT = setTimeout(() => { try { cm.dispatch({ effects: setSyncLine.of(Decoration.none) }) } catch (e) {} }, 850)
 }
 
-async function projectTools(mode, key = '', pos = cm.state.selection.main.head) {
+async function projectTools(mode, key = null, pos = cm.state.selection.main.head) {
   const project = docProject, doc = docId, tab = activeFile, sel = cm.state.selection.main
   const url = `/api/projects/${project}/sources`
   try {
@@ -40,7 +56,7 @@ async function projectTools(mode, key = '', pos = cm.state.selection.main.head) 
     }
     const current = sources.find(f => tab ? f.path === tab : f.doc_id === doc)
     if (current && current.text.replace(/\r\n?/g, '\n') !== getT()) return toast(t('nav.stale'))
-    if (mode === 'replace') return replacePreview(project, sources, getT().slice(sel.from, sel.to))
+    if (mode === 'replace') return replacePreview(project, sources, key ?? getT().slice(sel.from, sel.to))
     const index = typstIndex(sources)
     let cursor = pos
     for (const match of (current?.text || '').matchAll(/\r\n/g)) {
@@ -67,14 +83,16 @@ async function projectTools(mode, key = '', pos = cm.state.selection.main.head) 
       const matches = entries.filter(e => e.name === selected)
       if (matches.length === 1) return await sourceJump(project, matches[0])
       if (!matches.length) return toast(t('nav.missing'))
+      return navPick(t('nav.openEntry'), matches.map(hit => ({
+        label: hit.name, group: t('nav.entries'), icon: navIcons.citations,
+        detail: sourceLocation(hit), run: () => sourceJump(project, hit),
+      })), selected || '')
     }
     const keys = new Set(entries.map(e => e.name))
-    const hits = entries.concat(index.citations.filter(c => keys.has(c.name)))
-    const items = hits.map(hit => {
-      const entry = /\.bib$/i.test(hit.file.path)
-      return { label: (entry ? '' : '@') + hit.name, group: entry ? t('nav.entries') : t('nav.usage'),
-        icon: entry ? navIcons.citations : navIcons.definition, detail: sourceLocation(hit), run: () => sourceJump(project, hit) }
-    })
+    const items = index.citations.filter(c => keys.has(c.name)).map(hit => ({
+      label: '@' + hit.name, group: t('nav.usage'), icon: navIcons.definition,
+      detail: sourceLocation(hit), run: () => sourceJump(project, hit),
+    }))
     navPick(t('nav.citations'), items, selected || '')
   } catch (e) { toast(e.message) }
 }
@@ -87,7 +105,7 @@ function replacePreview(project, sources, initial, uses = null, names = null) {
   const p = projects.find(p => p.id === project), writable = projectEditable(p)
   const all = el('input'); all.type = 'checkbox'; all.setAttribute('aria-label', t('nav.all')); all.title = t('nav.all')
   count.setAttribute('role', 'status')
-  const replace = el('button', 'searchToggle', t('nav.expand'))
+  const replace = el('button', 'ibtn searchToggle', t('nav.expand'))
   replace.prepend(navGlyph(navIcons.replace))
   let editing = !!uses
   replace.hidden = !writable; replace.setAttribute('aria-expanded', 'false')
@@ -96,19 +114,21 @@ function replacePreview(project, sources, initial, uses = null, names = null) {
   query.spellcheck = replacement.spellcheck = false
   query.setAttribute('aria-label', query.placeholder); replacement.setAttribute('aria-label', replacement.placeholder)
   const projectName = el('span', 'searchProject')
-  projectName.append(navGlyph(navIcons.files), el('span', null, p.title))
+  projectName.append(navGlyph(projectIcon(p)), el('span', null, p.title))
   projectName.title = t('nav.scope', { n: sources.length, project: p.title })
-  const replaceField = el('label', 'replaceField')
+  head.classList.add('sTop')
+  head.prepend(el('b', null, t(uses ? 'nav.rename' : 'shell.wsSearch')), projectName)
+  const fields = el('div', 'navFields'), replaceField = uses ? replacement : navField(navIcons.replace, replacement)
+  head.after(fields)
   if (uses) {
     const before = el('code', 'oldSymbol', initial)
     before.title = initial
-    head.firstChild.replaceWith(navGlyph(ICO_EDIT), before, navGlyph(navIcons.definition), replacement)
+    fields.append(before, navGlyph(svgI('<path d="M2 8h12m-5-5 5 5-5 5"/>')), replaceField)
   } else {
-    head.firstChild.replaceWith(navGlyph(navIcons.search), query, replace)
-    replaceField.append(navGlyph(navIcons.replace), replacement)
-    replaceField.hidden = true; head.after(replaceField)
+    fields.append(navField(navIcons.search, query), replace, replaceField)
+    replaceField.hidden = true
   }
-  foot.append(all, projectName, count, apply); dialog.append(foot)
+  foot.append(all, count, apply); dialog.append(foot)
   let hits = [], busy = false
   const groups = new Map()
   function syncCheck(check, matches) {

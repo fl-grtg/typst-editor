@@ -119,8 +119,8 @@ function typstIndex(sources, cursor = null, pos = 0) {
   return { symbols, citations, links, renameNames, visible }
 }
 
-function editorIndex(text, pos) {
-  const current = { doc_id: docId, text, tree: pcTree, folder: activeFile ? splitEntryPath(activeFile).dir : docFolder }
+function editorIndex(state, text, pos) {
+  const current = { doc_id: docId, text, tree: CMV.syntaxTree(state), folder: activeFile ? splitEntryPath(activeFile).dir : docFolder }
   const sources = [current]
   for (const { path } of lastFiles) {
     if (path === activeFile || !/\.typ$/i.test(path)) continue
@@ -129,10 +129,10 @@ function editorIndex(text, pos) {
   return typstIndex(sources, current, pos)
 }
 
-function importedOptions(doc, pos, prefix, qualifier = '') {
-  const text = doc.toString()
+function importedOptions(state, pos, prefix, qualifier = '') {
+  const text = state.doc.toString()
   if (!text.includes('import') || tplName) return []
-  const { visible } = editorIndex(text, pos)
+  const { visible } = editorIndex(state, text, pos)
   const options = []
   for (const [name, sym] of (qualifier ? visible.get(qualifier)?.members || [] : visible)) {
     if (!sym?.def?.file.path || !name.toLowerCase().includes(prefix.toLowerCase())) continue
@@ -143,12 +143,12 @@ function importedOptions(doc, pos, prefix, qualifier = '') {
   return options
 }
 
-function symbolHover(doc, pos) {
+function symbolHover(state, pos) {
+  const { doc } = state
   if (doc.length > 100000) return null
-  if (pcDoc !== doc) { pcTree = typstParser.parse(doc.toString()); pcDoc = doc }
-  const node = pcTree.resolveInner(pos, -1)
+  const node = CMV.syntaxTree(state).resolveInner(pos, -1)
   if (!['Ident', 'RefMarker', 'Label'].includes(node.name)) return null
-  const index = editorIndex(doc.toString(), pos)
+  const index = editorIndex(state, doc.toString(), pos)
   const at = hit => hit.file.doc_id && hit.from <= pos && pos <= hit.to
   const citation = index.citations.find(at)
   const link = index.links.find(at)

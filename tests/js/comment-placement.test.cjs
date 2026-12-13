@@ -83,10 +83,12 @@ test('package accept can force comment re-derivation: the cache helper clears th
 test('hover previews never stack with an open inline card', () => {
   const comp = fs.readFileSync('web/js/20-completions.js', 'utf8')
   const line = comp.slice(comp.indexOf('const hoverAll'), comp.indexOf('\n', comp.indexOf('const hoverAll')))
-  const run = (display, comment, typst) => {
-    const c = vm.createContext({ mainThreads: null, commentHover: () => comment, typstHover: () => typst, $: () => ({ style: { display } }) })
-    return vm.runInContext(line + '\nhoverAll', c)(null, 0)
+  const run = (display, comment, typst, completion = null) => {
+    const c = vm.createContext({ CMV: { completionStatus: () => completion }, commentHover: () => comment, typstHover: () => typst, $: () => ({ style: { display } }) })
+    return vm.runInContext(line + '\nhoverAll', c)({}, 0)
   }
+  assert.equal(run('none', 'comment', 'typst', 'active'), null)
+  assert.equal(run('none', null, 'typst', 'pending'), null)
   assert.equal(run('none', 'comment', 'typst'), 'comment') // no card open: the comment preview shows
   assert.equal(run('none', null, 'typst'), 'typst') // … and command docs fill in below it
   assert.equal(run('', 'comment', 'typst'), null) // open card: no hover preview at all

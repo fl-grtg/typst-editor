@@ -3,7 +3,7 @@
 Types: mention (someone wrote @you), proposal (a change package in a project you follow),
 changes (the project changed; shown with the change screen). Recipients are chosen by the
 per-project watch level: mentions < proposals (default) < all. Mentions always reach the
-person mentioned. No e-mail and no browser push: the inbox is the only channel.
+person mentioned. New items can also wake opted-in browsers.
 Every creation also emits a "notification" event on the existing SSE channel.
 """
 from __future__ import annotations
@@ -15,6 +15,7 @@ import sqlite3
 from fastapi import HTTPException
 
 from backend import db
+from backend.services import web_push
 from backend.services.sidebar import emit
 
 log = logging.getLogger("typst.notifications")
@@ -63,6 +64,8 @@ def create_notification(recipient: str, ntype: str, doc_id: str, text: str, proj
         if not con.execute("SELECT 1 FROM users WHERE name=?", (recipient,)).fetchone():
             raise HTTPException(400, "Unknown recipient")
         try:
+            if coalesce:
+                con.execute("BEGIN IMMEDIATE")  # serialize lookup + insert across simultaneous saves
             row = con.execute("SELECT id FROM notifications WHERE recipient=? AND type=? AND project_id=? AND ref=? AND is_read=0",
                               (recipient, ntype, project_id, ref)).fetchone() if coalesce else None
             if row:
@@ -73,6 +76,11 @@ def create_notification(recipient: str, ntype: str, doc_id: str, text: str, proj
                 con.execute("INSERT INTO notifications (id, recipient, type, doc_id, text, is_read, created_at, project_id, ref, actor) "
                             "VALUES (?,?,?,?,?,0,?,?,?,?)", (nid, recipient, ntype, doc_id or "", text[:2000], now, project_id, ref, actor))
             con.commit()
+            if not row:  # refreshing an unread item must not alert on every save
+                try:
+                    web_push.enqueue(con, recipient)
+                except Exception as exc:
+                    log.warning("Push skipped: %s", type(exc).__name__)
         except sqlite3.OperationalError as e:
             from backend import deps as _deps
             raise _deps.busy_503("create_notification", e) from e
@@ -209,7 +217,7 @@ def _notify_mentions(doc_id: str, author: str, text: str, ref: str, before: str 
 
 
 def _notify_comment(doc_id: str, author: str, text: str, ref: str, parent_id: str | None = None,
-                    skip: set[str] | frozenset[str] = frozenset()) -> None:
+                    skip: set[str] | frozenset[str] = frozenset(), agent: str = "") -> None:
     """Comments follow project watch levels:
     - mentions: never notified (only @mentions)
     - proposals (default): doc owner on new comments; doc owner + thread participants on replies
@@ -233,18 +241,23 @@ def _notify_comment(doc_id: str, author: str, text: str, ref: str, parent_id: st
         else:
             audience = set(doc_users(doc_id))
         direct = {d["owner"]}
+        if agent:
+            direct.add(author)
         if parent_id:
             direct.add(thread["username"])
             direct.update(r[0] for r in con.execute("SELECT DISTINCT username FROM comments WHERE parent_id=?", (root_id,)))
         recipients = []
-        for u in sorted(audience - {author, *skip}):
+        for u in sorted(audience - skip):
+            if u == author and not agent:
+                continue
             lvl = watch_level(con, project_id, u) if project_id else DEFAULT_LEVEL
             if lvl == "all" or (lvl == "proposals" and u in direct):
                 recipients.append(u)
     finally:
         con.close()
     for user in recipients:
-        _safely("comment", create_notification, user, "comment", doc_id, text.strip()[:140], project_id, ref, author)
+        actor = agent if user == author else author
+        _safely("comment", create_notification, user, "comment", doc_id, text.strip()[:140], project_id, ref, actor)
 
 
 def _notify_share(recipient: str, actor: str, project_id: str = "", doc_id: str = "", role: str = "",
@@ -255,14 +268,15 @@ def _notify_share(recipient: str, actor: str, project_id: str = "", doc_id: str 
                             doc_id or project_id, actor, not joined)
 
 
-def _notify_proposal(project_id: str, author: str, package_id: str, title: str) -> None:
-    for user in watchers(project_id, "proposals", {author}):
-        _safely("proposal", create_notification, user, "proposal", "", title[:140], project_id, package_id, author, True)
+def _notify_proposal(project_id: str, author: str, package_id: str, title: str, agent: str = "") -> None:
+    for user in watchers(project_id, "proposals", set() if agent else {author}):
+        actor = agent if user == author else author
+        _safely("proposal", create_notification, user, "proposal", "", title[:140], project_id, package_id, actor, True)
 
 
-def _notify_changes(project_id: str, skip: set[str] | frozenset[str] = frozenset()) -> None:
+def _notify_changes(project_id: str, skip: set[str] | frozenset[str] = frozenset(), editor: str = "") -> None:
     """Level "all": one refreshed, unread item per person and project ("changes since you last looked")."""
-    editor = last_editor(project_id)
+    editor = editor or last_editor(project_id)
     for user in watchers(project_id, "all", {editor, *skip} - {""}):
         _safely("changes", create_notification, user, "changes", "", "", project_id, "", editor, True)
 

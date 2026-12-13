@@ -214,7 +214,7 @@ def write(project_id: str, path: str, data: bytes, user: str, *, version_: str |
             undo(backups)
             raise
     quota.invalidate_quota_cache(owner)
-    projects.notify(project_id)
+    projects.notify(project_id, user if not row or row["version"] != v else "")
     return {"path": path, "version": v}
 
 
@@ -233,7 +233,7 @@ def delete(project_id: str, path: str, user: str, *, version_: str | None = None
             undo(backups)
             raise
     quota.invalidate_quota_cache(owner)
-    projects.notify(project_id)
+    projects.notify(project_id, user)
     for u in {user, owner}:
         notify_sidebar(u)
     return {"ok": True, "trash_id": trash_id}
@@ -401,7 +401,7 @@ async def move(project_id: str, path: str, target: str, user: str, *, version_: 
     docs, paths, owner = await asyncio.to_thread(_move_files, project_id, path, target, user, version_, force, fix_refs)
     changed = await relocate_docs(docs, {path: target}, paths, "move")
     quota.invalidate_quota_cache(owner)
-    await asyncio.to_thread(projects.notify, project_id)
+    await asyncio.to_thread(projects.notify, project_id, user)
     return {"path": target, "updated_references": changed}
 
 
@@ -436,7 +436,7 @@ async def doc_to_file(project_id: str, doc_id: str, user: str) -> dict:
     path, owner = await asyncio.to_thread(run)
     await sync.drop(doc_id)
     quota.invalidate_quota_cache(owner)
-    await asyncio.to_thread(projects.notify, project_id)
+    await asyncio.to_thread(projects.notify, project_id, user)
     return {"path": path, "broken": []}
 
 
@@ -473,7 +473,7 @@ def file_to_doc(project_id: str, path: str, user: str) -> dict:
             undo(backups)
             raise
     quota.invalidate_quota_cache(owner)
-    projects.notify(project_id)
+    projects.notify(project_id, user)
     notify_sidebar(owner)
     return {"id": did, "title": title, "broken": broken}
 
@@ -563,4 +563,3 @@ def stored_text(content: str, yjs: bytes | None) -> str:
     doc: Doc = Doc()
     doc.apply_update(yjs)
     return str(doc.get("typst", type=Text))
-

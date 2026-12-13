@@ -15,11 +15,11 @@ reviewer-only readers).
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from backend import db, deps
+from backend import auth, db, deps
 from backend.services import change_packages as packages
-from backend.services import notifications, projects
+from backend.services import notifications, projects, web_push
 
 router = APIRouter()
 
@@ -52,6 +52,39 @@ def notification_summary(req: Request, user: str = Depends(deps.me)) -> dict:
 
 
 LIST_CAP = 50
+
+
+class PushSubscription(BaseModel):
+    endpoint: str = Field(max_length=4096)
+
+
+@router.get("/api/notifications/push")
+def push_status(req: Request, user: str = Depends(deps.me)) -> dict:
+    deps.limited(req, "files_list")
+    with db.tx() as con:
+        _, public = web_push.keys(con)
+        row = con.execute("SELECT endpoint FROM push_subscriptions WHERE session_hash=?",
+                          (auth.sha(deps.session_token(req)),)).fetchone()
+        return {"key": public, "endpoint": row[0] if row else ""}
+
+
+@router.put("/api/notifications/push")
+def subscribe_push(req: Request, b: PushSubscription, user: str = Depends(deps.me)) -> dict:
+    deps.limited(req, "comments")
+    if not web_push.valid_endpoint(b.endpoint):
+        raise HTTPException(400, "Unsupported push service")
+    with db.tx() as con:
+        con.execute("INSERT OR REPLACE INTO push_subscriptions(session_hash, endpoint, origin) VALUES (?,?,?)",
+                    (auth.sha(deps.session_token(req)), b.endpoint, "https://" + req.url.netloc))
+    return {"ok": True}
+
+
+@router.delete("/api/notifications/push")
+def unsubscribe_push(req: Request, user: str = Depends(deps.me)) -> dict:
+    deps.limited(req, "comments")
+    with db.tx() as con:
+        con.execute("DELETE FROM push_subscriptions WHERE session_hash=?", (auth.sha(deps.session_token(req)),))
+    return {"ok": True}
 
 
 @router.get("/api/notifications")

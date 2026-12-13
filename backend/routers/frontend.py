@@ -59,6 +59,12 @@ def frontend_vendor(name: str, req: Request) -> Response:
     raise HTTPException(404, "Not found")
 
 
+@router.get("/push-sw.js")
+def push_worker() -> Response:
+    return FileResponse(deps.ROOT / "web" / "push-sw.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache"})
+
+
 @router.get("/{name}")
 def frontend_file(name: str, req: Request) -> Response:
     if name in FRONT_FILES:

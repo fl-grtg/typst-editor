@@ -76,7 +76,7 @@ window.navAvailable = id => {
 const SC_ACTIONS = [
   { id: 'commands', cat: 'nav', label: 'nav.commands', def: 'mod+shift+p', when: () => window.navAvailable('commands'), run: () => commandPalette() },
   { id: 'files', cat: 'nav', label: 'nav.files', def: 'mod+p', when: () => window.navAvailable('files'), run: () => quickFiles() },
-  { id: 'replace', cat: 'nav', label: 'nav.replace', def: 'mod+shift+f', when: () => window.navAvailable('replace'), run: () => projectTools('replace') },
+  { id: 'replace', cat: 'nav', label: 'nav.replace', def: 'mod+shift+f', when: () => window.navAvailable('replace'), run: () => $('wsSearch').contains(document.activeElement) ? scClick('wsQDetails') : projectTools('replace') },
   { id: 'definition', cat: 'nav', label: 'nav.definition', def: 'alt+f12', when: () => window.navAvailable('definition'), run: () => projectTools('definition') },
   { id: 'rename', cat: 'nav', label: 'nav.rename', def: 'f2', when: () => window.navAvailable('rename'), run: () => projectTools('rename') },
   { id: 'citations', cat: 'nav', label: 'nav.citations', def: '', when: () => window.navAvailable('citations'), run: () => projectTools('citations') },
@@ -395,11 +395,11 @@ const SC_TIPS = [
   ['.sbRail>[data-rail="trash"]', 'trash'],
   ['[data-rail="theme"]', 'toggleTheme'],
   ['.sbRail>[data-rail="home"]', 'home'],
-  ['#railAv', 'settings'],
   ['#vEdit', 'viewEditor'],
   ['#vSplit', 'viewSplit'],
   ['#vRead', 'viewPreview'],
   ['#histBtn', 'history'],
+  ['#wsQDetails', 'replace'],
   ['#shareBtn', 'share'],
 ]
 const scTipBase = new WeakMap(), scTipLast = new WeakMap()
@@ -561,11 +561,27 @@ function scCapture(e) {
   }
   scApply(id, combo, 'assign', false)
 }
+let pendingTab = null
+function finishPendingTab(u) {
+  if (!pendingTab) return
+  const { state, view } = u
+  if (u.docChanged || u.selectionSet || !view.hasFocus || pendingTab !== state.doc) pendingTab = null
+  if (!pendingTab || CMV.completionStatus(state) === 'pending') return
+  pendingTab = null
+  if (currentCompletions(state).length) queueMicrotask(() => {
+    if (view.hasFocus && view.state.doc === state.doc && view.state.selection.eq(state.selection)) acceptCompletion(view)
+  })
+}
 function scAccept() {
   if (nextSnippetField(cm)) return true
   const m = cm.state.selection.main
   if (!m.empty) return indentMore(cm)
   if (currentCompletions(cm.state).length) { acceptCompletion(cm); return true }
+  // During a refresh the old list is visible but disabled. Accept only the fresh result.
+  if (CMV.completionStatus(cm.state) === 'pending' && cm.dom.querySelector('.cm-tooltip-autocomplete-disabled')) {
+    pendingTab = cm.state.doc
+    return true
+  }
   const line = cm.state.doc.lineAt(m.head)
   if (/^\s*$/.test(line.text.slice(0, m.head - line.from))) return indentMore(cm)
   return startCompletion(cm)
@@ -588,6 +604,7 @@ function scCloseLayer() {
   if (help && help.style.display !== 'none') { closeHelp(); return true }
   if ($('modal').style.display !== 'none') { $('mNo').click(); return true }
   if (!$('menu').hidden && window.closeMenu) { window.closeMenu(true); return true } // open menu: close and focus its trigger
+  if (document.querySelector('.chgOverlay')) return false
   if ($('setPop').style.display !== 'none') { hidePops(); return true }
   if (findOpen) { closeFind(); return true }
   if (document.getElementById('watchBox')) { closeWatchBox(true); return true } // watch menu: same, focus the bell
@@ -794,7 +811,7 @@ function shortcutSettingsView() {
 }
 
 document.addEventListener('keydown', e => {
-  if (e.target.closest?.('dialog.navigator')) return
+  if (e.target.closest?.('dialog.navigator,#projPop')) return
   if (e.defaultPrevented || e.isComposing) return
   if (scAltGr(e)) return // AltGr types characters, never fire a shortcut
   if ($('keySecret')) return // the one-time key dialog owns the modal layer, including Escape
@@ -820,6 +837,7 @@ document.addEventListener('keydown', e => {
     if (e.ctrlKey || e.altKey || e.metaKey) return // the search input owns modified combos
     if (e.key !== 'Escape') return // plain keys are text and caret input, never shortcuts
   }
+  if (e.key === 'Escape' && e.target.closest?.('.histDraft')) return // cancel the draft before closing history
   if (scPlain(e) && e.key === 'Escape' && scCloseLayer()) { // Esc is the fixed escape hatch
     e.preventDefault(); e.stopPropagation()
     return

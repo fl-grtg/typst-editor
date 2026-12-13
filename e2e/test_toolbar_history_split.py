@@ -3,7 +3,7 @@ import re
 
 from playwright.sync_api import expect
 
-from e2e.helpers import create_doc, register, type_source
+from e2e.helpers import create_doc, register, still, type_source
 
 
 def drag_split(page, x, snap=False):
@@ -56,6 +56,60 @@ def test_toolbar_history_buttons_follow_the_undo_stack(page):
     expect(page.locator('#cm .cm-content')).to_contain_text('History')
     expect(page.locator('#undoBtn')).to_be_enabled()
     expect(page.locator('#redoBtn')).to_be_disabled()
+
+
+def test_document_find_stays_compact_and_expands_replace_on_demand(page):
+    register(page, 'toolbar_find')
+    create_doc(page, 'Document find')
+    type_source(page, 'alpha beta alpha' + '\n' * 60 + 'omega')
+    page.keyboard.press('Control+Home')
+    page.keyboard.press('Control+f')
+    query = page.locator('#fQ')
+    expect(query).to_be_focused()
+    expect(page.locator('#fR')).to_be_hidden()
+    expect(page.locator('#fNext')).to_be_disabled()
+    query.fill('al')
+    query.fill('alpha')
+    expect(page.locator('#fN')).to_have_text('1/2')
+
+    for width in (1920, 1000):
+        page.set_viewport_size({'width': width, 'height': 800})
+        page.wait_for_function("""() => {
+          const panel = document.querySelector('#find'), box = panel.getBoundingClientRect()
+          const editor = document.querySelector('#editWrap').getBoundingClientRect()
+          const hit = document.querySelector('.cm-find-cur').getBoundingClientRect()
+          return box.width < 500 && box.height < 60 && panel.scrollWidth <= panel.clientWidth &&
+            box.left >= editor.left && box.right <= editor.right && box.bottom <= hit.top
+        }""")
+
+    page.click('#fToggle')
+    expect(page.locator('#fR')).to_be_focused()
+    page.fill('#fR', 'gamma')
+    page.click('#fRep')
+    expect(page.locator('#cm .cm-content')).to_contain_text('gamma beta alpha')
+    page.click('#fAll')
+    expect(page.locator('#cm .cm-content')).to_contain_text('gamma beta gamma')
+    expect(page.locator('#fAll')).to_be_disabled()
+    query.fill('omega')
+    expect(page.locator('.cm-find-cur')).to_be_in_viewport(ratio=1)
+
+    # Toggling replace must not pull the reader back to the last match.
+    page.locator('#cm .cm-scroller').evaluate('sc => sc.scrollTop = 0')
+    first = page.locator('#cm .cm-line', has_text='gamma beta gamma')
+    expect(first).to_be_in_viewport()
+    page.click('#fToggle')
+    expect(query).to_be_focused()
+    expect(page.locator('#fR')).to_be_hidden()
+    still(page, '#cm .cm-scroller')
+    expect(first).to_be_in_viewport()
+    page.click('#fToggle')
+    expect(page.locator('#fR')).to_have_value('gamma')
+    expect(page.locator('#fR')).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(page.locator('#cm .cm-content')).to_be_focused()
+    page.keyboard.press('Control+f')
+    expect(query).to_be_focused()
+    expect(page.locator('#fToggle')).to_have_attribute('aria-expanded', 'false')
 
 
 def test_split_limits_keep_toolbar_and_zoom_pill_on_one_row(page):

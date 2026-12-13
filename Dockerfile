@@ -31,6 +31,7 @@ RUN set -eux; \
     typst --version
 # Runtime contents: the backend, the backup and password reset scripts, the built frontend (FRONT_FILES in backend/routers/frontend.py) and vendor/
 COPY backend/ ./backend/
+COPY web/push-sw.js ./web/
 COPY scripts/backup.py scripts/reset_password.py ./scripts/
 COPY --from=web /app/index.html ./
 COPY vendor-cm.js manifest.json icon.svg icon-192.png icon-512.png docker-entrypoint.sh ./

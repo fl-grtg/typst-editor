@@ -19,6 +19,17 @@ CREATE TABLE IF NOT EXISTS sessions (
     os TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS push_key (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    pem BLOB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    session_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL UNIQUE,
+    origin TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS docs (
     id TEXT PRIMARY KEY,
     owner TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,

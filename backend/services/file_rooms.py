@@ -91,13 +91,10 @@ def save_room(room: str, yjs: bytes, text: str, base: str | None = None) -> str 
                     v = project_files.put(con, project_id, path, data, backups)
                 save_state(con, project_id, path, yjs, v)
                 quota.check_quota(project_files.owner_of(con, project_id), 0, con)  # the CRDT state counts too
-                changed = v != row["version"]
         except Exception:
             project_files.undo(backups)
             raise
     quota.invalidate_quota_cache(owner(room))
-    if changed:
-        projects.notify(project_id)
     return v
 
 
@@ -138,7 +135,9 @@ def owner(room: str, fallback: str = "") -> str:
         con.close()
 
 
-def note_writers(room: str, writers: frozenset[str]) -> None:
+def notify_saved(room: str, writers: frozenset[str], present: frozenset[str]) -> None:
     from backend.services.notifications import note_editor
+    project_id = split(room)[0]
     for user in writers:
-        note_editor(split(room)[0], user)
+        note_editor(project_id, user)
+    projects.notify(project_id, next(iter(writers), ""), present | writers)

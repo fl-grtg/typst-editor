@@ -6,7 +6,8 @@ from playwright.sync_api import expect
 def _menu(page, key, text):
     row = page.locator(f'[data-package-key^="{key}"]', has_text=text).first
     row.hover()
-    row.locator("button").last.click()
+    row.locator("button[data-side-menu]").click()
+    expect(page.locator("#menu")).to_be_visible()
 
 
 def test_only_typ_files_offer_the_document_conversion(page, base_url):
