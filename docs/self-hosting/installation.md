@@ -27,6 +27,14 @@ What the Compose file does:
 - Pins `DATA_DIR=/app/data`, `HOST=0.0.0.0` and `PORT=8978` inside the container.
 - Rotates container logs (3 files of 10 MB).
 
+### Compiler isolation
+
+The shipped Compose file runs the same image twice. Only `app` gets `typst-data` and the optional `.env` file. It sends document sources and the project files available to the caller to `compiler` over a private Unix socket. The compiler runs as a non-root user with no Linux capabilities, a read-only root filesystem, a PID limit and no published ports. It has its own network with outbound access for `@preview` downloads. Temporary documents live in memory. Downloaded packages persist in `compiler-cache`.
+
+Keep custom fonts on `app` as before (`DATA_DIR/fonts` or a font mount). The app automatically makes server fonts and previously cached `@preview` packages available to the compiler through the read-only `compiler-assets` mount. Project fonts travel with the project.
+
+When [upgrading an existing installation](backup-and-upgrades.md#upgrading), update `compose.yml` as well as the image to enable isolation. If the compiler is unavailable, new server-side compiles fail instead of running inside `app`. Source ZIP downloads and browser previews do not require the compiler service. Plain `docker run` and non-Docker installs still run Typst locally without this boundary.
+
 ### Hardened variant
 
 [`compose.hardened.yml`](../../compose.hardened.yml) is an overlay that adds a read-only root filesystem, a `tmpfs` for `/tmp`, `cap_drop: ALL`, `no-new-privileges` and a PID limit. Download it next to `compose.yml` and start both:
