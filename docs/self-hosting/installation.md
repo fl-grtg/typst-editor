@@ -35,11 +35,11 @@ Set `TYPST_EDITOR_TAG` in `.env` next to `compose.yml` **before** starting Compo
 |---|---|
 | `main` (current default) or `nightly` | Rolling builds after successful `main` CI, not a scheduled nightly build. |
 | `stable` or `latest` | Most recent stable release. Recommended for shared installations once available. |
-| `0.3` | Updates within the 0.3 series. |
-| `0.3.0` | A specific release, without the Git tag's `v` prefix. |
+| `0.2` | Updates within the 0.2 series. |
+| `0.2.1` | A specific release, without the Git tag's `v` prefix. |
 | `sha-14d8a5b` | Example of a specific main build. |
 
-Check [releases](https://github.com/fl-grtg/typst-editor/releases) for v0.3.0 before using `stable`, `latest` or the 0.3 tags. Until then `latest` points to a legacy AMD64-only image. To follow development explicitly:
+Check [releases](https://github.com/fl-grtg/typst-editor/releases) for v0.2.1 before using `stable`, `latest` or `0.2` with this Compose file. Until then `latest` and `0.2` point to the legacy AMD64-only `0.2.0` image. To follow development explicitly:
 
 ```dotenv
 TYPST_EDITOR_TAG=nightly
