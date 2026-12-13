@@ -2,7 +2,7 @@
 
 [Back to the documentation index](../README.md)
 
-Typst Editor ships as a single container image: `ghcr.io/fl-grtg/typst-editor:main`. It contains the Python backend, the prebuilt frontend, the Typst CLI used for server-side rendering and export, and `git` for projects that save their versions as Git commits. All state (SQLite database, uploaded files, invite code) lives in one data directory, `/app/data` inside the container.
+Typst Editor ships as a single container image: `ghcr.io/fl-grtg/typst-editor:stable`. It contains the Python backend, the prebuilt frontend, the Typst CLI used for server-side rendering and export, and `git` for projects that save their versions as Git commits. All state (SQLite database, uploaded files, invite code) lives in one data directory, `/app/data` inside the container.
 
 ## Requirements
 
@@ -29,17 +29,17 @@ What the Compose file does:
 
 ### Docker channels
 
-Set `TYPST_EDITOR_TAG` in `.env` next to `compose.yml` **before** starting Compose. Both services use the same image. With plain Docker, replace `:main` in the command below instead.
+Compose uses `stable` unless you set `TYPST_EDITOR_TAG` in `.env` next to `compose.yml`. Both services use the same image. With plain Docker, replace `:stable` in the command below instead.
 
 | Tag | What you get |
 |---|---|
-| `main` (current default) or `nightly` | Rolling builds after successful `main` CI, not a scheduled nightly build. |
-| `stable` or `latest` | Most recent stable release. Recommended for shared installations once available. |
+| `stable` (default) or `latest` | Most recent [stable release](https://github.com/fl-grtg/typst-editor/releases/latest). |
+| `nightly` or `main` | Rolling builds after successful `main` CI, not a scheduled nightly build. |
 | `0.2` | Updates within the 0.2 series. |
 | `0.2.1` | A specific release, without the Git tag's `v` prefix. |
 | `sha-14d8a5b` | Example of a specific main build. |
 
-Check [releases](https://github.com/fl-grtg/typst-editor/releases) for v0.2.1 before using `stable`, `latest` or `0.2` with this Compose file. Until then `latest` and `0.2` point to the legacy AMD64-only `0.2.0` image. To follow development explicitly:
+To pin a release, set `TYPST_EDITOR_TAG=0.2.1`. To follow development instead, use:
 
 ```dotenv
 TYPST_EDITOR_TAG=nightly
@@ -71,7 +71,7 @@ docker run -d --name typst-editor \
   --restart unless-stopped \
   -p 127.0.0.1:8978:8978 \
   -v typst-data:/app/data \
-  ghcr.io/fl-grtg/typst-editor:main
+  ghcr.io/fl-grtg/typst-editor:stable
 ```
 
 Pass settings with `-e NAME=value` or `--env-file .env`.

@@ -75,6 +75,8 @@ Test a restore on a separate volume from time to time, so you know the backups w
 
 ## Upgrading
 
+**Already using `:main`?** Your existing Compose file keeps following development builds. The new file defaults to `stable`. To stay on the rolling channel, set `TYPST_EDITOR_TAG=nightly` in `.env` before adopting the new file. Do not switch to a stable release older than your running build.
+
 Before changing [channels](installation.md#docker-channels), keep your current Compose files, settings and exact image reference. Pause writes, back up the data and copy the backup off the host:
 
 ```bash
