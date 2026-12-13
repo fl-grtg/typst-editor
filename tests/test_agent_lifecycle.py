@@ -89,6 +89,28 @@ def test_restore_renamed_document_preserves_thread_and_content(team):
     assert restored["comments"][0]["id"] == root
 
 
+@pytest.mark.parametrize("keep_original", [False, True])
+def test_restore_reused_document_path(team, keep_original):
+    c, _, did, live = team
+    path = "/Report/Main"
+    sid = live("snapshot", path="/Report")["id"]
+    if keep_original:
+        live("move", path=path, to="/Report/Elsewhere")
+    else:
+        live("delete", path=path)
+    replacement = live("write", path=path, content="Replacement")["id"]
+    sent = live("restore", path="/Report", snapshot=sid)
+    args = dict(project="/Report", package=sent["proposal"], revision=sent["revision"])
+    assert live("read", path=path, package=sent["proposal"])["content"] == "Original\n"
+    live("merge", **args, dry_run=True)
+    assert live("read", path=path)["content"] == "Replacement"
+    live("merge", **args)
+    assert live("read", path=path)["content"] == "Original\n"
+    assert c.get(f"/api/docs/{replacement}").status_code == 410
+    if keep_original:
+        assert c.get(f"/api/docs/{did}").is_success
+
+
 def test_restore_file_after_conversion(team):
     c, _, _, live = team
     live("write", path="/Report/part.typ", content="Original file")
@@ -131,6 +153,10 @@ def test_binary_version_and_conversion_upload(team):
     author("write", **image, content_base64="ZGVm", base_version=v)
     assert author.fail("write", **image, content_base64="Z2hp", base_version=v)["code"] == "stale_version"
     assert author("export", **image)["content_base64"] == "ZGVm"
+    current = author("read", **image)["version"]
+    author("delete", **image)
+    assert author.fail("write", **image, content_base64="Z2hp", base_version=current)["code"] == "stale_version"
+    assert author.fail("read", **image)["code"] == "not_found"
 
 
 @pytest.mark.parametrize("limit", ["folder", "documents", "quota"])

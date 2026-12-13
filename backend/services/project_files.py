@@ -158,12 +158,16 @@ def put(con: sqlite3.Connection, project_id: str, path: str, data: bytes, backup
     return v
 
 
-def remove(con: sqlite3.Connection, project_id: str, path: str, backups: Backups) -> bytes:
-    """Delete one file inside the caller's transaction; returns its bytes."""
-    data = read(project_id, path)
+def remove_metadata(con: sqlite3.Connection, project_id: str, path: str) -> None:
     con.execute("DELETE FROM project_files WHERE project_id=? AND path=?", (project_id, path))
     con.execute("DELETE FROM zotero_links WHERE project_id=? AND path=?", (project_id, path))
     con.execute("DELETE FROM file_rooms WHERE project_id=? AND path=?", (project_id, path))
+
+
+def remove(con: sqlite3.Connection, project_id: str, path: str, backups: Backups) -> bytes:
+    """Delete one file inside the caller's transaction; returns its bytes."""
+    data = read(project_id, path)
+    remove_metadata(con, project_id, path)
     backups.setdefault((project_id, path), _old(project_id, path))  # disk bytes: read() may serve a live room's text
     store.delete(project_id, path)
     if path.lower().endswith(".bib"):

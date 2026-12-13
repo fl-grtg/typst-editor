@@ -200,7 +200,7 @@ def restore_ops(ctx, saved: View) -> list[dict]:
         if n["kind"] == "file" and not current:
             # The exact saved file takes precedence over a live document's optional .typ alias.
             write["node"] = fs._new_file(fs.resolve(ctx, n["path"], create=True), p)
-        elif n["kind"] == "doc" and not current and p in live.nodes:
+        elif n["kind"] == "doc" and not current and p in live.nodes and live.nodes[p].get("doc_id") in retained:
             raise fs.err(409, "conflict", "Another entry occupies the saved document path", path=n["path"])
         ops.append(write)
     return ops

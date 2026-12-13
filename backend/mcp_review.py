@@ -149,6 +149,8 @@ def _working_node(ctx, path, files, create=False):
         raise err(404, "not_found", "Not in the proposal", path=path)
     elif node["kind"] in ("doc", "file"):
         cur = files.get(cp.key(_stub(node)))
+        if create and node["kind"] == "doc" and cur and cur["action"] == "delete":
+            return {**node, "kind": "new_doc"}
         if cur and cur["action"] in ("delete", "rename"):
             raise err(404, "not_found", "Deleted or moved in this proposal", path=path)
     return node
@@ -158,6 +160,8 @@ def _move_op(con, ctx, pid, op, files, node):
     dest = fs._dest(ctx, node, op["to"])
     if dest.get("project_id") != pid or dest.get("fenced"):
         raise err(403, "forbidden", "Move outside the project or key scope")
+    if dest["kind"] == "doc" and files.get(cp.key(_stub(dest)), {}).get("action") == "delete":
+        dest = {**dest, "kind": "new_doc"}
     if dest["kind"] in ("new_doc", "new_file"):
         existing = _working_node(ctx, dest["path"], files, True)
         if existing["kind"] == dest["kind"].removeprefix("new_"):
@@ -259,6 +263,8 @@ def _apply_op(con, ctx: Ctx, pid: str, op: dict, files: dict) -> None:
 def _write_op(con, pid: str, op: dict, node: dict, files: dict) -> None:
     data, as_text = op["data"] or b"", op["text"]
     kind = node["kind"]
+    if op.get("base_version") and kind in ("new_doc", "new_file"):
+        raise err(409, "stale_version", "The entry no longer exists", hint="Read the proposal again")
     binary = kind in ("file", "new_file") and not is_text(node["name"])
     if not binary and not as_text:
         try:

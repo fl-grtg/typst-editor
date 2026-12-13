@@ -707,7 +707,7 @@ def accept(
                 if dry_run:
                     # Exercise the same SQLite constraints and quota accounting, never publish bytes or room updates.
                     con.execute("SAVEPOINT preview")
-                writes.sort(key=lambda item: item[0]['kind'] == 'document' and item[0]['action'] == 'delete')
+                # Keep proposal order: a deletion may free the destination of the next add or rename.
                 for file, content in writes:
                     check_mirror(con, project, file)
                     original = snapshot(con, project, file)
@@ -762,7 +762,7 @@ def accept(
                             con.execute("UPDATE zotero_links SET path=? WHERE project_id=? AND path=?", (name, project, file["path"]))
                         if file["action"] in ("delete", "rename"):
                             if dry_run:
-                                con.execute("DELETE FROM project_files WHERE project_id=? AND path=?", (project, file["path"]))
+                                project_files.remove_metadata(con, project, file["path"])
                             else:
                                 project_files.remove(con, project, file["path"], backups)
                         if content is not None:

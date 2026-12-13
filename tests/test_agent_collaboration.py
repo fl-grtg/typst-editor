@@ -221,6 +221,29 @@ def test_zotero_review_then_live_citation(team, mock_zotero):
     assert manager("zotero", **link, version=current["version"])["item_count"] == 2
 
 
+def test_preview_replacing_linked_bibliography_preserves_both_links(team, mock_zotero):
+    c, pid, _, editor = team
+    assert c.post("/api/zotero/connect", json={"api_key": "alice-key"}).is_success
+    manager = make_agent(c, name="librarian", role="manager", mode="direct")
+    for path in ("old.bib", "new.bib"):
+        manager("zotero", action="link", project="/Report", path=path, library_id="1001", collection_key="COLROOT1")
+    text = editor("read", path="/Report/new.bib")["content"]
+    response = c.post(f"/api/projects/{pid}/proposals", json={"title": "Replace bibliography", "files": [
+        {"kind": "file", "path": "old.bib", "action": "delete", "base": text},
+        {"kind": "file", "path": "new.bib", "action": "rename", "target": "old.bib", "base": text, "content": text},
+    ]})
+    assert response.is_success, response.text
+    args = dict(project="/Report", package=response.json()["id"], revision=response.json()["revision"])
+
+    def linked():
+        return {f["path"] for f in c.get(f"/api/projects/{pid}").json()["files"] if f.get("zotero")}
+
+    assert editor("merge", **args, dry_run=True)["selected"] == 2
+    assert linked() == {"old.bib", "new.bib"}
+    editor("merge", **args)
+    assert linked() == {"old.bib"}
+
+
 @pytest.mark.skipif(not shutil.which("git"), reason="Git missing")
 def test_git_link_and_local_snapshot_commit(team, monkeypatch):
     c, _, _, _ = team
