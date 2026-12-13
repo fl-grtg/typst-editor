@@ -4,6 +4,7 @@ let findWithTimer = 0, findWithN = 0
 function openFind() {
   if (!$('app').classList.contains('on')) return
   findOpen = true; $('find').hidden = false
+  if (!$('fToggle').querySelector('.navIcon')) $('fToggle').prepend(navGlyph(navIcons.replace))
   paintFindOptions()
   const m = cm.state.selection.main
   if (!m.empty) $('fQ').value = getT().slice(m.from, m.to).split('\n')[0].slice(0, 80) // selection becomes search
@@ -37,8 +38,11 @@ function showReplace(show) {
   $('fReplace').hidden = !show; $('fToggle').setAttribute('aria-expanded', String(show))
 }
 function findActions() {
+  const editable = cm.state.facet(EditorView.editable)
+  $('fToggle').hidden = !editable
+  if (!editable && !$('fReplace').hidden) showReplace(false)
   $('fPrev').disabled = $('fNext').disabled = !findHits.length
-  $('fRep').disabled = $('fAll').disabled = !findHits.length || !cm.state.facet(EditorView.editable)
+  $('fRep').disabled = $('fAll').disabled = !findHits.length || !editable
 }
 function paintFind(sel, invalid = false) {
   cm.dispatch({ effects: setFind.of(RangeSet.of(findHits.map((h, i) =>
@@ -102,9 +106,10 @@ function doRep(all) {
 }
 $('fQ').oninput = () => markFind(true)
 $('fToggle').onclick = () => {
-  const show = $('fReplace').hidden
+  const show = $('fReplace').hidden, sc = cm.scrollDOM, top = sc.scrollTop, height = $('find').offsetHeight
   showReplace(show)
-  if (findI >= 0) cm.dispatch({ effects: EditorView.scrollIntoView(findHits[findI].a, { y: 'center' }) })
+  // Compensate for the changing top padding without jumping back to a match the reader scrolled past.
+  if (top > 0) { sc.scrollTop = top + $('find').offsetHeight - height; pvSelfWrite(sc) }
   $(show ? 'fR' : 'fQ').focus()
 }
 for (const id of ['fQ', 'fR']) $(id).addEventListener('keydown', e => {

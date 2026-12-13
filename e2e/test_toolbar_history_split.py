@@ -3,7 +3,7 @@ import re
 
 from playwright.sync_api import expect
 
-from e2e.helpers import create_doc, register, type_source
+from e2e.helpers import create_doc, register, still, type_source
 
 
 def drag_split(page, x, snap=False):
@@ -92,6 +92,19 @@ def test_document_find_stays_compact_and_expands_replace_on_demand(page):
     expect(page.locator('#fAll')).to_be_disabled()
     query.fill('omega')
     expect(page.locator('.cm-find-cur')).to_be_in_viewport(ratio=1)
+
+    # Toggling replace must not pull the reader back to the last match.
+    page.locator('#cm .cm-scroller').evaluate('sc => sc.scrollTop = 0')
+    first = page.locator('#cm .cm-line', has_text='gamma beta gamma')
+    expect(first).to_be_in_viewport()
+    page.click('#fToggle')
+    expect(query).to_be_focused()
+    expect(page.locator('#fR')).to_be_hidden()
+    still(page, '#cm .cm-scroller')
+    expect(first).to_be_in_viewport()
+    page.click('#fToggle')
+    expect(page.locator('#fR')).to_have_value('gamma')
+    expect(page.locator('#fR')).to_be_focused()
     page.keyboard.press('Escape')
     expect(page.locator('#cm .cm-content')).to_be_focused()
     page.keyboard.press('Control+f')
