@@ -20,6 +20,7 @@ This folder holds the documentation for Typst Editor, a self-hosted, collaborati
 ### Working on the code
 
 8. [Development](development/development.md): local setup, repository layout, tests and the frontend build.
+9. [Releases](development/releases.md): versioning, image publication and release checklist.
 
 ## Other files in the repository
 

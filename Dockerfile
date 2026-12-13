@@ -1,12 +1,12 @@
 # Digest pin: check `docker buildx imagetools inspect` for the tag below before release,
 # Dependabot (docker ecosystem) bumps the pin automatically.
-FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS web
+FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS web
 WORKDIR /app
 COPY web/ ./web/
 COPY vendor/manifest.json ./vendor/
 RUN python web/build.py
 
-FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
 ARG TARGETARCH
 ENV TYPST_VERSION=0.15.1
 WORKDIR /app
