@@ -149,6 +149,8 @@ def _working_node(ctx, path, files, create=False):
         raise err(404, "not_found", "Not in the proposal", path=path)
     elif node["kind"] in ("doc", "file"):
         cur = files.get(cp.key(_stub(node)))
+        if alias and cur and cur["action"] in ("delete", "rename"):
+            return alias
         if create and node["kind"] == "doc" and cur and cur["action"] == "delete":
             return {**node, "kind": "new_doc"}
         if cur and cur["action"] in ("delete", "rename"):
@@ -209,7 +211,8 @@ def _move_op(con, ctx, pid, op, files, node):
             if not original.get("binary"):
                 original["changes"] = hunks(original["base"], original["content"])
         return
-    cur = files.get(cp.key(stub))
+    # Reinsert at the move's position, after any deletion that freed its target.
+    cur = files.pop(cp.key(stub), None)
     binary = node["kind"] == "file" and not is_text(node["name"])
     if cur is None:
         base = _original(con, pid, stub, binary)
@@ -221,7 +224,6 @@ def _move_op(con, ctx, pid, op, files, node):
         if cur["action"] == "rename":
             cur["original_title"] = cur.get("original_title") or node["title"]
     elif cur["action"] == "add":
-        files.pop(cp.key(stub))
         cur["path"] = dest["name"]
     else:
         cur["target"] = dest["name"]

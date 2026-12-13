@@ -227,9 +227,10 @@ def test_preview_replacing_linked_bibliography_preserves_both_links(team, mock_z
     manager = make_agent(c, name="librarian", role="manager", mode="direct")
     for path in ("old.bib", "new.bib"):
         manager("zotero", action="link", project="/Report", path=path, library_id="1001", collection_key="COLROOT1")
+    old = editor("read", path="/Report/old.bib")["content"]
     text = editor("read", path="/Report/new.bib")["content"]
     response = c.post(f"/api/projects/{pid}/proposals", json={"title": "Replace bibliography", "files": [
-        {"kind": "file", "path": "old.bib", "action": "delete", "base": text},
+        {"kind": "file", "path": "old.bib", "action": "delete", "base": old},
         {"kind": "file", "path": "new.bib", "action": "rename", "target": "old.bib", "base": text, "content": text},
     ]})
     assert response.is_success, response.text

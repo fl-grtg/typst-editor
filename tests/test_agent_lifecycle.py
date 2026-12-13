@@ -100,15 +100,35 @@ def test_restore_reused_document_path(team, keep_original):
         live("delete", path=path)
     replacement = live("write", path=path, content="Replacement")["id"]
     sent = live("restore", path="/Report", snapshot=sid)
-    args = dict(project="/Report", package=sent["proposal"], revision=sent["revision"])
-    assert live("read", path=path, package=sent["proposal"])["content"] == "Original\n"
+    alias = dict(path=path + ".typ", package=sent["proposal"])
+    draft = live("read", **alias)
+    assert draft["content"] == "Original\n"
+    revised = live("write", **alias, base_version=draft["version"], content="Revised")
+    args = dict(project="/Report", package=sent["proposal"], revision=revised["revision"])
     live("merge", **args, dry_run=True)
     assert live("read", path=path)["content"] == "Replacement"
     live("merge", **args)
-    assert live("read", path=path)["content"] == "Original\n"
+    assert live("read", path=path)["content"] == "Revised"
     assert c.get(f"/api/docs/{replacement}").status_code == 410
     if keep_original:
         assert c.get(f"/api/docs/{did}").is_success
+
+
+def test_edited_document_moves_into_vacated_path(team):
+    c, _, did, live = team
+    live("write", path="/Report/Target", content="Occupied")
+    sent = live("propose", project="/Report", ops=[
+        {"op": "edit", "path": "/Report/Main", "edits": [{"old": "Original", "new": "Edited"}]},
+        {"op": "delete", "path": "/Report/Target"},
+        {"op": "move", "path": "/Report/Main", "to": "/Report/Target"},
+    ])
+    args = dict(project="/Report", package=sent["proposal"], revision=sent["revision"])
+    assert live("read", path="/Report/Target", package=sent["proposal"])["content"] == "Edited\n"
+    assert live("merge", **args, dry_run=True)["selected"] == 2
+    assert live("read", path="/Report/Target")["content"] == "Occupied"
+    live("merge", **args)
+    assert live("read", path="/Report/Target")["content"] == "Edited\n"
+    assert c.get(f"/api/docs/{did}").is_success
 
 
 def test_restore_file_after_conversion(team):
