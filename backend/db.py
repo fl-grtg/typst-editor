@@ -776,12 +776,21 @@ def _migrate_v47(con: sqlite3.Connection) -> None:
                 "endpoint TEXT NOT NULL UNIQUE, origin TEXT NOT NULL)")
 
 
+def _migrate_v48(con: sqlite3.Connection) -> None:
+    con.execute("CREATE TABLE IF NOT EXISTS agent_profiles (key_id TEXT PRIMARY KEY REFERENCES api_keys(id) ON DELETE CASCADE, "
+                "display_name TEXT NOT NULL, webhook TEXT NOT NULL DEFAULT '')")
+    con.execute("CREATE TABLE IF NOT EXISTS agent_inbox (id TEXT PRIMARY KEY, key_id TEXT NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE, "
+                "project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, doc_id TEXT NOT NULL, package_id TEXT NOT NULL, "
+                "ref TEXT NOT NULL, type TEXT NOT NULL, actor TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL)")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_agent_inbox ON agent_inbox(key_id, created_at)")
+
+
 _MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _migrate_v1, _migrate_v2, _migrate_v3, _migrate_v4,
     _migrate_v5, _migrate_v6, _migrate_v7, _migrate_v8, _migrate_v9, _migrate_v10,
     _migrate_v11, _migrate_v12, _migrate_v13, _migrate_v14, _migrate_v15, _migrate_v16, _migrate_v17, _migrate_v18, _migrate_v19, _migrate_v20, _migrate_v21, _migrate_v22, _migrate_v23, _migrate_v24, _migrate_v25, _migrate_v26, _migrate_v27, _migrate_v28, _migrate_v29, _migrate_v30, _migrate_v31, _migrate_v32, _migrate_v33, _migrate_v34, _migrate_v35, _migrate_v36,
     _migrate_v37, _migrate_v38, _migrate_v39, _migrate_v40, _migrate_v41, _migrate_v42, _migrate_v43, _migrate_v44, _migrate_v45, _migrate_v46,
-    _migrate_v47,
+    _migrate_v47, _migrate_v48,
 )
 
 

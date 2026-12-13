@@ -146,6 +146,21 @@ CREATE INDEX IF NOT EXISTS idx_agent_log_key ON agent_log(key_id, id);
 CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
 CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(username);
 
+CREATE TABLE IF NOT EXISTS agent_profiles (
+    key_id TEXT PRIMARY KEY REFERENCES api_keys(id) ON DELETE CASCADE,
+    display_name TEXT NOT NULL,
+    webhook TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS agent_inbox (
+    id TEXT PRIMARY KEY,
+    key_id TEXT NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    doc_id TEXT NOT NULL, package_id TEXT NOT NULL, ref TEXT NOT NULL,
+    type TEXT NOT NULL, actor TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_inbox ON agent_inbox(key_id, created_at);
+
 -- login_tokens: reusable, long-lived ?token= links. Only the sha256 hash is
 -- stored; the URL secret is shown once at creation and stays revocable.
 CREATE TABLE IF NOT EXISTS login_tokens (

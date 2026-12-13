@@ -298,16 +298,19 @@ test('late proposal activation cannot blank a newly selected document', async ()
   assert.equal(resets, 0)
 })
 
-test('proposal picker displays the key name with an account-name fallback', async () => {
+test('proposal picker attributes agents to their owners and keeps human names', async () => {
+  const comments = fs.readFileSync('web/js/70-comments-popovers.js', 'utf8')
   let items = []
   const row = { change_count: 1, comment_changes: 1, open: true, accepted: 0, updated_at: '2026-01-01T00:00:00Z' }
   const c = vm.createContext({ docProject: 'p', packageLoad: 0, window: {},
     api: async () => ({ packages: [{ ...row, author: 'alice', author_name: 'Review Bot' }, { ...row, author: 'bob', author_name: '', open: false }] }),
-    t: (key, args) => key + (args ? ':' + args.n : ''), pickPop: async (_title, list) => { items = list; return null }, reviewButton: null,
+    t: (key, args) => key === 'settings.agentBy' ? `${args.name} · Agent of ${args.owner}` : key + (args ? ':' + args.n : ''),
+    pickPop: async (_title, list) => { items = list; return null }, reviewButton: null,
     toast: message => { throw Error(message) } })
+  vm.runInContext(comments.slice(comments.indexOf('function agentLabel'), comments.indexOf('function commentProposal')), c)
   vm.runInContext(packages.slice(packages.indexOf('function packageSummary'), packages.indexOf('// topbar chip opener')), c)
   await c.choosePackage()
-  assert.match(items[0][1], /^Review Bot · comments\.draftCountMany:2 · /) // already on the original: no entry for it
+  assert.match(items[0][1], /^Review Bot · Agent of alice · comments\.draftCountMany:2 · /) // already on the original: no entry for it
   assert.match(items[1][1], /^bob · .* · comments\.completedPackage$/)
   c.window.changeSession = { original: false, package: { id: 'x' } }
   await c.choosePackage()

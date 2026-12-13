@@ -29,6 +29,7 @@ from backend.schemas import (
     Register,
     SpellPreference,
 )
+from backend.services import agents, project_git
 from backend.services import quota as quota_svc
 from backend.services.apikeys import _ROLE_RANK, KEY_ROLES, MODE_RANK, me_with_key, mint_api_key
 from backend.services.locks import _drop_user_locks, _named_lock
@@ -326,7 +327,7 @@ def _key_role(role: str, cap: str) -> str:
     # Same containment for create + update: a key never grants above its own cap.
     role = role.strip().lower()
     if role not in KEY_ROLES:
-        raise HTTPException(400, "role must be editor or reviewer")
+        raise HTTPException(400, "Unknown agent role")
     if _ROLE_RANK[role] > _ROLE_RANK.get(cap, 0):
         raise HTTPException(403, "Cannot grant more than your own role")
     return role
@@ -372,16 +373,13 @@ def create_key(b: KeyCreate, req: Request, authn: tuple[str, str] = Depends(me_w
     mode = _key_mode(b.mode, req)
     scope_project, scope_folder = _scope(user, b.scope)
     nm = b.name.strip()[:40]
+    display = b.agent_name.strip()
+    if b.webhook:
+        if cap != "owner" or not display:
+            raise HTTPException(403, "Set webhooks from the account settings with a public agent name")
+        agents.endpoint(b.webhook)
     if not nm:
         raise HTTPException(400, "Enter a key name.")
-    _dc = db.connect()
-    try:
-        _dup = _dc.execute("SELECT 1 FROM api_keys WHERE username=? AND name=? COLLATE NOCASE AND revoked=0",
-                           (user, nm)).fetchone()
-    finally:
-        _dc.close()
-    if _dup:
-        raise HTTPException(400, "Key name already used")
     expires_at = (datetime.now(UTC) + timedelta(days=b.expires_in_days)).isoformat() if b.expires_in_days else ""
     parent = getattr(req.state, "key_expires", "")  # a key minted by an expiring key never outlives it
     if parent and (not expires_at or expires_at > parent):
@@ -390,10 +388,17 @@ def create_key(b: KeyCreate, req: Request, authn: tuple[str, str] = Depends(me_w
         kid, full, prefix = mint_api_key()
         con = db.connect()
         try:
+            con.execute("BEGIN IMMEDIATE")
+            if con.execute("SELECT 1 FROM api_keys k LEFT JOIN agent_profiles a ON k.id=a.key_id WHERE username=? "
+                           "AND (name=? COLLATE NOCASE OR COALESCE(a.display_name,k.name)=? COLLATE NOCASE) AND revoked=0",
+                           (user, nm, display or nm)).fetchone():
+                raise HTTPException(400, "Key or agent name already used")
             try:
                 con.execute("INSERT INTO api_keys (id, username, name, prefix, key_hash, role, mode, expires_at, created_at, "
                             "scope_project, scope_folder) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                             (kid, user, nm, prefix, auth.sha(full), role, mode, expires_at, db.now_iso(), scope_project, scope_folder))
+                if display:
+                    con.execute("INSERT INTO agent_profiles VALUES (?,?,?)", (kid, display, project_git.seal(b.webhook)))
                 con.commit()
             except sqlite3.IntegrityError:
                 continue
@@ -411,8 +416,9 @@ def list_keys(req: Request, authn: tuple[str, str] = Depends(me_with_key)) -> di
     deps.limited(req, "keys", user)
     con = db.connect()
     try:
-        rows = con.execute("SELECT id, name, prefix, role, mode, expires_at, last_used, created_at, scope_project, scope_folder "
-                           "FROM api_keys WHERE username=? AND revoked=0 ORDER BY created_at", (user,)).fetchall()
+        rows = con.execute("SELECT id, name, prefix, role, mode, expires_at, last_used, created_at, scope_project, scope_folder, "
+                           "a.display_name AS agent_name, a.webhook<>'' AS has_webhook FROM api_keys k LEFT JOIN agent_profiles a ON k.id=a.key_id "
+                           "WHERE username=? AND revoked=0 ORDER BY created_at", (user,)).fetchall()
         scopes = _scope_paths(con, user, rows)
         return {"keys": [{**{k: r[k] for k in r.keys() if not k.startswith("scope_")}, "scope": scopes.get(r["id"], "")} for r in rows]}
     finally:
