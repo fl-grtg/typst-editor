@@ -40,7 +40,7 @@ ENV DATA_DIR=/app/data
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 EXPOSE 8978
-RUN groupadd -r -g 999 app && useradd -r -u 999 -g 999 app && mkdir -p /app/data && chown app /app/data
+RUN groupadd -r -g 999 app && useradd -r -u 999 -g 999 app && install -d -o app /app/data /app/compiler-assets /var/cache/typst
 RUN chmod +x ./docker-entrypoint.sh
 USER 999:999
 ENTRYPOINT ["sh", "./docker-entrypoint.sh"]

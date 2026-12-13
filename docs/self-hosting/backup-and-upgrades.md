@@ -80,9 +80,23 @@ The image tag `main` follows the rolling `main` build. To upgrade:
 
 ```bash
 docker compose exec app python scripts/backup.py   # back up first
+```
+
+**Upgrading from a one-service Compose file?** Pulling the image alone keeps local compilation. To enable compiler isolation, download the current file alongside yours and compare them once:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/fl-grtg/typst-editor/main/compose.yml -o compose.new.yml
+diff -u compose.yml compose.new.yml
+```
+
+Merge the new service, app settings, mounts, volumes and network into `compose.yml`, keeping your project name, data mount, ports and other overrides. Leave fonts on `app`; no data or font migration is needed. Keep using the same `-f` flags if you use an overlay. Then run the usual update:
+
+```bash
 docker compose pull
 docker compose up -d
 ```
+
+Check `docker compose ps` for a healthy `compiler`, then verify the app can reach it with `docker compose exec app python -c 'from backend import render; assert render.TYPST_SOCKET and render._typst_tag() != "unknown"'`.
 
 With plain Docker, `docker pull ghcr.io/fl-grtg/typst-editor:main`, then remove and re-create the container with the same volume.
 

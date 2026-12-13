@@ -1,9 +1,7 @@
 services:
   app:
     image: &image ghcr.io/fl-grtg/typst-editor:main
-    depends_on:
-      compiler:
-        condition: service_healthy
+    depends_on: [compiler]
     container_name: typst-editor
     restart: unless-stopped
     stop_grace_period: 15s
@@ -20,6 +18,7 @@ services:
     volumes:
       - typst-data:/app/data
       - compiler-socket:/run/typst:ro,nocopy
+      - compiler-assets:/app/compiler-assets
       # Optional: mount custom server-wide fonts (.ttf/.otf/.ttc/.otc)
       # - ./fonts:/usr/local/fonts:ro
     logging: &logging
@@ -33,13 +32,14 @@ services:
     entrypoint: ["uvicorn", "backend.compiler:app", "--uds", "/run/typst/compiler.sock", "--no-access-log"]
     restart: unless-stopped
     environment:
-      DATA_DIR: /tmp
-      FONTS_DIR: ${FONTS_DIR:-}
+      DATA_DIR: /var/cache/typst
+      FONTS_DIR: /app/compiler-assets/fonts
+      TYPST_PACKAGE_PATH: /app/compiler-assets/packages
     networks: [packages]
     volumes:
       - compiler-socket:/run/typst:nocopy
-      # Mount the same custom fonts as on app:
-      # - ./fonts:/usr/local/fonts:ro
+      - compiler-assets:/app/compiler-assets:ro
+      - compiler-cache:/var/cache/typst
     read_only: true
     tmpfs:
       - /tmp:size=1g,noexec,nosuid,nodev
@@ -58,6 +58,8 @@ networks:
 
 volumes:
   typst-data:
+  compiler-assets:
+  compiler-cache:
   compiler-socket:
     driver_opts:
       type: tmpfs
