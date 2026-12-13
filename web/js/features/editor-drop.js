@@ -153,6 +153,13 @@ function editorDropInsert({ at, inline, below, fill }, text) {
   const from = at + (below ? 1 : 0)
   editorDropGlow(from, from + text.length)
 }
+function editorDropResolve(spot, at) { // re-snap line drops after edits during an upload so they never split a line
+  if (spot.inline) return { at, inline: true }
+  const doc = cm.state.doc, line = doc.lineAt(at)
+  if (spot.fill && !line.text.trim()) return { at: line.to, fill: true }
+  if (spot.below) return line.to === doc.length ? { at: doc.length, below: true } : { at: line.to + 1 }
+  return { at: line.from }
+}
 function editorDropAnchor(spot) { // keep the previewed spot through uploads and copy prompts, not the current selection
   const same = uploadHere(), doc = cm.state.doc, room = presRoom()
   const anchor = room && relPos(spot.at, room.ytext)
@@ -161,7 +168,7 @@ function editorDropAnchor(spot) { // keep the previewed spot through uploads and
     if (cm.state.doc === doc) return editorDropInsert(spot, text)
     if (!anchor || room.ydoc !== presRoom()?.ydoc) return
     const at = absPos(anchor, room.ydoc)
-    if (at != null && at <= cm.state.doc.length) editorDropInsert({ ...spot, at }, text)
+    if (at != null && at <= cm.state.doc.length) editorDropInsert(editorDropResolve(spot, at), text)
   }
 }
 const editorDropTypes = e => e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(SIDEBAR_DRAG)
@@ -197,6 +204,7 @@ $('editWrap').addEventListener('drop', async e => {
   if (!editorDropTypes(e)) return
   e.preventDefault(); e.stopPropagation()
   const spot = editorDropMark?.doc === cm.state.doc && editorDropMark.spot // even if the pointer slipped on release
+  const uploadOnly = !!editorDropMark?.upload
   editorDropHide()
   if (!docId || docRole === 'reviewer') return
   if (!e.dataTransfer.files.length) {
@@ -215,7 +223,7 @@ $('editWrap').addEventListener('drop', async e => {
   }
   if (!editorUploadProject()) return
   const files = [...e.dataTransfer.files], same = uploadHere(), draft = window.suggestionDraft, project = docProject
-  const image = files.length === 1 && editorDropOpen() && IMAGE_EXT.test(files[0].name)
+  const image = !uploadOnly && files.length === 1 && editorDropOpen() && IMAGE_EXT.test(files[0].name)
   const insert = image && editorDropAnchor(spot || editorDropAt(e, true))
   let last = ''
   for (const f of files) { // a suggestion can turn into a change package on the first file
