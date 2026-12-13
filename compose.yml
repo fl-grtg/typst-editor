@@ -1,6 +1,6 @@
 services:
   app:
-    image: &image ghcr.io/fl-grtg/typst-editor:${TYPST_EDITOR_TAG:-main}
+    image: &image ghcr.io/fl-grtg/typst-editor:${TYPST_EDITOR_TAG:-stable}
     depends_on: [compiler]
     container_name: typst-editor
     restart: unless-stopped

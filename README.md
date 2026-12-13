@@ -52,7 +52,7 @@ docker compose logs app | grep "invite code"
 
 Open [127.0.0.1:8978](http://127.0.0.1:8978) and sign up with the invite code from the logs. Choose **New project** and pick a template to see your first PDF.
 
-Compose currently follows the rolling `main` image. See [Docker channels](docs/self-hosting/installation.md#docker-channels) to choose a release or opt into `nightly`. Already running the editor? [Review the upgrade steps](docs/self-hosting/backup-and-upgrades.md#upgrading) before replacing your Compose file.
+New installations use `stable` by default. See [Docker channels](docs/self-hosting/installation.md#docker-channels) to pin a release or opt into `nightly`. Already running the editor? [Review the upgrade steps](docs/self-hosting/backup-and-upgrades.md#upgrading) before replacing your Compose file.
 
 The default setup listens on localhost and keeps the database and uploaded files in a Docker volume. The generated invite code works only during the first run. To keep registration available after a restart, set `REGISTRATION_INVITE_TOKEN` in `.env` before starting the container.
 
@@ -64,7 +64,7 @@ docker run -d --name typst-editor \
   --restart unless-stopped \
   -p 127.0.0.1:8978:8978 \
   -v typst-data:/app/data \
-  ghcr.io/fl-grtg/typst-editor:main
+  ghcr.io/fl-grtg/typst-editor:stable
 docker logs typst-editor 2>&1 | grep "invite code"
 ```
 
@@ -75,7 +75,7 @@ docker logs typst-editor 2>&1 | grep "invite code"
 - [Installation](docs/self-hosting/installation.md) covers the hardened container and running without Docker.
 - [Reverse proxy and TLS](docs/self-hosting/reverse-proxy.md) shows how to serve the editor over HTTPS with WebSocket support.
 - [Configuration](docs/self-hosting/configuration.md) covers registration, quotas and rate limits. You can also connect an [OpenID Connect provider](docs/self-hosting/single-sign-on.md).
-- [Backups and upgrades](docs/self-hosting/backup-and-upgrades.md) explains how to protect your projects before updating the rolling `main` image.
+- [Backups and upgrades](docs/self-hosting/backup-and-upgrades.md) explains how to protect your projects before updating.
 
 The editor serves the compiler from your own server. Documents that import `@preview` packages also need browser access to `packages.typst.org`.
 
