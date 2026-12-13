@@ -12,6 +12,7 @@ import difflib
 import json
 import posixpath
 import time
+from collections import OrderedDict
 
 from fastapi import HTTPException
 
@@ -149,11 +150,15 @@ def _working_node(ctx, path, files, create=False):
         raise err(404, "not_found", "Not in the proposal", path=path)
     elif node["kind"] in ("doc", "file"):
         cur = files.get(cp.key(_stub(node)))
-        if alias and cur and cur["action"] in ("delete", "rename"):
-            return alias
-        if create and node["kind"] == "doc" and cur and cur["action"] == "delete":
-            return {**node, "kind": "new_doc"}
         if cur and cur["action"] in ("delete", "rename"):
+            if alias:
+                return alias
+            if node["kind"] == "file" and requested.endswith(".typ"):
+                exposed = resolve(ctx, node["path"][:-4], create=True)
+                if exposed["kind"] == "doc" and files.get(cp.key(_stub(exposed)), {}).get("action") not in ("delete", "rename"):
+                    return exposed
+            if create and node["kind"] == "doc" and cur["action"] == "delete":
+                return {**node, "kind": "new_doc"}
             raise err(404, "not_found", "Deleted or moved in this proposal", path=path)
     return node
 
@@ -162,14 +167,16 @@ def _move_op(con, ctx, pid, op, files, node):
     dest = fs._dest(ctx, node, op["to"])
     if dest.get("project_id") != pid or dest.get("fenced"):
         raise err(403, "forbidden", "Move outside the project or key scope")
+    stub = _stub(node)
     if dest["kind"] == "doc" and files.get(cp.key(_stub(dest)), {}).get("action") == "delete":
+        # A later rename may depend on this move. Advance only the deletion that frees its target.
+        files.move_to_end(cp.key(_stub(dest)), last=False)
         dest = {**dest, "kind": "new_doc"}
     if dest["kind"] in ("new_doc", "new_file"):
         existing = _working_node(ctx, dest["path"], files, True)
         if existing["kind"] == dest["kind"].removeprefix("new_"):
             raise err(409, "conflict", "The proposed destination already exists")
     fs._need_typ(node, dest)
-    stub = _stub(node)
     convert = fs._is_convert(node, dest)
     undo = (dest["kind"] == node["kind"] and _stub(dest) == stub and files.get(cp.key(stub), {}).get("action") == "rename")
     if not convert and not undo:
@@ -211,8 +218,7 @@ def _move_op(con, ctx, pid, op, files, node):
             if not original.get("binary"):
                 original["changes"] = hunks(original["base"], original["content"])
         return
-    # Reinsert at the move's position, after any deletion that freed its target.
-    cur = files.pop(cp.key(stub), None)
+    cur = files.get(cp.key(stub))
     binary = node["kind"] == "file" and not is_text(node["name"])
     if cur is None:
         base = _original(con, pid, stub, binary)
@@ -224,6 +230,7 @@ def _move_op(con, ctx, pid, op, files, node):
         if cur["action"] == "rename":
             cur["original_title"] = cur.get("original_title") or node["title"]
     elif cur["action"] == "add":
+        files.pop(cp.key(stub))
         cur["path"] = dest["name"]
     else:
         cur["target"] = dest["name"]
@@ -317,7 +324,7 @@ def _propose(ctx: Ctx, project_id: str, ops: list[dict], title: str, package: st
             for f in prev["files"]:
                 if f["kind"] == "document" and f["action"] == "add":
                     f["doc_id"] = db.new_id("d_")
-        files = {cp.key(f): f for f in (prev["files"] if prev else [])}
+        files = OrderedDict((cp.key(f), f) for f in (prev["files"] if prev else []))
         for f in files.values():
             if f["kind"] == "document" and f["action"] == "rename" and f.get("folder") is None:
                 row = con.execute("SELECT folder FROM docs WHERE id=? AND project_id=?", (f["doc_id"], project_id)).fetchone()

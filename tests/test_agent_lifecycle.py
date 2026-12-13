@@ -131,6 +131,40 @@ def test_edited_document_moves_into_vacated_path(team):
     assert c.get(f"/api/docs/{did}").is_success
 
 
+def test_retarget_preserves_order_of_dependent_renames(team):
+    c, pid, main, live = team
+    other = live("write", path="/Report/Other", content="Second")["id"]
+    response = c.post(f"/api/projects/{pid}/proposals", json={"title": "Rename", "files": [
+        {"kind": "document", "doc_id": other, "action": "rename", "original_title": "Other",
+         "target": "Draft", "base": "Second", "content": "Second"},
+        {"kind": "document", "doc_id": main, "action": "rename", "original_title": "Main",
+         "target": "Other", "base": "Original\n", "content": "Original\n"},
+    ]})
+    assert response.is_success, response.text
+    p = response.json()["id"]
+    updated = live("move", path="/Report/Draft", to="/Report/Final", package=p)
+    assert live("read", path="/Report/Other", package=p)["content"] == "Original\n"
+    args = dict(project="/Report", package=p, revision=updated["revision"])
+    live("merge", **args, dry_run=True)
+    live("merge", **args)
+    assert live("read", path="/Report/Final")["content"] == "Second"
+    assert live("read", path="/Report/Other")["content"] == "Original\n"
+
+
+def test_restore_removing_shadow_file_exposes_document_alias(team):
+    c, pid, _, live = team
+    sid = live("snapshot", path="/Report")["id"]
+    assert c.put(f"/api/projects/{pid}/files/Main.typ", content=b"Shadow").is_success
+    p = live("restore", path="/Report", snapshot=sid)["proposal"]
+    alias = dict(path="/Report/Main.typ", package=p)
+    draft = live("read", **alias)
+    assert draft["kind"] == "doc"
+    updated = live("write", **alias, base_version=draft["version"], content="Updated")
+    assert live("read", path="/Report/Main.typ")["content"] == "Shadow"
+    live("merge", project="/Report", package=p, revision=updated["revision"])
+    assert live("read", path="/Report/Main")["content"] == "Updated"
+
+
 def test_restore_file_after_conversion(team):
     c, _, _, live = team
     live("write", path="/Report/part.typ", content="Original file")
