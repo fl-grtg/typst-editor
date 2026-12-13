@@ -435,27 +435,25 @@ function renderSettings() {
   const keySecs = []
   const ksec = (...kids) => sec(...kids)
   const kn = keepField(el('input'), 'keyName'); kn.placeholder = t('settings.keyName'); kn.maxLength = 40; kn.setAttribute('aria-label', t('settings.keyName'))
-  const roleOpts = [['editor', t('common.roleEditor')], ['reviewer', t('common.roleReviewer')]]
-  const modeOpts = [['auto', t('settings.modeAuto')], ['direct', t('settings.modeDirect')], ['propose', t('settings.modePropose')]]
+  const hook = el('input'); hook.type = 'password'; hook.autocomplete = 'off'; hook.placeholder = t('settings.agentHook'); hook.setAttribute('aria-label', hook.placeholder)
+  const roleOpts = [['reader', t('settings.keyRead')], ['reviewer', t('settings.keyCanReview')], ['editor', t('settings.keyCanEdit')], ['manager', t('settings.keyManage')]]
+  const rights = role => ({ role, mode: ['reader', 'reviewer'].includes(role) ? 'propose' : 'direct' })
   const keySel = (opts, val, label) => {
     const s = el('select'); s.setAttribute('aria-label', label)
     opts.forEach(([v, lab]) => { const o = el('option', null, lab); o.value = v; if (v === val) o.selected = true; s.appendChild(o) })
     return s
   }
-  let onRole = null
   const pickPill = (key, val, label, labels, items) => { // pill that opens the app menu (as the sidebar three-dot does); value lives in .value
     const b = el('button', 'keyPick'); b.type = 'button'; b.value = val; keepField(b, key)
     b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false'); b.dataset.sideMenu = ''
     const paint = (text = labels[b.value], hint = text) => { b.textContent = text; b.title = hint; b.setAttribute('aria-label', `${label}: ${text}`) } // title: long scopes are cut with an ellipsis
-    const set = v => { b.value = v; paint(); if (key === 'keyRole') onRole?.(v) }
-    b.lock = (text, hint) => { b.disabled = !!text; text ? paint(text, hint) : paint() } // fixed value, the stored choice comes back on unlock
+    const set = v => { b.value = v; paint() }
     b.sideMenuItems = () => items(b.value, set)
     set(b.value in labels ? b.value : val)
     return b
   }
   const flat = (key, val, label, opts) => pickPill(key, val, label, Object.fromEntries(opts), (cur, set) => opts.map(([v, l]) => ({ label: l, checked: v === cur, run: () => set(v) })))
-  const rs = flat('keyRole', 'editor', t('common.roleAria'), [['editor', t('settings.keyCanEdit')], ['reviewer', t('settings.keyCanReview')]])
-  const ms = flat('keyMode', 'auto', t('settings.keyModeAria'), [['auto', t('settings.keyApplyAuto')], ['direct', t('settings.keyApplyDirect')], ['propose', t('settings.keyApplyPropose')]])
+  const rs = flat('keyRole', 'reviewer', t('common.roleAria'), roleOpts)
   const es = flat('keyExpiry', '', t('settings.expiry'), [['', t('settings.keyExpNever')], ...[30, 90, 365].map(n => [String(n), t('settings.keyExpIn', { n })])])
   const scopes = projects.map(p => { // value is the MCP path, Title@owner for shared projects
     const path = '/' + (p.owner === user ? p.title : `${p.title}@${p.owner}`), label = p.owner === user ? p.title : `${p.title} (${p.owner})`
@@ -475,24 +473,23 @@ function renderSettings() {
         ...s.folders.map(f => ({ label: f.split('/').join(' / '), checked: cur === `${s.path}/${f}/`, run: () => set(`${s.path}/${f}/`) }))], // trailing /: the folder, not a same-named document
     }),
   ])
-  kn.classList.add('keyGrow'); ms.classList.add('keyGrow'); sc.classList.add('keyShrink') // each line runs up to the button: both end on one edge
+  kn.classList.add('keyGrow'); sc.classList.add('keyShrink')
   const cb = el('button', 'keyCreateBtn', t('settings.keyCreate')); cb.type = 'button'; cb.title = t('settings.keyCreateFull'); cb.setAttribute('aria-label', cb.title)
   cb.onclick = e => {
     e.stopPropagation() // sync renderSettings below detaches e.target: without this the document outside-click closer hides setPop
     if (cb.disabled) return
     if (!kn.value.trim()) { settingsError(t('settings.needKeyName')); return }
     cb.disabled = true
-    api('POST', '/api/keys', { name: kn.value.trim(), role: rs.value, mode: ms.disabled ? 'propose' : ms.value, expires_in_days: es.value ? +es.value : null, scope: sc.value })
+    api('POST', '/api/keys', { name: kn.value.trim(), agent_name: kn.value.trim(), webhook: hook.value.trim(), ...rights(rs.value), expires_in_days: es.value ? +es.value : null, scope: sc.value })
       .then(d => { // no refetch: one POST per create, list updates locally (was POST+GET, 2 keys-bucket hits)
         lastKeySecret = d.key
-        kn.value = ''; rs.value = 'editor'; ms.value = 'auto'; es.value = ''; sc.value = ''
+        kn.value = ''; rs.value = 'reviewer'; es.value = ''; sc.value = ''
         apiKeys = [...(apiKeys || []), { id: d.id, name: d.name, prefix: d.prefix, role: d.role, mode: d.mode, expires_at: d.expires_at || '', last_used: '', created_at: '', scope: d.scope || '' }]
       })
       .catch(e => settingsError(e.message)).finally(() => { renderSettings(); showKeySecret() })
   }
   kn.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); cb.click() } }
-  onRole = v => ms.lock(v === 'reviewer' ? t('settings.keyApplyPropose') : '', t('settings.keyReviewerProposes')); onRole(rs.value)
-  const fields = { name: kn, role: rs, scope: sc, mode: ms, expiry: es }
+  const fields = { name: kn, role: rs, scope: sc, expiry: es }
   const cr = el('div', 'keyCreateRow') // two fixed sentence lines and one button beside both: nothing reflows, a long pill is cut instead
   for (const tpl of [t('settings.keyLine1'), t('settings.keyLine2')]) {
     const line = el('div', 'keyLine')
@@ -500,7 +497,7 @@ function renderSettings() {
     cr.appendChild(line)
   }
   cr.appendChild(cb)
-  const createSec = ksec(cr); createSec.classList.add('keyCreateSec'); keySecs.push(createSec)
+  const createSec = ksec(cr, hook); createSec.classList.add('keyCreateSec'); keySecs.push(createSec)
   if (apiKeys === null) {
     keySecs.push(ksec(el('div', null, apiKeysLoading ? t('settings.loading') : '')))
     if (!apiKeysLoading) loadKeys()
@@ -509,26 +506,23 @@ function renderSettings() {
     const rows = apiKeys.map(k => {
       const r = el('div', 'keyRow')
       const left = el('div', 'keyMain')
-      const nm = el('span', 'keyName', k.name); nm.title = k.name
+      const nm = el('span', 'keyName', k.agent_name || k.name); nm.title = k.name
       const pc = keyHint(k); pc.title = k.prefix ? `tpe_${k.prefix}…` : ''
       const sp = el('span', null, '· ' + (k.scope ? k.scope.replace(/^\/|\/$/g, '').split('/').join(' / ') : t('settings.keyScopeAll'))); sp.title = t('settings.keyScopeHint')
       const meta = el('span', 'val keyMeta'); meta.append(pc, sp) // no expiry is the default: only a real date earns space
       if (k.expires_at) meta.append(el('span', null, '· ' + t('settings.expires', { date: shortD(k.expires_at) })))
       left.append(nm, meta)
-      const inPlace = (sel, field, msg) => { // role and mode change in place: PATCH keeps the secret alive
-        sel.onchange = () => {
-          const v = sel.value
-          sel.disabled = true
-          api('PATCH', '/api/keys/' + encodeURIComponent(k.id), { [field]: v })
-            .then(d => { k[field] = d[field] || v; toast(t(msg)) })
-            .catch(e => { sel.value = k[field] || (field === 'mode' ? 'auto' : 'editor'); settingsError(e.message) })
-            .finally(() => { sel.disabled = false })
-        }
-        return sel
+      const legacy = k.role === 'editor' && k.mode !== 'direct'
+      const opts = legacy ? [...roleOpts, ['legacy', t(k.mode === 'auto' ? 'settings.keyApplyAuto' : 'settings.keyApplyPropose')]] : roleOpts
+      const rsel = keySel(opts, legacy ? 'legacy' : k.role, t('settings.roleForKey', { name: k.name }))
+      rsel.className = 'keyRoleSel'
+      rsel.onchange = () => {
+        rsel.disabled = true
+        api('PATCH', '/api/keys/' + encodeURIComponent(k.id), rights(rsel.value))
+          .then(d => { Object.assign(k, d); toast(t('settings.roleChanged')); renderSettings() })
+          .catch(e => { rsel.value = legacy ? 'legacy' : k.role; settingsError(e.message) })
+          .finally(() => { rsel.disabled = false })
       }
-      const rsel = inPlace(keySel(roleOpts, k.role, t('settings.roleForKey', { name: k.name })), 'role', 'settings.roleChanged')
-      const msel = inPlace(keySel(modeOpts, k.mode || 'auto', t('settings.modeForKey', { name: k.name })), 'mode', 'settings.modeChanged')
-      rsel.className = 'keyRoleSel'; msel.className = 'keyModeSel'; msel.title = t('settings.keyMode')
       const rb = el('button', 'btnSecondary', t('settings.revokeKey'))
       rb.onclick = () => {
         if (rb.disabled) return; rb.disabled = true
@@ -537,7 +531,7 @@ function renderSettings() {
             if (lastKeySecret) lastKeySecret = '' }) // revoked secret is dead: forget it
           .catch(e => settingsError(e.message)).finally(() => renderSettings())
       }
-      r.append(left, rsel, msel, rb)
+      r.append(left, rsel, rb)
       return r
     })
     keySecs.push(ksec(...rows))

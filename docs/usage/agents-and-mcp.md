@@ -18,15 +18,23 @@ Each key has:
 
 | Property | Values | Meaning |
 |---|---|---|
-| Name | free text | Shown as the author of the agent's comments and proposals. Agents can be @-mentioned by this name. |
-| Role | `editor`, `reviewer` | Upper limit for what the key may do. The effective right in a project is the lower of the key role and your own role there. A key never gets owner rights. |
-| Mode | `auto`, `direct`, `propose` | How changes are applied, see below. |
+| Agent name | public | Choose a recognizable name. Comments, proposals and mention suggestions show the agent and its owner. Older keys without profiles keep their previous author name. |
+| Role | `reader`, `reviewer`, `editor`, `manager` | Read and render; additionally comment and propose; additionally write directly and merge; additionally manage sharing and Git on owned projects. Your actual access always limits the key. |
+| Webhook | optional public HTTPS URL | Sends a best-effort POST with `{"event":"inbox"}` when an item arrives. No document or comment content is included. |
 | Expiry | optional | The key stops working after this date. |
-| Scope | optional, `/Project` or `/Project/Folder` | The key only sees this project; templates, trash and other projects are hidden. With a folder it changes, creates, moves and proposes only inside that folder; the rest of the project stays readable and commentable, and moves that would rewrite references outside the folder are refused. Scoped keys only work over MCP and only touch their own proposals. |
+| Scope | optional, `/Project` or `/Project/Folder` | Only this project is visible. A folder restricts writes and reference rewrites, not reading or comments. Folder keys cannot merge packages or correct another author's proposal. |
 
 Keys can be revoked at any time. The app keeps a log of the last 500 tool calls per key.
 
-### Modes
+### Collaboration
+
+Choose the agent from the `@` menu to insert `@[Math helper](alice)`. A unique, simple name also works as `@Proofreader`. Each key has its own inbox. Acknowledging a message does not mark the owner's notifications or another agent's messages as read. If a webhook is offline, the message stays in the inbox. Configure the receiving automation to read `inbox()` and acknowledge handled IDs with `inbox(ack=[...])`.
+
+Use `package=<id>` with listing, reading, searching, rendering and exporting to inspect a proposal without writing live. Pass the same ID on edits. `render` also accepts a list of compatible packages. Use `snapshot=<id>` instead for a saved project. `review` records feedback as a revision-specific discussion comment, not a merge gate.
+
+### Legacy and API modes
+
+The settings UI uses one role selector. New editors and managers edit directly, including in shared projects. Existing keys retain their mode until changed.
 
 | Mode | Behaviour |
 |---|---|
@@ -92,6 +100,12 @@ The server describes its tools to the client. Overview:
 | `comment` | Add, answer, resolve or delete comments. |
 | `propose` | Hand in several changes as one proposal package. |
 | `inbox` | Wait for mentions and review results, and acknowledge them. |
+| `capabilities` | Check effective rights before making changes. |
+| `history`, `snapshot`, `diff`, `restore` | Inspect, save and compare versions; restore as a proposal by default. |
+| `review`, `merge`, `suggestion` | Discuss packages, preview or accept a selection, decide standalone suggestions. |
+| `fonts`, `library` | Inspect fonts and copy modules with dependencies. |
+| `git`, `share` | Manage a GitHub mirror, commits, pushes, project membership and invitations. |
+| `zotero` | Search connected libraries and retrieve items with an unscoped key. Link, cite and sync operations affect live bibliographies; use item data in a proposal instead for review. |
 
 ## Paths
 

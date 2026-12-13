@@ -15,7 +15,7 @@ import sqlite3
 from fastapi import HTTPException
 
 from backend import db
-from backend.services import web_push
+from backend.services import agents, web_push
 from backend.services.sidebar import emit
 
 log = logging.getLogger("typst.notifications")
@@ -177,11 +177,11 @@ def mention_names(text: str) -> set[str]:
     return {m.group(1).lower() for m in MENTION.finditer(text or "")}
 
 
-def _notify_mentions(doc_id: str, author: str, text: str, ref: str, before: str = "") -> set[str]:
+def _notify_mentions(doc_id: str, author: str, text: str, ref: str, before: str = "", agent: str = "") -> set[str]:
     """@name in a comment: reaches people with access to the doc (new mentions only when editing)."""
     from backend.services.sidebar import doc_users
     names = mention_names(text) - mention_names(before)
-    if not names:
+    if not names and "@[" not in text:
         return set()
     con = db.connect()
     try:
@@ -199,19 +199,15 @@ def _notify_mentions(doc_id: str, author: str, text: str, ref: str, before: str 
     finally:
         con.close()
     project_id = d["project_id"] if d else ""
+    actor = agents.actor(author, agent)
     notified: set[str] = set()
     for user in audience:
         if user != author and user.lower() in names:
-            _safely("mention", create_notification, user, "mention", doc_id, text.strip()[:140], project_id, ref, author)
+            _safely("mention", create_notification, user, "mention", doc_id, text.strip()[:140], project_id, ref, actor)
             notified.add(user)
-    # @keyname calls an agent: its owner's inbox gets the item, even when the owner wrote it
-    con = db.connect()
-    try:
-        owners = {r[0] for r in con.execute("SELECT username FROM api_keys WHERE revoked=0 AND lower(name) IN (%s)" % ",".join("?" * len(names)), tuple(names))}
-    finally:
-        con.close()
-    for user in owners & set(audience):
-        _safely("mention", create_notification, user, "mention", doc_id, text.strip()[:140], project_id, ref, author)
+    owners = agents.deliver(project_id, set(audience), actor, "mention", text, ref, doc_id, thread["package_id"], names, before)
+    for user in owners - notified:
+        _safely("mention", create_notification, user, "mention", doc_id, text.strip()[:140], project_id, ref, actor)
         notified.add(user)
     return notified
 
@@ -228,7 +224,7 @@ def _notify_comment(doc_id: str, author: str, text: str, ref: str, parent_id: st
     try:
         root_id = parent_id or ref
         d = con.execute("SELECT owner, project_id FROM docs WHERE id=?", (doc_id,)).fetchone()
-        thread = con.execute("SELECT username, package_id, path FROM comments WHERE id=? AND doc_id=?", (root_id, doc_id)).fetchone()
+        thread = con.execute("SELECT username, author, created_at, package_id, path FROM comments WHERE id=? AND doc_id=?", (root_id, doc_id)).fetchone()
         written = con.execute("SELECT package_id FROM comments WHERE id=? AND doc_id=?", (ref, doc_id)).fetchone()
         if not d or not thread or not written:
             return
@@ -241,6 +237,12 @@ def _notify_comment(doc_id: str, author: str, text: str, ref: str, parent_id: st
         else:
             audience = set(doc_users(doc_id))
         direct = {d["owner"]}
+        proposal = None
+        if written["package_id"] and not parent_id:
+            proposal = con.execute("SELECT author,author_name,created_at FROM suggestion_packages WHERE id=?",
+                                   (written["package_id"],)).fetchone()
+            if proposal:
+                direct.add(proposal["author"])
         if agent:
             direct.add(author)
         if parent_id:
@@ -255,8 +257,14 @@ def _notify_comment(doc_id: str, author: str, text: str, ref: str, parent_id: st
                 recipients.append(u)
     finally:
         con.close()
+    if proposal and proposal["author_name"] and proposal["author"] in audience and (author, agent) != (proposal["author"], proposal["author_name"]):
+        agents.deliver(project_id, {proposal["author"]}, agents.actor(author, agent), "review", text, root_id, doc_id,
+                       written["package_id"], agent=proposal["author_name"], created=proposal["created_at"])
+    if parent_id and thread["author"] and thread["username"] in audience and (author, agent) != (thread["username"], thread["author"]):
+        agents.deliver(project_id, {thread["username"]}, agents.actor(author, agent), "reply", text, root_id, doc_id, written["package_id"],
+                       agent=thread["author"], created=thread["created_at"])
     for user in recipients:
-        actor = agent if user == author else author
+        actor = agent if user == author else agents.actor(author, agent)
         _safely("comment", create_notification, user, "comment", doc_id, text.strip()[:140], project_id, ref, actor)
 
 
@@ -270,7 +278,7 @@ def _notify_share(recipient: str, actor: str, project_id: str = "", doc_id: str 
 
 def _notify_proposal(project_id: str, author: str, package_id: str, title: str, agent: str = "") -> None:
     for user in watchers(project_id, "proposals", set() if agent else {author}):
-        actor = agent if user == author else author
+        actor = agent if user == author else agents.actor(author, agent)
         _safely("proposal", create_notification, user, "proposal", "", title[:140], project_id, package_id, actor, True)
 
 
@@ -281,7 +289,8 @@ def _notify_changes(project_id: str, skip: set[str] | frozenset[str] = frozenset
         _safely("changes", create_notification, user, "changes", "", "", project_id, "", editor, True)
 
 
-def _notify_reviewed(project_id: str, reviewer: str, author: str, package_id: str, title: str, verdict: str) -> None:
+def _notify_reviewed(project_id: str, reviewer: str, author: str, package_id: str, title: str, verdict: str,
+                     agent: str = "", created: str = "", reviewer_name: str = "") -> None:
     """The author hears what became of the package: verdict is "accepted" or "discarded".
 
     Somebody dealt with it, so nobody's "new proposal" item stays unread.
@@ -304,10 +313,13 @@ def _notify_reviewed(project_id: str, reviewer: str, author: str, package_id: st
     for user in users:
         emit(user, "notification", "")
     msg = f"{verdict}: {title}"[:140]
+    actor = agents.actor(reviewer, reviewer_name)
+    if agent and (author != reviewer or verdict != "discarded"):
+        agents.deliver(project_id, {author}, actor, "reviewed", msg, package_id, package=package_id, agent=agent, created=created)
     if author != reviewer:
-        create_notification(author, "reviewed", "", msg, project_id, package_id, reviewer, True)
+        create_notification(author, "reviewed", "", msg, project_id, package_id, actor, True)
     if notify_owner:
-        create_notification(owner, "reviewed", "", msg, project_id, package_id, reviewer, True)
+        create_notification(owner, "reviewed", "", msg, project_id, package_id, actor, True)
 
 
 def notify_reviewed(*a, **kw) -> None:

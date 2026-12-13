@@ -26,7 +26,7 @@ from fastapi import HTTPException, Request
 
 from backend import db, deps, search, sync
 from backend.constants import MAX_TXT, TITLE_MAX
-from backend.services import apikeys, project_files, projects, quota, resources, trash
+from backend.services import agents, apikeys, project_files, projects, quota, resources, trash
 from backend.services import change_packages as packages
 from backend.services import snapshots as snapsvc
 from backend.services.docfiles import file_type
@@ -42,12 +42,13 @@ CONTEXT = 2  # lines around an ambiguous anchor
 @dataclass
 class Ctx:
     user: str
-    cap: str = "owner"  # key role: editor | reviewer (owner = web session)
-    author: str = ""  # key name, shown on comments and packages
+    cap: str = "owner"  # owner = web session
+    author: str = ""  # public name, legacy keys fall back to their label
     mode: str = "auto"  # key mode: auto | direct | propose
     scope_project: str = ""  # key sees only this project ('' = all)
     scope_folder: str = ""  # and changes only things inside this folder ('' = whole project)
     key_created: str = ""  # packages older than the key belong to an earlier key of the same name
+    key_id: str = ""
 
 
 def err(status: int, code: str, message: str, **extra) -> HTTPException:
@@ -285,14 +286,12 @@ def need_write(node: dict) -> None:
     if node.get("fenced"):
         raise err(403, "forbidden", f"This key may only change things inside {node['fenced']}",
                   hint="read, search, render and comment work everywhere in the project")
-    if node.get("role") not in ("owner", "editor"):
+    if node.get("role") not in ("owner", "editor", "manager"):
         raise err(403, "forbidden", "Your key or role may only read, comment and propose")
 
 
 def need_key_package(ctx: Ctx, project_id: str, package: str) -> None:
     """A scoped key touches only the packages it handed in itself (others may hold changes outside its folder)."""
-    if not ctx.scope_project:
-        return
     con = db.connect()
     try:
         row = con.execute("SELECT author,author_name,created_at FROM suggestion_packages WHERE id=? AND project_id=?", (package, project_id)).fetchone()
@@ -300,17 +299,6 @@ def need_key_package(ctx: Ctx, project_id: str, package: str) -> None:
         con.close()
     if row and (row[0] != ctx.user or row[1] != ctx.author or row[2] < ctx.key_created):  # exact: NOCASE uniqueness is ASCII-only
         raise err(403, "forbidden", "This key may only change its own proposals", hint="start a new package")
-
-
-def need_own(ctx: Ctx, sql: str, args: tuple, what: str) -> None:
-    """Agents remove only their own proposals and comments; moderation stays in the web app."""
-    con = db.connect()
-    try:
-        row = con.execute(sql, args).fetchone()
-    finally:
-        con.close()
-    if row and row[0] != ctx.user:
-        raise err(403, "forbidden", f"Only your own {what} can be deleted")
 
 
 def doc_text(doc_id: str) -> str:
@@ -328,6 +316,8 @@ def doc_text(doc_id: str) -> str:
 
 
 def read_bytes(node: dict, user: str = "") -> bytes:
+    if node.get("data") is not None:
+        return node["data"]
     kind = node["kind"]
     if kind == "doc":
         return doc_text(node["doc_id"]).encode()
@@ -357,13 +347,14 @@ LET = re.compile(r"^\s*#let\s+([\w-]+)")
 IMPORT = re.compile(r'#?(?:include|import|image|bibliography|csv|json|yaml|toml|xml|read)\s*\(?\s*"([^"\n]+)"')
 
 
-def outline(node: dict, text: str) -> dict:
+def outline(node: dict, text: str, paths: set[str] | None = None) -> dict:
     """Headings, labels, lets and imports (with the project file they resolve to) of a document."""
-    con = db.connect()
-    try:
-        paths = {r[0] for r in con.execute("SELECT path FROM project_files WHERE project_id=?", (node["project_id"],))}
-    finally:
-        con.close()
+    if paths is None:
+        con = db.connect()
+        try:
+            paths = {r[0] for r in con.execute("SELECT path FROM project_files WHERE project_id=?", (node["project_id"],))}
+        finally:
+            con.close()
     out: dict = {"headings": [], "labels": [], "lets": [], "imports": []}
     for n, line in enumerate(text.split("\n"), 1):
         if m := HEADING.match(line):
@@ -378,21 +369,25 @@ def outline(node: dict, text: str) -> dict:
     return out
 
 
-def open_comments(doc_id: str) -> list[dict]:
+def open_comments(doc_id: str, package: str = "") -> list[dict]:
     con = db.connect()
     try:
-        rows = con.execute("SELECT id,username,author,anchor,quote,text,parent_id,created_at FROM comments "
-                           "WHERE doc_id=? AND package_id='' AND path='' AND resolved=0 ORDER BY created_at", (doc_id,)).fetchall()
+        rows = con.execute("SELECT id,username,author,anchor,quote,text,parent_id,created_at,suggestion_status,suggestion_old,replacement FROM comments "
+                           "WHERE doc_id=? AND package_id=? AND path='' AND resolved=0 ORDER BY created_at", (doc_id, package)).fetchall()
     finally:
         con.close()
     threads: dict[str, dict] = {}
     for r in rows:
         who = r["author"] or r["username"]
         if not r["parent_id"]:
-            threads[r["id"]] = {"id": r["id"], "line": r["anchor"], "quote": r["quote"], "by": who, "text": r["text"], "replies": []}
+            threads[r["id"]] = {"id": r["id"], "line": r["anchor"], "quote": r["quote"], "by": who, "text": r["text"],
+                                "owner": r["username"], "agent": r["author"], "replies": []}
+            if r["suggestion_status"] == "pending":
+                threads[r["id"]]["suggestion"] = {"old": r["suggestion_old"], "new": r["replacement"]}
     for r in rows:
         if r["parent_id"] in threads:
-            threads[r["parent_id"]]["replies"].append({"id": r["id"], "by": r["author"] or r["username"], "text": r["text"]})
+            threads[r["parent_id"]]["replies"].append({"id": r["id"], "by": r["author"] or r["username"], "text": r["text"],
+                                                        "owner": r["username"], "agent": r["author"]})
     return list(threads.values())
 
 
@@ -402,17 +397,19 @@ def _window(text: str, offset: int, limit: int) -> tuple[str, int]:
     return "\n".join(sel), len(lines) - (1 if lines and lines[-1] == "" else 0)  # the newline that ends the last line starts no line
 
 
-def read(ctx: Ctx, path: str, offset: int = 1, limit: int = 0, want_outline: bool = False, snapshot: str = ""):
+def read(ctx: Ctx, path: str, offset: int = 1, limit: int = 0, want_outline: bool = False, snapshot: str = "", view=None):
     if offset < 1 or limit < 0:
         raise err(400, "bad_request", "offset starts at 1, limit is 0 (all) or a line count")
-    node = resolve(ctx, path)
+    if view and snapshot:
+        raise err(400, "bad_request", "Choose one version")
+    node = view.resolve(path) if view else resolve(ctx, path)
     kind = node["kind"]
     if kind == "proposal":
         from backend.mcp_review import read_proposal
         return read_proposal(ctx, node)
     if kind == "file" and not is_text(node["name"]):
         data = read_bytes(node)
-        meta = {"path": node["path"], "binary": True, "size": len(data), "version": version(data)}
+        meta = {"path": node["path"], "binary": True, "size": len(data), "version": version(data), **(view.meta if view else {})}
         if posixpath.splitext(node["name"])[1].lower() in IMAGES:
             return meta, data
         if len(data) <= 128 * 1024:
@@ -435,7 +432,13 @@ def read(ctx: Ctx, path: str, offset: int = 1, limit: int = 0, want_outline: boo
         text = text_of(ctx, node)
     content, total = _window(text, offset, limit)
     out = {"path": node["path"], "kind": kind, "version": version(text), "total_lines": total, "content": content}
-    if kind == "doc" and not snapshot:
+    if view:
+        out.update(view.meta)
+        if kind == "doc" and "package" in view.meta:
+            out["comments"] = open_comments(node["doc_id"], view.meta["package"])
+        if want_outline:
+            out["outline"] = outline(node, text, {p for p, n in view.nodes.items() if n["kind"] == "file"})
+    elif kind == "doc" and not snapshot:
         out["live"] = sync.room_text(node["doc_id"]) is not None
         out["comments"] = open_comments(node["doc_id"])
         if want_outline:
@@ -590,7 +593,7 @@ async def set_doc(ctx: Ctx, doc_id: str, fn) -> tuple[str, str]:
     old, new = await sync.edit_doc(doc_id, guarded)
     if old != new:
         try:
-            snapsvc.auto_snap(doc_id, old, label=f"agent:{ctx.author or ctx.user}", actor=ctx.user)
+            snapsvc.auto_snap(doc_id, old, label=agents.actor(ctx.user, ctx.author), actor=ctx.user)
         except HTTPException:
             pass
     return old, new
@@ -651,7 +654,20 @@ def source(ctx: Ctx, content: str | None, content_base64: str, from_path: str) -
 
 async def write(ctx: Ctx, path: str, content: str | None = None, content_base64: str = "", from_path: str = "",
                 base_version: str = "", force: bool = False, package: str = "") -> dict:
-    data, as_text = source(ctx, content, content_base64, from_path)
+    data: bytes | None
+    if package and from_path:
+        from backend.mcp_view import View, project
+        if content is not None or content_base64:
+            raise err(400, "bad_request", "Choose content or copy_from")
+        view = View(ctx, path, package)
+        if project(ctx, from_path)["project_id"] != view.pid:
+            raise err(400, "bad_path", "Package copies stay in one project")
+        original = view.resolve(from_path)
+        data, as_text = read_bytes(original), original["kind"] == "doc" or is_text(original["name"])
+    else:
+        data, as_text = source(ctx, content, content_base64, from_path)
+    if package:
+        return await package_op(ctx, path, package, "write", data=data, text=as_text, base_version=base_version)
     node = resolve(ctx, path, create=True)
     kind = node["kind"]
     if from_path:
@@ -710,7 +726,14 @@ async def write(ctx: Ctx, path: str, content: str | None = None, content_base64:
     return {"path": node["path"], "created": created, "version": version(text)}
 
 
+async def package_op(ctx: Ctx, path: str, package: str, op: str, **kwargs) -> dict:
+    from backend.mcp_view import project
+    return await propose(ctx, project(ctx, path), {"op": op, "path": path, **kwargs}, package)
+
+
 async def edit(ctx: Ctx, path: str, edits: list[dict], base_version: str = "", package: str = "") -> dict:
+    if package:
+        return await package_op(ctx, path, package, "edit", edits=edits, base_version=base_version)
     node = resolve(ctx, path)
     if node["kind"] not in ("doc", "file", "template"):
         raise err(400, "bad_path", f"{node['path']} is not an editable text")
@@ -740,26 +763,6 @@ async def edit(ctx: Ctx, path: str, edits: list[dict], base_version: str = "", p
 
 
 # --- move / delete ---------------------------------------------------------------------------
-
-def ref_edits(node: dict, new_path: str) -> list[tuple[dict, str]]:
-    """(text, rewritten content) for every document and .typ file that quotes a moved file."""
-    pid, old = node["project_id"], node["name"]
-    con = db.connect()
-    try:
-        docs = con.execute("SELECT id,folder FROM docs WHERE project_id=? AND trashed=0", (pid,)).fetchall()
-        typ = project_files.texts(con, pid)
-    finally:
-        con.close()
-    out = []
-    for d in docs:
-        text = doc_text(d["id"])
-        if (new := project_files.rewrite(text, d["folder"], old, new_path)) != text:
-            out.append(({"kind": "doc", "doc_id": d["id"]}, new))
-    for p, text in typ.items():
-        if p != old and (new := project_files.rewrite(text, posixpath.dirname(p), old, new_path)) != text:
-            out.append(({"kind": "file", "name": p}, new))
-    return out
-
 
 def _dest(ctx: Ctx, node: dict, to: str) -> dict:
     """Move target; a folder path (ending in /) keeps the name, Doc -> Doc.typ next to it is the conversion."""
@@ -799,22 +802,9 @@ def _need_typ(node: dict, dest: dict) -> None:
         raise err(400, "bad_path", "Only .typ files and documents convert into each other; give other files a path with their suffix")
 
 
-def move_ops(ctx: Ctx, path: str, to: str, fix_refs: bool = True) -> list[dict]:
-    """The move plus the reference rewrites it needs, as proposal operations."""
-    node = resolve(ctx, path)
-    dest = _dest(ctx, node, to)
-    _need_typ(node, dest)
-    if _is_convert(node, dest):  # a conversion is the new text plus the removal of the old one
-        return [{"op": "write", "path": dest["path"], "node": dest, "data": text_of(ctx, node).encode(), "text": True},
-                {"op": "delete", "path": node["path"]}]
-    _check_move(node, dest)
-    if node["kind"] == "file":  # only file moves turn into reference rewrites (replace ops)
-        fence_refs(ctx, node, dest, fix_refs)
-    refs = ref_edits(node, dest["name"]) if fix_refs and node["kind"] == "file" else []
-    return [{"op": "move", "path": node["path"], "to": dest["path"], "dest": dest}] + [{"op": "replace", "target": t, "new": new} for t, new in refs]
-
-
 async def move(ctx: Ctx, path: str, to: str, fix_refs: bool = True, package: str = "") -> dict:
+    if package:
+        return await package_op(ctx, path, package, "move", to=to, fix_refs=fix_refs)
     from backend.routers import projects as rp
     from backend.routers import templates as rt
     from backend.routers.project_folders import FolderRename, rename_folder
@@ -857,7 +847,7 @@ async def move(ctx: Ctx, path: str, to: str, fix_refs: bool = True, package: str
     if _proposing(ctx, node):
         from backend import mcp_review
 
-        return await mcp_review.propose(ctx, node["project_id"], move_ops(ctx, path, to, fix_refs), package=package)
+        return await mcp_review.propose(ctx, node["project_id"], [{"op": "move", "path": path, "to": to, "fix_refs": fix_refs}])
     need_write(node)
     fence_refs(ctx, node, dest, fix_refs)
     if _is_convert(node, dest):
@@ -921,6 +911,8 @@ def _restore(ctx: Ctx, node: dict) -> dict:
 
 
 async def delete(ctx: Ctx, path: str, package: str = "") -> dict:
+    if package:
+        return await package_op(ctx, path, package, "delete")
     from backend.routers import projects as rp
     from backend.routers import templates as rt
     from backend.routers.change_packages import delete_package
@@ -930,7 +922,6 @@ async def delete(ctx: Ctx, path: str, package: str = "") -> dict:
     node = resolve(ctx, path, create=path.endswith("/") and path != "/")
     kind, req = node["kind"], fake_request(ctx.user)
     if kind == "proposal":
-        need_own(ctx, "SELECT author FROM suggestion_packages WHERE id=? AND project_id=?", (node["id"], node["project_id"]), "proposals")
         need_key_package(ctx, node["project_id"], node["id"])
         delete_package(node["project_id"], node["id"], req, ctx.user)
         return {"deleted": node["path"], "note": "proposals are removed for good"}

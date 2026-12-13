@@ -14,21 +14,21 @@ import time
 from fastapi import HTTPException
 
 from backend import db
+from backend import mcp_fs as fs
 from backend.mcp_fs import (
     Ctx,
     apply_edits,
-    doc_text,
     err,
     fake_request,
     is_text,
     need_key_package,
-    need_own,
     need_write,
     resolve,
     version,
 )
+from backend.mcp_view import View, rebase
 from backend.services import change_packages as cp
-from backend.services import notifications, projects
+from backend.services import project_files, projects
 
 CLIP = 300  # characters of a change shown when reading a package
 INBOX_MAX = 50
@@ -69,6 +69,8 @@ def hunks(base: str, new: str) -> list[dict]:
 
 
 def _stub(node: dict) -> dict:
+    if "original" in node:
+        return node["original"]
     if node["kind"] == "doc":
         return {"kind": "document", "doc_id": node["doc_id"], "path": ""}
     if node["kind"] == "file":
@@ -94,17 +96,18 @@ def _modify(con, pid: str, files: dict, stub: dict, new: str | bytes, binary: bo
         return
     base = (cur["base"] if cur else _original(con, pid, stub, binary)) or ""
     content = _b64(new) if binary else str(new)
-    if content == base:
+    if content == base and not (cur and cur["action"] == "rename"):
         files.pop(k, None)
         return
     file: dict = {**stub, "action": "modify", "base": base, "content": content, "binary": binary}
     if not binary:
         file["changes"] = hunks(base, content)
     if cur:
-        file["id"] = cur.get("id", "")
+        if cur.get("id"):
+            file["id"] = cur["id"]
         if cur["action"] == "rename":
             file.update(action="rename", target=cur["target"], original_title=cur.get("original_title", ""), folder=cur.get("folder"))
-    files[k] = {x: y for x, y in file.items() if y not in (None, "")} | ({"binary": True} if binary else {})
+    files[k] = {x: y for x, y in file.items() if y is not None}
 
 
 def _working(con, pid: str, files: dict, stub: dict) -> str:
@@ -114,12 +117,82 @@ def _working(con, pid: str, files: dict, stub: dict) -> str:
     return _original(con, pid, stub, False) or ""
 
 
+def _working_node(ctx, path, files, create=False):
+    node = resolve(ctx, path, create=True)
+    if node["kind"] in ("new_doc", "new_file"):
+        for f in files.values():
+            if f["action"] not in ("add", "rename"):
+                continue
+            if f["kind"] == "document":
+                if node.get("title") != f["target"] or node.get("folder") != (f.get("folder") or ""):
+                    continue
+                return {**node, "kind": "doc", "doc_id": f["doc_id"]}
+            if node.get("name") == (f.get("target") or f["path"]):
+                return {**node, "kind": "file", "original": {"kind": "file", "path": f["path"]}}
+        if not create:
+            raise err(404, "not_found", "Not in the proposal", path=path)
+    elif node["kind"] in ("doc", "file"):
+        cur = files.get(cp.key(_stub(node)))
+        if cur and cur["action"] in ("delete", "rename"):
+            raise err(404, "not_found", "Deleted or moved in this proposal", path=path)
+    return node
+
+
+def _move_op(con, ctx, pid, op, files, node):
+    dest = fs._dest(ctx, node, op["to"])
+    if dest.get("project_id") != pid or dest.get("fenced"):
+        raise err(403, "forbidden", "Move outside the project or key scope")
+    if dest["kind"] in ("new_doc", "new_file"):
+        existing = _working_node(ctx, dest["path"], files, True)
+        if existing["kind"] == dest["kind"].removeprefix("new_"):
+            raise err(409, "conflict", "The proposed destination already exists")
+    fs._need_typ(node, dest)
+    stub = _stub(node)
+    if fs._is_convert(node, dest):
+        _write_op(con, pid, {"data": _working(con, pid, files, stub).encode(), "text": True}, dest, files)
+        _apply_op(con, ctx, pid, {"op": "delete", "node": node}, files)
+        return
+    fs._check_move(node, dest)
+    if op.get("fix_refs", True):
+        view = View(ctx, node["path"])
+        docs = {n["doc_id"]: p for p, n in view.nodes.items() if n["kind"] == "doc"}
+        for f in files.values():
+            view.overlay(con, docs, f)
+        paths = {p for p, n in view.nodes.items() if n["kind"] == "file"}
+        moves = {node["name"]: dest["name"]} if node["kind"] == "file" else {}
+        for p, n in view.nodes.items():
+            if n["kind"] == "file" and not p.endswith(".typ"):
+                continue
+            moving = n["path"] == node["path"]
+            folder = fs._home(dest) if moving else n["folder"]
+            text = fs.text_of(ctx, n)
+            changed = project_files.relocate_refs(text, n["folder"], folder or "", moves, paths)
+            if changed != text:
+                if not fs._inside(ctx, n["folder"]):
+                    raise err(403, "forbidden", "Move would edit references outside the key scope")
+                _modify(con, pid, files, _stub(_working_node(ctx, n["path"], files)), changed, False)
+    cur = files.get(cp.key(stub))
+    binary = node["kind"] == "file" and not is_text(node["name"])
+    if cur is None:
+        base = _original(con, pid, stub, binary)
+        cur = {**stub, "base": base, "content": base, "binary": binary}
+    if cur.get("action") != "add":
+        cur["action"] = "rename"
+    if node["kind"] == "doc":
+        cur.update(target=dest["title"], folder=dest["folder"])
+        if cur["action"] == "rename":
+            cur["original_title"] = cur.get("original_title") or node["title"]
+    elif cur["action"] == "add":
+        files.pop(cp.key(stub))
+        cur["path"] = dest["name"]
+    else:
+        cur["target"] = dest["name"]
+    files[cp.key(cur)] = cur
+
+
 def _apply_op(con, ctx: Ctx, pid: str, op: dict, files: dict) -> None:
     kind = op["op"]
-    if kind == "replace":  # rewritten reference from a move
-        _modify(con, pid, files, _stub(op["target"]), op["new"], False)
-        return
-    node = op.get("node") or resolve(ctx, op["path"], create=kind == "write")
+    node = op.get("node") or _working_node(ctx, op["path"], files, create=kind == "write")
     if node.get("project_id") != pid:
         raise err(400, "bad_path", f"{op['path']} is not in this project", hint="every op path starts with the project path")
     if node.get("fenced"):
@@ -128,7 +201,10 @@ def _apply_op(con, ctx: Ctx, pid: str, op: dict, files: dict) -> None:
         _write_op(con, pid, op, node, files)
     elif kind == "edit":
         stub = _stub(node)
-        new, _ = apply_edits(_working(con, pid, files, stub), op["edits"])
+        current = _working(con, pid, files, stub)
+        if op.get("base_version") and op["base_version"] != version(current):
+            raise err(409, "stale_version", "Read the proposal again", version=version(current))
+        new, _ = apply_edits(current, op["edits"])
         _modify(con, pid, files, stub, new, False)
     elif kind == "delete":
         stub = _stub(node)
@@ -140,23 +216,7 @@ def _apply_op(con, ctx: Ctx, pid: str, op: dict, files: dict) -> None:
         base = cur["base"] if cur and cur.get("base") is not None else _original(con, pid, stub, binary)
         files[cp.key(stub)] = {**stub, "action": "delete", "base": base, **({"binary": True} if binary else {})}
     elif kind == "move":
-        dest = op.get("dest") or resolve(ctx, op["to"], create=True)
-        if dest.get("fenced"):
-            need_write(dest)
-        stub = _stub(node)
-        binary = node["kind"] == "file" and not is_text(node["name"])
-        cur = files.get(cp.key(stub))
-        if node["kind"] == "doc":
-            title, folder = dest["title"], dest["folder"]
-            extra = {"target": title, "original_title": node["title"], "folder": folder}
-        else:
-            extra = {"target": dest["name"]}
-        base = cur["base"] if cur and cur.get("base") is not None else _original(con, pid, stub, binary)
-        content = cur["content"] if cur and cur.get("content") is not None else base
-        file = {**stub, "action": "rename", "base": base, "content": content, **extra, **({"binary": True} if binary else {})}
-        if cur and cur.get("changes"):
-            file["changes"] = cur["changes"]
-        files[cp.key(stub)] = file
+        _move_op(con, ctx, pid, op, files, node)
     else:
         raise err(400, "bad_request", f"Unknown operation {kind!r}", hint="write, edit, move or delete")
 
@@ -173,7 +233,12 @@ def _write_op(con, pid: str, op: dict, node: dict, files: dict) -> None:
         files[("document", did, "")] = {"kind": "document", "doc_id": did, "path": "", "action": "add", "target": node["title"],
                                         "folder": node["folder"], "content": data.decode("utf-8", errors="replace")}
         return
-    binary = kind in ("file", "new_file") and not (as_text and is_text(node["name"]))
+    binary = kind in ("file", "new_file") and not is_text(node["name"])
+    if not binary and not as_text:
+        try:
+            data.decode()
+        except UnicodeDecodeError:
+            raise err(400, "bad_request", "Text files must be UTF-8") from None
     if kind.startswith("new_"):
         stub = {"kind": "file", "path": node["name"]}
         content = _b64(data) if binary else data.decode("utf-8", errors="replace")
@@ -186,21 +251,37 @@ def _write_op(con, pid: str, op: dict, node: dict, files: dict) -> None:
     _modify(con, pid, files, stub, data if binary else data.decode("utf-8", errors="replace"), binary)
 
 
-async def propose(ctx: Ctx, project_id: str, ops: list[dict], title: str = "", package: str = "") -> dict:
-    return await asyncio.to_thread(_propose, ctx, project_id, ops, title, package)
+async def propose(ctx: Ctx, project_id: str, ops: list[dict], title: str = "", package: str = "", base_revision: int = 0,
+                  from_package: str = "") -> dict:
+    return await asyncio.to_thread(_propose, ctx, project_id, ops, title, package, base_revision, from_package)
 
 
-def _propose(ctx: Ctx, project_id: str, ops: list[dict], title: str, package: str) -> dict:
+def _propose(ctx: Ctx, project_id: str, ops: list[dict], title: str, package: str, base_revision: int, from_package: str) -> dict:
     con = db.connect()
     try:
         try:
-            projects.require(con, project_id, ctx.user)
+            role = projects.require(con, project_id, ctx.user)
         except HTTPException:
             raise err(403, "forbidden", "Only project members can propose; ask the owner to add you") from None
-        if package:
+        if package and (ctx.scope_folder or ctx.mode != "direct" or ctx.cap not in ("editor", "manager") or role == "reviewer"):
             need_key_package(ctx, project_id, package)
-        prev = cp.get(con, project_id, package) if package else None
+        if from_package and (package or ctx.scope_folder):
+            raise err(400, "bad_request", "Fork a proposal with a project-wide key and no destination package")
+        prev = cp.get(con, project_id, package or from_package) if package or from_package else None
+        if prev and (not prev["open"] or (base_revision and base_revision != prev["revision"])):
+            raise err(409, "stale_revision", "Reopen the current proposal", revision=prev["revision"])
+        if from_package and prev:
+            title = title or "Alternative: " + prev["title"]
+            for f in prev["files"]:
+                if f["kind"] == "document" and f["action"] == "add":
+                    f["doc_id"] = db.new_id("d_")
         files = {cp.key(f): f for f in (prev["files"] if prev else [])}
+        for f in files.values():
+            if f["action"] == "modify" and not f.get("binary"):
+                current = cp.snapshot(con, project_id, f)
+                if current != f["base"]:
+                    f["content"] = rebase(f, current)
+                    f["base"] = current
         for op in ops:
             _apply_op(con, ctx, project_id, op, files)
     finally:
@@ -209,10 +290,10 @@ def _propose(ctx: Ctx, project_id: str, ops: list[dict], title: str, package: st
         raise err(400, "bad_request", "Nothing to propose: the change equals the current text")
     title = (title or (prev["title"] if prev else "") or (f"{len(ops)} changes by {ctx.author}" if ctx.author and len(ops) > 1 else
                                                           f"Changes by {ctx.author or 'agent'}"))[:100]
-    saved = cp.save(ctx.user, project_id, title, list(files.values()), package, prev["revision"] if prev else 0, ctx.author)
+    saved = cp.save(ctx.user, project_id, title, list(files.values()), package, prev["revision"] if prev else 0, ctx.author, rebased=True)
     return {"proposal": saved["id"], "revision": saved["revision"], "title": saved["title"], "files": len(saved["files"]),
             "changes": sum(max(len(f.get("changes", [])), 1) for f in saved["files"]),
-            "next": "A project editor reviews and accepts it in the UI; add more to it with package=" + saved["id"]}
+            "next": "Read, render and refine the proposed state with package=" + saved["id"]}
 
 
 # --- reading ----------------------------------------------------------------------------------
@@ -234,7 +315,7 @@ def read_proposal(ctx: Ctx, node: dict):
     files = []
     for f in pkg["files"]:
         name = f["path"] or f.get("target", "")
-        entry = {"action": f["action"], "kind": f["kind"],
+        entry = {"id": f["id"], "action": f["action"], "kind": f["kind"],
                  "path": f"/{node['pname']}/" + (docs.get(f.get("doc_id", ""), "") if f["kind"] == "document" else f["path"])}
         if f["kind"] == "document" and f["action"] in ("add", "rename"):
             entry["path"] = f"/{node['pname']}/" + "/".join(x for x in (f.get("folder"), f.get("target")) if x)
@@ -245,7 +326,8 @@ def read_proposal(ctx: Ctx, node: dict):
         if name and f["action"] == "add" and f["kind"] != "document":
             entry["size"] = len(f.get("content") or "")
         files.append(entry)
-    return {"path": node["path"], "title": pkg["title"], "by": pkg["author_name"] or pkg["author"], "revision": pkg["revision"],
+    return {"path": node["path"], "title": pkg["title"], "by": pkg["author_name"] or pkg["author"], "owner": pkg["author"],
+            "agent": pkg["author_name"], "revision": pkg["revision"], "open": pkg["open"], "comment_changes": pkg["comment_changes"],
             "accepted_changes": pkg["accepted"], "files": files}, None
 
 
@@ -254,18 +336,18 @@ def list_proposals(ctx: Ctx, node: dict) -> dict:
 
     rows = list_packages(node["project_id"], ctx.user)["packages"]
     return {"path": node["path"], "entries": [
-        {"path": f"{node['path']}/{r['id']}", "kind": "proposal", "title": r["title"], "by": r["author_name"] or r["author"],
+        {"path": f"{node['path']}/{r['id']}", "kind": "proposal", "id": r["id"], "owner": r["author"], "agent": r["author_name"], "title": r["title"], "by": r["author_name"] or r["author"],
          "files": r["file_count"], "changes": r["change_count"], "revision": r["revision"], "updated_at": r["updated_at"]} for r in rows]}
 
 
 # --- comments ---------------------------------------------------------------------------------
 
 def comment(ctx: Ctx, path: str, text: str = "", quote: str = "", line: int = 0, reply_to: str = "",
-            id: str = "", resolved: bool | None = None, delete: bool = False) -> dict:
+            id: str = "", resolved: bool | None = None, delete: bool = False, package: str = "", revision: int = 0) -> dict:
     from backend.routers import comments as rc
-    from backend.schemas import ResolveSet
+    from backend.schemas import CommentNew, ResolveSet
 
-    node = resolve(ctx, path)
+    node = View(ctx, path, package).resolve(path) if package else resolve(ctx, path)
     if node["kind"] != "doc":
         raise err(400, "bad_path", "Comments live on documents")
     req = fake_request(ctx.user)
@@ -274,13 +356,14 @@ def comment(ctx: Ctx, path: str, text: str = "", quote: str = "", line: int = 0,
             raise err(400, "bad_request", "id of the comment is required (read the document to see them)")
         con = db.connect()
         try:
-            live = con.execute("SELECT 1 FROM comments WHERE id=? AND doc_id=? AND package_id=''", (id, node["doc_id"])).fetchone()
+            live = con.execute("SELECT username,author,created_at FROM comments WHERE id=? AND doc_id=? AND package_id=?", (id, node["doc_id"], package)).fetchone()
         finally:
             con.close()
         if not live:
             raise err(404, "not_found", "That comment is gone")
         if delete:
-            need_own(ctx, "SELECT username FROM comments WHERE id=? AND doc_id=?", (id, node["doc_id"]), "comments")
+            if live["username"] != ctx.user or live["author"] != ctx.author or live["created_at"] < ctx.key_created:
+                raise err(403, "forbidden", "Only your own comments can be deleted")
             return rc.delete_comment(node["doc_id"], id, req, ctx.user)
         return rc.resolve_comment(node["doc_id"], id, ResolveSet(resolved=bool(resolved)), req, ctx.user)
     if not text.strip() or len(text) > 2000:
@@ -288,39 +371,17 @@ def comment(ctx: Ctx, path: str, text: str = "", quote: str = "", line: int = 0,
     if id:
         raise err(400, "bad_request", "id is for resolved=true/false or delete=true; reply with reply_to=<thread id>")
     anchor = line
-    doc = doc_text(node["doc_id"])
+    doc = fs.text_of(ctx, node)
     if quote:
         if quote not in doc:
             raise err(400, "bad_request", "quote is not in the document", hint="copy it from read, or use line")
         anchor = doc[:doc.find(quote)].count("\n") + 1 if not line else line
     if line > len(doc.split("\n")):
         raise err(400, "bad_request", f"line {line} is past the end ({len(doc.splitlines())} lines)")
-    cid, ref = db.new_id("c_"), None
-    con = db.connect()
-    try:
-        path = ""
-        if reply_to:
-            p = con.execute("SELECT c.parent_id, c.path, d.project_id FROM comments c JOIN docs d ON d.id=c.doc_id "
-                            "WHERE c.id=? AND c.doc_id=? AND c.package_id=''", (reply_to, node["doc_id"])).fetchone()
-            if not p:
-                raise err(404, "not_found", "That thread is gone")
-            if p["parent_id"]:
-                raise err(400, "bad_request", "Reply to the first comment of a thread")
-            if p["path"]:  # a module-file thread: members only, and the reply stays in that thread
-                try:
-                    projects.require(con, p["project_id"], ctx.user)
-                except HTTPException:
-                    raise err(404, "not_found", "That thread is gone") from None
-                path = p["path"]
-        con.execute("INSERT INTO comments (id,doc_id,username,author,anchor,quote,text,parent_id,path,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    (cid, node["doc_id"], ctx.user, ctx.author[:40], max(1, anchor), quote[:500], text.strip(), reply_to or None, path, db.now_iso()))
-        con.commit()
-        ref = reply_to or cid
-    finally:
-        con.close()
-    mentioned = notifications.notify_mentions(node["doc_id"], ctx.user, text, ref)
-    notifications.notify_comment(node["doc_id"], ctx.user, text, cid, parent_id=reply_to or None, skip=mentioned, agent=ctx.author)
-    return {"id": cid, "line": max(1, anchor)}
+    req.state.agent = ctx.author
+    req.state.review_revision = revision
+    body = CommentNew(text=text, quote=quote[:500], anchor=max(1, anchor), parent_id=reply_to or None, package_id=package)
+    return {**rc.add_comment(node["doc_id"], body, req, ctx.user), "line": body.anchor}
 
 
 # --- inbox ------------------------------------------------------------------------------------
@@ -328,48 +389,31 @@ def comment(ctx: Ctx, path: str, text: str = "", quote: str = "", line: int = 0,
 def _unread(ctx: Ctx, since: str) -> list[dict]:
     con = db.connect()
     try:
-        rows = con.execute("SELECT n.id,n.type,n.doc_id,n.text,n.project_id,n.ref,n.actor,n.created_at FROM notifications n "
-                           "LEFT JOIN comments c ON c.id=n.ref WHERE n.recipient=? AND n.is_read=0 AND n.created_at>? "
-                           "AND (n.type<>'mention' OR c.package_id='') AND (?='' OR n.project_id=?) ORDER BY n.created_at LIMIT ?",
-                           (ctx.user, since, ctx.scope_project, ctx.scope_project, INBOX_MAX * 4)).fetchall()
+        names = {p["id"]: p["name"] for p in fs.visible_projects(con, ctx)}
+        rows = con.execute("SELECT n.*,d.folder,d.title FROM agent_inbox n LEFT JOIN docs d ON d.id=n.doc_id "
+                           "AND d.project_id=n.project_id AND d.trashed=0 WHERE n.key_id=? AND n.created_at>? ORDER BY n.created_at",
+                           (ctx.key_id, since))
         out = []
         for r in rows:
-            mine = ctx.author and f"@{ctx.author.lower()}" in (r["text"] or "").lower()
-            if r["type"] == "mention" and not mine:
+            pid = r["project_id"]
+            if pid not in names or (r["doc_id"] and (not r["title"] or not db.role_on(con, ctx.user, r["doc_id"]))):
                 continue
-            if r["type"] not in ("mention", "reviewed"):
+            if r["package_id"] and fs._project_role(con, ctx, pid) == "guest":
                 continue
-            where, pid = _where(con, r["doc_id"], r["project_id"])
-            if ctx.scope_project and pid != ctx.scope_project:  # the document moved to another project since
-                continue
-            out.append({"id": r["id"], "type": r["type"], "text": r["text"], "path": where, "ref": r["ref"], "by": r["actor"], "at": r["created_at"]})
-        return out[:INBOX_MAX]
-    finally:
-        con.close()
-
-
-def _where(con, doc_id: str, project_id: str) -> tuple[str, str]:
-    """(path, current project id) a notification points at."""
-    row = con.execute("SELECT d.title,d.folder,p.title AS pt,p.owner,p.id AS pid FROM docs d JOIN projects p ON p.id=d.project_id WHERE d.id=?", (doc_id,)).fetchone() if doc_id else None
-    if row:
-        return "/" + "/".join(x for x in (row["pt"], row["folder"], row["title"]) if x), row["pid"]
-    p = con.execute("SELECT title FROM projects WHERE id=?", (project_id,)).fetchone() if project_id else None
-    return (f"/{p['title']}/.proposals" if p else ""), project_id
-
-
-def _in_scope(ctx: Ctx, nid: str) -> bool:
-    con = db.connect()
-    try:
-        row = con.execute("SELECT doc_id,project_id FROM notifications WHERE id=? AND recipient=?", (nid, ctx.user)).fetchone()
-        return bool(row) and row["project_id"] == ctx.scope_project and _where(con, row["doc_id"], row["project_id"])[1] == ctx.scope_project
+            path = "/" + "/".join(x for x in (names[pid], r["folder"], r["title"] or ".proposals") if x)
+            out.append({"id": r["id"], "type": r["type"], "text": r["text"], "path": path, "ref": r["ref"],
+                        "package": r["package_id"], "by": r["actor"], "at": r["created_at"]})
+            if len(out) == INBOX_MAX:
+                break
+        return out
     finally:
         con.close()
 
 
 async def inbox(ctx: Ctx, since: str = "", wait: float = 0, ack: list[str] | None = None) -> dict:
-    for nid in ack or []:
-        if not ctx.scope_project or await asyncio.to_thread(_in_scope, ctx, nid):
-            await asyncio.to_thread(notifications.mark_read, nid, ctx.user)
+    if ack:
+        with db.tx() as con:
+            con.executemany("DELETE FROM agent_inbox WHERE key_id=? AND id=?", [(ctx.key_id, nid) for nid in ack])
     end = time.monotonic() + min(max(wait, 0), WAIT_MAX)
     while True:
         items = await asyncio.to_thread(_unread, ctx, since)

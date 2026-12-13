@@ -361,7 +361,7 @@ async function endChangeSession(discard = false, preserveView = false, mainText 
 }
 function packageSummary(p) {
   const n = p.change_count + p.comment_changes
-  return [p.author_name || p.author, n === 1 ? t('comments.draftCountOne') : n > 1 ? t('comments.draftCountMany', { n }) : '',
+  return [agentLabel(p.author_name, p.author), n === 1 ? t('comments.draftCountOne') : n > 1 ? t('comments.draftCountMany', { n }) : '',
     new Date(p.updated_at).toLocaleString(), !p.open ? t('comments.completedPackage') : p.accepted ? t('packages.partial') : ''].filter(Boolean).join(' · ')
 }
 async function choosePackage() {
@@ -614,11 +614,13 @@ function sessionCard(box) {
   const renderMain = index => {
     const range = ranges[index]
     const card = el('div', 'th'), header = el('div', 'hd')
-    const author = s.package?.author_name || s.package?.author || user || '?'
+    const author = agentLabel(s.package?.author_name, s.package?.author) || user || '?'
     const av = el('span', 'av', author.slice(0, 1).toUpperCase()); av.style.background = colOf(s.package?.author || author); av.setAttribute('aria-hidden', 'true')
     paintAvatar(av, s.package?.author || author, colOf(s.package?.author || author))
     const meta = el('span', 'hdMeta')
-    meta.append(el('b', 'nm', author))
+    const nm = el('b', 'nm', author)
+    if (s.package?.author_name) nm.classList.add('agentName')
+    meta.append(nm)
     const acts = el('span', 'acts')
     const remove = icoBtn('ib', ICO_TRASH); remove.classList.add('danger'); remove.title = t('comments.draftDiscard'); remove.setAttribute('aria-label', remove.title)
     remove.onclick = () => {

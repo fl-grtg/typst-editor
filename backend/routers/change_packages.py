@@ -205,7 +205,7 @@ async def accept_package(
     result, updates, deleted_documents = await asyncio.to_thread(
         packages.accept, user, project_id, package_id, body.revision, body.file_id, body.change_id,
         body.cell.model_dump() if body.cell else None, body.field_edit.model_dump() if body.field_edit else None,
-        body.include_dependencies
+        body.include_dependencies, reviewer_name=getattr(req.state, "agent", "")
     )
     await _broadcast(updates)
     for document in deleted_documents:
@@ -246,5 +246,6 @@ def delete_package(project_id: str, package_id: str, req: Request, user: str = D
     quota.invalidate_quota_cache(owner)
     projects.notify(project_id)
     from backend.services import notifications
-    notifications.notify_reviewed(project_id, user, proposal["author"], package_id, proposal["title"], "discarded")
+    notifications.notify_reviewed(project_id, user, proposal["author"], package_id, proposal["title"], "discarded",
+                                  proposal["author_name"], proposal["created_at"])
     return {"ok": True}

@@ -58,6 +58,25 @@ def test_mention_list_is_not_clipped_and_keyboard_picks(page):
     expect(inp).to_have_value("hi @qw_bob ")  # Enter picked the name instead of sending the comment
 
 
+def test_shared_agent_mention_shows_owner_and_inserts_address(page):
+    assert page.request.post("/api/register", data={"username": "qw_peer", "password": "pass1234pass"}).ok
+    assert page.request.post("/api/keys", data={"name": "internal", "agent_name": "Math helper"}).ok
+    _, pid = _open_doc(page, "qw_owner")
+    assert page.request.post(f"/api/projects/{pid}/members", data={"username": "qw_peer", "role": "reviewer"}).ok
+    assert page.request.post("/api/keys", data={"name": "other", "agent_name": "Math helper"}).ok
+    page.click("#shareBtn")
+    expect(page.locator("#shares .shareAgent")).to_have_text(["Math helper · Agent of qw_owner", "Math helper · Agent of qw_peer"])
+    page.keyboard.press("Escape")
+    page.click("#cm .cm-content")
+    page.click("#cNew")
+    inp = page.locator("#popNew")
+    inp.press_sequentially("@Math")
+    expect(page.locator(".mbox button")).to_have_count(2)
+    inp.press("ArrowDown")
+    inp.press("Enter")
+    expect(inp).to_have_value("@[Math helper](qw_peer) ")
+
+
 def test_share_with_unknown_user_explains_the_failure(page):
     _open_doc(page, "qw_share")
     page.click("#shareBtn")

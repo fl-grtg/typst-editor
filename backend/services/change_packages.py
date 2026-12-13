@@ -240,7 +240,7 @@ def apply_comment_changes(con, package: str, doc_ids: set[str]) -> None:
 
 
 def save(user: str, project: str, title: str, files: list[dict], package: str = "", revision: int = 0, author_name: str = "",
-         *, comments: list[dict] | None = None) -> dict:
+         *, comments: list[dict] | None = None, rebased: bool = False) -> dict:
     posted = []
     with _named_lock("packages:" + project):
         # Phase 1 (no write tx): snapshots, validation and serialization run
@@ -294,7 +294,8 @@ def save(user: str, project: str, title: str, files: list[dict], package: str = 
                     else:
                         raise HTTPException(409, "Original file changed; refresh the draft")
                 previous_file = next((old for old in previous["files"] if key(old) == key(file)), None) if previous else None
-                if previous and file.get("base") != (previous_file.get("base") if previous_file else original):
+                expected = previous_file.get("base") if previous_file else original
+                if previous and file.get("base") != expected and not (rebased and file.get("base") == original):
                     raise HTTPException(409, "Proposal original cannot be replaced; rebase the draft")
                 file.setdefault("id", db.new_id("pf_"))
                 if file["id"] in file_ids:
@@ -416,6 +417,8 @@ def dependencies(con, project: str, pending: list[dict], writes: list[tuple[dict
             available.discard(identity)
             texts.pop(identity, None)
         if content is not None:
+            if file["kind"] == "document" and file.get("folder") is not None:
+                folders[file["doc_id"]] = file["folder"]
             target = (file["kind"], file.get("doc_id", ""), file["path"] if file["kind"] == "document" else file.get("target", file["path"]))
             available.add(target)
             if not file.get("binary"):
@@ -520,7 +523,8 @@ def _room_update(room: sync.Room, content: str) -> bytes:
 
 def accept(
     user: str, project: str, package: str, revision: int, file_id: str = "", change_id: str = "", cell: dict | None = None,
-    field_edit: dict | None = None, include_dependencies: bool = False, *, edits: list[dict] | None = None
+    field_edit: dict | None = None, include_dependencies: bool = False, *, edits: list[dict] | None = None, dry_run: bool = False,
+    reviewer_name: str = ""
 ) -> tuple[dict, list, list[str]]:
     updates = []
     deleted_documents: list[str] = []
@@ -529,7 +533,7 @@ def accept(
         locks.enter_context(_named_lock("packages:" + project))
         con = db.connect()
         try:
-            projects.require(con, project, user, edit=True)
+            projects.require(con, project, user, edit=True, note=not dry_run)
             # Direct project edits share the atomic writer but never create a proposal or rebase a stale preview.
             preliminary: dict = get(con, project, package) if edits is None else {"files": edits, "revision": 0, "author": user}
             if edits:
@@ -560,7 +564,7 @@ def accept(
                 locks.enter_context(live.doc_lock)
         try:
             with db.tx() as con:
-                projects.require(con, project, user, edit=True)
+                projects.require(con, project, user, edit=True, note=not dry_run)
                 owner = con.execute("SELECT owner FROM projects WHERE id=?", (project,)).fetchone()[0]
                 proposal = get(con, project, package) if edits is None else preliminary
                 if proposal["revision"] != revision:
@@ -668,6 +672,8 @@ def accept(
                                 raise HTTPException(409, "Original file changed")
                             content = None if file["action"] == "delete" else file["content"]
                             accepted += 1
+                        if dry_run:
+                            file["preview_base"] = current
                         writes.append((file, content))
                     if not writes and not stale_marked and not proposal["files"] and not file_id:
                         if not proposal["open"]:
@@ -694,6 +700,9 @@ def accept(
                                 extended = True
                     if not extended:
                         raise HTTPException(409, "Dependent proposal changed; refresh the package")
+                if dry_run:
+                    return {"revision": revision, "stale": stale_marked, "selected": accepted,
+                            "files": [{**f, "content": content} for f, content in writes]}, [], []
                 writes.sort(key=lambda item: item[0]['kind'] == 'document' and item[0]['action'] == 'delete')
                 for file, content in writes:
                     check_mirror(con, project, file)
@@ -801,5 +810,5 @@ def accept(
         emit_doc(doc_id, "comment", exclude=user)
     if edits is None:
         notifications.notify_reviewed(project, user, proposal["author"], package, proposal["title"],
-                                      "accepted" if not result["open"] else "partly accepted")
+                                      "accepted" if not result["open"] else "partly accepted", proposal["author_name"], proposal["created_at"], reviewer_name)
     return result, updates, deleted_documents
