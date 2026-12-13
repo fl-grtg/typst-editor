@@ -214,6 +214,11 @@ def test_zotero_review_then_live_citation(team, mock_zotero):
     assert editor.fail("read", path="/Report/refs.bib")["code"] == "not_found"
     assert editor("zotero", action="cite", **target, **item)["added"]
     assert not editor("zotero", action="cite", **target, **item)["added"]
+    manager = make_agent(c, name="librarian", role="manager", mode="direct")
+    link = dict(target, action="link", library_id="1001", collection_key="COLROOT1")
+    assert manager.fail("zotero", **link)["code"] == "file_exists"
+    current = manager("read", path="/Report/refs.bib")
+    assert manager("zotero", **link, version=current["version"])["item_count"] == 2
 
 
 @pytest.mark.skipif(not shutil.which("git"), reason="Git missing")

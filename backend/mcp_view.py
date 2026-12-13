@@ -119,7 +119,7 @@ class View:
         else:
             self.file(target, data)
 
-    def resolve(self, path: str) -> dict:
+    def lookup(self, path: str) -> dict | None:
         parts, _ = fs._segs(path)
         if not parts or parts[0] != self.root["pname"]:
             raise fs.err(400, "bad_path", "Use the canonical project path", project=self.root["path"])
@@ -127,9 +127,17 @@ class View:
         hits = [n for p, n in self.nodes.items() if p.casefold() == name.casefold()]
         if not hits and name.lower().endswith(".typ"):
             hits = [n for p, n in self.nodes.items() if n["kind"] == "doc" and p.casefold() == name[:-4].casefold()]
+        if not hits:
+            return None
         if len(hits) != 1:
             raise fs.err(404, "not_found", "Missing or ambiguous path in this version", path=path, **self.meta)
         return hits[0]
+
+    def resolve(self, path: str) -> dict:
+        node = self.lookup(path)
+        if not node:
+            raise fs.err(404, "not_found", "Missing path in this version", path=path, **self.meta)
+        return node
 
     def entries(self, path, depth):
         prefix = "/".join(fs._segs(path)[0][1:])
@@ -171,9 +179,34 @@ class View:
         return data.decode(), files, []
 
 
+def restore_ops(ctx, saved: View) -> list[dict]:
+    live = View(ctx, saved.top)
+    docs = {n["doc_id"]: n for n in live.nodes.values() if n["kind"] == "doc"}
+    retained = {n["doc_id"] for n in saved.nodes.values() if n["kind"] == "doc"}
+    ops: list[dict] = []
+    for p, n in live.nodes.items():
+        keep = n["doc_id"] in retained if n["kind"] == "doc" else saved.nodes.get(p, {}).get("kind") == "file"
+        if not keep:
+            ops.append({"op": "delete", "path": n["path"]})
+    for p, n in saved.nodes.items():
+        current = docs.get(n["doc_id"]) if n["kind"] == "doc" else live.nodes.get(p)
+        if current and current["kind"] == n["kind"]:
+            if current["path"] != n["path"]:
+                ops.append({"op": "move", "path": current["path"], "to": n["path"], "fix_refs": False})
+            if fs.read_bytes(current) == n["data"]:
+                continue
+        write = {"op": "write", "path": n["path"], "data": n["data"], "restore_kind": n["kind"],
+                 "text": n["kind"] == "doc" or fs.is_text(p)}
+        if n["kind"] == "file" and not current:
+            # The exact saved file takes precedence over a live document's optional .typ alias.
+            write["node"] = fs._new_file(fs.resolve(ctx, n["path"], create=True), p)
+        elif n["kind"] == "doc" and not current and p in live.nodes:
+            raise fs.err(409, "conflict", "Another entry occupies the saved document path", path=n["path"])
+        ops.append(write)
+    return ops
+
+
 def preview(ctx, path, plan):
-    if plan.get("stale") or "selected" not in plan:
-        raise fs.err(409, "stale_revision", "Reopen the proposal")
     view = View(ctx, path)
     docs = {n["doc_id"]: p for p, n in view.nodes.items() if n["kind"] == "doc"}
     with closing(db.connect()) as con:
@@ -195,16 +228,17 @@ def diff(ctx, path, before, after, context):
 
     a, b = side(before), side(after)
     prefix = "/".join(fs._segs(path)[0][1:])
+    targets = {n["path"].removeprefix(view.top) for view in (a, b) if (n := view.lookup(path))}
     changes = []
     for p in sorted(a.nodes.keys() | b.nodes.keys()):
-        if prefix and p != prefix and not p.startswith(prefix + "/"):
+        if prefix and p not in targets and not p.startswith(prefix + "/"):
             continue
         left = fs.read_bytes(a.nodes[p]) if p in a.nodes else None
         right = fs.read_bytes(b.nodes[p]) if p in b.nodes else None
         if left == right:
             continue
         change = {"path": a.top + p, "status": "added" if left is None else "deleted" if right is None else "modified"}
-        if prefix == p:
+        if p in targets:
             try:
                 change["diff"] = "".join(difflib.unified_diff((left or b"").decode().splitlines(True),
                                          (right or b"").decode().splitlines(True), before, after, n=context))

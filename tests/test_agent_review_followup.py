@@ -46,9 +46,8 @@ def test_dry_run_reports_occupied_rename_target(team):
     sent = reviewer("move", path="/Report/Main", to="/Report/Final")
     live("write", path="/Report/Final", content="Another document")
     selection = dict(project="/Report", package=sent["proposal"], revision=sent["revision"])
-    preview = live.raw("merge", **selection, dry_run=True)
+    assert live.fail("merge", **selection, dry_run=True)["code"] == "conflict"
     assert live.fail("merge", **selection)["code"] == "conflict"
-    assert preview.get("isError"), preview
 
 
 def test_reply_and_mention_reach_different_agents_of_same_owner(team):

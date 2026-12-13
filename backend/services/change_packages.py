@@ -519,6 +519,17 @@ def _room_update(room: sync.Room, content: str) -> bytes:
     return trial.get_update()
 
 
+def _pending_modify(file: dict, content: str, changes: list[dict]) -> dict:
+    pending = {**file, "action": "modify", "base": content, "changes": changes}
+    if file["kind"] == "file" and file["action"] == "rename":
+        pending["path"] = file["target"]
+    for field in ("target", "folder", "original_title", "initial_content"):
+        pending.pop(field, None)
+    if not changes and not file.get("binary"):
+        pending["changes"] = [{"id": db.new_id("pc_"), "old_string": content, "new_string": file["content"]}]
+    return pending
+
+
 def accept(
     user: str, project: str, package: str, revision: int, file_id: str = "", change_id: str = "", cell: dict | None = None,
     field_edit: dict | None = None, include_dependencies: bool = False, *, edits: list[dict] | None = None, dry_run: bool = False,
@@ -598,19 +609,14 @@ def accept(
                                 raise HTTPException(409, "Change is no longer pending")
                             content = apply_changes(current or "", selected) if selected else current
                             if content != file["content"]:
-                                pending_content = {**file, "action": "modify", "path": file["path"] if file["kind"] == "document" else file["target"], "base": content}
-                                pending_content.pop("target", None)
-                                pending_content["changes"] = [c for c in file.get("changes", []) if c not in selected] or ([] if file.get("binary") else [
-                                    {"id": db.new_id("pc_"), "old_string": content, "new_string": file["content"]}])
-                                remaining.append(pending_content)
+                                remaining.append(_pending_modify(file, content or "", [c for c in file.get("changes", []) if c not in selected]))
                             accepted += 1
                         elif structural_only and file["action"] == "add":
                             if current is not None:
                                 raise HTTPException(409, "Added filename already exists")
                             content = file.get("initial_content", file["content"])
                             if content != file["content"]:
-                                remaining.append({**file, "action": "modify", "base": content, "changes": [] if file.get("binary") else [
-                                    {"id": db.new_id("pc_"), "old_string": content, "new_string": file["content"]}]})
+                                remaining.append(_pending_modify(file, content or "", []))
                             accepted += 1
                         elif file["id"] == file_id and (cell is not None or field_edit is not None):
                             extensions = (".bib",) if field_edit else (".csv", ".tsv")
@@ -624,7 +630,7 @@ def accept(
                                 assert cell is not None
                                 content = csv_cell_content(current or "", file["content"], cell["row"], cell["column"], "\t" if file["path"].lower().endswith(".tsv") else ",")
                             if content != file["content"]:
-                                remaining.append({**file, "action": "modify", "base": content, "changes": [{"id": db.new_id("pc_"), "old_string": content, "new_string": file["content"]}]})
+                                remaining.append(_pending_modify(file, content, []))
                             accepted += 1
                         elif edits is None and file["action"] == "modify" and not file.get("binary"):
                             selected = [c for c in file["changes"] if selected_ids is None or c["id"] in selected_ids]
@@ -699,8 +705,8 @@ def accept(
                     if not extended:
                         raise HTTPException(409, "Dependent proposal changed; refresh the package")
                 if dry_run:
-                    return {"revision": revision, "stale": stale_marked, "selected": accepted,
-                            "files": [{**f, "content": content} for f, content in writes]}, [], []
+                    # Exercise the same SQLite constraints and quota accounting, never publish bytes or room updates.
+                    con.execute("SAVEPOINT preview")
                 writes.sort(key=lambda item: item[0]['kind'] == 'document' and item[0]['action'] == 'delete')
                 for file, content in writes:
                     check_mirror(con, project, file)
@@ -755,9 +761,16 @@ def accept(
                         if file["action"] == "rename" and name.lower().endswith(".bib"):  # a renamed Zotero link moves along
                             con.execute("UPDATE zotero_links SET path=? WHERE project_id=? AND path=?", (name, project, file["path"]))
                         if file["action"] in ("delete", "rename"):
-                            project_files.remove(con, project, file["path"], backups)
+                            if dry_run:
+                                con.execute("DELETE FROM project_files WHERE project_id=? AND path=?", (project, file["path"]))
+                            else:
+                                project_files.remove(con, project, file["path"], backups)
                         if content is not None:
-                            version = project_files.put(con, project, name, base64.b64decode(content) if binary else content.encode(), backups)
+                            data = base64.b64decode(content) if binary else content.encode()
+                            if dry_run:
+                                project_files.put_metadata(con, project, name, data)
+                                continue
+                            version = project_files.put(con, project, name, data, backups)
                             if name in live_files:
                                 room = live_files[name]
                                 update = _room_update(room, content)
@@ -776,6 +789,10 @@ def accept(
                     comment_docs = {d for d in _comment_change_docs(con, package) if d not in open_docs and (not file_id or d in accepted_docs)}
                     apply_comment_changes(con, package, comment_docs)
                 quota.check_quota(owner, 0, con)
+                if dry_run:
+                    con.execute("ROLLBACK TO preview")
+                    return {"revision": revision, "stale": stale_marked, "selected": accepted,
+                            "files": [{**f, "content": content} for f, content in writes]}, [], []
                 result = get(con, project, package) if edits is None else {"updated": accepted}
         except Exception:
             project_files.undo(backups)

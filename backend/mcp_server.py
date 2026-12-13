@@ -323,13 +323,7 @@ async def restore(path: str, snapshot: str, as_proposal: bool = True) -> dict:
                                       content_base64="" if text else base64.b64encode(data).decode(), force=True, restore_kind=node["kind"])
             ops = [{"op": "write", "path": node["path"], "data": data, "text": text, "restore_kind": node["kind"]}]
         else:
-            live = await asyncio.to_thread(mcp_view.View, c, path)
-            ops = [{"op": "delete", "path": live.top + p} for p in live.nodes.keys() - saved.nodes.keys()]
-            for p, node in saved.nodes.items():
-                data = fs.read_bytes(node)
-                if p not in live.nodes or live.nodes[p]["kind"] != node["kind"] or fs.read_bytes(live.nodes[p]) != data:
-                    ops.append({"op": "write", "path": node["path"], "data": data, "restore_kind": node["kind"],
-                                "text": node["kind"] == "doc" or fs.is_text(p)})
+            ops = await asyncio.to_thread(mcp_view.restore_ops, c, saved)
         return await mcp_review.propose(c, saved.pid, ops, "Restore " + snapshot)
     return await _run("restore", path, call)
 
@@ -359,8 +353,10 @@ async def merge(project: str, package: str, revision: int, file_id: str = "", ch
             if (not file_id and (change_id or cell or field_edit)) or sum(map(bool, [change_id, cell, field_edit])) > 1:
                 raise fs.err(400, "bad_request", "Select one change and its file")
             plan, _, _ = await asyncio.to_thread(cp.accept, c.user, pid, package, **body.model_dump(), dry_run=True)
-            view = await asyncio.to_thread(mcp_view.preview, c, project, plan)
+            if plan.get("stale") or "selected" not in plan:
+                raise fs.err(409, "stale_revision", "Reopen the proposal")
             if render_path:
+                view = await asyncio.to_thread(mcp_view.preview, c, project, plan)
                 return await mcp_render.render_doc(c, render_path, pages, view=view)
             plan["files"] = [f["id"] for f in plan["files"]]
             return plan
@@ -453,8 +449,8 @@ async def share(project: str, action: Literal["members", "set", "remove", "invit
 @mcp.tool()
 async def zotero(action: Literal["libraries", "collections", "search", "item", "sync", "link", "cite", "unlink"],
                  project: str = "", path: str = "", query: str = "", library_type: Literal["user", "group"] = "user",
-                 library_id: str = "", item_key: str = "", collection_key: str = "") -> dict:
-    """Use the connected Zotero account. item returns BibLaTeX for proposals. sync/link/cite/unlink target a project-relative .bib and write live."""
+                 library_id: str = "", item_key: str = "", collection_key: str = "", version: str = "") -> dict:
+    """Use connected Zotero. item returns BibLaTeX for proposals. sync/link/cite/unlink write live. To link an existing .bib, pass its reviewed version from read."""
     async def call(c, b):
         req = fs.fake_request(c.user)
         if action == "sync":
@@ -475,7 +471,7 @@ async def zotero(action: Literal["libraries", "collections", "search", "item", "
             return await zr.project_zotero_cite(pid, cite, req, c.user)
         if action == "unlink":
             return await zr.project_zotero_unlink(pid, req, path, c.user)
-        link = zr.ZoteroLinkCreate(path=path, library_type=library_type, library_id=library_id, collection_key=collection_key)
+        link = zr.ZoteroLinkCreate(path=path, library_type=library_type, library_id=library_id, collection_key=collection_key, version=version)
         return await zr.project_zotero_link(pid, link, req, c.user)
     return await _run("zotero", project or "/", call)
 

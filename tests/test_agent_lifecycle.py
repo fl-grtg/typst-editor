@@ -1,8 +1,12 @@
 import shutil
+from dataclasses import replace
 
 import pytest
 from test_agent import make_agent
 from test_agent_collaboration import team as team
+
+from backend import config
+from backend.services import quota
 
 
 def test_rename_preview_checks_original_title(team):
@@ -69,3 +73,94 @@ def test_case_variant_write_does_not_make_package_unreadable(team):
     draft = reviewer("read", path="/Report/draft", package=p)
     reviewer("write", path="/Report/draft", package=p, content="Second", base_version=draft["version"])
     assert reviewer("read", path="/Report/Draft", package=p)["content"] == "Second"
+
+
+def test_restore_renamed_document_preserves_thread_and_content(team):
+    c, _, did, live = team
+    root = live("comment", path="/Report/Main", text="Keep this")["id"]
+    sid = live("snapshot", path="/Report")["id"]
+    live("move", path="/Report/Main", to="/Report/src/Renamed")
+    live("write", path="/Report/src/Renamed", content="Changed", force=True)
+    p = live("restore", path="/Report", snapshot=sid)
+    live("merge", project="/Report", package=p["proposal"], revision=p["revision"])
+    assert c.get(f"/api/docs/{did}").is_success
+    restored = live("read", path="/Report/Main")
+    assert restored["content"] == "Original\n"
+    assert restored["comments"][0]["id"] == root
+
+
+def test_restore_file_after_conversion(team):
+    c, _, _, live = team
+    live("write", path="/Report/part.typ", content="Original file")
+    sid = live("snapshot", path="/Report")["id"]
+    writer = make_agent(c, role="reviewer", name="writer")
+    moved = writer("move", path="/Report/part.typ", to="/Report/part")
+    live("merge", project="/Report", package=moved["proposal"], revision=moved["revision"])
+    p = live("restore", path="/Report", snapshot=sid)
+    live("merge", project="/Report", package=p["proposal"], revision=p["revision"])
+    assert live("read", path="/Report/part.typ")["kind"] == "file"
+    assert live.fail("read", path="/Report/part")["code"] == "not_found"
+
+
+@pytest.mark.parametrize("rename", [False, True])
+def test_continue_after_structural_accept(team, rename):
+    c, _, _, live = team
+    author = make_agent(c, role="reviewer", name="writer")
+    path = "/Report/src/Draft"
+    sent = author("move", path="/Report/Main", to=path) if rename else author("write", path=path, content="First")
+    p = sent["proposal"]
+    revised = author("write", path=path, package=p, content="Revised")
+    file = author("read", path="/Report/.proposals/" + p)["files"][0]
+    live("merge", project="/Report", package=p, revision=revised["revision"], file_id=file["id"], change_id="@action")
+    update = author("write", path="/Report/Other", content="Also pending", package=p)
+    live("merge", project="/Report", package=p, revision=update["revision"])
+    assert live("read", path=path)["content"] == "Revised"
+
+
+def test_binary_version_and_conversion_upload(team):
+    c, _, _, _ = team
+    author = make_agent(c, role="reviewer", name="writer")
+    path = "/Report/Main.typ"
+    p = author("move", path="/Report/Main", to=path)["proposal"]
+    link = author("upload", path=path, package=p)
+    assert c.put(link["url"].replace("http://testserver", ""), content=b"Uploaded").is_success
+    assert author("read", path=path, package=p)["content"] == "Uploaded"
+    image = dict(path="/Report/pic.png", package=p)
+    author("write", **image, content_base64="YWJj")
+    v = author("read", **image)["version"]
+    author("write", **image, content_base64="ZGVm", base_version=v)
+    assert author.fail("write", **image, content_base64="Z2hp", base_version=v)["code"] == "stale_version"
+    assert author("export", **image)["content_base64"] == "ZGVm"
+
+
+@pytest.mark.parametrize("limit", ["folder", "documents", "quota"])
+def test_preview_enforces_writer_constraints_without_side_effects(team, monkeypatch, limit):
+    c, _, _, live = team
+    writer = make_agent(c, role="reviewer", name="writer")
+    path = "/Report/Draft" if limit == "documents" else "/Report/module.typ"
+    sent = writer("write", path=path, content="Pending")
+    args = dict(project="/Report", package=sent["proposal"], revision=sent["revision"])
+    if limit == "folder":
+        live("write", path=path + "/part.typ", content="Occupied")
+    elif limit == "documents":
+        limited = replace(config.load(), MAX_DOCS_PER_USER=1)
+        monkeypatch.setattr(config, "load", lambda: limited)
+    else:
+        monkeypatch.setattr(quota, "user_cap", lambda *args: 0)
+    preview = live.fail("merge", **args, dry_run=True)
+    assert preview["code"] in ("conflict", "bad_request", "too_large")
+    assert live.fail("merge", **args)["message"] == preview["message"]
+    assert writer("read", path=path, package=sent["proposal"])["content"] == "Pending"
+
+
+def test_review_inbox_follows_rename_and_diff_accepts_alias(team):
+    c, _, _, live = team
+    writer = make_agent(c, role="reviewer", name="writer")
+    path = "/Report/src/Final"
+    sent = writer("move", path="/Report/Main", to=path)
+    p = sent["proposal"]
+    assert live("diff", path="/Report/main.typ", before="live", after="package:" + p)["changes"][0]["status"] == "deleted"
+    live("review", path=path, package=p, revision=sent["revision"], verdict="comment", text="Ready?")
+    item, = writer("inbox")["items"]
+    assert item["path"] == path
+    writer("comment", path=item["path"], package=p, reply_to=item["ref"], text="Yes")

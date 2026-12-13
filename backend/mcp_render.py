@@ -9,6 +9,7 @@ from fastapi import HTTPException
 
 from backend import render
 from backend.mcp_fs import Ctx, err, fake_request, need_write, read_bytes, resolve, version
+from backend.mcp_view import View
 from backend.routers import projects, transfer
 from backend.services import project_files
 
@@ -135,6 +136,9 @@ async def upload(ctx: Ctx, path: str, base: str, package: str = "") -> dict:
         raise err(400, "bad_path", "Upload to a document, file or template path")
     if node.get("fenced"):
         need_write(node)
+    if package:
+        view = await asyncio.to_thread(View, ctx, path, package)
+        node = view.lookup(path) or node
     url = _link(base, transfer.offer_upload(ctx, node["path"], package))
     return {"path": node["path"], "url": url, "expires_in": int(transfer.TTL), "max_bytes": 10 * 1024 * 1024,
             "hint": f"curl -sS -T <local-file> '{url}'  (one use; replaces the target)"}

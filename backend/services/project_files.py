@@ -127,8 +127,7 @@ def max_size(path: str) -> int:
     return MAX_TXT if is_text(path) else UPLOAD_MAX
 
 
-def put(con: sqlite3.Connection, project_id: str, path: str, data: bytes, backups: Backups) -> str:
-    """Write one file inside the caller's transaction (no permission or quota check); backups keeps the old bytes for undo()."""
+def put_metadata(con: sqlite3.Connection, project_id: str, path: str, data: bytes) -> str:
     if len(data) > max_size(path):
         raise HTTPException(413, "File too large (text 200 KB, .bib 2 MB, other files 10 MB)")
     row = con.execute("SELECT path FROM project_files WHERE project_id=? AND path=? COLLATE NOCASE", (project_id, path)).fetchone()
@@ -145,6 +144,12 @@ def put(con: sqlite3.Connection, project_id: str, path: str, data: bytes, backup
     con.execute("INSERT INTO project_files(project_id,path,size,mtime,type,version,updated_at) VALUES (?,?,?,?,?,?,?) "
                 "ON CONFLICT(project_id,path) DO UPDATE SET size=excluded.size,mtime=excluded.mtime,version=excluded.version,updated_at=excluded.updated_at",
                 (project_id, path, len(data), time.time(), file_type(path), v, db.now_iso()))
+    return v
+
+
+def put(con: sqlite3.Connection, project_id: str, path: str, data: bytes, backups: Backups) -> str:
+    """Write one file inside the caller's transaction (no permission or quota check); backups keeps the old bytes for undo()."""
+    v = put_metadata(con, project_id, path, data)
     backups.setdefault((project_id, path), _old(project_id, path))
     store.put(project_id, path, data)
     if path.lower().endswith(".bib"):

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import difflib
+import json
 import posixpath
 import time
 
@@ -275,9 +276,12 @@ def _write_op(con, pid: str, op: dict, node: dict, files: dict) -> None:
         files[cp.key(stub)] = {**stub, "action": "add", "content": content, **({"binary": True} if binary else {})}
         return
     stub = _stub(node)
-    current = _working(con, pid, files, stub) if not binary else None
-    if op.get("base_version") and current is not None and op["base_version"] != version(current):
-        raise err(409, "stale_version", "The text changed since you read it", version=version(current), hint="read it again")
+    if op.get("base_version"):
+        pending = files.get(cp.key(stub))
+        current = pending["content"] if pending else _original(con, pid, stub, binary)
+        actual = version(base64.b64decode(current) if binary else current) if current is not None else ""
+        if op["base_version"] != actual:
+            raise err(409, "stale_version", "The content changed since you read it", version=actual, hint="read it again")
     _modify(con, pid, files, stub, data if binary else data.decode(), binary)
 
 
@@ -425,8 +429,9 @@ def _unread(ctx: Ctx, since: str) -> list[dict]:
     con = db.connect()
     try:
         names = {p["id"]: p["name"] for p in fs.visible_projects(con, ctx)}
-        rows = con.execute("SELECT n.*,d.folder,d.title FROM agent_inbox n LEFT JOIN docs d ON d.id=n.doc_id "
-                           "AND d.project_id=n.project_id AND d.trashed=0 WHERE n.key_id=? AND n.created_at>? ORDER BY n.created_at",
+        rows = con.execute("SELECT n.*,d.folder,d.title,s.files FROM agent_inbox n LEFT JOIN docs d ON d.id=n.doc_id "
+                           "AND d.project_id=n.project_id AND d.trashed=0 LEFT JOIN suggestion_packages s ON s.id=n.package_id "
+                           "AND s.project_id=n.project_id WHERE n.key_id=? AND n.created_at>? ORDER BY n.created_at",
                            (ctx.key_id, since))
         out = []
         for r in rows:
@@ -435,7 +440,15 @@ def _unread(ctx: Ctx, since: str) -> list[dict]:
                 continue
             if r["package_id"] and fs._project_role(con, ctx, pid) == "guest":
                 continue
-            path = "/" + "/".join(x for x in (names[pid], r["folder"], r["title"] or ".proposals") if x)
+            folder, title = r["folder"], r["title"]
+            if r["doc_id"] and r["files"]:
+                for f in json.loads(r["files"]):
+                    if f.get("doc_id") == r["doc_id"] and f["action"] == "rename":
+                        title = f["target"]
+                        if f.get("folder") is not None:
+                            folder = f["folder"]
+                        break
+            path = "/" + "/".join(x for x in (names[pid], folder, title or ".proposals") if x)
             out.append({"id": r["id"], "type": r["type"], "text": r["text"], "path": path, "ref": r["ref"],
                         "package": r["package_id"], "by": r["actor"], "at": r["created_at"]})
             if len(out) == INBOX_MAX:
