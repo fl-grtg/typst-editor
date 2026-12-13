@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import logging
 import os
 import posixpath
@@ -19,6 +20,8 @@ from contextlib import contextmanager as _compile_cm
 from pathlib import Path
 from typing import Any
 
+import httpx
+import msgpack
 from fastapi import HTTPException
 from fastmcp.tools import ToolResult
 from fastmcp.utilities.types import Image
@@ -30,6 +33,7 @@ from backend.services import fonts as fonts_svc
 from backend.services import quota as quota_svc
 
 log = logging.getLogger("typst.render")
+TYPST_SOCKET = os.getenv("TYPST_SOCKET")
 
 
 
@@ -50,6 +54,8 @@ VIEW_SRC_MAX = 50 * 1024 * 1024
 VIEW_BASE_PPI = 144
 VIEW_MIN_SCALE = 0.5
 VIEW_MAX_SCALE = 3.0
+# Framing plus either a 100 MiB export or 20 resized RGBA pages.
+COMPILER_REPLY_MAX = 128 * 1024 * 1024
 
 
 
@@ -134,6 +140,9 @@ def _typst_tag() -> str:
     global _TYPST_TAG
     if _TYPST_TAG is None:
         try:
+            if TYPST_SOCKET:
+                _TYPST_TAG = _remote_compile("version")
+                return _TYPST_TAG
             exe = shutil.which("typst") or "typst"
             try:
                 root = _files_dir()
@@ -298,6 +307,30 @@ def _compile_slot():
             _COMPILE_WAITING -= 1
 
 
+def _remote_compile(operation: str, *args) -> Any:
+    """Bound in-flight project copies here, before the compiler's own process limits."""
+    with _compile_slot():
+        transport = httpx.HTTPTransport(uds=TYPST_SOCKET)
+        try:
+            with (
+                httpx.Client(transport=transport, timeout=EXPORT_TIMEOUT + 5, trust_env=False) as client,
+                client.stream("POST", f"http://compiler/{operation}", content=msgpack.packb(args),
+                              headers={"Content-Type": "application/octet-stream"}) as response,
+            ):
+                body = bytearray()
+                for chunk in response.iter_raw():
+                    if len(body) + len(chunk) > COMPILER_REPLY_MAX:
+                        raise _bad("Compiler response too large", 502)
+                    body.extend(chunk)
+                if response.status_code == 503:
+                    raise _compile_503()
+                if response.is_error:
+                    raise HTTPException(response.status_code, json.loads(body)["detail"])
+                return msgpack.unpackb(body)
+        except (httpx.HTTPError, ValueError, KeyError) as e:
+            raise _bad("Typst compiler unavailable", 503) from e
+
+
 def _compile_preexec() -> None:
     """Child-side rlimits for typst: 1 GB AS, 30s CPU, 100 MB files."""
     _res: Any
@@ -412,6 +445,8 @@ def _typst_page_files(root: Path, typst: str, entry: str = ENTRY) -> int | None:
 def _compile_pngs(main_text: str, files: list[tuple[str, bytes]],
                   pages: str, ppi: int = VIEW_BASE_PPI) -> list[bytes]:
     """Temp-dir typst compile, 10s timeout. Returns PNG bytes (<=20, longest side <=1280)."""
+    if TYPST_SOCKET:
+        return _remote_compile("pngs", main_text, files, pages, ppi)
     with _compile_slot():
         typst = shutil.which("typst")
         if not typst:
@@ -466,6 +501,8 @@ def _compile_pngs(main_text: str, files: list[tuple[str, bytes]],
 
 def _compile_pdf_pages(main_text: str, files: list[tuple[str, bytes]]) -> int | None:
     """Count every page of a compile. SVG files first (stable), PDF markers as fallback."""
+    if TYPST_SOCKET:
+        return _remote_compile("pages", main_text, files)
     with _compile_slot():
         typst = shutil.which("typst")
         if not typst:
@@ -752,6 +789,9 @@ def _compile_export_doc(main_text: str, files: list[tuple[str, bytes]], fmt: str
         if len(payload) > EXPORT_MAX:
             raise _bad("Export too large (max 100 MB)", 413)
         return payload, EXPORT_MIMES["zip"], False
+    if TYPST_SOCKET:
+        payload, _, multi = _remote_compile("export", main_text, files, f, None, std, pg, res)
+        return _sized(payload, EXPORT_MIMES["zip" if multi else f], multi)
     with tempfile.TemporaryDirectory(prefix="export-doc-") as tmp:
         root = Path(tmp)
         try:
@@ -842,6 +882,14 @@ def check_source(main_text: str, files: list[tuple[str, bytes]]) -> dict:
     key = _content_hash("", main_text, files)
     if key in _CHECKS:
         return _CHECKS[key]
+    result = _remote_compile("check", main_text, files) if TYPST_SOCKET else _check_source(main_text, files)
+    while len(_CHECKS) >= VIEW_CACHE_MAX:
+        _CHECKS.pop(next(iter(_CHECKS)))
+    _CHECKS[key] = result
+    return result
+
+
+def _check_source(main_text: str, files: list[tuple[str, bytes]]) -> dict:
     with tempfile.TemporaryDirectory(prefix="check-doc-") as tmp:
         root = Path(tmp)
         try:
@@ -850,8 +898,4 @@ def check_source(main_text: str, files: list[tuple[str, bytes]]) -> dict:
             raise _bad(f"compile failed: {e}", 500) from e
         stderr = _typst_compile(["compile", "--root", ".", *_font_args(), "--format", "pdf", entry, "out.pdf"], tmp)
         pages = _pdf_page_count((root / "out.pdf").read_bytes())
-    result = {"pages": pages, "warnings": _parse_typst_diagnostics(stderr, "warning")}
-    while len(_CHECKS) >= VIEW_CACHE_MAX:
-        _CHECKS.pop(next(iter(_CHECKS)))
-    _CHECKS[key] = result
-    return result
+    return {"pages": pages, "warnings": _parse_typst_diagnostics(stderr, "warning")}

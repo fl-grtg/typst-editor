@@ -79,6 +79,13 @@ jobs:
           done
           curl -f --max-time 5 http://127.0.0.1:8978/healthz
           test "$ok" = "1"
+          docker compose exec -T app python - <<'PY'
+          from backend import render
+          assert render.TYPST_SOCKET
+          assert render._typst_tag().startswith("typst ")
+          assert render._compile_export_doc("Hello", [], "pdf")[0].startswith(b"%PDF")
+          PY
+          docker compose exec -T compiler sh -ec 'test ! -e /app/data/app.db && test "$(id -u)" != 0'
   vendor-bundle:
     runs-on: ubuntu-latest
     timeout-minutes: 10
