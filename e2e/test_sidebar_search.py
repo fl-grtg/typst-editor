@@ -212,15 +212,22 @@ def test_content_search_badges_and_opens_find_in_document(page):
     expect(page.locator("#cm .cm-find-cur").first).to_be_visible()
 
     # Leftover regex / match-case toggles must not change what a sidebar hit finds.
-    page.click("#fRe")
-    page.click("#fCase")
+    options = page.locator('#menu[data-name="findOptions"]')
+    for label in ("Regular expression", "Match case"):
+        page.click("#fOptions")
+        options.get_by_role("menuitemcheckbox", name=label).click()
+        expect(page.locator("#fQ")).to_be_focused()
+    page.click("#fOptions")
+    expect(options.locator('[aria-checked="true"]')).to_have_count(2)
+    page.keyboard.press("Escape")
     page.fill("#q", "needle.exte")  # as a regex this would match; as plain text it must not
     expect(page.locator(":is(#own, #wsFiles) .doc", has_text="Alpha doc")).to_have_count(0)
     page.fill("#q", "NEEDLETEXTE")
     page.locator(":is(#own, #wsFiles) .doc", has_text="Alpha doc").click()
     expect(page.locator("#fN")).to_have_text("1/1")
-    expect(page.locator("#fRe")).to_have_attribute("aria-pressed", "false")
-    expect(page.locator("#fCase")).to_have_attribute("aria-pressed", "false")
+    page.click("#fOptions")
+    expect(options.locator('[aria-checked="false"]')).to_have_count(2)
+    page.keyboard.press("Escape")
 
     page.fill("#q", "bananaphone")
     module = page.locator(":is(#own, #wsFiles) .doc.sub", has_text="assets/sub/bild1.typ")

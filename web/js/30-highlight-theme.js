@@ -84,6 +84,7 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       return Decoration.set(quiet, true)
     }),
     editableComp.of(EditorView.editable.of(true)), spellComp.of([]), hlComp.of(hlField), peerField, findField, errLineField, syncLineField, dropField,
+    EditorView.scrollMargins.of(view => $('find').hidden ? null : { top: view.documentPadding.top }),
     linter(null, { tooltipFilter: diagnostics => {
       const warnings = diagnostics.filter(d => d.severity === 'warning')
       return warnings.length ? warnings : null // [] opens an empty tooltip that hides the full-line error
@@ -98,6 +99,7 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       if (u.docChanged && window.__booted) { paintCsv(); window.paintFileExtras?.() }
       if (u.docChanged) hideLinkTip() // typing under a pinned preview invalidates it
       if (u.docChanged && findOpen) markFind(false) // recount only: typing beside an open find must not yank the cursor back to a hit
+      else if (window.__booted && findOpen && u.startState.facet(EditorView.editable) !== u.state.facet(EditorView.editable)) findActions()
       if (u.docChanged) errKey = '' // re-anchor mapped marks even if the next compile reports identical positions
       if (u.docChanged || u.selectionSet || u.focusChanged || CMV.completionStatus(u.startState) !== CMV.completionStatus(u.state)) scheduleErrTip()
       if (u.selectionSet || u.docChanged || u.focusChanged) pushPresence()
