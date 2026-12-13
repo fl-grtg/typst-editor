@@ -74,7 +74,7 @@ header button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px
 #shareBtn { height: 30px; padding: 0 12px 0 10px; border-radius: var(--r-sm); background: var(--ink); color: var(--on-ink); font-weight: 600; }
 #shareBtn:hover { background: var(--ink); color: var(--on-ink); filter: opacity(.86); }
 #shareBtn:active { background: var(--ink); color: var(--on-ink); filter: opacity(.78); }
-#exportBtn, #histBtn, #inboxBtn { border: 1px solid var(--line-2); box-shadow: var(--sh-1); background: var(--card); color: var(--text); }
+#exportBtn, #histBtn, header #inboxBtn { border: 1px solid var(--line-2); box-shadow: var(--sh-1); background: var(--card); color: var(--text); }
 :is(#exportBtn, #histBtn, #inboxBtn):is(:hover,[aria-expanded="true"]) { background: var(--hover); }
 #exportBtn:active, #histBtn:active, #inboxBtn:active { background: var(--press); }
 #histBtn[aria-busy="true"] svg { animation: sp 1s linear infinite; }
@@ -90,8 +90,7 @@ header button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px
 #wsTxt, #save { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 #histBtn.type-hidden { display: none !important; }
-#inboxBtn { position: relative; width: 30px; min-width: 30px; height: 30px; padding: 0; }
+header #inboxBtn { position: relative; width: 40px; height: 40px; padding: 0; }
 #inboxBtn[aria-expanded="true"] { color: var(--active-fg); background: var(--active-bg); }
-#inboxBtn svg { width: 15px; height: 15px; }
-#inboxN { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--danger); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center; }
-@media (max-width: 720px) { #inboxBtn { width: 40px; min-width: 40px; height: 40px; } }
+header #inboxBtn svg { width: 15px; height: 15px; }
+header #inboxN { top: -5px; right: -5px; }

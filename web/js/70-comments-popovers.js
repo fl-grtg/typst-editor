@@ -512,7 +512,7 @@ function showPop(id) { // toggle one popup, close rest (one helper not 5 blocks)
   if (open) {
     p.setAttribute('role', 'dialog')
     if (!p.getAttribute('aria-label')) p.setAttribute('aria-label', { sharePop: t('share.title'), tplPop: t('templates.title'), histPop: t('history.title'), symPop: t('symbols.title'), setPop: t('settings.title'), inboxPop: t('inbox.title'), exportPop: t('downloads.expTitle'), commentsPop: t('comments.listTitle') }[id] || id)
-    anchorPop(p, id === 'setPop' ? $('who') : btn, id === 'commentsPop' ? -50 : 'left') // settings stays anchored to the name; commentsPop shifts slightly left of the badge
+    if (id !== 'inboxPop') anchorPop(p, id === 'setPop' ? $('who') : btn, id === 'commentsPop' ? -50 : 'left') // the inbox docks to the rail or phone header in CSS
     const f = p.querySelector('input,select,textarea') || p.querySelector('button') // input first, never ✕
     if (f) setTimeout(() => { try { f.focus() } catch (e) {} }, 30)
   }

@@ -1,4 +1,4 @@
-// --- Inbox (bell, top right): mentions, proposals, change notices; click goes to the place ---
+// --- Inbox: mentions, proposals, change notices; click goes to the place ---
 let inboxItems = [], inboxUnread = 0
 async function loadInbox() {
   loadWatch().catch(() => {})

@@ -811,9 +811,16 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', fitKeyboard)
   fitKeyboard()
 }
-matchMedia('(max-width:720px)').addEventListener('change', m => { // back on desktop: clear fixed height
-  if (!m.matches) { $('leftCol').style.height = ''; $('leftCol').style.flex = ''; document.body.classList.remove('noside') }
-  else document.body.classList.add('noside')
+function phoneSidebar() {
+  document.body.classList.add('noside')
+  $('shareBtn').after($('inboxBtn')) // the rail is hidden on phones
+}
+matchMedia('(max-width:720px)').addEventListener('change', m => {
+  if (m.matches) phoneSidebar()
+  else {
+    $('leftCol').style.height = ''; $('leftCol').style.flex = ''; document.body.classList.remove('noside')
+    $('railAv').before($('inboxBtn'))
+  }
   updScrim(); paintOwn(); paintShared(lastShared) // the project panel is desktop only
 })
 function markView(m) {
@@ -1103,5 +1110,5 @@ applyEd() // apply saved font at once
 applyPv()
 updExports()
 closeView() // boot with no doc: onboarding card, no blobs, no comment button, read-only
-try { if (matchMedia('(max-width:720px)').matches) document.body.classList.add('noside') } catch (e) {} // mobile: sidebar closed
+try { if (matchMedia('(max-width:720px)').matches) phoneSidebar() } catch (e) {}
 updScrim()
