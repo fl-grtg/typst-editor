@@ -230,8 +230,8 @@ def add_comment(doc_id: str, b: CommentNew, req: Request, user: str = Depends(de
         )
         if path:
             _emit(con, doc_id, user)
-    mentioned = notifications.notify_mentions(doc_id, user, text, ref, agent=agent)
-    notifications.notify_comment(doc_id, user, text, ref, parent_id=b.parent_id, skip=mentioned, agent=agent)
+    mentioned, keys = notifications.notify_mentions(doc_id, user, text, ref, agent=agent)
+    notifications.notify_comment(doc_id, user, text, ref, parent_id=b.parent_id, skip=mentioned, skip_keys=keys, agent=agent)
     if not path:
         emit_doc(doc_id, "comment", exclude=user, guests=not pkg)
     return {"id": cid}

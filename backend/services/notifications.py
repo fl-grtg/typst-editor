@@ -177,18 +177,18 @@ def mention_names(text: str) -> set[str]:
     return {m.group(1).lower() for m in MENTION.finditer(text or "")}
 
 
-def _notify_mentions(doc_id: str, author: str, text: str, ref: str, before: str = "", agent: str = "") -> set[str]:
+def _notify_mentions(doc_id: str, author: str, text: str, ref: str, before: str = "", agent: str = "") -> tuple[set[str], set[str]]:
     """@name in a comment: reaches people with access to the doc (new mentions only when editing)."""
     from backend.services.sidebar import doc_users
     names = mention_names(text) - mention_names(before)
     if not names and "@[" not in text:
-        return set()
+        return set(), set()
     con = db.connect()
     try:
         d = con.execute("SELECT project_id FROM docs WHERE id=?", (doc_id,)).fetchone()
-        thread = con.execute("SELECT package_id, path FROM comments WHERE id=? AND doc_id=?", (ref, doc_id)).fetchone()
+        thread = con.execute("SELECT package_id, path, parent_id FROM comments WHERE id=? AND doc_id=?", (ref, doc_id)).fetchone()
         if not thread:
-            return set()  # deleted meanwhile: without it the audience is unknown
+            return set(), set()  # deleted meanwhile: without it the audience is unknown
         if d and (thread["package_id"] or thread["path"]):  # proposals and module files: the project's members
             audience = [r[0] for r in con.execute(
                 "SELECT owner FROM projects WHERE id=? UNION SELECT username FROM project_members WHERE project_id=?",
@@ -205,15 +205,15 @@ def _notify_mentions(doc_id: str, author: str, text: str, ref: str, before: str 
         if user != author and user.lower() in names:
             _safely("mention", create_notification, user, "mention", doc_id, text.strip()[:140], project_id, ref, actor)
             notified.add(user)
-    owners = agents.deliver(project_id, set(audience), actor, "mention", text, ref, doc_id, thread["package_id"], names, before)
-    for user in owners - notified:
+    sent = agents.deliver(project_id, set(audience), actor, "mention", text, thread["parent_id"] or ref, doc_id, thread["package_id"], names, before)
+    for user in set(sent.values()) - notified:
         _safely("mention", create_notification, user, "mention", doc_id, text.strip()[:140], project_id, ref, actor)
         notified.add(user)
-    return notified
+    return notified, set(sent)
 
 
 def _notify_comment(doc_id: str, author: str, text: str, ref: str, parent_id: str | None = None,
-                    skip: set[str] | frozenset[str] = frozenset(), agent: str = "") -> None:
+                    skip: set[str] | frozenset[str] = frozenset(), agent: str = "", skip_keys: set[str] | frozenset[str] = frozenset()) -> None:
     """Comments follow project watch levels:
     - mentions: never notified (only @mentions)
     - proposals (default): doc owner on new comments; doc owner + thread participants on replies
@@ -259,10 +259,10 @@ def _notify_comment(doc_id: str, author: str, text: str, ref: str, parent_id: st
         con.close()
     if proposal and proposal["author_name"] and proposal["author"] in audience and (author, agent) != (proposal["author"], proposal["author_name"]):
         agents.deliver(project_id, {proposal["author"]}, agents.actor(author, agent), "review", text, root_id, doc_id,
-                       written["package_id"], agent=proposal["author_name"], created=proposal["created_at"])
+                       written["package_id"], agent=proposal["author_name"], created=proposal["created_at"], skip=skip_keys)
     if parent_id and thread["author"] and thread["username"] in audience and (author, agent) != (thread["username"], thread["author"]):
         agents.deliver(project_id, {thread["username"]}, agents.actor(author, agent), "reply", text, root_id, doc_id, written["package_id"],
-                       agent=thread["author"], created=thread["created_at"])
+                       agent=thread["author"], created=thread["created_at"], skip=skip_keys)
     for user in recipients:
         actor = agent if user == author else agents.actor(author, agent)
         _safely("comment", create_notification, user, "comment", doc_id, text.strip()[:140], project_id, ref, actor)
@@ -326,12 +326,12 @@ def notify_reviewed(*a, **kw) -> None:
     _safely("reviewed", _notify_reviewed, *a, **kw)
 
 
-def notify_mentions(*a, **kw) -> set[str]:
+def notify_mentions(*a, **kw) -> tuple[set[str], set[str]]:
     try:
         return _notify_mentions(*a, **kw)
     except (HTTPException, sqlite3.Error, OSError) as e:
         log.warning("mentions skipped: %s", e)
-        return set()
+        return set(), set()
 
 
 def notify_comment(*a, **kw) -> None:

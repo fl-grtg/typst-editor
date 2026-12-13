@@ -62,29 +62,30 @@ def members(con, project_id: str) -> list[dict]:
 
 def deliver(project: str, recipients: set[str], actor: str, kind: str, text: str, ref: str,
             doc: str = "", package: str = "", names: set[str] | None = None, before: str = "",
-            agent: str = "", created: str = "") -> set[str]:
+            agent: str = "", created: str = "", skip: set[str] | frozenset[str] = frozenset()) -> dict[str, str]:
     addressed = set(_mention.findall(text)) - set(_mention.findall(before))
-    sent: set[str] = set()
+    sent: dict[str, str] = {}
     hooks = []
     if not project or not recipients:
         return sent
     with db.tx() as con:
-        rows = con.execute(
+        placeholders = ",".join("?" for _ in recipients)
+        targets = con.execute(
             "SELECT k.id,k.username,COALESCE(a.display_name,k.name),a.webhook,k.created_at FROM api_keys k "
             "LEFT JOIN agent_profiles a ON a.key_id=k.id WHERE revoked=0 AND (expires_at='' OR expires_at>?) "
-            "AND (scope_project='' OR scope_project=?)", (db.now_iso(), project))
-        targets = [r for r in rows if r[1] in recipients]
+            f"AND (scope_project='' OR scope_project=?) AND k.username IN ({placeholders})",
+            (db.now_iso(), project, *recipients)).fetchall()
         for kid, owner, name, hook, issued in targets:
+            if kid in skip:
+                continue
             if names is not None:
                 if (name, owner) not in addressed and not (name.lower() in names and sum(r[2].lower() == name.lower() for r in targets) == 1):
                     continue
             elif not agent or name != agent or issued > created:
                 continue
-            if kind == "reply" and ((name, owner) in addressed or re.search(r"(?<![\w@])@" + re.escape(name) + r"(?![\w-])", text, re.I)):
-                continue
             con.execute("INSERT INTO agent_inbox VALUES (?,?,?,?,?,?,?,?,?,?)",
                         (db.new_id("ai_"), kid, project, doc, package, ref, kind, actor, text[:2000], db.now_iso()))
-            sent.add(owner)
+            sent[kid] = owner
             if hook:
                 hooks.append((kid, hook))
     for kid, hook in hooks:

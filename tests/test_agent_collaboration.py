@@ -1,12 +1,14 @@
 """Exercise the shared editor and real MCP protocol together."""
 import shutil
 
+import httpx
 import pytest
 from conftest import login, register_user
 from test_agent import Agent, doc, make_agent, project
 from test_agent_review import members
+from test_zotero import mock_zotero as mock_zotero
 
-from backend.services import agents
+from backend.services import agents, project_git
 
 
 @pytest.fixture
@@ -159,3 +161,82 @@ def test_manager_and_project_role_both_required(team):
     member = make_agent(c, role="manager", mode="direct", name="manager")
     assert member.fail("share", project="/Report@alice")["code"] == "forbidden"
     assert member.fail("git", project="/Report@alice")["code"] == "forbidden"
+
+
+def test_review_mention_wakes_once_and_reply_points_at_thread(team, monkeypatch):
+    c, _, did, editor = team
+    posts = []
+    client = httpx.Client
+
+    def receive(request):
+        posts.append((request.headers["host"], request.url.path, request.content))
+        return httpx.Response(204)
+
+    monkeypatch.setattr(agents, "endpoint", lambda url: "192.0.2.1")
+    monkeypatch.setattr(agents._pool, "submit", lambda fn, *args: fn(*args))
+    monkeypatch.setattr(httpx, "Client", lambda **kw: client(transport=httpx.MockTransport(receive), **kw))
+    created = c.post("/api/keys", json={"name": "writer", "agent_name": "Writer", "role": "reviewer",
+                                        "webhook": "https://automation.example/event"}).json()
+    writer = Agent(c, created["key"])
+    package = writer("edit", path="/Report/Main", edits=[{"old": "Original", "new": "Draft"}])["proposal"]
+    root = editor("comment", path="/Report/Main", package=package, text="@[Writer](alice) clarify this")["id"]
+    assert posts == [("automation.example", "/event", b'{"event":"inbox"}')]
+    item, = writer("inbox")["items"]
+    assert item["type"] == "mention"
+    login(c, "bob")
+    assert c.post(f"/api/docs/{did}/comments", json={"package_id": package, "parent_id": root, "text": "@Writer please"}).is_success
+    reply, = writer("inbox", ack=[item["id"]])["items"]
+    assert reply["ref"] == root
+    writer("comment", path=reply["path"], package=package, reply_to=reply["ref"], text="Done")
+
+
+def test_ambiguous_short_mention_does_not_suppress_reply(team):
+    c, _, did, first = team
+    root = first("comment", path="/Report/Main", text="What next?")["id"]
+    login(c, "bob")
+    other = make_agent(c, name="claude")
+    assert c.post(f"/api/docs/{did}/comments", json={"parent_id": root, "text": "@claude continue"}).is_success
+    assert not other("inbox")["items"]
+    assert [item["type"] for item in first("inbox")["items"]] == ["reply"]
+
+
+def test_zotero_review_then_live_citation(team, mock_zotero):
+    c, _, _, editor = team
+    assert c.post("/api/zotero/connect", json={"api_key": "alice-key"}).is_success
+    reviewer = make_agent(c, name="proof", role="reviewer")
+    item = {"library_id": "1001", "item_key": "ITEM0001"}
+    assert item["item_key"] in {i["item_key"] for i in reviewer("zotero", action="search", query="a")["items"]}
+    source = reviewer("zotero", action="item", **item)
+    target = {"project": "/Report", "path": "refs.bib"}
+    assert reviewer.fail("zotero", action="cite", **target, **item)["code"] == "forbidden"
+    package = reviewer("write", path="/Report/refs.bib", content=source["biblatex"])["proposal"]
+    assert "knuth1984" in reviewer("read", path="/Report/refs.bib", package=package)["content"]
+    assert editor.fail("read", path="/Report/refs.bib")["code"] == "not_found"
+    assert editor("zotero", action="cite", **target, **item)["added"]
+    assert not editor("zotero", action="cite", **target, **item)["added"]
+
+
+@pytest.mark.skipif(not shutil.which("git"), reason="Git missing")
+def test_git_link_and_local_snapshot_commit(team, monkeypatch):
+    c, _, _, _ = team
+    monkeypatch.setattr(project_git, "check_remote", lambda url: url)
+    monkeypatch.setattr(project_git, "schedule", lambda project: None)
+    manager = make_agent(c, role="manager", mode="direct", name="manager")
+    remote = "https://github.com/example/report"
+    status = manager("git", project="/Report", action="link", remote=remote, branch="draft")
+    assert status["remote"] == remote and status["branch"] == "draft" and not status["push"]
+    sid = manager("snapshot", path="/Report", label="For review")["id"]
+    assert manager("git", project="/Report", action="commit", snapshot=sid)["ok"]
+    saved = next(v for v in manager("history", path="/Report")["versions"] if v["id"] == sid)
+    assert saved["commit_hash"] and not saved["pushed"]
+
+
+def test_proposed_document_alias_preserves_version_checks(team):
+    c, _, _, _ = team
+    reviewer = make_agent(c, name="proof", role="reviewer")
+    package = reviewer("write", path="/Report/Draft", content="First")["proposal"]
+    target = {"path": "/Report/draft.typ", "package": package}
+    old = reviewer("read", **target)
+    reviewer("write", **target, content="Second", base_version=old["version"])
+    assert reviewer.fail("write", **target, content="Third", base_version=old["version"])["code"] == "stale_version"
+    assert reviewer("read", path="/Report/Draft", package=package)["content"] == "Second"

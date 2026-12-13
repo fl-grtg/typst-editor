@@ -319,16 +319,17 @@ async def restore(path: str, snapshot: str, as_proposal: bool = True) -> dict:
                 fs.need_write(dest)
                 if c.mode != "direct":
                     raise fs.err(403, "forbidden", "Requires direct editing rights")
-                return await fs.write(c, path, content=data.decode() if text else None,
-                                      content_base64="" if text else base64.b64encode(data).decode(), force=True)
-            ops = [{"op": "write", "path": path, "data": data, "text": text}]
+                return await fs.write(c, node["path"], content=data.decode() if text else None,
+                                      content_base64="" if text else base64.b64encode(data).decode(), force=True, restore_kind=node["kind"])
+            ops = [{"op": "write", "path": node["path"], "data": data, "text": text, "restore_kind": node["kind"]}]
         else:
             live = await asyncio.to_thread(mcp_view.View, c, path)
             ops = [{"op": "delete", "path": live.top + p} for p in live.nodes.keys() - saved.nodes.keys()]
             for p, node in saved.nodes.items():
                 data = fs.read_bytes(node)
-                if p not in live.nodes or fs.read_bytes(live.nodes[p]) != data:
-                    ops.append({"op": "write", "path": node["path"], "data": data, "text": node["kind"] == "doc" or fs.is_text(p)})
+                if p not in live.nodes or live.nodes[p]["kind"] != node["kind"] or fs.read_bytes(live.nodes[p]) != data:
+                    ops.append({"op": "write", "path": node["path"], "data": data, "restore_kind": node["kind"],
+                                "text": node["kind"] == "doc" or fs.is_text(p)})
         return await mcp_review.propose(c, saved.pid, ops, "Restore " + snapshot)
     return await _run("restore", path, call)
 

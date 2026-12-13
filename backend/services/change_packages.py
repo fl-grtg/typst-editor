@@ -50,12 +50,14 @@ def snapshot(con, project: str, file: dict) -> str | None:
         raise HTTPException(400, "Invalid proposal file kind")
     if kind == "document":
         row = con.execute(
-            "SELECT content FROM docs WHERE id=? AND project_id=? AND trashed=0", (document, project)
+            "SELECT content,title FROM docs WHERE id=? AND project_id=? AND trashed=0", (document, project)
         ).fetchone()
         if not row:
             if file["action"] == "add" and not con.execute("SELECT 1 FROM docs WHERE id=?", (document,)).fetchone():
                 return None
             raise HTTPException(404, "Document gone")
+        if file["action"] == "rename" and row["title"] != file["original_title"]:
+            raise HTTPException(409, "Original document title changed")
         live = sync.room_text(document)
         return live if live is not None else row[0]
     project_files.clean(path, new=False)
@@ -271,10 +273,6 @@ def save(user: str, project: str, title: str, files: list[dict], package: str = 
                 identities.add(key(file))
                 check_mirror(con, project, file)
                 original = snapshot(con, project, file)
-                if file["kind"] == "document" and file["action"] == "rename":
-                    title_row = con.execute("SELECT title FROM docs WHERE id=?", (file["doc_id"],)).fetchone()
-                    if title_row[0] != file["original_title"]:
-                        raise HTTPException(409, "Original document title changed")
                 if file["action"] == "add" and original is not None:
                     raise HTTPException(409, "Added filename already exists")
                 if not previous and original != file.get("base"):
@@ -736,8 +734,6 @@ def accept(
                                 con.execute("INSERT INTO docs(id,owner,title,content,folder,project_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
                                             (file["doc_id"], owner, file["target"], content, folder, project, now, now))
                                 continue
-                            if not current or current["title"] != file["original_title"]:
-                                raise HTTPException(409, "Original document title changed")
                             con.execute("UPDATE docs SET title=?,folder=? WHERE id=?", (name, folder, file["doc_id"]))
                         if file["action"] == "delete":
                             con.execute("UPDATE docs SET content=?,yjs=?,trashed=1,updated_at=? WHERE id=?",

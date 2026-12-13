@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import difflib
+import posixpath
 import time
 
 from fastapi import HTTPException
@@ -119,18 +120,32 @@ def _working(con, pid: str, files: dict, stub: dict) -> str:
 
 def _working_node(ctx, path, files, create=False):
     node = resolve(ctx, path, create=True)
-    if node["kind"] in ("new_doc", "new_file"):
-        for f in files.values():
-            if f["action"] not in ("add", "rename"):
-                continue
-            if f["kind"] == "document":
-                if node.get("title") != f["target"] or node.get("folder") != (f.get("folder") or ""):
-                    continue
-                return {**node, "kind": "doc", "doc_id": f["doc_id"]}
-            if node.get("name") == (f.get("target") or f["path"]):
-                return {**node, "kind": "file", "original": {"kind": "file", "path": f["path"]}}
-        if not create:
-            raise err(404, "not_found", "Not in the proposal", path=path)
+    if node["kind"] not in ("doc", "file", "new_doc", "new_file"):
+        return node
+    # A proposed file can shadow the live document's optional .typ alias.
+    requested = "/".join(fs._segs(path)[0][1:]).casefold()
+    alias = None
+    for f in files.values():
+        if f["action"] not in ("add", "rename"):
+            continue
+        if f["kind"] == "document":
+            folder = f.get("folder") or ""
+            target = posixpath.join(folder, f["target"])
+            if requested in (target.casefold(), target.casefold() + ".typ"):
+                proposed = {**node, "kind": "doc", "doc_id": f["doc_id"], "title": f["target"], "folder": folder,
+                            "path": f"/{node['pname']}/{target}"}
+                if requested == target.casefold():
+                    return proposed
+                alias = proposed
+        else:
+            target = f.get("target") or f["path"]
+            if requested == target.casefold():
+                return {**node, "kind": "file", "name": target, "path": f"/{node['pname']}/{target}",
+                        "original": {"kind": "file", "path": f["path"]}}
+    if alias and node["kind"] == "new_file":
+        return alias
+    if node["kind"] in ("new_doc", "new_file") and not create:
+        raise err(404, "not_found", "Not in the proposal", path=path)
     elif node["kind"] in ("doc", "file"):
         cur = files.get(cp.key(_stub(node)))
         if cur and cur["action"] in ("delete", "rename"):
@@ -148,22 +163,23 @@ def _move_op(con, ctx, pid, op, files, node):
             raise err(409, "conflict", "The proposed destination already exists")
     fs._need_typ(node, dest)
     stub = _stub(node)
-    if fs._is_convert(node, dest):
-        _write_op(con, pid, {"data": _working(con, pid, files, stub).encode(), "text": True}, dest, files)
-        _apply_op(con, ctx, pid, {"op": "delete", "node": node}, files)
-        return
-    fs._check_move(node, dest)
+    convert = fs._is_convert(node, dest)
+    undo = (dest["kind"] == node["kind"] and _stub(dest) == stub and files.get(cp.key(stub), {}).get("action") == "rename")
+    if not convert and not undo:
+        fs._check_move(node, dest)
     if op.get("fix_refs", True):
         view = View(ctx, node["path"])
         docs = {n["doc_id"]: p for p, n in view.nodes.items() if n["kind"] == "doc"}
         for f in files.values():
             view.overlay(con, docs, f)
         paths = {p for p, n in view.nodes.items() if n["kind"] == "file"}
-        moves = {node["name"]: dest["name"]} if node["kind"] == "file" else {}
+        moves = {node["name"]: dest["name"]} if node["kind"] == "file" and not convert else {}
         for p, n in view.nodes.items():
             if n["kind"] == "file" and not p.endswith(".typ"):
                 continue
             moving = n["path"] == node["path"]
+            if convert and not moving:
+                continue
             folder = fs._home(dest) if moving else n["folder"]
             text = fs.text_of(ctx, n)
             changed = project_files.relocate_refs(text, n["folder"], folder or "", moves, paths)
@@ -171,6 +187,23 @@ def _move_op(con, ctx, pid, op, files, node):
                 if not fs._inside(ctx, n["folder"]):
                     raise err(403, "forbidden", "Move would edit references outside the key scope")
                 _modify(con, pid, files, _stub(_working_node(ctx, n["path"], files)), changed, False)
+    if convert:
+        _write_op(con, pid, {"data": _working(con, pid, files, stub).encode(), "text": True}, dest, files)
+        _apply_op(con, ctx, pid, {"op": "delete", "node": node}, files)
+        return
+    if undo:
+        original = files[cp.key(stub)]
+        if cp.snapshot(con, pid, original) != original["base"]:
+            raise err(409, "conflict", "Original changed during the proposed move")
+        if original["base"] == original["content"]:
+            files.pop(cp.key(stub))
+        else:
+            original["action"] = "modify"
+            for field in ("target", "folder", "original_title"):
+                original.pop(field, None)
+            if not original.get("binary"):
+                original["changes"] = hunks(original["base"], original["content"])
+        return
     cur = files.get(cp.key(stub))
     binary = node["kind"] == "file" and not is_text(node["name"])
     if cur is None:
@@ -198,6 +231,7 @@ def _apply_op(con, ctx: Ctx, pid: str, op: dict, files: dict) -> None:
     if node.get("fenced"):
         need_write(node)
     if kind == "write":
+        fs.check_restore_target(node, op.get("restore_kind", ""))
         _write_op(con, pid, op, node, files)
     elif kind == "edit":
         stub = _stub(node)
@@ -224,31 +258,27 @@ def _apply_op(con, ctx: Ctx, pid: str, op: dict, files: dict) -> None:
 def _write_op(con, pid: str, op: dict, node: dict, files: dict) -> None:
     data, as_text = op["data"] or b"", op["text"]
     kind = node["kind"]
-    if kind == "new_doc":
-        for f in files.values():
-            if f["kind"] == "document" and f["action"] == "add" and f["target"] == node["title"] and f.get("folder", "") == node["folder"]:
-                f["content"] = data.decode("utf-8", errors="replace")
-                return
-        did = db.new_id("d_")
-        files[("document", did, "")] = {"kind": "document", "doc_id": did, "path": "", "action": "add", "target": node["title"],
-                                        "folder": node["folder"], "content": data.decode("utf-8", errors="replace")}
-        return
     binary = kind in ("file", "new_file") and not is_text(node["name"])
     if not binary and not as_text:
         try:
             data.decode()
         except UnicodeDecodeError:
             raise err(400, "bad_request", "Text files must be UTF-8") from None
-    if kind.startswith("new_"):
+    if kind == "new_doc":
+        did = db.new_id("d_")
+        files[("document", did, "")] = {"kind": "document", "doc_id": did, "path": "", "action": "add", "target": node["title"],
+                                        "folder": node["folder"], "content": data.decode()}
+        return
+    if kind == "new_file":
         stub = {"kind": "file", "path": node["name"]}
-        content = _b64(data) if binary else data.decode("utf-8", errors="replace")
+        content = _b64(data) if binary else data.decode()
         files[cp.key(stub)] = {**stub, "action": "add", "content": content, **({"binary": True} if binary else {})}
         return
     stub = _stub(node)
     current = _working(con, pid, files, stub) if not binary else None
     if op.get("base_version") and current is not None and op["base_version"] != version(current):
         raise err(409, "stale_version", "The text changed since you read it", version=version(current), hint="read it again")
-    _modify(con, pid, files, stub, data if binary else data.decode("utf-8", errors="replace"), binary)
+    _modify(con, pid, files, stub, data if binary else data.decode(), binary)
 
 
 async def propose(ctx: Ctx, project_id: str, ops: list[dict], title: str = "", package: str = "", base_revision: int = 0,
@@ -277,6 +307,11 @@ def _propose(ctx: Ctx, project_id: str, ops: list[dict], title: str, package: st
                     f["doc_id"] = db.new_id("d_")
         files = {cp.key(f): f for f in (prev["files"] if prev else [])}
         for f in files.values():
+            if f["kind"] == "document" and f["action"] == "rename" and f.get("folder") is None:
+                row = con.execute("SELECT folder FROM docs WHERE id=? AND project_id=?", (f["doc_id"], project_id)).fetchone()
+                if not row:
+                    raise err(409, "conflict", "Original document gone")
+                f["folder"] = row["folder"]
             if f["action"] == "modify" and not f.get("binary"):
                 current = cp.snapshot(con, project_id, f)
                 if current != f["base"]:

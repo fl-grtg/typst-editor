@@ -652,8 +652,13 @@ def source(ctx: Ctx, content: str | None, content_base64: str, from_path: str) -
     return (content.encode() if content is not None else None), True
 
 
+def check_restore_target(node: dict, expected: str) -> None:
+    if expected and node["kind"].removeprefix("new_") != expected:
+        raise err(409, "conflict", "Restore would replace a different kind of entry", path=node["path"])
+
+
 async def write(ctx: Ctx, path: str, content: str | None = None, content_base64: str = "", from_path: str = "",
-                base_version: str = "", force: bool = False, package: str = "") -> dict:
+                base_version: str = "", force: bool = False, package: str = "", *, restore_kind: str = "") -> dict:
     data: bytes | None
     if package and from_path:
         from backend.mcp_view import View, project
@@ -669,6 +674,7 @@ async def write(ctx: Ctx, path: str, content: str | None = None, content_base64:
     if package:
         return await package_op(ctx, path, package, "write", data=data, text=as_text, base_version=base_version)
     node = resolve(ctx, path, create=True)
+    check_restore_target(node, restore_kind)
     kind = node["kind"]
     if from_path:
         src = resolve(ctx, from_path)
