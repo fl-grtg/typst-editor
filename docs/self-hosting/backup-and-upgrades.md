@@ -57,30 +57,34 @@ Run the script from the host's cron or a systemd timer, for example nightly at 0
 
 There is no restore command; the backup script never replaces live data. To restore manually:
 
-1. Stop the app: `docker compose stop app`.
-2. Copy the backup files into a place you can reach, for example with a helper container:
+1. Stop the app: `docker compose stop app`. Keep the original data untouched. Configure the `app` mount at `/app/data` to use a **new, empty** volume or writable directory owned by UID 999.
+2. Put a matching backup pair in `./typst-backup` and adjust the timestamps below. Use the Compose service so the restore goes to the configured mount, not an unrelated volume named `typst-data`:
 
    ```bash
-   docker run --rm -v typst-data:/data -v "$PWD/typst-backup:/backup" alpine sh -c '
-     cd /data &&
-     mkdir -p pre-restore && mv app.db app.db-wal app.db-shm files pre-restore/ 2>/dev/null;
-     cp /backup/app-20260101-030000.db app.db &&
-     tar -xzf /backup/app-20260101-030000-files.tar.gz -C /data &&
-     chown -R 999:999 /data'
+   docker compose run --rm --no-deps -v "$PWD/typst-backup:/backup:ro" --entrypoint sh app -ec '
+     cd /app/data
+     test -z "$(ls -A)"
+     cp /backup/app-20260101-030000.db app.db
+     tar -xzf /backup/app-20260101-030000-files.tar.gz'
    ```
 
-   This moves the current data to `pre-restore/` instead of deleting it. Remove that folder once the restore is confirmed.
-3. Start the app: `docker compose start app`, and check that documents and files are back.
+   UID 999 must be able to read the backup pair. Restore `.secret_key` separately if applicable.
+3. Run `docker compose up -d` to recreate the app with the new mount. Check documents, attachments and PDF export before resuming writes.
 
 Test a restore on a separate volume from time to time, so you know the backups work.
 
 ## Upgrading
 
-The image tag `main` follows the rolling `main` build. To upgrade:
+Before changing [channels](installation.md#docker-channels), keep your current Compose files, settings and exact image reference. Pause writes, back up the data and copy the backup off the host:
 
 ```bash
 docker compose exec app python scripts/backup.py   # back up first
+docker compose cp app:/app/data/backup ./typst-backup
 ```
+
+**From v0.1.0:** the original `app` was built locally and mounted `${COMPOSE_DATA_PATH:-./data}:/app/data`. Keep that bind mount **instead of** `typst-data:/app/data` when adopting the published image. Check the resolved host path with `docker compose config` locally before starting. An empty volume looks like a fresh installation. If you see a new invite code instead of your accounts, stop and check the mount.
+
+**Behind a reverse proxy?** Review the [proxy setup](reverse-proxy.md). With `TRUST_PROXY=true`, include the actual proxy peer in `FORWARDED_ALLOW_IPS`. The default only trusts loopback, not a Docker bridge. Verify HTTPS sign-in and client IP handling before reopening traffic.
 
 **Upgrading from a one-service Compose file?** Pulling the image alone keeps local compilation. To enable compiler isolation, download the current file alongside yours and compare them once:
 
@@ -98,9 +102,13 @@ docker compose up -d
 
 Check `docker compose ps` for a healthy `compiler`, then verify the app can reach it with `docker compose exec app python -c 'from backend import render; assert render.TYPST_SOCKET and render._typst_tag() != "unknown"'`.
 
-With plain Docker, `docker pull ghcr.io/fl-grtg/typst-editor:main`, then remove and re-create the container with the same volume.
+With plain Docker, pull your chosen tag, then re-create the container with the same volume.
 
 Database migrations run automatically on startup and are append-only. If the app cannot initialize `DATA_DIR` after an upgrade, it logs the reason and exits; check volume permissions and free disk space, and restore the backup you made before the upgrade if needed.
+
+### Rollback
+
+Do not point older code at an upgraded database. Stop both services, retain the upgraded data and restore the previous Compose configuration and exact image (or original local build). [Restore the pre-upgrade backup](#restoring-a-backup) to a separate empty mount using that version. Changes since the backup will not be in the restored copy.
 
 ## Rotating the invite code
 

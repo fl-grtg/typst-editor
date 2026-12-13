@@ -1,20 +1,28 @@
 name: docker
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-  pull_request:
+  workflow_call:
 jobs:
   build:
     runs-on: ubuntu-latest
+    concurrency: publish-${{ github.ref_type }}
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v7
+      - name: Reject stale builds and invalid release tags
+        run: |
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+            exit
+          fi
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$GITHUB_REF_NAME" = "v$version"
+          newest=$(git ls-remote --tags --refs origin | cut -d/ -f3- | grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -1)
+          test "$GITHUB_REF_NAME" = "$newest"
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
-        if: github.event_name != 'pull_request'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -23,24 +31,60 @@ jobs:
         id: meta
         with:
           images: ghcr.io/${{ github.repository }}
-          # Tag -> versioned image (SemVer release); branch pushes keep branch + sha tags.
+          flavor: latest=false
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=stable,enable=${{ github.ref_type == 'tag' }}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
             type=ref,event=branch
-            type=sha
-      - uses: docker/build-push-action@v7
+            type=raw,value=nightly,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,enable=${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/download-artifact@v8
         with:
-          context: .
-          # PRs: build only, no push.
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          pattern: image-*
+          merge-multiple: true
+          path: images
+      - name: Publish the two tested manifests under a shared index
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        shell: bash
+        run: |
+          command -v skopeo || sudo apt-get install -y skopeo
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          sources=()
+          for arch in X64 ARM64; do
+            archive="oci-archive:images/$arch.tar"
+            digest=$(skopeo inspect --raw "$archive" | sha256sum | cut -d' ' -f1)
+            ref="$image@sha256:$digest"
+            skopeo copy --preserve-digests "$archive" "docker://$ref"
+            sources+=("$ref")
+          done
+          exact=""
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            # A retry may need to finish publishing aliases, never replace a version.
+            exact="$image:${GITHUB_REF_NAME#v}"
+            if ! docker buildx imagetools inspect --raw "$exact" > index.json 2> inspect.err; then
+              cat inspect.err
+              grep -Eiq 'not found|manifest unknown' inspect.err
+              docker buildx imagetools create -t "$exact" "${sources[@]}"
+              docker buildx imagetools inspect --raw "$exact" > index.json
+            fi
+            python - "${sources[@]}" <<'PY'
+          import json, sys
+          manifests = json.load(open("index.json"))["manifests"]
+          if sorted(m["digest"] for m in manifests) != sorted(ref.split("@")[1] for ref in sys.argv[1:]):
+              sys.exit("Published version does not match tested images")
+          PY
+            sources=("$image@sha256:$(sha256sum index.json | cut -d' ' -f1)")
+          fi
+          tags=()
+          while read -r tag; do
+            if [[ "$tag" != "$exact" ]]; then tags+=(-t "$tag"); fi
+          done <<< "$TAGS"
+          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
       # Informational only, never fails the build (flaky/slow): same policy as ci.yml.
       - uses: aquasecurity/trivy-action@v0.36.0
-        if: github.event_name != 'pull_request'
         continue-on-error: true
         with:
           image-ref: ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.version }}
@@ -48,14 +92,12 @@ jobs:
           exit-code: "0"
           severity: HIGH,CRITICAL
       - uses: anchore/sbom-action@v0
-        if: github.event_name != 'pull_request'
         continue-on-error: true
         with:
           image: ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.version }}
           format: spdx-json
           output-file: sbom.spdx.json
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request'
         continue-on-error: true
         with:
           name: sbom

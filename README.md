@@ -19,7 +19,6 @@
 
 <p align="center">
   <a href="https://github.com/fl-grtg/typst-editor/actions/workflows/ci.yml"><img src="https://github.com/fl-grtg/typst-editor/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/fl-grtg/typst-editor/actions/workflows/docker.yml"><img src="https://github.com/fl-grtg/typst-editor/actions/workflows/docker.yml/badge.svg" alt="Docker" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/fl-grtg/typst-editor" alt="License" /></a>
 </p>
 
@@ -52,6 +51,8 @@ docker compose logs app | grep "invite code"
 ```
 
 Open [127.0.0.1:8978](http://127.0.0.1:8978) and sign up with the invite code from the logs. Choose **New project** and pick a template to see your first PDF.
+
+Compose currently follows the rolling `main` image. See [Docker channels](docs/self-hosting/installation.md#docker-channels) to choose a release or opt into `nightly`. Already running the editor? [Review the upgrade steps](docs/self-hosting/backup-and-upgrades.md#upgrading) before replacing your Compose file.
 
 The default setup listens on localhost and keeps the database and uploaded files in a Docker volume. The generated invite code works only during the first run. To keep registration available after a restart, set `REGISTRATION_INVITE_TOKEN` in `.env` before starting the container.
 
