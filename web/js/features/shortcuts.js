@@ -603,6 +603,7 @@ function scCloseLayer() {
   const help = $('helpOverlay')
   if (help && help.style.display !== 'none') { closeHelp(); return true }
   if ($('modal').style.display !== 'none') { $('mNo').click(); return true }
+  if ($('keyHookPop')) { $('keyHookPop')._close?.(true); return true }
   if (!$('menu').hidden && window.closeMenu) { window.closeMenu(true); return true } // open menu: close and focus its trigger
   if (document.querySelector('.chgOverlay')) return false
   if ($('setPop').style.display !== 'none') { hidePops(); return true }

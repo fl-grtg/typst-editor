@@ -173,6 +173,72 @@ function showKeySecret() {
   })
   setTimeout(() => { value.focus(); value.select() }, 30)
 }
+function showKeyWebhook(k, anchor) {
+  const existing = $('keyHookPop')
+  const same = existing && existing.dataset.kid === k.id
+  existing?._close?.()
+  if (same) return
+  const pop = el('div'); pop.id = 'keyHookPop'; pop.dataset.kid = k.id
+  pop.onclick = e => e.stopPropagation()
+  const inp = el('input'); inp.type = 'url'; inp.autocomplete = 'off'; inp.spellcheck = false
+  inp.setAttribute('data-1p-ignore', ''); inp.setAttribute('data-lpignore', 'true')
+  inp.placeholder = t(k.has_webhook ? 'settings.agentHookReplace' : 'settings.agentHook')
+  inp.setAttribute('aria-label', inp.placeholder)
+  const scroller = anchor.closest('.setContent')
+  const close = restore => {
+    pop.remove()
+    document.removeEventListener('click', onOut, true)
+    window.removeEventListener('resize', onClose)
+    scroller?.removeEventListener('scroll', onClose)
+    if (restore) anchor.focus()
+  }
+  const onClose = () => close()
+  pop._close = close
+  const onOut = e => { if (!pop.contains(e.target) && e.target !== anchor) close() }
+  const save = el('button', 'keyHookSave', t('settings.hookSave')); save.type = 'button'; save.disabled = true
+  inp.oninput = () => { save.disabled = !inp.value.trim() }
+  save.onclick = () => {
+    if (save.disabled || !inp.value.trim()) return
+    save.disabled = true
+    api('PATCH', '/api/keys/' + encodeURIComponent(k.id), { webhook: inp.value.trim() })
+      .then(d => { k.has_webhook = !!d.has_webhook; k.webhook_host = d.webhook_host || ''; toast(t('settings.hookSaved')); close(); renderSettings() })
+      .catch(err => { settingsError(err.message); save.disabled = !inp.value.trim() })
+  }
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); save.click() } }
+  if (k.has_webhook) {
+    const head = el('div', 'keyHookHead')
+    const tb = el('button', null, t('settings.hookTest')); tb.type = 'button'
+    tb.onclick = () => {
+      if (tb.disabled) return; tb.disabled = true
+      api('POST', '/api/keys/' + encodeURIComponent(k.id) + '/webhook/test')
+        .then(d => toast(t('settings.hookTested', { status: d.status })))
+        .catch(err => settingsError(err.message))
+        .finally(() => { tb.disabled = false })
+    }
+    const rm = el('button', 'keyHookRm', t('settings.hookRemove')); rm.type = 'button'
+    rm.onclick = async () => {
+      if (rm.disabled) return
+      close()
+      if (!await ask(t('settings.hookRemoveConfirm', { name: k.agent_name || k.name }), { noInput: true, danger: true, ok: t('settings.hookRemove') })) return
+      api('PATCH', '/api/keys/' + encodeURIComponent(k.id), { webhook: '' })
+        .then(() => { k.has_webhook = false; k.webhook_host = ''; toast(t('settings.hookRemoved')); renderSettings() })
+        .catch(err => settingsError(err.message))
+    }
+    const st = el('span', 'keyHookStat', k.webhook_host || t('settings.hookActive')); st.title = st.textContent
+    head.append(st, tb, rm)
+    pop.append(head)
+  }
+  const form = el('div', 'keyHookForm'); form.append(inp, save)
+  pop.append(form)
+  document.body.appendChild(pop)
+  const r = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight
+  pop.style.left = Math.max(12, Math.min(r.left + r.width / 2 - pw / 2, window.innerWidth - pw - 12)) + 'px'
+  pop.style.top = (r.bottom + 6 + ph <= window.innerHeight - 12 ? r.bottom + 6 : Math.max(12, r.top - ph - 6)) + 'px'
+  document.addEventListener('click', onOut, true)
+  window.addEventListener('resize', onClose)
+  scroller?.addEventListener('scroll', onClose, { passive: true })
+  inp.focus()
+}
 function settingRange(labelKey, id, min, max, def, step, get, unit, set) { // slider row: label, filled track, live value, reset
   const row = el('div', 'row settingRow settingRangeRow')
   const label = el('label', null, t(labelKey)); label.htmlFor = id
@@ -210,6 +276,7 @@ function renderSettings() {
   const prevContent = p.querySelector('.setContent')
   const prevCat = p.querySelector('.setView.active')?.dataset.category
   const keepScroll = prevContent && prevCat === settingsCategory ? prevContent.scrollTop : 0 // changes re-render: stay at the same spot
+  $('keyHookPop')?._close?.()
   p.replaceChildren()
   const sec = (...kids) => { const d = el('div', 'sec'); kids.forEach(k => d.appendChild(k)); return d }
   const grp = (title, ...secs) => {
@@ -435,7 +502,6 @@ function renderSettings() {
   const keySecs = []
   const ksec = (...kids) => sec(...kids)
   const kn = keepField(el('input'), 'keyName'); kn.placeholder = t('settings.keyName'); kn.maxLength = 40; kn.setAttribute('aria-label', t('settings.keyName'))
-  const hook = el('input'); hook.type = 'password'; hook.autocomplete = 'off'; hook.placeholder = t('settings.agentHook'); hook.setAttribute('aria-label', hook.placeholder)
   const roleOpts = [['reader', t('settings.keyRead')], ['reviewer', t('settings.keyCanReview')], ['editor', t('settings.keyCanEdit')], ['manager', t('settings.keyManage')]]
   const rights = role => ({ role, mode: ['reader', 'reviewer'].includes(role) ? 'propose' : 'direct' })
   const keySel = (opts, val, label) => {
@@ -480,24 +546,21 @@ function renderSettings() {
     if (cb.disabled) return
     if (!kn.value.trim()) { settingsError(t('settings.needKeyName')); return }
     cb.disabled = true
-    api('POST', '/api/keys', { name: kn.value.trim(), agent_name: kn.value.trim(), webhook: hook.value.trim(), ...rights(rs.value), expires_in_days: es.value ? +es.value : null, scope: sc.value })
+    api('POST', '/api/keys', { name: kn.value.trim(), agent_name: kn.value.trim(), ...rights(rs.value), expires_in_days: es.value ? +es.value : null, scope: sc.value })
       .then(d => { // no refetch: one POST per create, list updates locally (was POST+GET, 2 keys-bucket hits)
         lastKeySecret = d.key
         kn.value = ''; rs.value = 'reviewer'; es.value = ''; sc.value = ''
-        apiKeys = [...(apiKeys || []), { id: d.id, name: d.name, prefix: d.prefix, role: d.role, mode: d.mode, expires_at: d.expires_at || '', last_used: '', created_at: '', scope: d.scope || '' }]
+        apiKeys = [...(apiKeys || []), { id: d.id, name: d.name, agent_name: d.agent_name, has_webhook: !!d.has_webhook, prefix: d.prefix, role: d.role, mode: d.mode, expires_at: d.expires_at || '', last_used: '', created_at: '', scope: d.scope || '' }]
       })
       .catch(e => settingsError(e.message)).finally(() => { renderSettings(); showKeySecret() })
   }
   kn.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); cb.click() } }
   const fields = { name: kn, role: rs, scope: sc, expiry: es }
-  const cr = el('div', 'keyCreateRow') // two fixed sentence lines and one button beside both: nothing reflows, a long pill is cut instead
-  for (const tpl of [t('settings.keyLine1'), t('settings.keyLine2')]) {
-    const line = el('div', 'keyLine')
-    tpl.split(/\{(\w+)\}/).forEach((part, i) => { if (i % 2) line.append(fields[part]); else if (part.trim()) line.append(el('span', null, part.trim())) })
-    cr.appendChild(line)
-  }
-  cr.appendChild(cb)
-  const createSec = ksec(cr, hook); createSec.classList.add('keyCreateSec'); keySecs.push(createSec)
+  const cr = el('div', 'keyCreateRow')
+  const line = el('div', 'keyLine')
+  t('settings.keyLine1').split(/\{(\w+)\}/).forEach((part, i) => { if (i % 2) line.append(fields[part]); else if (part.trim()) line.append(el('span', null, part.trim())) })
+  cr.append(line, cb)
+  const createSec = ksec(cr); createSec.classList.add('keyCreateSec'); keySecs.push(createSec)
   if (apiKeys === null) {
     keySecs.push(ksec(el('div', null, apiKeysLoading ? t('settings.loading') : '')))
     if (!apiKeysLoading) loadKeys()
@@ -523,15 +586,24 @@ function renderSettings() {
           .catch(e => { rsel.value = legacy ? 'legacy' : k.role; settingsError(e.message) })
           .finally(() => { rsel.disabled = false })
       }
-      const rb = el('button', 'btnSecondary', t('settings.revokeKey'))
-      rb.onclick = () => {
-        if (rb.disabled) return; rb.disabled = true
+      const ht = icoBtn('keyHookBtn', ICO_LINK); ht.classList.add('keyIconBtn'); if (k.has_webhook) ht.classList.add('active')
+      ht.type = 'button'; ht.disabled = !k.agent_name
+      ht.title = k.webhook_host ? `${t('settings.hookBtn')}: ${k.webhook_host}` : t('settings.hookBtn')
+      ht.setAttribute('aria-label', t(k.has_webhook ? 'settings.hookActive' : 'settings.hookBtn'))
+      ht.onclick = e => { e.stopPropagation(); if (!ht.disabled) showKeyWebhook(k, ht) }
+      const rb = icoBtn('keyRevokeBtn', ICO_TRASH); rb.classList.add('keyIconBtn')
+      rb.type = 'button'; rb.title = t('settings.revokeKey'); rb.setAttribute('aria-label', t('settings.revokeKey'))
+      rb.onclick = async e => {
+        e.stopPropagation()
+        if (rb.disabled) return
+        if (!await ask(t('settings.revokeKeyConfirm', { name: k.agent_name || k.name }), { noInput: true, danger: true, ok: t('settings.revokeKey') })) return
+        rb.disabled = true
         api('DELETE', '/api/keys/' + encodeURIComponent(k.id))
           .then(() => { apiKeys = (apiKeys || []).filter(x => x.id !== k.id)
             if (lastKeySecret) lastKeySecret = '' }) // revoked secret is dead: forget it
-          .catch(e => settingsError(e.message)).finally(() => renderSettings())
+          .catch(err => settingsError(err.message)).finally(() => renderSettings())
       }
-      r.append(left, rsel, rb)
+      r.append(left, rsel, ht, rb)
       return r
     })
     keySecs.push(ksec(...rows))

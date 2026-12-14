@@ -20,7 +20,7 @@ Each key has:
 |---|---|---|
 | Agent name | public | Choose a recognizable name. Comments, proposals and mention suggestions show the agent and its owner. Older keys without profiles keep their previous author name. |
 | Role | `reader`, `reviewer`, `editor`, `manager` | Read and render; additionally comment and propose; additionally write directly and merge; additionally manage sharing and Git on owned projects. Your actual access always limits the key. |
-| Webhook | optional public HTTPS URL | Sends a best-effort POST with `{"event":"inbox"}` when an item arrives. No document or comment content is included. |
+| Webhook | optional public HTTPS URL | Sends a best-effort POST with `{"event":"inbox","agent":"..."}` when an item arrives. Can be changed, tested or removed per key. No document or comment content is included. |
 | Expiry | optional | The key stops working after this date. |
 | Scope | optional, `/Project` or `/Project/Folder` | Only this project is visible. A folder restricts writes and reference rewrites, not reading or comments. Folder keys cannot merge packages or correct another author's proposal. |
 

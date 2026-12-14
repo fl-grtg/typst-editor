@@ -180,7 +180,7 @@ def test_review_mention_wakes_once_and_reply_points_at_thread(team, monkeypatch)
     writer = Agent(c, created["key"])
     package = writer("edit", path="/Report/Main", edits=[{"old": "Original", "new": "Draft"}])["proposal"]
     root = editor("comment", path="/Report/Main", package=package, text="@[Writer](alice) clarify this")["id"]
-    assert posts == [("automation.example", "/event", b'{"event":"inbox"}')]
+    assert posts == [("automation.example", "/event", b'{"event":"inbox","agent":"Writer"}')]
     item, = writer("inbox")["items"]
     assert item["type"] == "mention"
     login(c, "bob")
@@ -269,3 +269,56 @@ def test_proposed_document_alias_preserves_version_checks(team):
     reviewer("write", **target, content="Second", base_version=old["version"])
     assert reviewer.fail("write", **target, content="Third", base_version=old["version"])["code"] == "stale_version"
     assert reviewer("read", path="/Report/Draft", package=package)["content"] == "Second"
+
+
+def test_key_webhook_update_test_and_remove(c, monkeypatch):
+    register_user(c, "alice")
+    created = c.post("/api/keys", json={"name": "bot", "agent_name": "Bot", "role": "reviewer"}).json()
+    kid = created["id"]
+    hdr = {"Authorization": f"Bearer {created['key']}"}
+    assert created["agent_name"] == "Bot" and created["has_webhook"] is False
+    assert c.post(f"/api/keys/{kid}/webhook/test").status_code == 400
+    assert c.patch(f"/api/keys/{kid}", json={"webhook": "https://example.org/hook"}, headers=hdr).status_code == 403
+    assert c.post(f"/api/keys/{kid}/webhook/test", headers=hdr).status_code == 403
+
+    posts = []
+    client = httpx.Client
+    monkeypatch.setattr(agents, "endpoint", lambda url: "192.0.2.1")
+    monkeypatch.setattr(httpx, "Client", lambda **kw: client(transport=httpx.MockTransport(
+        lambda req: (posts.append((req.headers["host"], req.url.path, req.content)), httpx.Response(204))[1]
+    ), **kw))
+
+    r = c.patch(f"/api/keys/{kid}", json={"webhook": "https://example.org/hook"})
+    assert r.status_code == 200 and r.json()["has_webhook"] is True and r.json()["webhook_host"] == "https://example.org/…"
+    listed = c.get("/api/keys").json()["keys"][0]
+    assert listed["has_webhook"] == 1 and listed["webhook_host"] == "https://example.org/…" and "/hook" not in str(listed)
+    ping = c.post(f"/api/keys/{kid}/webhook/test")
+    assert ping.status_code == 200 and ping.json() == {"ok": True, "status": 204}
+    assert posts == [("example.org", "/hook", b'{"event":"ping","agent":"Bot"}')]
+
+    r = c.patch(f"/api/keys/{kid}", json={"webhook": ""})
+    assert r.status_code == 200 and r.json()["has_webhook"] is False
+    assert c.post(f"/api/keys/{kid}/webhook/test").status_code == 400
+
+    legacy = c.post("/api/keys", json={"name": "plain", "role": "reviewer"}).json()
+    assert c.patch(f"/api/keys/{legacy['id']}", json={"webhook": "https://example.org/hook"}).status_code == 400
+    assert next(k for k in c.get("/api/keys").json()["keys"] if k["id"] == legacy["id"])["agent_name"] is None
+
+
+def test_local_webhook_port_validation_and_host_header(c, monkeypatch):
+    register_user(c, "alice")
+    kid = c.post("/api/keys", json={"name": "bot", "agent_name": "Bot", "role": "reviewer"}).json()["id"]
+    monkeypatch.setenv("ALLOW_LOCAL_WEBHOOKS", "1")
+    assert c.patch(f"/api/keys/{kid}", json={"webhook": "http://127.0.0.1:bad/hook"}).status_code == 400
+    assert c.patch(f"/api/keys/{kid}", json={"webhook": "http://127.0.0.1:99999/hook"}).status_code == 400
+
+    posts = []
+    client = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kw: client(transport=httpx.MockTransport(
+        lambda req: (posts.append((req.headers["host"], req.url.path, req.content)), httpx.Response(204))[1]
+    ), **kw))
+
+    r = c.patch(f"/api/keys/{kid}", json={"webhook": "http://127.0.0.1:8979/hook"})
+    assert r.status_code == 200 and r.json()["webhook_host"] == "http://127.0.0.1:8979/…"
+    assert c.post(f"/api/keys/{kid}/webhook/test").status_code == 200
+    assert posts == [("127.0.0.1:8979", "/hook", b'{"event":"ping","agent":"Bot"}')]
