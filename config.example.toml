@@ -19,6 +19,7 @@ OIDC_ALLOWED_GROUPS = "" # Optional comma-separated list of groups allowed to si
 OIDC_AUTO_REGISTER = true # Automatically create accounts on first OIDC login (independent of REGISTRATION).
 OIDC_AUTO_REDIRECT = false # Automatically redirect signed-out visitors to the OIDC provider.
 DISABLE_PASSWORD_LOGIN = false # Disable local username/password login and registration (requires OIDC to be configured).
+ALLOW_LOCAL_WEBHOOKS = false # Allow HTTP and private/local agent webhook URLs (default false: public HTTPS on port 443 only).
 SESSION_SECONDS = 1209600 # Session lifetime in seconds (14 days).
 MAX_DOCS_PER_USER = 100 # Max docs per user.
 MAX_BYTES_PER_USER = 524288000 # Max storage bytes per user (500 MB).

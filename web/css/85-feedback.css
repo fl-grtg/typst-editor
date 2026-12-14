@@ -4,12 +4,12 @@
 #toast {
   position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%);
   z-index: var(--z-toast); display: none; max-width: min(440px, calc(100vw - 32px));
-  padding: 6px 10px 6px 12px; font-size: 12.5px; line-height: 1.35; white-space: pre-line;
-  background: var(--ink); color: var(--on-ink); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--sh-pop); transition: opacity .3s ease;
+  padding: 7px 12px; font-size: 12.5px; line-height: 1.35; white-space: pre-line;
+  background: var(--card); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: var(--sh-pop); transition: opacity .3s ease;
   align-items: center; gap: 8px;
 }
 #toast span { min-width: 0; }
-#toast.error { border-color: var(--danger); border-left-width: 3px; padding-left: 11px; }
+#toast.error { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
 #toast button { margin-left: 4px; flex: none; white-space: nowrap; background: color-mix(in srgb, currentColor 13%, transparent); color: inherit; border: 0; border-radius: var(--r-xs); box-shadow: none; min-height: 24px; padding: 2px 9px; font-size: 12px; font-weight: 500; }
 #toast button:hover { background: color-mix(in srgb, currentColor 22%, transparent); }
 /* Connection status (wsTxt) */

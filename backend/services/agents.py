@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import HTTPException
 
-from backend import db
+from backend import config, db
 from backend.services import project_git
 
 _pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="agent-hook")
@@ -21,7 +21,23 @@ def actor(owner: str, name: str) -> str:
     return f"{name} (Agent @{owner})" if name else owner
 
 
+def preview(url: str) -> str:
+    p = urlsplit(url)
+    return f"{p.scheme}://{p.netloc}/…" if p.scheme and p.netloc else ""
+
+
 def endpoint(url: str) -> str:
+    if config.load().ALLOW_LOCAL_WEBHOOKS:
+        try:
+            parts = urlsplit(url)
+            port = parts.port
+            httpx.URL(url)
+        except (ValueError, httpx.InvalidURL):
+            raise HTTPException(400, "Enter a valid HTTP(S) webhook URL") from None
+        if (parts.scheme in ("http", "https") and parts.hostname and not parts.username and not parts.password
+                and not re.search(r'[\x00-\x20\x7f"\\]', url) and (port is None or 1 <= port <= 65535)):
+            return parts.hostname
+        raise HTTPException(400, "Enter a valid HTTP(S) webhook URL")
     try:
         address = project_git._address(url)
         if ipaddress.ip_address(address).is_global and urlsplit(url).port in (None, 443):
@@ -31,22 +47,46 @@ def endpoint(url: str) -> str:
     raise HTTPException(400, "Enter a public HTTPS webhook URL")
 
 
+def _post(url: str, payload: dict) -> int:
+    parsed = httpx.URL(url)
+    host = parsed.raw_host.decode("ascii")
+    if not host:
+        raise HTTPException(400, "Enter a public HTTPS webhook URL")
+    # Pin the validated IP, keeping TLS verification on the ASCII hostname and Host on the normalized authority.
+    target = parsed.copy_with(host=endpoint(url))
+    ext = {"sni_hostname": host} if target.scheme == "https" else {}
+    with httpx.Client(timeout=5, trust_env=False) as client, client.stream(
+        "POST", target, headers={"Host": parsed.netloc.decode("ascii")}, extensions=ext, json=payload
+    ) as response:
+        response.raise_for_status()
+        return response.status_code
+
+
+def ping(url: str, agent: str) -> int:
+    try:
+        return _post(url, {"event": "ping", "agent": agent})
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(502, f"Webhook returned HTTP {exc.response.status_code}") from None
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, f"Webhook unreachable: {type(exc).__name__}") from None
+
+
 def _wake(kid: str, sealed: str) -> None:
     try:
         with db.tx() as con:
-            if not con.execute("SELECT 1 FROM api_keys k JOIN agent_profiles a ON a.key_id=k.id WHERE k.id=? AND revoked=0 "
-                               "AND a.webhook=? AND (expires_at='' OR expires_at>?)", (kid, sealed, db.now_iso())).fetchone():
+            row = con.execute(
+                "SELECT COALESCE(a.display_name, k.name) FROM api_keys k JOIN agent_profiles a ON a.key_id=k.id "
+                "WHERE k.id=? AND revoked=0 AND a.webhook=? AND (expires_at='' OR expires_at>?)",
+                (kid, sealed, db.now_iso()),
+            ).fetchone()
+            if not row:
                 return
         url = project_git.unseal(sealed)
-        host = urlsplit(url).hostname
-        if not host:
+        if not url:
             return
-        # Pin the validated IP, keeping TLS verification and the Host header on the original hostname.
-        target = httpx.URL(url).copy_with(host=endpoint(url))
-        with httpx.Client(timeout=5, trust_env=False) as client, client.stream(
-            "POST", target, headers={"Host": host}, extensions={"sni_hostname": host}, json={"event": "inbox"}
-        ) as response:
-            response.raise_for_status()
+        _post(url, {"event": "inbox", "agent": row[0]})
     except Exception as exc:
         logging.getLogger("typst.agents").warning("Agent wake failed: %s", type(exc).__name__)
 

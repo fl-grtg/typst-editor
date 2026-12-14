@@ -179,3 +179,4 @@ class KeyCreate(BaseModel):
 class KeyUpdate(BaseModel):
     role: str | None = Field(default=None, max_length=20)
     mode: str | None = Field(default=None, pattern="^(auto|direct|propose)$")
+    webhook: str | None = Field(default=None, max_length=2048)

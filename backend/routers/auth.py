@@ -403,7 +403,8 @@ def create_key(b: KeyCreate, req: Request, authn: tuple[str, str] = Depends(me_w
             except sqlite3.IntegrityError:
                 continue
             scope = _scope_paths(con, user, [{"id": kid, "scope_project": scope_project, "scope_folder": scope_folder}]).get(kid, "")
-            return {"id": kid, "name": nm, "prefix": prefix,
+            return {"id": kid, "name": nm, "prefix": prefix, "agent_name": display or None,
+                    "has_webhook": bool(b.webhook), "webhook_host": agents.preview(b.webhook),
                     "key": full, "role": role, "mode": mode, "expires_at": expires_at, "scope": scope}
         finally:
             con.close()
@@ -417,10 +418,12 @@ def list_keys(req: Request, authn: tuple[str, str] = Depends(me_with_key)) -> di
     con = db.connect()
     try:
         rows = con.execute("SELECT id, name, prefix, role, mode, expires_at, last_used, created_at, scope_project, scope_folder, "
-                           "a.display_name AS agent_name, a.webhook<>'' AS has_webhook FROM api_keys k LEFT JOIN agent_profiles a ON k.id=a.key_id "
+                           "a.display_name AS agent_name, a.webhook<>'' AS has_webhook, a.webhook AS _hook FROM api_keys k LEFT JOIN agent_profiles a ON k.id=a.key_id "
                            "WHERE username=? AND revoked=0 ORDER BY created_at", (user,)).fetchall()
         scopes = _scope_paths(con, user, rows)
-        return {"keys": [{**{k: r[k] for k in r.keys() if not k.startswith("scope_")}, "scope": scopes.get(r["id"], "")} for r in rows]}
+        return {"keys": [{**{k: r[k] for k in r.keys() if not k.startswith("scope_") and k != "_hook"},
+                          "webhook_host": agents.preview(project_git.unseal(r["_hook"] or "")),
+                          "scope": scopes.get(r["id"], "")} for r in rows]}
     finally:
         con.close()
 
@@ -428,11 +431,17 @@ def list_keys(req: Request, authn: tuple[str, str] = Depends(me_with_key)) -> di
 @router.patch("/api/keys/{kid}")
 def update_key(kid: str, b: KeyUpdate, req: Request,
                authn: tuple[str, str] = Depends(me_with_key)) -> dict:
-    """Change a key's role or mode in place: the secret stays valid, no reissue."""
+    """Change a key's role, mode or webhook in place: the secret stays valid, no reissue."""
     user, cap = authn
     deps.limited(req, "keys", user)
-    if b.role is None and b.mode is None:
+    if b.role is None and b.mode is None and b.webhook is None:
         raise HTTPException(400, "Nothing to change")
+    hook = b.webhook.strip() if b.webhook is not None else None
+    if hook is not None:
+        if cap != "owner":
+            raise HTTPException(403, "Set webhooks from the account settings")
+        if hook:
+            agents.endpoint(hook)
     con = db.connect()
     try:
         row = con.execute("SELECT role, mode FROM api_keys WHERE id=? AND username=? AND revoked=0", (kid, user)).fetchone()
@@ -441,10 +450,42 @@ def update_key(kid: str, b: KeyUpdate, req: Request,
         role = _key_role(b.role, cap) if b.role is not None else row["role"]
         mode = _key_mode(b.mode, req) if b.mode else row["mode"]
         con.execute("UPDATE api_keys SET role=?, mode=? WHERE id=?", (role, mode, kid))
+        if hook is not None:
+            if con.execute("SELECT 1 FROM agent_profiles WHERE key_id=?", (kid,)).fetchone():
+                con.execute("UPDATE agent_profiles SET webhook=? WHERE key_id=?", (project_git.seal(hook), kid))
+            elif hook:
+                raise HTTPException(400, "Webhooks require a key with a public agent name")
         con.commit()
-        return {"ok": True, "id": kid, "role": role, "mode": mode}
+        res: dict[str, object] = {"ok": True, "id": kid, "role": role, "mode": mode}
+        if hook is not None:
+            res["has_webhook"] = bool(hook)
+            res["webhook_host"] = agents.preview(hook)
+        return res
     finally:
         con.close()
+
+
+@router.post("/api/keys/{kid}/webhook/test")
+def test_key_webhook(kid: str, req: Request, authn: tuple[str, str] = Depends(me_with_key)) -> dict:
+    user, cap = authn
+    deps.limited(req, "keys", user)
+    if cap != "owner":
+        raise HTTPException(403, "Test webhooks from the account settings")
+    con = db.connect()
+    try:
+        row = con.execute(
+            "SELECT COALESCE(a.display_name, k.name) AS agent, a.webhook FROM api_keys k "
+            "LEFT JOIN agent_profiles a ON k.id=a.key_id WHERE k.id=? AND k.username=? AND k.revoked=0",
+            (kid, user),
+        ).fetchone()
+    finally:
+        con.close()
+    if not row:
+        raise HTTPException(404, "Key gone")
+    url = project_git.unseal(row["webhook"] or "")
+    if not url:
+        raise HTTPException(400, "No webhook configured for this key")
+    return {"ok": True, "status": agents.ping(url, row["agent"])}
 
 
 @router.delete("/api/keys/{kid}")
