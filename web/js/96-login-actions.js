@@ -69,6 +69,7 @@ async function login(u, p) {
     $('p').value = ''; $('inv').value = ''
     try { const who = user, me = await api('GET', '/api/me'); avatarV = me.hasAvatar ? 1 : 0; hasPassword = me.has_password !== false; loadSpell(me.spell_language, who) } catch (e) {} // avatar must show without reload
     $('login').style.display = 'none'; $('app').classList.add('on')
+    for (const id of ['q', 'wsQ', 'modQ']) { const n = $(id); if (n) { n.disabled = false; n.value = '' } }
     cm.measure() // built hidden (login): remeasure sync now, else cursor/clicks off
     paintMe()
     const hadJoin = !!new URLSearchParams(location.search).get('join')
@@ -408,6 +409,7 @@ if (readTok) {
   bootSession().then(async d => { // session via cookie only (HttpOnly)
     user = d.user; avatarV = d.hasAvatar ? 1 : 0; hasPassword = d.has_password !== false; loadSpell(d.spell_language) // persist avatar across reloads
     $('login').style.display = 'none'; $('app').classList.add('on')
+    for (const id of ['q', 'wsQ', 'modQ']) { const n = $(id); if (n) { n.disabled = false; n.value = '' } }
     cm.measure() // see above: built hidden -> remeasure sync
     paintMe()
     const hadJoin = !!new URLSearchParams(location.search).get('join')

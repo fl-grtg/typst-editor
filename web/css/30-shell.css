@@ -89,10 +89,11 @@ body.noside:not(.wson, .modon, .trashon) :is(.sbPanel, #wsSide, .sbSub) { transi
 #wsSplit::after { content: ''; position: absolute; left: 0; right: 0; top: 3px; height: 3px; background: var(--acc); opacity: 0; transition: opacity .12s ease; }
 #wsSplit:hover::after, #wsSplit.drag::after, #wsSplit:focus-visible::after { opacity: 1; }
 #wsSplit:focus-visible { outline: none; }
-aside .sideSearch { display: flex; align-items: center; gap: 6px; }
+aside .sideSearch { display: flex; align-items: center; gap: 6px; margin: 0; }
 aside .qBox { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
 aside .qBox .qIco { position: absolute; left: 10px; color: var(--faint); pointer-events: none; }
-aside .sideSearch input { padding: 0 10px 0 30px; min-height: 32px; background: var(--hover); border-color: transparent; }
+aside .sideSearch input { width: 100%; padding: 0 10px 0 30px; min-height: 32px; background: var(--hover); border: 1px solid transparent; border-radius: var(--r-sm); transition: border-color .12s ease, box-shadow .12s ease; appearance: none; }
+aside .sideSearch input::-webkit-search-cancel-button { display: none; }
 aside .sideSearch input:focus { background: var(--field); border-color: var(--acc); }
 aside .sideSearch input:not(:placeholder-shown) { padding-right: 28px; background: var(--acc-soft); border-color: var(--acc); box-shadow: var(--ring); font-weight: 600; }
 aside .qBox:has(input:not(:placeholder-shown)) .qIco,

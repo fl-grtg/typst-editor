@@ -547,6 +547,7 @@ for (const id of ['wsQ', 'modQ']) { // panel search boxes mirroring #q
   }
   $(id + 'Clear').onclick = () => { clearSearch(); $(id).focus() }
 }
+for (const f of document.querySelectorAll('form.sideSearch')) f.onsubmit = e => e.preventDefault()
 $('searchInContent').onclick = () => toggleSearchFilter('content')
 $('wsQDetails').onclick = () => {
   if (window.navAvailable('replace')) projectTools('replace', $('wsQ').value.trim())

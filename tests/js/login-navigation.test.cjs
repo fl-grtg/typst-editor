@@ -223,3 +223,46 @@ test('the admin invite-code field stays unless the join link itself admits sign-
   c.joinToken = () => ''; c.paintRegFields()
   assert.equal(fields.regHint.style.display, '')
 })
+
+test('login and session restore enable and clear sidebar search inputs', async () => {
+  const mkNodes = () => ({
+    login: { style: {} },
+    app: { classList: { add() {} } },
+    go: { disabled: false, textContent: '' },
+    mode: { disabled: false },
+    p: { value: 'secret123' },
+    inv: { value: '' },
+    q: { disabled: true, value: 'alice' },
+    wsQ: { disabled: true, value: 'alice' },
+    modQ: { disabled: true, value: 'alice' },
+  })
+  const bootNodes = mkNodes()
+  await vm.runInContext(restore, vm.createContext({
+    api: async () => ({ user: 'alice' }), loadSpell() {}, paintMe() {},
+    $: id => bootNodes[id] || { style: {}, classList: { add() {} } }, cm: { measure() {} },
+    sidebar: async () => {}, watchSidebar() {}, loadInbox: async () => {}, loadServerFonts: async () => {}, loadTpl: async () => {},
+    checkJoin: async () => false, lastOwn: [], lastShared: [], openDoc() {},
+    bootDoc: null, docId: '', openingDoc: false, tplName: '', URLSearchParams, location: { search: '', hash: '' }, console,
+  }))
+  for (const id of ['q', 'wsQ', 'modQ']) {
+    assert.equal(bootNodes[id].disabled, false)
+    assert.equal(bootNodes[id].value, '')
+  }
+
+  const loginNodes = mkNodes()
+  const loginFn = source.slice(source.indexOf('async function login('), source.indexOf("$('login').onsubmit"))
+  const ctx = vm.createContext({
+    api: async (_m, path) => (path === '/api/me' ? { hasAvatar: false } : { user: 'alice' }),
+    loadSpell() {}, paintMe() {}, t: k => k, regMode: false, joinToken: () => '',
+    $: id => loginNodes[id] || { style: {}, classList: { add() {} } }, cm: { measure() {} },
+    sidebar: async () => {}, watchSidebar() {}, loadInbox: async () => {}, loadServerFonts: async () => {}, loadTpl: async () => {},
+    checkJoin: async () => false, openN: 0, docId: '', tplName: '', lastOwn: [], lastShared: [], openDoc() {},
+    URLSearchParams, location: { search: '' },
+  })
+  vm.runInContext(loginFn, ctx)
+  await ctx.login('alice', 'secret123')
+  for (const id of ['q', 'wsQ', 'modQ']) {
+    assert.equal(loginNodes[id].disabled, false)
+    assert.equal(loginNodes[id].value, '')
+  }
+})
