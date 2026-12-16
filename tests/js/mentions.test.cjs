@@ -84,13 +84,13 @@ function fakeDom() {
     return node
   }
   const mkText = v => Object.assign(mkNode(3), { nodeValue: String(v) })
-  let selRange = null
+  let selRange = null, selCollapsed = true
   const selection = {
     get rangeCount() { return selRange ? 1 : 0 },
-    get isCollapsed() { return true },
+    get isCollapsed() { return selCollapsed },
     getRangeAt: () => selRange,
     removeAllRanges() { selRange = null },
-    addRange(r) { selRange = r },
+    addRange(r) { selRange = r; selCollapsed = true },
   }
   const document = {
     createElement: tag => mkNode(1, tag),
@@ -108,7 +108,8 @@ function fakeDom() {
   }
   return {
     el, mkNode, mkText, document, selection,
-    setCaret(node, offset) { selRange = { startContainer: node, startOffset: offset } },
+    setCaret(node, offset) { selRange = { startContainer: node, startOffset: offset }; selCollapsed = true },
+    setRange(r) { selRange = r; selCollapsed = false },
     getCaret: () => selRange,
   }
 }
@@ -121,6 +122,7 @@ function makeMentionCtx() {
     colOf: name => 'col:' + name,
     t: (k, p) => (k === 'settings.agentBy' ? `${p.name} · Agent of ${p.owner}` : k),
     Event: class { constructor(type) { this.type = type } },
+    queueMicrotask,
     setTimeout,
   })
   vm.runInContext(commentsSrc.slice(commentsSrc.indexOf('function agentLabel'), commentsSrc.indexOf('function commentProposal')), c)
@@ -129,10 +131,12 @@ function makeMentionCtx() {
   return { c, dom, setData }
 }
 
-test('matchTypedMention converts full syntax, unique single/multi-word agents and human members on Space', () => {
+test('matchTypedMention converts full syntax, unique agents, closing punctuation, and protects prefixes and humans', () => {
   const { c, setData } = makeMentionCtx()
   setData(['alice', 'bob'], [
     { name: 'claude', owner: 'alice' },
+    { name: 'alice', owner: 'bob' },
+    { name: 'Math', owner: 'alice' },
     { name: 'Math helper', owner: 'alice' },
     { name: 'Dup', owner: 'alice' },
     { name: 'Dup', owner: 'bob' },
@@ -140,27 +144,32 @@ test('matchTypedMention converts full syntax, unique single/multi-word agents an
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@[Math helper](alice) '))), { kind: 'agent', name: 'Math helper', owner: 'alice', length: 22, delim: ' ' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@[claude](alice),'))), { kind: 'agent', name: 'claude', owner: 'alice', length: 17, delim: ',' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('hi @claude '))), { kind: 'agent', name: 'claude', owner: 'alice', length: 8, delim: ' ' })
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('(@claude)'))), { kind: 'agent', name: 'claude', owner: 'alice', length: 8, delim: ')' })
+  assert.equal(c.matchTypedMention('email me@claude '), null) // email address is not a mention
+  assert.equal(c.matchTypedMention('@Math '), null) // deferred on space because "Math helper" can still match
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@Math)'))), { kind: 'agent', name: 'Math', owner: 'alice', length: 6, delim: ')' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('please @Math helper '))), { kind: 'agent', name: 'Math helper', owner: 'alice', length: 13, delim: ' ' })
   assert.equal(c.matchTypedMention('@Dup '), null) // ambiguous short name stays untouched without owner
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('hey @alice '))), { kind: 'user', name: 'alice', length: 7, delim: ' ' }) // human wins over same-named agent
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('hey @bob '))), { kind: 'user', name: 'bob', length: 5, delim: ' ' })
   assert.equal(c.matchTypedMention('@nobody '), null)
 })
 
-test('richText renders clean colored icon+name chips and round-trips canonical mention syntax', () => {
+test('richText renders canonical agent chips and human chips without rewriting emails or bare text', () => {
   const { c, setData } = makeMentionCtx()
-  setData(['alice', 'bob'], [{ name: 'claude', owner: 'alice' }, { name: 'Math helper', owner: 'bob' }])
-  const p = c.richText('Ask @[Math helper](bob) and @claude or @bob')
+  setData(['alice', 'bob'], [{ name: 'claude', owner: 'alice' }, { name: 'alice', owner: 'bob' }, { name: 'Math helper', owner: 'bob' }])
+  const p = c.richText('Ask @[Math helper](bob), @alice, @bob, @claude and me@claude.com')
   const chips = p.children.filter(n => n.classList.has('mentionChip'))
   assert.equal(chips.length, 3)
   assert.ok(chips[0].classList.has('is-agent') && chips[0].textContent === 'Math helper' && chips[0].children[0].innerHTML.includes('<svg'))
   assert.equal(chips[0].title, 'Math helper · Agent of bob')
-  assert.ok(chips[1].classList.has('is-agent') && chips[1].textContent === 'claude')
+  assert.ok(chips[1].classList.has('is-user') && chips[1].textContent === '@alice') // human not hijacked by same-named agent
   assert.ok(chips[2].classList.has('is-user') && chips[2].textContent === '@bob' && chips[2].style.props['--mention-col'] === 'col:bob')
-  assert.equal(c.serializeMentions(p), 'Ask @[Math helper](bob) and @[claude](alice) or @bob')
+  assert.equal(c.serializeMentions(p), 'Ask @[Math helper](bob), @alice, @bob, @claude and me@claude.com')
   assert.equal(c.plainMentionText('Check @[Math helper](bob) now'), 'Check @Math helper now')
 })
 
-test('wireMentions replaces typed syntax on Space and autocomplete picks with clean chips while preserving canonical value', () => {
+test('wireMentions handles chips, copy/cut canonical syntax, max length, and stale autocomplete dismissal', () => {
   const { c, dom, setData } = makeMentionCtx()
   setData(['alice', 'bob'], [
     { name: 'claude', owner: 'alice' },
@@ -168,7 +177,7 @@ test('wireMentions replaces typed syntax on Space and autocomplete picks with cl
     { name: 'Math helper', owner: 'bob' },
   ])
   const wrap = dom.mkNode(1, 'ROOT')
-  const inp = c.commentField({ id: 'popNew', placeholder: 'Write', ariaLabel: 'New' })
+  const inp = c.commentField({ id: 'popNew', placeholder: 'Write', ariaLabel: 'New', maxLength: 25 })
   wrap.appendChild(inp)
 
   // Typing @claude + Space replaces raw syntax with a clean agent chip + trailing space
@@ -180,6 +189,22 @@ test('wireMentions replaces typed syntax on Space and autocomplete picks with cl
   assert.ok(inp.children[0].classList.has('is-agent'))
   assert.equal(inp.children[0].textContent, 'claude')
   assert.equal(inp.value, 'hi @[claude](alice) ')
+
+  // Copy serializes selected agent chips back to canonical @[name](owner) syntax
+  let copied = ''
+  dom.setRange({ commonAncestorContainer: inp, cloneContents: () => inp })
+  inp.dispatchEvent({ type: 'copy', preventDefault() {}, clipboardData: { setData(t, v) { if (t === 'text/plain') copied = v } } })
+  assert.equal(copied, 'hi @[claude](alice) ')
+
+  // Serialized max length is enforced and shown inline
+  inp.value = 'hi @[claude](alice) extra text'
+  assert.equal(c.commentTooLong(inp), true)
+  assert.ok(inp.classList.has('overLimit'))
+  assert.equal(inp._limitNote.hidden, false)
+  assert.equal(inp._limitNote.textContent, `${inp.value.length} / 25`)
+  inp.value = 'short'
+  assert.equal(c.commentTooLong(inp), false)
+  assert.equal(inp._limitNote.hidden, true)
 
   // Autocomplete shows both same-named agents with owner metadata and picks the second on ArrowDown+Enter
   inp.value = ''
@@ -207,4 +232,18 @@ test('wireMentions replaces typed syntax on Space and autocomplete picks with cl
   assert.ok(mbox2 && mbox2.children.length === 1)
   inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {}, stopImmediatePropagation() {}, stopPropagation() {} })
   assert.equal(inp.value, '@[claude](alice) ')
+
+  // Moving caret away from activeSpan (e.g. Home) invalidates autocomplete before Enter
+  inp.value = ''
+  const t4 = dom.mkText('begin @cl')
+  inp.appendChild(t4)
+  dom.setCaret(t4, t4.nodeValue.length)
+  inp.dispatchEvent({ type: 'input' })
+  assert.ok(wrap.children.find(n => n.className === 'mbox'))
+  dom.setCaret(t4, 0) // caret moved to start of field
+  let prevented = false
+  inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() { prevented = true }, stopImmediatePropagation() {}, stopPropagation() {} })
+  assert.equal(prevented, false)
+  assert.equal(wrap.children.find(n => n.className === 'mbox'), undefined)
+  assert.equal(inp.value, 'begin @cl')
 })

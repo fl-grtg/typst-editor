@@ -692,9 +692,9 @@ function sessionCard(box) {
       const ok = icoBtn('ib', ICO_SEND); ok.title = t('comments.send'); ok.setAttribute('aria-label', ok.title)
       const doc = docId, epoch = openN, pkgId = commentPackage()
       const post = async () => {
-        if (doc !== docId || epoch !== openN || window.changeSession !== s || s.original || !inp.value.trim() || ok.disabled) return
+        if (doc !== docId || epoch !== openN || window.changeSession !== s || s.original || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return
         ok.disabled = true
-        const text = inp.value; inp.value = ''
+        const text = inp.value; inp.value = ''; commentTooLong(inp)
         try {
           const anchor = cm.state.doc.lineAt(Math.min(range.a, cm.state.doc.length)).number
           const quote = (range.next || range.old || '').slice(0, 500)
@@ -706,7 +706,7 @@ function sessionCard(box) {
         } catch (e) { inp.value = text; toast(e.message) } finally { ok.disabled = false }
       }
       ok.onclick = post; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); post() } else if (e.key === 'Escape') closePop() }
-      row.append(inp, ok); card.append(row)
+      row.append(inp, ok); card.append(row, inp._limitNote)
     }
     return card
   }

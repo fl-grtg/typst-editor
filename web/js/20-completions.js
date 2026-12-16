@@ -391,7 +391,7 @@ function commentHover(view, pos) { // full comment view + command docs below, cl
         if (next) { const s = document.createElement('span'); s.className = 'hvAdd'; s.textContent = next.slice(0, 60); d.appendChild(s) }
         h.appendChild(d)
       }
-      if (th.text) { const p = document.createElement('div'); p.textContent = th.text; h.appendChild(p) }
+      if (th.text) { const p = document.createElement('div'); appendMentionNodes(p, th.text, false); h.appendChild(p) }
       if (th.replies && th.replies.length) {
         const r = document.createElement('div'); r.style.color = 'var(--sub)'; r.style.fontSize = '12px'
         r.textContent = th.replies.length === 1 ? t('comments.repliesOne', { n: th.replies.length }) : t('comments.repliesMany', { n: th.replies.length }); h.appendChild(r)

@@ -296,6 +296,8 @@
 #mCard .mMentionBody { margin: 10px 0 0; }
 #mCard .mMentionBody .commentInput { width: 100%; min-height: 36px; max-height: 160px; overflow-y: auto; padding: 7px 10px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--field); color: var(--text); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
 #mCard .mMentionBody .commentInput:focus { outline: none; border-color: var(--acc); box-shadow: 0 0 0 2px var(--acc-soft); }
+#pop .rr:has(.commentInput.overLimit), #mCard .mMentionBody .commentInput.overLimit { border-color: var(--danger); }
+.commentLimit { margin: 4px 2px 0; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--danger); text-align: right; }
 #pop .rr .ib { padding: 0; width: 26px; min-width: 26px; height: 26px; min-height: 26px; border: 0; border-radius: var(--r-sm); color: var(--sub); background: transparent; box-shadow: none; }
 #pop .rr .ib:not(:disabled):hover { background: var(--press); color: var(--text); }
 #pop .rr .ib:not(:disabled):active { background: var(--ink); color: var(--on-ink); }

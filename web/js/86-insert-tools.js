@@ -38,8 +38,7 @@ $('colPick').onchange = () => {
 }
 // --- @-mentions: inline chips while typing (autocomplete or Space), colored in cards ---
 let members = [], mentionAgents = []
-const MENTION_SPLIT = /(@\[[^\]\n]{1,40}\]\([\w.-]+\)|@[A-Za-z0-9_-]+)/g
-const AGENT_MENTION = /^@\[([^\]\n]{1,40})\]\(([\w.-]+)\)$/
+const MENTION_SCAN = /@\[([^\]\n]{1,40})\]\(([\w.-]+)\)|(?<![A-Za-z0-9_@.-])@([A-Za-z0-9_-]+)(?![A-Za-z0-9_.-])/g
 function uniqueAgentByName(name) {
   const low = name.toLowerCase()
   const hits = mentionAgents.filter(a => a.name.toLowerCase() === low)
@@ -70,19 +69,20 @@ function makeMentionChip(item, editable = false) {
 }
 function appendMentionNodes(into, text, editable = false) {
   if (!text) return
-  String(text).split(MENTION_SPLIT).forEach(part => {
-    if (!part) return
-    const agent = part.match(AGENT_MENTION)
-    if (agent) { into.appendChild(makeMentionChip({ kind: 'agent', name: agent[1], owner: agent[2] }, editable)); return }
-    if (/^@[A-Za-z0-9_-]+$/.test(part)) {
-      const raw = part.slice(1)
-      const uAgent = uniqueAgentByName(raw)
-      if (uAgent) { into.appendChild(makeMentionChip({ kind: 'agent', name: uAgent.name, owner: uAgent.owner }, editable)); return }
-      const mem = memberByName(raw)
-      if (mem) { into.appendChild(makeMentionChip({ kind: 'user', name: mem }, editable)); return }
+  const str = String(text)
+  MENTION_SCAN.lastIndex = 0
+  let last = 0, m
+  while ((m = MENTION_SCAN.exec(str))) {
+    if (m.index > last) into.appendChild(document.createTextNode(str.slice(last, m.index)))
+    if (m[1]) {
+      into.appendChild(makeMentionChip({ kind: 'agent', name: m[1], owner: m[2] }, editable))
+    } else {
+      const mem = memberByName(m[3])
+      into.appendChild(mem ? makeMentionChip({ kind: 'user', name: mem }, editable) : document.createTextNode(m[0]))
     }
-    into.appendChild(document.createTextNode(part))
-  })
+    last = MENTION_SCAN.lastIndex
+  }
+  if (last < str.length) into.appendChild(document.createTextNode(str.slice(last)))
 }
 function serializeMentions(root) {
   let out = ''
@@ -96,26 +96,28 @@ function serializeMentions(root) {
   return out
 }
 function matchTypedMention(before) { // before ends with space or punctuation; returns { kind, name, owner?, length, delim } or null
-  const delim = before.slice(-1), body = before.slice(0, -1)
-  const full = body.match(/(?:^|\s)(@\[([^\]\n]{1,40})\]\(([\w.-]+)\))$/)
+  const delim = before.slice(-1), body = before.slice(0, -1), isSpace = /[ \u00A0]/.test(delim)
+  const full = body.match(/(?:^|[\s([{"'])(@\[([^\]\n]{1,40})\]\(([\w.-]+)\))$/)
   if (full) {
     const hit = mentionAgents.find(a => a.name.toLowerCase() === full[2].toLowerCase() && a.owner.toLowerCase() === full[3].toLowerCase())
     return { kind: 'agent', name: hit ? hit.name : full[2], owner: hit ? hit.owner : full[3], length: full[1].length + 1, delim }
   }
-  const lowBody = body.toLowerCase()
-  const byLen = [...mentionAgents].sort((a, b) => b.name.length - a.name.length)
-  for (const a of byLen) {
-    if (!uniqueAgentByName(a.name)) continue
-    const token = '@' + a.name.toLowerCase()
-    if (lowBody.endsWith(token)) {
-      const idx = body.length - token.length
-      if (idx === 0 || /\s/.test(body[idx - 1])) return { kind: 'agent', name: a.name, owner: a.owner, length: token.length + 1, delim }
-    }
-  }
-  const userM = body.match(/(?:^|\s)(@([A-Za-z0-9_-]+))$/)
+  const userM = body.match(/(?:^|[\s([{"'])(@([A-Za-z0-9_-]+))$/)
   if (userM) {
     const mem = memberByName(userM[2])
     if (mem) return { kind: 'user', name: mem, length: userM[1].length + 1, delim }
+  }
+  const lowBody = body.toLowerCase()
+  const byLen = [...mentionAgents].sort((a, b) => b.name.length - a.name.length)
+  for (const a of byLen) {
+    if (!uniqueAgentByName(a.name) || memberByName(a.name)) continue
+    const lowName = a.name.toLowerCase()
+    if (isSpace && mentionAgents.some(o => o.name.toLowerCase().startsWith(lowName + ' '))) continue
+    const token = '@' + lowName
+    if (lowBody.endsWith(token)) {
+      const idx = body.length - token.length
+      if (idx === 0 || /[\s([{"']/.test(body[idx - 1])) return { kind: 'agent', name: a.name, owner: a.owner, length: token.length + 1, delim }
+    }
   }
   return null
 }
@@ -171,12 +173,33 @@ function wireMentions(inp) {
       sel.addRange(r)
     }
   }
+  const spanValid = () => {
+    if (!activeSpan || !activeSpan.node.isConnected) return false
+    if (activeSpan.node.nodeValue.slice(activeSpan.start, activeSpan.end) !== activeSpan.text) return false
+    const cur = caretInText()
+    return !!cur && cur.node === activeSpan.node && cur.offset >= activeSpan.start && cur.offset <= activeSpan.end
+  }
   const pick = item => {
-    if (!item || !activeSpan || !activeSpan.node.isConnected) { close(); return }
+    if (!item || !spanValid()) { close(); return }
     insertChip(activeSpan.node, activeSpan.start, activeSpan.end, item)
     inp.focus(); close()
   }
   const mark = i => { at = (i + box.children.length) % box.children.length; [...box.children].forEach((b, j) => b.classList.toggle('on', j === at)) }
+  const copySelected = (e, cut) => {
+    const sel = window.getSelection?.()
+    if (!sel || !sel.rangeCount || sel.isCollapsed || !e.clipboardData) return
+    const r = sel.getRangeAt(0)
+    if (!inp.contains(r.commonAncestorContainer)) return
+    const anc = r.commonAncestorContainer
+    const inChip = (anc.nodeType === 1 ? anc : anc.parentElement)?.closest?.('[data-mention]')
+    const text = inChip ? inChip.dataset.mention : serializeMentions(cut ? r.extractContents() : r.cloneContents())
+    if (cut && inChip) inChip.remove()
+    e.preventDefault()
+    e.clipboardData.setData('text/plain', text)
+    if (cut) inp.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  inp.addEventListener('copy', e => copySelected(e, false))
+  inp.addEventListener('cut', e => copySelected(e, true))
   inp.addEventListener('beforeinput', e => {
     if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') e.preventDefault()
   })
@@ -205,11 +228,11 @@ function wireMentions(inp) {
     const cur = caretInText()
     if (!cur) return
     const head = cur.node.nodeValue.slice(0, cur.offset)
-    if (/[ \u00A0,.!?:;]$/.test(head)) {
+    if (/[ \u00A0,.!?:;)\]}"']$/.test(head)) {
       const typed = matchTypedMention(head)
       if (typed) { insertChip(cur.node, cur.offset - typed.length, cur.offset, typed, typed.delim); return }
     }
-    const m = head.match(/(?:^|\s)@(\[(?:[^\s@][^@]{0,40})?|[^\s@][^@]{0,40}|)$/)
+    const m = head.match(/(?:^|[\s([{"'])@(\[(?:[^\s@][^@]{0,40})?|[^\s@][^@]{0,40}|)$/)
     if (!m) return
     const bracketed = m[1].startsWith('[')
     const q = (bracketed ? m[1].slice(1) : m[1]).toLowerCase(), hasSpace = /\s/.test(q)
@@ -219,7 +242,7 @@ function wireMentions(inp) {
     }
     if (!list.length) return
     items = list.slice(0, 8)
-    activeSpan = { node: cur.node, start: cur.offset - (m[1].length + 1), end: cur.offset }
+    activeSpan = { node: cur.node, start: cur.offset - (m[1].length + 1), end: cur.offset, text: '@' + m[1] }
     box = el('div', 'mbox')
     items.forEach(item => {
       const b = el('button', item.kind === 'agent' ? 'is-agent' : 'is-user')
@@ -240,13 +263,14 @@ function wireMentions(inp) {
     box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + 'px'
     box.style.top = Math.max(8, below ? r.bottom + 4 : r.top - 4 - box.offsetHeight) + 'px'
   })
+  inp.addEventListener('mouseup', () => { if (box && !spanValid()) close() })
   inp.addEventListener('blur', () => setTimeout(close, 200))
   inp.addEventListener('keydown', e => { // registered before the field's own Enter/Escape handler, so an open list wins
     if (box) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') mark(at + (e.key === 'ArrowDown' ? 1 : -1))
-      else if (e.key === 'Enter' || e.key === 'Tab') pick(items[at])
+      else if (e.key === 'Enter' || e.key === 'Tab') { if (!spanValid()) { close(); return } pick(items[at]) }
       else if (e.key === 'Escape') close()
-      else return
+      else { if (/^(ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/.test(e.key)) queueMicrotask(() => { if (box && !spanValid()) close() }); return }
       e.preventDefault(); e.stopImmediatePropagation(); e.stopPropagation()
       return
     }
