@@ -203,15 +203,16 @@
 .mbox { position: fixed; z-index: calc(var(--z-modal) + 1); min-width: 170px; max-width: min(300px, calc(100vw - 16px)); padding: 4px; background: var(--card); border-radius: var(--r-md); box-shadow: var(--sh-pop); }
 .mbox button { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 5px 10px; text-align: left; background: none; border: 0; box-shadow: none; border-radius: var(--r-xs); font-size: 13px; color: var(--text); }
 .mbox button:hover, .mbox button.on { background: var(--hover); color: var(--text); }
-.mbox .mboxIco { display: inline-flex; align-items: center; flex: none; color: var(--suggestion); }
+.mbox .mboxIco { display: inline-flex; align-items: center; flex: none; color: var(--sub); }
 .mbox .mboxName { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mbox button.is-agent .mboxName { color: var(--suggestion); font-weight: 600; }
+.mbox button.is-agent .mboxName { color: var(--text); font-weight: 600; }
 .mbox .mboxMeta { margin-left: auto; font-size: 11.5px; color: var(--faint); flex: none; }
-.mentionChip { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; vertical-align: baseline; }
-.mentionChip.is-agent { color: var(--suggestion); }
+.mentionChip { display: inline; font-weight: 600; white-space: nowrap; }
+.mentionChip.is-agent { color: var(--sub); }
+#inboxPop .inSub .mentionChip.is-agent { color: var(--text); }
 .mentionChip.is-user { color: var(--mention-col, var(--acc)); }
-.mentionChip .mentionIco { display: inline-flex; align-items: center; flex: none; }
-.mentionChip .mentionIco svg { width: 13px; height: 13px; }
+.mentionChip .mentionIco { display: inline; margin-right: 3px; }
+.mentionChip .mentionIco svg { display: inline-block; width: 1.05em; height: 1.05em; vertical-align: -0.22em; }
 
 /* Comments */
 #pop { position: absolute; left: 56px; z-index: var(--z-pop); width: 336px; max-width: min(calc(100vw - 32px), calc(100% - 16px)); max-height: 80vh; overflow: auto; background: var(--card); border: 1px solid var(--line-2); border-radius: var(--r-lg); box-shadow: var(--sh-pop); font-size: 13px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
