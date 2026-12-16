@@ -272,6 +272,9 @@ function settingHelp(id, label, href, linkText, ...texts) { // "?" next to a sec
 }
 function renderSettings() {
   const p = $('setPop')
+  if (!p || p.style.display === 'none') return // never keep hidden password inputs in the DOM
+  const mkForm = cls => { const f = el('form', cls); f.autocomplete = 'off'; f.onsubmit = e => e.preventDefault(); return f }
+  const allowPwFill = inp => { inp.removeAttribute('data-lpignore'); inp.removeAttribute('data-1p-ignore'); inp.removeAttribute('data-bwignore'); return inp }
   const fieldValues = new Map([...p.querySelectorAll('[data-setting-field]')].map(input => [input.dataset.settingField, input.value]))
   const prevContent = p.querySelector('.setContent')
   const prevCat = p.querySelector('.setView.active')?.dataset.category
@@ -314,7 +317,7 @@ function renderSettings() {
   outBtn.onclick = e => { e.stopPropagation(); p.style.display = 'none'; document.body.classList.remove('settings-open'); $('out').click() }
   rail.append(nav, outBtn); layout.append(rail, content); p.appendChild(layout)
   put('shortcuts', typeof shortcutSettingsView === 'function' ? shortcutSettingsView() : el('div')) // feature file: never break settings if it is not loaded
-  const gr = el('div', 'gitForm')
+  const gr = mkForm('gitForm')
   const ge = keepField(el('input'), 'gitEmail'); ge.type = 'text'; ge.inputMode = 'email'; ge.name = 'git-email'; ge.autocomplete = 'email'; ge.maxLength = 254; ge.placeholder = t('settings.gitEmailPh')
   const gitField = el('div', 'accountField'), geLb = el('label', null, t('settings.gitEmail'))
   ge.id = geLb.htmlFor = 'gitEmail'; gitField.append(geLb, ge)
@@ -465,12 +468,12 @@ function renderSettings() {
     meter.appendChild(fill); storage.replaceChildren(summary, meter)
     if (d.storage.migration_allowance) storage.appendChild(el('div', 'storageMeta', t('settings.storageAllowance', { amount: mib(d.storage.migration_allowance) })))
   }).catch(e => { if (storage.isConnected) settingsError(e.message) })
-  const nr = el('div', 'accountForm')
+  const nr = mkForm('accountForm')
   const nn = keepField(el('input'), 'newName'); nn.name = 'profile-label'; nn.autocomplete = 'off'; nn.readOnly = true; nn.onfocus = () => { nn.readOnly = false }; nn.placeholder = t('settings.namePlaceholder'); nn.setAttribute('aria-label', t('settings.newName'))
-  const npw = keepField(el('input'), 'nameCurrentPassword'); npw.type = 'password'; npw.name = 'current-password-name-change'; npw.autocomplete = 'current-password'; npw.placeholder = t('settings.currentPasswordPlaceholder'); npw.setAttribute('aria-label', t('settings.confirmWithPassword'))
+  const npw = allowPwFill(keepField(el('input'), 'nameCurrentPassword')); npw.type = 'password'; npw.name = 'current-password-name-change'; npw.autocomplete = 'current-password'; npw.placeholder = t('settings.currentPasswordPlaceholder'); npw.setAttribute('aria-label', t('settings.confirmWithPassword'))
   const nameField = el('label', 'accountField'); nameField.append(el('span', null, t('settings.newName')), nn)
   const namePasswordField = el('label', 'accountField'); namePasswordField.append(el('span', null, t('settings.confirmWithPassword')), npw)
-  const nok = el('button', null, t('settings.changeName'))
+  const nok = el('button', null, t('settings.changeName')); nok.type = 'button'
   nok.onclick = () => { if (nok.disabled) return; if (!nn.value.trim() || (hasPassword && !npw.value)) { settingsError(t(hasPassword ? 'settings.needNamePw' : 'settings.needName')); return } nok.disabled = true; api('POST', '/api/me/name',
     { name: nn.value.trim(), password: hasPassword ? npw.value : '' })
     .then(d => { const spelling = spellStored(); nn.value = ''; npw.value = ''; user = d.user; loadSpell(spelling); paintMe(); sidebar(); renderSettings() })
@@ -478,12 +481,12 @@ function renderSettings() {
   if (hasPassword) nr.append(nameField, namePasswordField, nok); else nr.append(nameField, nok)
   put('account', grp(t('settings.nameGroup'), sec(nr)))
   if (hasPassword) {
-    const pr = el('div', 'accountForm')
-    const po = keepField(el('input'), 'passwordCurrentPassword'); po.type = 'password'; po.name = 'current-password-change'; po.autocomplete = 'current-password'; po.placeholder = t('settings.currentPasswordPlaceholder'); po.setAttribute('aria-label', t('settings.confirmCurrentPassword'))
+    const pr = mkForm('accountForm')
+    const po = allowPwFill(keepField(el('input'), 'passwordCurrentPassword')); po.type = 'password'; po.name = 'current-password-change'; po.autocomplete = 'current-password'; po.placeholder = t('settings.currentPasswordPlaceholder'); po.setAttribute('aria-label', t('settings.confirmCurrentPassword'))
     const pn = keepField(el('input'), 'newPassword'); pn.type = 'password'; pn.name = 'account-next-secret'; pn.autocomplete = 'off'; pn.readOnly = true; pn.onfocus = () => { pn.readOnly = false }; pn.placeholder = t('settings.newPw'); pn.setAttribute('aria-label', t('settings.newPw'))
     const oldPasswordField = el('label', 'accountField'); oldPasswordField.append(el('span', null, t('settings.confirmCurrentPassword')), po)
     const newPasswordField = el('label', 'accountField'); newPasswordField.append(el('span', null, t('settings.newPw')), pn)
-    const pok = el('button', null, t('settings.changePassword'))
+    const pok = el('button', null, t('settings.changePassword')); pok.type = 'button'
     pok.onclick = () => { if (pok.disabled) return; if (!po.value || !pn.value) { settingsError(t('settings.needOldNew')); return } pok.disabled = true; api('POST', '/api/me/password', { old: po.value, new: pn.value })
       .then(() => { po.value = pn.value = ''; toast(t('settings.pwChanged')) })
       .catch(e => settingsError(e.message)).finally(() => pok.disabled = false) }
@@ -639,10 +642,10 @@ function renderSettings() {
     sSecs.push(sec(...srows))
   }
   put('sessions', grp(t('settings.sessions'), ...sSecs))
-  const dr = el('div', 'accountForm accountDeleteForm')
-  const dpw = keepField(el('input'), 'deleteCurrentPassword'); dpw.type = 'password'; dpw.name = 'current-password-delete-account'; dpw.autocomplete = 'current-password'; dpw.placeholder = t('settings.currentPasswordPlaceholder'); dpw.setAttribute('aria-label', t('settings.confirmWithPassword'))
+  const dr = mkForm('accountForm'); dr.classList.add('accountDeleteForm')
+  const dpw = allowPwFill(keepField(el('input'), 'deleteCurrentPassword')); dpw.type = 'password'; dpw.name = 'current-password-delete-account'; dpw.autocomplete = 'current-password'; dpw.placeholder = t('settings.currentPasswordPlaceholder'); dpw.setAttribute('aria-label', t('settings.confirmWithPassword'))
   const deletePasswordField = el('label', 'accountField'); deletePasswordField.append(el('span', null, t('settings.confirmWithPassword')), dpw)
-  const db = el('button', 'btnDanger', t('settings.deleteAccount'))
+  const db = el('button', 'btnDanger', t('settings.deleteAccount')); db.type = 'button'
   db.onclick = async () => {
     if (db.disabled) return
     if (hasPassword && !dpw.value) { settingsError(t('settings.needPwDel')); return }
@@ -674,7 +677,7 @@ new MutationObserver(() => {
     window.closeMenu?.(false)
     try { scResetRecordingState() } catch (e) {}
     try { scQuery = ''; scQueryIsCombo = false } catch (e) {} // next open starts with the full shortcut list
-    $('setPop').querySelectorAll('input[type="password"], [data-setting-field="gitToken"], [data-setting-field="zoteroApiKey"]').forEach(input => { input.value = '' })
+    $('setPop').replaceChildren() // drop closed password/secret fields from the DOM so browsers never pair them with later inputs
     gitTokenForget = false
   }
 }).observe($('setPop'), { attributes: true, attributeFilter: ['style'] })

@@ -55,7 +55,8 @@ def test_mention_list_is_not_clipped_and_keyboard_picks(page):
     expect(box.locator("button.on")).to_have_text("@qw_bob")
     inp.press("Enter")
     expect(box).to_have_count(0)
-    expect(inp).to_have_value("hi @qw_bob ")  # Enter picked the name instead of sending the comment
+    expect(inp.locator(".mentionChip.is-user")).to_have_text("@qw_bob")
+    assert inp.evaluate("n => n.value") == "hi @qw_bob "  # Enter picked the name instead of sending the comment
 
 
 def test_shared_agent_mention_shows_owner_and_inserts_address(page):
@@ -74,7 +75,61 @@ def test_shared_agent_mention_shows_owner_and_inserts_address(page):
     expect(page.locator(".mbox button")).to_have_count(2)
     inp.press("ArrowDown")
     inp.press("Enter")
-    expect(inp).to_have_value("@[Math helper](qw_peer) ")
+    chip = inp.locator(".mentionChip.is-agent")
+    expect(chip.locator(".mentionName")).to_have_text("Math helper")
+    expect(chip.locator("svg")).to_have_count(1)
+    assert inp.evaluate("n => n.value") == "@[Math helper](qw_peer) "
+
+
+def test_agent_mention_space_converts_to_chip_and_agent_avatar_stays_distinct(page, playwright, base_url):
+    _open_doc(page, "qw_agent_ui")
+    expect(page.locator("#login")).to_have_count(0)  # login DOM removed after sign-in so autofill cannot leak
+    key = page.request.post("/api/keys", data={"name": "claude", "agent_name": "claude"}).json()
+    page.reload()
+    expect(page.locator("#wsTxt")).to_have_text("Live")
+    page.click("#cm .cm-content")
+    page.click("#cNew")
+    inp = page.locator("#popNew")
+    assert inp.evaluate("n => n.value") == ""
+    inp.press_sequentially("@claude ")
+    chip = inp.locator(".mentionChip.is-agent")
+    expect(chip.locator(".mentionName")).to_have_text("claude")
+    expect(chip.locator("svg")).to_have_count(1)
+    assert inp.evaluate("n => n.value") == "@[claude](qw_agent_ui) "
+    inp.press_sequentially("check this")
+    inp.press("Enter")
+    # Rendered comment list and card show the clean chip instead of raw @[...](...) syntax
+    page.click("#cBadge")
+    expect(page.locator("#commentsPop .cRow .mentionChip.is-agent .mentionName")).to_have_text("claude")
+    page.locator("#commentsPop .cRow").filter(has_text="check this").click()
+    card = page.locator("#pop")
+    expect(card.locator(".tx .mentionChip.is-agent .mentionName")).to_have_text("claude")
+    expect(card.locator(".tx")).not_to_contain_text("@[claude]")
+    # Mentioning own agent does not notify the human owner
+    assert page.request.get("/api/notifications").json()["items"] == []
+    # Agent's own comment (via MCP) renders the bot icon avatar rather than the human owner's profile image
+    agent_req = playwright.request.new_context(
+        base_url=base_url,
+        extra_http_headers={"Authorization": f"Bearer {key['key']}", "Accept": "application/json, text/event-stream"},
+    )
+    try:
+        init = agent_req.post("/mcp", data={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "e2e", "version": "1"},
+        }})
+        assert init.ok
+        sid = init.headers.get("mcp-session-id", "")
+        hdr = {"mcp-session-id": sid} if sid else {}
+        res = agent_req.post("/mcp", headers=hdr, data={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+            "name": "comment", "arguments": {"path": "/Alpha doc/Alpha doc", "line": 1, "text": "Agent reply"},
+        }})
+        assert res.ok and '"id":' in res.text()
+    finally:
+        agent_req.dispose()
+    page.click("#cBadge")
+    expect(page.locator("#commentsPop .cRow").filter(has_text="Agent reply")).to_be_visible()
+    page.locator("#commentsPop .cRow").filter(has_text="Agent reply").click()
+    expect(page.locator("#pop .av.agentAv svg")).to_have_count(1)
+    expect(page.locator("#pop .av.agentAv img")).to_have_count(0)
 
 
 def test_share_with_unknown_user_explains_the_failure(page):

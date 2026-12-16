@@ -258,7 +258,7 @@ function gapLabel(m) {
 async function versionSettings(project, draft = null) { // owner: rules for automatic versions and the Git mirror
   let s
   try { s = { ...await api('GET', `/api/projects/${project}/versioning`), ...draft } } catch (e) { toast(e.message); return }
-  const body = el('div', 'mBody'), box = el('div'), gitBox = el('div'); box.id = 'mExtra'; body.appendChild(box)
+  const body = el('form', 'mBody'), box = el('div'), gitBox = el('div'); box.id = 'mExtra'; body.autocomplete = 'off'; body.onsubmit = e => e.preventDefault(); body.appendChild(box)
   const cell = (into, key, input) => {
     const c = el('div'), lb = el('label', null, t(key)); lb.htmlFor = input.id = 'vs-' + key.split('.').pop()
     c.append(lb, input); into.appendChild(c); return input

@@ -36,8 +36,86 @@ $('colPick').onchange = () => {
   cm.dispatch({ changes: { from: m.from, to: m.to, insert: ins }, selection: { anchor: m.from + ins.length } })
   cm.focus()
 }
-// --- @-mentions: suggest while typing, colored name in card ---
+// --- @-mentions: inline chips while typing (autocomplete or Space), colored in cards ---
 let members = [], mentionAgents = []
+const MENTION_SPLIT = /(@\[[^\]\n]{1,40}\]\([\w.-]+\)|@[A-Za-z0-9_-]+)/g
+const AGENT_MENTION = /^@\[([^\]\n]{1,40})\]\(([\w.-]+)\)$/
+function uniqueAgentByName(name) {
+  const low = name.toLowerCase()
+  const hits = mentionAgents.filter(a => a.name.toLowerCase() === low)
+  return hits.length === 1 ? hits[0] : null
+}
+function memberByName(name) {
+  const low = name.toLowerCase()
+  return members.find(m => m.toLowerCase() === low) || null
+}
+function plainMentionText(text) {
+  return String(text || '').replace(/@\[([^\]\n]{1,40})\]\(([\w.-]+)\)/g, '@$1')
+}
+function makeMentionChip(item, editable = false) {
+  const chip = el('span', 'mentionChip ' + (item.kind === 'agent' ? 'is-agent' : 'is-user'))
+  if (editable) chip.contentEditable = 'false'
+  if (item.kind === 'agent') {
+    chip.dataset.mention = `@[${item.name}](${item.owner})`
+    chip.title = agentLabel(item.name, item.owner)
+    const ico = el('span', 'mentionIco')
+    ico.innerHTML = ICO_AGENT
+    chip.append(ico, el('span', 'mentionName', item.name))
+  } else {
+    chip.dataset.mention = '@' + item.name
+    chip.style.setProperty('--mention-col', colOf(item.name))
+    chip.textContent = '@' + item.name
+  }
+  return chip
+}
+function appendMentionNodes(into, text, editable = false) {
+  if (!text) return
+  String(text).split(MENTION_SPLIT).forEach(part => {
+    if (!part) return
+    const agent = part.match(AGENT_MENTION)
+    if (agent) { into.appendChild(makeMentionChip({ kind: 'agent', name: agent[1], owner: agent[2] }, editable)); return }
+    if (/^@[A-Za-z0-9_-]+$/.test(part)) {
+      const raw = part.slice(1)
+      const uAgent = uniqueAgentByName(raw)
+      if (uAgent) { into.appendChild(makeMentionChip({ kind: 'agent', name: uAgent.name, owner: uAgent.owner }, editable)); return }
+      const mem = memberByName(raw)
+      if (mem) { into.appendChild(makeMentionChip({ kind: 'user', name: mem }, editable)); return }
+    }
+    into.appendChild(document.createTextNode(part))
+  })
+}
+function serializeMentions(root) {
+  let out = ''
+  for (const node of root.childNodes) {
+    if (node.nodeType === 3) out += node.nodeValue.replace(/\u00A0/g, ' ')
+    else if (node.nodeType === 1) {
+      if (node.dataset?.mention) out += node.dataset.mention
+      else if (node.tagName !== 'BR') out += serializeMentions(node)
+    }
+  }
+  return out
+}
+function matchTypedMention(before) { // before ends with a space; returns { kind, name, owner?, length } or null
+  const body = before.slice(0, -1)
+  const full = body.match(/(?:^|\s)(@\[([^\]\n]{1,40})\]\(([\w.-]+)\))$/)
+  if (full) return { kind: 'agent', name: full[2], owner: full[3], length: full[1].length + 1 }
+  const lowBody = body.toLowerCase()
+  const byLen = [...mentionAgents].sort((a, b) => b.name.length - a.name.length)
+  for (const a of byLen) {
+    if (!uniqueAgentByName(a.name)) continue
+    const token = '@' + a.name.toLowerCase()
+    if (lowBody.endsWith(token)) {
+      const idx = body.length - token.length
+      if (idx === 0 || /\s/.test(body[idx - 1])) return { kind: 'agent', name: a.name, owner: a.owner, length: token.length + 1 }
+    }
+  }
+  const userM = body.match(/(?:^|\s)(@([A-Za-z0-9_-]+))$/)
+  if (userM) {
+    const mem = memberByName(userM[2])
+    if (mem) return { kind: 'user', name: mem, length: userM[1].length + 1 }
+  }
+  return null
+}
 async function loadMembers() {
   const doc = docId, epoch = openN
   let next = {}
@@ -46,32 +124,110 @@ async function loadMembers() {
   members = next.members || []
   mentionAgents = next.agents || []
   if (popAnchor != null && !$('pop').contains(document.activeElement)
-      && ![...$('pop').querySelectorAll('input')].some(i => i.value.trim())) renderPop() // refresh @-colors, keep drafts untouched
+      && ![...$('pop').querySelectorAll('input,[data-comment-input]')].some(i => i.value.trim())) renderPop() // refresh @-colors, keep drafts untouched
 }
 function wireMentions(inp) {
-  let box = null, at = 0
-  const close = () => { if (box) { box.remove(); box = null } }
-  const pick = n => {
-    const s = inp.selectionStart
-    inp.value = inp.value.slice(0, s).replace(/@[\w-]*$/, () => '@' + n + ' ') + inp.value.slice(s)
+  Object.defineProperty(inp, 'value', {
+    get: () => serializeMentions(inp),
+    set: v => {
+      inp.replaceChildren()
+      appendMentionNodes(inp, String(v ?? ''), true)
+    },
+    configurable: true,
+  })
+  let box = null, at = 0, items = [], activeSpan = null
+  const close = () => { if (box) { box.remove(); box = null; items = []; activeSpan = null } }
+  const caretInText = () => {
+    const sel = window.getSelection?.()
+    if (!sel || !sel.rangeCount || !sel.isCollapsed) return null
+    const r = sel.getRangeAt(0)
+    if (!inp.contains(r.startContainer)) return null
+    if (r.startContainer.nodeType === 3) return { node: r.startContainer, offset: r.startOffset }
+    if (r.startContainer === inp && r.startOffset > 0) {
+      const prev = inp.childNodes[r.startOffset - 1]
+      if (prev?.nodeType === 3) return { node: prev, offset: prev.nodeValue.length }
+    }
+    return null
+  }
+  const insertChip = (node, start, end, item) => {
+    const before = node.nodeValue.slice(0, start)
+    const after = node.nodeValue.slice(end)
+    const chip = makeMentionChip(item, true)
+    const tail = document.createTextNode(/^[ \u00A0]/.test(after) ? after : ' ' + after)
+    const parent = node.parentNode
+    if (before) parent.insertBefore(document.createTextNode(before), node)
+    parent.insertBefore(chip, node)
+    parent.insertBefore(tail, node)
+    node.remove()
+    const sel = window.getSelection?.()
+    if (sel) {
+      const r = document.createRange()
+      r.setStart(tail, 1)
+      r.collapse(true)
+      sel.removeAllRanges()
+      sel.addRange(r)
+    }
+  }
+  const pick = item => {
+    if (!item || !activeSpan || !activeSpan.node.isConnected) { close(); return }
+    insertChip(activeSpan.node, activeSpan.start, activeSpan.end, item)
     inp.focus(); close()
   }
   const mark = i => { at = (i + box.children.length) % box.children.length; [...box.children].forEach((b, j) => b.classList.toggle('on', j === at)) }
+  inp.addEventListener('beforeinput', e => {
+    if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') e.preventDefault()
+  })
+  inp.addEventListener('paste', e => {
+    e.preventDefault()
+    const raw = (e.clipboardData?.getData('text/plain') || '').replace(/[\r\n]+/g, ' ')
+    if (!raw) return
+    const sel = window.getSelection?.()
+    if (!sel || !sel.rangeCount) return
+    const r = sel.getRangeAt(0)
+    r.deleteContents()
+    const frag = document.createDocumentFragment()
+    appendMentionNodes(frag, raw, true)
+    const last = frag.lastChild
+    r.insertNode(frag)
+    if (last) {
+      const next = document.createRange()
+      next.setStartAfter(last); next.collapse(true)
+      sel.removeAllRanges(); sel.addRange(next)
+    }
+    inp.dispatchEvent(new Event('input', { bubbles: true }))
+  })
   inp.addEventListener('input', () => {
+    if (!serializeMentions(inp) && inp.childNodes.length) inp.replaceChildren() // remove stray <br> so :empty placeholder shows
     close()
-    const m = inp.value.slice(0, inp.selectionStart).match(/@([\w-]*)$/)
+    const cur = caretInText()
+    if (!cur) return
+    const head = cur.node.nodeValue.slice(0, cur.offset)
+    if (/[ \u00A0]$/.test(head)) {
+      const typed = matchTypedMention(head)
+      if (typed) { insertChip(cur.node, cur.offset - typed.length, cur.offset, typed); return }
+    }
+    const m = head.match(/(?:^|\s)@([^\s@][^@]{0,40}|)$/)
     if (!m) return
-    const q = m[1].toLowerCase()
-    const list = members.filter(n => n.toLowerCase().startsWith(q) && n !== user).map(n => ({ label: '@' + n, value: n }))
+    const q = m[1].toLowerCase(), hasSpace = /\s/.test(q)
+    const list = hasSpace ? [] : members.filter(n => n.toLowerCase().startsWith(q) && n !== user).map(n => ({ kind: 'user', name: n }))
     for (const { name, owner } of mentionAgents) {
-      if (name.toLowerCase().startsWith(q) || owner.toLowerCase().startsWith(q)) list.push({ label: agentLabel(name, owner), value: `[${name}](${owner})` })
+      if (name.toLowerCase().startsWith(q) || (!hasSpace && owner.toLowerCase().startsWith(q))) list.push({ kind: 'agent', name, owner })
     }
     if (!list.length) return
+    items = list.slice(0, 8)
+    activeSpan = { node: cur.node, start: cur.offset - (m[1].length + 1), end: cur.offset }
     box = el('div', 'mbox')
-    list.slice(0, 8).forEach(({ label, value }) => {
-      const b = el('button', null, label)
-      b.value = value
-      b.onmousedown = e => { e.preventDefault(); pick(value) }
+    items.forEach(item => {
+      const b = el('button', item.kind === 'agent' ? 'is-agent' : 'is-user')
+      b.type = 'button'
+      if (item.kind === 'agent') {
+        const ico = el('span', 'mboxIco'); ico.innerHTML = ICO_AGENT
+        b.append(ico, el('span', 'mboxName', item.name), el('span', 'mboxMeta', item.owner))
+        b.title = agentLabel(item.name, item.owner)
+      } else {
+        b.textContent = '@' + item.name
+      }
+      b.onmousedown = e => { e.preventDefault(); pick(item) }
       box.appendChild(b)
     })
     inp.parentNode.appendChild(box); mark(0)
@@ -82,25 +238,30 @@ function wireMentions(inp) {
   })
   inp.addEventListener('blur', () => setTimeout(close, 200))
   inp.addEventListener('keydown', e => { // registered before the field's own Enter/Escape handler, so an open list wins
-    if (!box) return
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') mark(at + (e.key === 'ArrowDown' ? 1 : -1))
-    else if (e.key === 'Enter' || e.key === 'Tab') pick(box.children[at].value)
-    else if (e.key === 'Escape') close()
-    else return
-    e.preventDefault(); e.stopImmediatePropagation()
+    if (box) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') mark(at + (e.key === 'ArrowDown' ? 1 : -1))
+      else if (e.key === 'Enter' || e.key === 'Tab') pick(items[at])
+      else if (e.key === 'Escape') close()
+      else return
+      e.preventDefault(); e.stopImmediatePropagation(); e.stopPropagation()
+      return
+    }
+    if (e.key === 'Backspace') {
+      const sel = window.getSelection?.()
+      if (sel && sel.rangeCount && sel.isCollapsed) {
+        const r = sel.getRangeAt(0)
+        const prev = r.startContainer.nodeType === 3 && r.startOffset === 0 ? r.startContainer.previousSibling
+          : r.startContainer === inp && r.startOffset > 0 ? inp.childNodes[r.startOffset - 1] : null
+        if (prev?.dataset?.mention) {
+          e.preventDefault(); prev.remove()
+          inp.dispatchEvent(new Event('input', { bubbles: true }))
+        }
+      }
+    }
   })
 }
-function richText(text) { // @-names colored, rest text (no user HTML)
+function richText(text) { // @-names colored, agent mentions as clean chips (no user HTML)
   const p = el('p', 'tx')
-  text.split(/(@\[[^\]\n]+\]\([\w-]+\)|@[A-Za-z0-9_-]+)/g).forEach(part => {
-    const agent = part.match(/^@\[([^\]]+)\]\(([\w-]+)\)$/)
-    if (agent) {
-      p.appendChild(el('b', null, '@' + agentLabel(agent[1], agent[2])))
-    } else if (/^@[A-Za-z0-9_-]+$/.test(part) && members.includes(part.slice(1))) {
-      const b = el('b', null, part)
-      b.style.color = colOf(part.slice(1))
-      p.appendChild(b)
-    } else p.appendChild(document.createTextNode(part))
-  })
+  appendMentionNodes(p, text, false)
   return p
 }

@@ -1,0 +1,198 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const vm = require('node:vm')
+
+const commentsSrc = fs.readFileSync('web/js/70-comments-popovers.js', 'utf8')
+const insertSrc = fs.readFileSync('web/js/86-insert-tools.js', 'utf8')
+
+function fakeDom() {
+  const mkNode = (nodeType, tagName = '', cls = '') => {
+    const classes = new Set((cls || '').split(/\s+/).filter(Boolean))
+    const listeners = new Map()
+    const node = {
+      nodeType,
+      tagName: tagName.toUpperCase(),
+      className: cls,
+      childNodes: [],
+      get children() { return this.childNodes.filter(n => n.nodeType === 1) },
+      parentNode: null,
+      dataset: {},
+      style: { props: {}, setProperty(k, v) { this.props[k] = v } },
+      title: '',
+      innerHTML: '',
+      contentEditable: '',
+      classList: {
+        add: x => classes.add(x),
+        toggle: (x, on) => (on ? classes.add(x) : classes.delete(x)),
+        has: x => classes.has(x),
+      },
+      get isConnected() { return !!this.parentNode || this.tagName === 'ROOT' },
+      get previousSibling() {
+        if (!this.parentNode) return null
+        const i = this.parentNode.childNodes.indexOf(this)
+        return i > 0 ? this.parentNode.childNodes[i - 1] : null
+      },
+      get textContent() {
+        if (this.nodeType === 3) return this.nodeValue
+        return this.childNodes.map(n => n.textContent).join('')
+      },
+      set textContent(v) {
+        this.childNodes = []
+        if (v !== '' && v != null) this.appendChild(mkText(String(v)))
+      },
+      appendChild(child) {
+        if (child.parentNode) child.remove()
+        child.parentNode = this
+        this.childNodes.push(child)
+        return child
+      },
+      append(...items) { items.forEach(x => this.appendChild(x)) },
+      insertBefore(child, ref) {
+        if (child.parentNode) child.remove()
+        child.parentNode = this
+        const i = this.childNodes.indexOf(ref)
+        if (i < 0) this.childNodes.push(child)
+        else this.childNodes.splice(i, 0, child)
+        return child
+      },
+      replaceChildren(...items) {
+        this.childNodes.forEach(n => { n.parentNode = null })
+        this.childNodes = []
+        items.forEach(x => this.appendChild(x))
+      },
+      remove() {
+        if (!this.parentNode) return
+        const list = this.parentNode.childNodes
+        const i = list.indexOf(this)
+        if (i >= 0) list.splice(i, 1)
+        this.parentNode = null
+      },
+      contains(target) {
+        let cur = target
+        while (cur) { if (cur === this) return true; cur = cur.parentNode }
+        return false
+      },
+      setAttribute() {},
+      addEventListener(ev, fn) { if (!listeners.has(ev)) listeners.set(ev, []); listeners.get(ev).push(fn) },
+      dispatchEvent(ev) { for (const fn of listeners.get(ev.type) || []) fn(ev) },
+      focus() {},
+      getBoundingClientRect: () => ({ left: 20, top: 20, bottom: 46 }),
+      offsetWidth: 180,
+      offsetHeight: 80,
+    }
+    return node
+  }
+  const mkText = v => Object.assign(mkNode(3), { nodeValue: String(v) })
+  let selRange = null
+  const selection = {
+    get rangeCount() { return selRange ? 1 : 0 },
+    get isCollapsed() { return true },
+    getRangeAt: () => selRange,
+    removeAllRanges() { selRange = null },
+    addRange(r) { selRange = r },
+  }
+  const document = {
+    createElement: tag => mkNode(1, tag),
+    createTextNode: mkText,
+    createRange: () => ({
+      startContainer: null, startOffset: 0,
+      setStart(n, o) { this.startContainer = n; this.startOffset = o },
+      collapse() {},
+    }),
+  }
+  const el = (tag, cls, text) => {
+    const d = mkNode(1, tag, cls || '')
+    if (text !== undefined) d.textContent = text
+    return d
+  }
+  return {
+    el, mkNode, mkText, document, selection,
+    setCaret(node, offset) { selRange = { startContainer: node, startOffset: offset } },
+    getCaret: () => selRange,
+  }
+}
+
+function makeMentionCtx() {
+  const dom = fakeDom()
+  const c = vm.createContext({
+    el: dom.el, document: dom.document, window: { getSelection: () => dom.selection },
+    innerWidth: 1000, innerHeight: 800, user: 'alice',
+    colOf: name => 'col:' + name,
+    t: (k, p) => (k === 'settings.agentBy' ? `${p.name} · Agent of ${p.owner}` : k),
+    Event: class { constructor(type) { this.type = type } },
+    setTimeout,
+  })
+  vm.runInContext(commentsSrc.slice(commentsSrc.indexOf('function agentLabel'), commentsSrc.indexOf('function commentProposal')), c)
+  vm.runInContext(insertSrc.slice(insertSrc.indexOf('// --- @-mentions:')), c)
+  const setData = (m, a) => { c._m = m; c._a = a; vm.runInContext('members = _m; mentionAgents = _a', c) }
+  return { c, dom, setData }
+}
+
+test('matchTypedMention converts full syntax, unique single/multi-word agents and human members on Space', () => {
+  const { c, setData } = makeMentionCtx()
+  setData(['alice', 'bob'], [
+    { name: 'claude', owner: 'alice' },
+    { name: 'Math helper', owner: 'alice' },
+    { name: 'Dup', owner: 'alice' },
+    { name: 'Dup', owner: 'bob' },
+  ])
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@[Math helper](alice) '))), { kind: 'agent', name: 'Math helper', owner: 'alice', length: 22 })
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('hi @claude '))), { kind: 'agent', name: 'claude', owner: 'alice', length: 8 })
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('please @Math helper '))), { kind: 'agent', name: 'Math helper', owner: 'alice', length: 13 })
+  assert.equal(c.matchTypedMention('@Dup '), null) // ambiguous short name stays untouched without owner
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('hey @bob '))), { kind: 'user', name: 'bob', length: 5 })
+  assert.equal(c.matchTypedMention('@nobody '), null)
+})
+
+test('richText renders clean colored icon+name chips and round-trips canonical mention syntax', () => {
+  const { c, setData } = makeMentionCtx()
+  setData(['alice', 'bob'], [{ name: 'claude', owner: 'alice' }, { name: 'Math helper', owner: 'bob' }])
+  const p = c.richText('Ask @[Math helper](bob) and @claude or @bob')
+  const chips = p.children.filter(n => n.classList.has('mentionChip'))
+  assert.equal(chips.length, 3)
+  assert.ok(chips[0].classList.has('is-agent') && chips[0].textContent === 'Math helper' && chips[0].children[0].innerHTML.includes('<svg'))
+  assert.equal(chips[0].title, 'Math helper · Agent of bob')
+  assert.ok(chips[1].classList.has('is-agent') && chips[1].textContent === 'claude')
+  assert.ok(chips[2].classList.has('is-user') && chips[2].textContent === '@bob' && chips[2].style.props['--mention-col'] === 'col:bob')
+  assert.equal(c.serializeMentions(p), 'Ask @[Math helper](bob) and @[claude](alice) or @bob')
+  assert.equal(c.plainMentionText('Check @[Math helper](bob) now'), 'Check @Math helper now')
+})
+
+test('wireMentions replaces typed syntax on Space and autocomplete picks with clean chips while preserving canonical value', () => {
+  const { c, dom, setData } = makeMentionCtx()
+  setData(['alice', 'bob'], [
+    { name: 'claude', owner: 'alice' },
+    { name: 'Math helper', owner: 'alice' },
+    { name: 'Math helper', owner: 'bob' },
+  ])
+  const wrap = dom.mkNode(1, 'ROOT')
+  const inp = c.commentField({ id: 'popNew', placeholder: 'Write', ariaLabel: 'New' })
+  wrap.appendChild(inp)
+
+  // Typing @claude + Space replaces raw syntax with a clean agent chip + trailing space
+  const t1 = dom.mkText('hi @claude ')
+  inp.appendChild(t1)
+  dom.setCaret(t1, t1.nodeValue.length)
+  inp.dispatchEvent({ type: 'input' })
+  assert.equal(inp.children.length, 1)
+  assert.ok(inp.children[0].classList.has('is-agent'))
+  assert.equal(inp.children[0].textContent, 'claude')
+  assert.equal(inp.value, 'hi @[claude](alice) ')
+
+  // Autocomplete shows both same-named agents with owner metadata and picks the second on ArrowDown+Enter
+  inp.value = ''
+  const t2 = dom.mkText('@Math')
+  inp.appendChild(t2)
+  dom.setCaret(t2, t2.nodeValue.length)
+  inp.dispatchEvent({ type: 'input' })
+  const mbox = wrap.children.find(n => n.className === 'mbox')
+  assert.ok(mbox)
+  assert.equal(mbox.children.length, 2)
+  assert.equal(mbox.children[1].children[2].textContent, 'bob')
+  inp.dispatchEvent({ type: 'keydown', key: 'ArrowDown', preventDefault() {}, stopImmediatePropagation() {}, stopPropagation() {} })
+  inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {}, stopImmediatePropagation() {}, stopPropagation() {} })
+  assert.equal(wrap.children.find(n => n.className === 'mbox'), undefined)
+  assert.equal(inp.children[0].textContent, 'Math helper')
+  assert.equal(inp.value, '@[Math helper](bob) ')
+})

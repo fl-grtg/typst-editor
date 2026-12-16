@@ -27,7 +27,7 @@ function inboxText(it) {
     : it.type === 'changes' ? t('inbox.changes', v) : it.text
 }
 function inboxSub(it) {
-  if (it.type === 'mention' || it.type === 'comment') return it.text
+  if (it.type === 'mention' || it.type === 'comment') return plainMentionText(it.text)
   if (it.type === 'changes') return t('inbox.changesSub')
   if (it.type === 'share' || it.type === 'joined') return ({ editor: t('common.roleEditor'), reviewer: t('common.roleReviewer') })[it.text] || ''
   return ''
@@ -54,7 +54,12 @@ function renderInbox() {
       : '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5.5V8l1.8 1.2"/></svg>'
     const tx = el('span', 'tx'); tx.appendChild(el('span', 'ln', inboxText(it)))
     const sub = inboxSub(it)
-    if (sub) tx.appendChild(el('span', 'sub', sub))
+    if (sub) {
+      const subEl = el('span', 'sub')
+      if (it.type === 'mention' || it.type === 'comment') appendMentionNodes(subEl, it.text, false)
+      else subEl.textContent = sub
+      tx.appendChild(subEl)
+    }
     const dismiss = icoBtn('inDismiss', ICO_X); dismiss.type = 'button'
     dismiss.title = t('inbox.dismiss'); dismiss.setAttribute('aria-label', dismiss.title)
     dismiss.onclick = async e => {

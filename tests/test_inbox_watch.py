@@ -40,6 +40,24 @@ def test_mentions_reach_members_only_and_editing_notifies_new_names_once(c):
     assert _inbox(c, 'carol')['unread'] == 1
 
 
+def test_mentioning_own_agent_delivers_to_key_without_self_notification(c):
+    did, _ = _project(c)
+    k1 = c.post('/api/keys', json={'name': 'claude', 'agent_name': 'claude'}).json()['id']
+    k2 = c.post('/api/keys', json={'name': 'math', 'agent_name': 'Math helper'}).json()['id']
+    cid = c.post(f'/api/docs/{did}/comments', json={'anchor': 1, 'text': '@[Math helper](alice) check this'}).json()['id']
+    assert _inbox(c, 'alice')['items'] == []  # own comment to own agent never notifies the human owner
+    login(c, 'alice')
+    c.post(f'/api/docs/{did}/comments/{cid}/edit', json={'text': '@[Math helper](alice) and @claude check this'})
+    assert _inbox(c, 'alice')['items'] == []
+    with db.tx() as con:
+        keys = {r[0] for r in con.execute('SELECT key_id FROM agent_inbox')}
+    assert keys == {k1, k2}
+    login(c, 'bob')
+    c.post(f'/api/docs/{did}/comments', json={'anchor': 1, 'text': '@[Math helper](alice) please review'})
+    alice_items = [i for i in _inbox(c, 'alice')['items'] if i['type'] == 'mention']
+    assert len(alice_items) == 1 and alice_items[0]['actor'] == 'bob'
+
+
 def test_inbox_read_one_and_all(c):
     did, _ = _project(c)
     c.post(f'/api/docs/{did}/comments', json={'anchor': 1, 'text': '@bob one'})

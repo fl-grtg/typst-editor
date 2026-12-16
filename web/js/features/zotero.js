@@ -129,7 +129,8 @@ function zoteroSettingsView() {
     return wrap
   }
 
-  const form = el('div', 'zoteroKeyForm'), row = el('div', 'setKeyRow')
+  const form = el('form', 'zoteroKeyForm'), row = el('div', 'setKeyRow')
+  form.autocomplete = 'off'; form.onsubmit = e => e.preventDefault()
   const label = el('label', 'zoteroKeyLabel', t('zotero.apiKeyLabel'))
   const link = el('a', 'ibtn zoteroKeyLink')
   link.innerHTML = svgI('<path d="M9.5 2.5h4v4M13.5 2.5l-6 6"/><path d="M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/>')

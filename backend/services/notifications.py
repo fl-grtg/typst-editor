@@ -207,6 +207,8 @@ def _notify_mentions(doc_id: str, author: str, text: str, ref: str, before: str 
             notified.add(user)
     sent = agents.deliver(project_id, set(audience), actor, "mention", text, thread["parent_id"] or ref, doc_id, thread["package_id"], names, before)
     for user in set(sent.values()) - notified:
+        if user == author and not agent:
+            continue
         _safely("mention", create_notification, user, "mention", doc_id, text.strip()[:140], project_id, ref, actor)
         notified.add(user)
     return notified, set(sent)

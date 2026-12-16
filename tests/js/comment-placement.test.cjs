@@ -551,3 +551,35 @@ test('a proposal shows an edit and a done state of the same comment together', (
   const [th] = c.proposalComments([{ id: 'c', text: 'old', resolved: 0, replies: [] }], [{ id: 'p', replaces_id: 'c', text: 'new', resolve: 1, username: 'u' }])
   assert.equal(JSON.stringify([th.text, th.resolved, th._proposedEdit, th._proposedResolve, th._live.text]), JSON.stringify(['new', 1, true, true, 'old']))
 })
+
+test('agent comments, replies and proposals render the agent icon instead of the human owner profile picture', () => {
+  const card = (tag, cls, text) => {
+    const classes = new Set((cls || '').split(/\s+/).filter(Boolean))
+    return {
+      tag, className: cls, textContent: text || '', innerHTML: '', children: [], dataset: {}, style: {},
+      classList: { add: x => classes.add(x), has: x => classes.has(x) },
+      append(...items) { this.children.push(...items) }, appendChild(item) { this.children.push(item) }, setAttribute() {},
+    }
+  }
+  const painted = []
+  const c = vm.createContext({
+    mainThreads: null, window: {}, docId: 'd', openN: 1, docRole: 'owner', openedTrashed: false, user: 'alice',
+    el: card, icoBtn: tag => card('button', tag), ICO_CHECK: '', ICO_UNDO: '', ICO_EDIT: '', ICO_TRASH: '', ICO_SEND: '',
+    t: (k, p) => k === 'settings.agentBy' ? `${p.name} · Agent of ${p.owner}` : k,
+    ago: () => '', colOf: () => '#123', paintAvatar: (_n, u) => painted.push(u), wireMentions() {}, popDrafts: new Map(),
+    richText: text => card('p', 'tx', text), threadEditorRange: () => null, cm: { state: { doc: { sliceString: () => '' } } },
+  })
+  vm.runInContext(source.slice(source.indexOf('function agentLabel'), source.indexOf('function invalidateCommentCache')), c)
+  const walk = node => [node, ...(node.children || []).flatMap(walk)]
+  const agentCard = c.threadCard({
+    id: 'a1', username: 'alice', author: 'Math helper', created_at: '', text: 'hi',
+    replies: [{ id: 'r1', username: 'alice', author: 'Proof bot', created_at: '', text: 'ok' },
+              { id: 'r2', username: 'bob', author: '', created_at: '', text: 'thanks' }],
+  })
+  const avatars = walk(agentCard).filter(n => n.className === 'av')
+  assert.equal(avatars.length, 3)
+  assert.ok(avatars[0].classList.has('agentAv') && avatars[0].innerHTML.includes('<svg'))
+  assert.ok(avatars[1].classList.has('agentAv') && avatars[1].innerHTML.includes('<svg'))
+  assert.ok(!avatars[2].classList.has('agentAv') && avatars[2].textContent === 'B')
+  assert.deepEqual(painted, ['bob']) // never fetches alice's avatar for her agents
+})

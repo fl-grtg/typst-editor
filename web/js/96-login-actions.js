@@ -66,10 +66,11 @@ async function login(u, p) {
     const body = regMode ? { username: u, password: p, invite: $('inv').value.trim() || joinToken() || undefined } : { username: u, password: p }
     const d = await api('POST', regMode ? '/api/register' : '/api/login', body)
     user = d.user // session via cookie only (HttpOnly)
-    $('p').value = ''; $('inv').value = ''
+    $('p').value = ''; $('inv').value = ''; if ($('u')) $('u').value = ''
     try { const who = user, me = await api('GET', '/api/me'); avatarV = me.hasAvatar ? 1 : 0; hasPassword = me.has_password !== false; loadSpell(me.spell_language, who) } catch (e) {} // avatar must show without reload
-    $('login').style.display = 'none'; $('app').classList.add('on')
-    for (const id of ['q', 'wsQ', 'modQ']) { const n = $(id); if (n) { n.disabled = false; n.value = '' } }
+    const loginEl = $('login'); if (loginEl) { loginEl.style.display = 'none'; loginEl.remove?.() }
+    $('app').classList.add('on')
+    for (const id of ['q', 'wsQ', 'modQ', 'fQ', 'fR', 'mInp']) { const n = $(id); if (n) { n.disabled = false; n.value = '' } }
     cm.measure() // built hidden (login): remeasure sync now, else cursor/clicks off
     paintMe()
     const hadJoin = !!new URLSearchParams(location.search).get('join')
@@ -408,8 +409,9 @@ if (readTok) {
   }
   bootSession().then(async d => { // session via cookie only (HttpOnly)
     user = d.user; avatarV = d.hasAvatar ? 1 : 0; hasPassword = d.has_password !== false; loadSpell(d.spell_language) // persist avatar across reloads
-    $('login').style.display = 'none'; $('app').classList.add('on')
-    for (const id of ['q', 'wsQ', 'modQ']) { const n = $(id); if (n) { n.disabled = false; n.value = '' } }
+    const loginEl = $('login'); if (loginEl) { loginEl.style.display = 'none'; loginEl.remove?.() }
+    $('app').classList.add('on')
+    for (const id of ['q', 'wsQ', 'modQ', 'fQ', 'fR', 'mInp']) { const n = $(id); if (n) { n.disabled = false; n.value = '' } }
     cm.measure() // see above: built hidden -> remeasure sync
     paintMe()
     const hadJoin = !!new URLSearchParams(location.search).get('join')

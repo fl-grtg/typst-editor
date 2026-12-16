@@ -2,7 +2,7 @@
 async function openReadView(token) {
   const host = $('readView')
   if (!host) return
-  $('login').style.display = 'none'
+  const loginEl = $('login'); if (loginEl) { loginEl.style.display = 'none'; loginEl.remove?.() }
   host.hidden = false
   host.replaceChildren(el('div', 'readState', t('share.readLoading')))
   let data
