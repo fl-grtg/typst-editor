@@ -229,12 +229,12 @@
 #commentsPop { width: 356px; padding: 10px; font-size: 12.5px; }
 :is(#commentsPop, #reviewSide) .cAuth { flex: 0 1 auto; width: auto; max-width: 128px; min-height: 26px; padding: 2px 22px 2px 8px; font-size: 11.5px; color: var(--sub); background-color: transparent; border-color: transparent; border-radius: var(--r-sm); }
 :is(#commentsPop, #reviewSide) .cAuth:hover, :is(#commentsPop, #reviewSide) .cAuth:focus { background-color: var(--hover); color: var(--text); }
-:is(#commentsPop, #reviewSide) .cTabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; margin-bottom: 8px; background: var(--hover); border-radius: var(--r-sm); }
-:is(#commentsPop, #reviewSide) .cTab { display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; background: none; box-shadow: none; padding: 4px 6px; min-height: 26px; border-radius: var(--r-xs); font-size: 12px; font-weight: 500; color: var(--sub); cursor: pointer; }
-:is(#commentsPop, #reviewSide) .cTab:hover { color: var(--text); background: none; }
-:is(#commentsPop, #reviewSide) .cTab.on { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
+#commentsPop .cTabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; margin-bottom: 8px; background: var(--hover); border-radius: var(--r-sm); }
+#commentsPop .cTab { display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; background: none; box-shadow: none; padding: 4px 6px; min-height: 26px; border-radius: var(--r-xs); font-size: 12px; font-weight: 500; color: var(--sub); cursor: pointer; }
+#commentsPop .cTab:hover { color: var(--text); background: none; }
+#commentsPop .cTab.on { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
 :is(#commentsPop, #reviewSide) .cCnt { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
-:is(#commentsPop, #reviewSide) .cTab.on .cCnt { color: var(--sub); }
+#commentsPop .cTab.on .cCnt { color: var(--sub); }
 :is(#commentsPop, #reviewSide) .cList { display: flex; flex-direction: column; gap: 2px; }
 :is(#commentsPop, #reviewSide) .cRow { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 2px 8px; align-items: start; padding: 8px; border-radius: var(--r-sm); cursor: pointer; }
 :is(#commentsPop, #reviewSide) .cRow:hover, :is(#commentsPop, #reviewSide) .cRow:focus-visible { background: var(--hover); outline: none; }
@@ -252,11 +252,13 @@
 :is(#commentsPop, #reviewSide) .cRowQ { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 7px; border-left: 2px solid var(--line-2); color: var(--sub); }
 :is(#commentsPop, #reviewSide) .cRowRep { margin-left: auto; flex: none; font-size: 11px; color: var(--faint); }
 :is(#commentsPop, #reviewSide) .histEmpty { padding: 12px 8px; font-size: 12.5px; color: var(--sub); text-align: center; }
-#reviewTabs.cTabs { display: flex; justify-content: space-between; margin: 0 0 6px; padding: 0 3px; border-radius: 0; border-bottom: 1px solid var(--line); background: none; }
-#reviewTabs .cTab { gap: 5px; padding: 0 3px; min-height: 34px; border-radius: 0; flex-wrap: wrap; }
-#reviewTabs .cTab.on { color: var(--text); background: none; box-shadow: inset 0 -2px var(--acc); }
-#reviewTabs .cCnt { padding: 0 4px; min-width: 16px; font: 550 10.5px/16px var(--ui); border-radius: 5px; color: var(--sub); background: var(--hover); }
-#reviewTabs .cTab.on .cCnt { color: var(--acc); background: var(--acc-soft); }
+.reviewControls { display: flex; align-items: center; justify-content: space-between; gap: 2px; margin: 6px 0; }
+.reviewControls button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 7px; border: 0; border-radius: var(--r-sm); box-shadow: none; background: none; color: var(--sub); font-size: 12px; font-weight: 500; }
+.reviewControls button:is(:hover, [aria-expanded="true"]) { color: var(--text); background: var(--hover); }
+#reviewStatus { color: var(--text); font-weight: 600; }
+#reviewStatus::after { content: ''; width: 5px; height: 5px; margin: -3px 2px 0; border: solid var(--sub); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+#reviewFilterBtn.has-filters { color: var(--acc); background: var(--acc-soft); }
+#reviewFilterCount { font-variant-numeric: tabular-nums; font-weight: 600; }
 #reviewSide .cRow { grid-template-columns: 20px minmax(0, 1fr); padding: 9px 7px; }
 #reviewSide .cRow.selected { background: var(--active-bg); }
 #reviewSide .cRowMeta, #reviewSide .cRowRep, .reviewMark { display: flex; align-items: center; }
@@ -268,7 +270,7 @@
 .reviewAv.agentAv { color: var(--sub); background: var(--hover); }
 .reviewName { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .reviewGroup { flex: none; }
-.reviewFile { display: flex; gap: 6px; align-items: center; position: sticky; top: 0; z-index: 1; padding: 8px 7px; background: var(--panel); border-bottom: 1px solid var(--line); color: var(--sub); font-size: 12px; font-weight: 600; cursor: pointer; }
+.reviewFile { display: flex; gap: 6px; align-items: center; position: sticky; top: 0; z-index: 1; padding: 8px 7px; background: var(--panel); border-top: 1px solid var(--line); color: var(--sub); font-size: 12px; font-weight: 600; cursor: pointer; }
 .reviewFile::-webkit-details-marker { display: none; }
 .reviewFile::before { content: ''; flex: none; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); margin-right: 3px; }
 .reviewGroup[open] .reviewFile::before { transform: rotate(45deg) translateY(-1px); }

@@ -136,22 +136,22 @@ function renderReviewOptions() {
 }
 
 reviewSearch.oninput = renderReviewOptions
+$('reviewFilterBtn').insertAdjacentHTML('afterbegin', ICO_SLIDERS)
 $('reviewMenu').ontoggle = e => {
   const on = e.newState === 'open'
   $('reviewFilterBtn').setAttribute('aria-expanded', String(on))
   if (!on) return
-  const menu = $('reviewMenu'), r = $('reviewSearch').getBoundingClientRect()
+  const menu = $('reviewMenu'), r = $('reviewFilterBtn').getBoundingClientRect()
   reviewSearch.value = ''
   renderReviewOptions()
-  menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px'
+  menu.style.left = Math.max(8, Math.min(r.right + 6, innerWidth - menu.offsetWidth - 8)) + 'px'
   const bottom = innerHeight - menu.offsetHeight - 8
   const top = r.bottom + 5 <= bottom ? r.bottom + 5 : r.top - menu.offsetHeight - 5
-  menu.style.top = (top >= 8 ? top : bottom) + 'px'
+  menu.style.top = (r.right + menu.offsetWidth + 14 <= innerWidth ? Math.min(r.top, bottom) : top >= 8 ? top : bottom) + 'px'
   reviewSearch.focus({ preventScroll: true })
 }
 
 function clearReviewFilters() {
-  $('reviewQ').value = ''
   for (const set of Object.values(reviewSelected)) set.clear()
   renderReviewList()
 }
@@ -171,6 +171,8 @@ function reviewChips() {
     }
   }
   $('reviewFilterBtn').classList.toggle('has-filters', !!chips.childElementCount)
+  $('reviewFilterCount').hidden = !chips.childElementCount
+  $('reviewFilterCount').textContent = chips.childElementCount
   if (chips.childElementCount > 1) {
     const reset = icoBtn('reviewClear', ICO_RESET)
     reset.title = t('comments.clearFilters'); reset.setAttribute('aria-label', reset.title)
@@ -188,15 +190,22 @@ function renderReviewList() {
     (!authors.size || authors.has(commentAuthor(c))) &&
     (!files.size || files.has(reviewKey(c)) || (files.has('') && reviewKey(c) === reviewCurrent)) &&
     (!personal.size || [...personal].some(k => c.personal[k])))
-  const tabs = $('reviewTabs'), list = $('reviewList')
+  const status = $('reviewStatus'), list = $('reviewList')
   const open = matches.filter(c => !c.resolved).length
-  tabs.replaceChildren()
-  for (const [key, label, n] of [['open', t('comments.filterOpen'), open], ['resolved', t('comments.filterResolved'), matches.length - open], ['all', t('comments.filterAll'), matches.length]]) {
-    const b = el('button', 'cTab' + (key === reviewFilter ? ' on' : ''), label)
-    b.setAttribute('aria-pressed', String(key === reviewFilter))
-    b.append(el('span', 'cCnt', String(n)))
-    b.onclick = () => { reviewFilter = key; renderReviewList() }
-    tabs.append(b)
+  const options = [
+    ['open', t('comments.filterOpen'), open],
+    ['resolved', t('comments.filterResolved'), matches.length - open],
+    ['all', t('comments.filterAll'), matches.length],
+  ]
+  const [, label, count] = options.find(([key]) => key === reviewFilter)
+  status.replaceChildren(label, el('span', 'cCnt', count))
+  status.onclick = e => {
+    e.stopPropagation()
+    if (status.getAttribute('aria-expanded') === 'true') return window.closeMenu(true)
+    window.showMenuAt(status, options.map(([key, name, n]) => ({
+      label: `${name} (${n})`, checked: key === reviewFilter,
+      run: () => { reviewFilter = key; renderReviewList(); status.focus() },
+    })), 'left', { focusChecked: true })
   }
   const groups = new Map()
   for (const c of matches) {
@@ -220,12 +229,12 @@ function renderReviewList() {
     list.append(group)
   }
   if (!groups.size) {
-    const filtered = q || files.size || authors.size || personal.size
-    const empty = el('div', 'histEmpty', filtered ? t('comments.emptyFilter') :
+    const filtered = files.size || authors.size || personal.size
+    const empty = el('div', 'histEmpty', filtered || q ? t('comments.emptyFilter') :
       { open: t('comments.emptyOpen'), resolved: t('comments.emptyResolved'), all: t('comments.emptyAll') }[reviewFilter])
-    if (filtered) {
-      const clear = el('button', 'reviewClear', t('comments.clearFilters'))
-      clear.onclick = clearReviewFilters
+    if (filtered || q) {
+      const clear = el('button', 'reviewClear', filtered ? t('comments.clearFilters') : t('docs.clearSearch'))
+      clear.onclick = filtered ? clearReviewFilters : () => $('reviewQClear').click()
       empty.append(clear)
     }
     list.append(empty)

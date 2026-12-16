@@ -38,7 +38,8 @@ def test_review_across_files(page):
     assert not opened  # opening a module must not activate its comment's home document first
     page.click('#pop button[title="Done"]')
     expect(page.locator("#reviewCount")).to_have_text("2")
-    panel.locator(".cTab", has_text="Resolved").click()
+    page.click("#reviewStatus")
+    page.locator("#menu", has_text="Resolved").get_by_text("Resolved (1)").click()
     expect(panel.locator(".cRowT")).to_have_text(["Library"])
 
 
@@ -74,7 +75,12 @@ def test_combined_review_filters(page, browser, base_url):
     page.keyboard.press("Escape")
     expect(menu).to_be_hidden()
     expect(rows).to_have_text(["Second"])
+    page.fill("#reviewQ", "First")
+    expect(rows).to_have_count(0)
     page.click("#reviewChips .reviewClear")
+    expect(page.locator("#reviewQ")).to_have_value("First")
+    expect(rows).to_have_text(["First"])
+    page.click("#reviewQClear")
     expect(rows).to_have_count(2)
     page.click("#reviewFilterBtn")
     menu.get_by_text("Current file").click()
