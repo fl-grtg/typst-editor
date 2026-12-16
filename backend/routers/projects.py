@@ -83,7 +83,7 @@ def get_project(project_id: str, user: str = Depends(deps.me)) -> dict:
     try:
         p = projects.payload(con, project_id, user)
         p["members"] = ([dict(x) for x in con.execute("SELECT username,role FROM project_members WHERE project_id=?", (project_id,))] if p["role"] != "guest" else [])
-        p["agents"] = agents.members(con, project_id) if p["role"] != "guest" else []
+        p["agents"] = agents.members(con, project_id, user) if p["role"] != "guest" else []
         return p
     finally:
         con.close()

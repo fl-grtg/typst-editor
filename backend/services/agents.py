@@ -91,16 +91,17 @@ def _wake(kid: str, sealed: str) -> None:
         logging.getLogger("typst.agents").warning("Agent wake failed: %s", type(exc).__name__)
 
 
-def members(con, project_id: str) -> list[dict]:
+def members(con, project_id: str, user: str) -> list[dict]:
     rows = con.execute(
         "SELECT k.username, a.display_name FROM api_keys k JOIN agent_profiles a ON a.key_id=k.id "
         "WHERE k.revoked=0 AND (k.expires_at='' OR k.expires_at>?) AND (k.scope_project='' OR k.scope_project=?) "
         "AND k.username IN (SELECT owner FROM projects WHERE id=? UNION SELECT username FROM project_members WHERE project_id=?) "
-        "ORDER BY a.display_name,k.username", (db.now_iso(), project_id, project_id, project_id))
+        "AND (a.webhook='' OR k.username=?) "
+        "ORDER BY a.display_name,k.username", (db.now_iso(), project_id, project_id, project_id, user))
     return [{"name": r[1], "owner": r[0]} for r in rows]
 
 
-def deliver(project: str, recipients: set[str], actor: str, kind: str, text: str, ref: str,
+def deliver(project: str, recipients: set[str], sender: str, actor: str, kind: str, text: str, ref: str,
             doc: str = "", package: str = "", names: set[str] | None = None, before: str = "",
             agent: str = "", created: str = "", skip: set[str] | frozenset[str] = frozenset()) -> dict[str, str]:
     addressed = set(_mention.findall(text)) - set(_mention.findall(before))
@@ -113,8 +114,9 @@ def deliver(project: str, recipients: set[str], actor: str, kind: str, text: str
         targets = con.execute(
             "SELECT k.id,k.username,COALESCE(a.display_name,k.name),a.webhook,k.created_at FROM api_keys k "
             "LEFT JOIN agent_profiles a ON a.key_id=k.id WHERE revoked=0 AND (expires_at='' OR expires_at>?) "
-            f"AND (scope_project='' OR scope_project=?) AND k.username IN ({placeholders})",
-            (db.now_iso(), project, *recipients)).fetchall()
+            "AND (scope_project='' OR scope_project=?) AND (COALESCE(a.webhook,'')='' OR k.username=?) "
+            f"AND k.username IN ({placeholders})",
+            (db.now_iso(), project, sender, *recipients)).fetchall()
         for kid, owner, name, hook, issued in targets:
             if kid in skip:
                 continue

@@ -28,6 +28,8 @@ Keys can be revoked at any time. The app keeps a log of the last 500 tool calls 
 
 ### Collaboration
 
+For agents with a webhook, only the key owner's account (including its API keys) can mention the agent or trigger delivery. Other members' mentions, replies and reviews neither enter that agent's inbox nor wake its webhook.
+
 Choose the agent from the `@` menu to insert `@[Math helper](alice)`. A unique, simple name also works as `@Proofreader`. Each key has its own inbox. Acknowledging a message does not mark the owner's notifications or another agent's messages as read. If a webhook is offline, the message stays in the inbox. Configure the receiving automation to read `inbox()` and acknowledge handled IDs with `inbox(ack=[...])`.
 
 Use `package=<id>` with listing, reading, searching, rendering and exporting to inspect a proposal without writing live. Pass the same ID on edits. `render` also accepts a list of compatible packages. Use `snapshot=<id>` instead for a saved project. `review` records feedback as a revision-specific discussion comment, not a merge gate.
