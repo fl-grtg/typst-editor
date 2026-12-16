@@ -780,14 +780,17 @@ $('split').addEventListener('pointerdown', e => {
 })
 function setSide(main, ws = true, sub = '') { // main: all projects; sub: rail panel; otherwise open project (ws) or rail only
   if (typeof closePickPop === 'function') closePickPop()
+  const mobile = matchMedia('(max-width:720px)').matches
+  if (mobile && sub === 'review') main = true
   const b = document.body.classList
   b.toggle('noside', !main); b.toggle('wsoff', !ws || !!sub)
   b.toggle('reviewon', !main && sub === 'review')
   b.toggle('modon', !main && sub === 'modules'); b.toggle('trashon', !main && sub === 'trash')
   if (!main && ws && !sub && docProject) wsAt = docProject + '/' + docId + '/' + activeFile // explicit project panel open overrides keep-closed heuristic
   updScrim(); paintOwn(); paintShared(lastShared); announceSearch() // syncWs sets aria-pressed/expanded on navToggle
-  if (main && matchMedia('(max-width:720px)').matches) { // drawer opened: focus first control
-    const f = $('side').querySelector('input,button')
+  if (main && mobile) {
+    const f = sub === 'review' ? $('reviewQ') : $('side').querySelector('input,button')
+    if (sub === 'review') $('reviewSide').scrollIntoView({ block: 'start' })
     if (f) setTimeout(() => { try { f.focus() } catch (e) {} }, 60)
   }
 }

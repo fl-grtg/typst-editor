@@ -41,10 +41,12 @@ def test_project_comments(c):
     assert threads[sid]["resolved"] and threads[sid]["doc_folder"] == "Parts"
     assert threads[mid]["path"] == "lib.typ"
     assert [r["text"] for r in threads[mid]["replies"]] == ["reply"]
+    assert c.delete(f"/api/docs/{second}").status_code == 200
+    threads = {x["id"]: x for x in c.get(url).json()["comments"]}
+    assert set(threads) == {cid, mid}
+    assert [r["text"] for r in threads[mid]["replies"]] == ["reply"]
     with db.tx() as con:
         con.execute("UPDATE comments SET path='missing.typ' WHERE id=?", (mid,))
-    assert {x["id"] for x in c.get(url).json()["comments"]} == {cid, sid}
-    assert c.delete(f"/api/docs/{second}").status_code == 200
     assert [x["id"] for x in c.get(url).json()["comments"]] == [cid]
     login(c, "bob")
     assert c.get(url).status_code == 404  # document share, not project membership

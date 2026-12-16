@@ -191,32 +191,6 @@ function clearReviewFilters() {
   renderReviewList()
 }
 
-function reviewChips() {
-  const chips = $('reviewChips')
-  chips.replaceChildren()
-  for (const [group, options] of Object.entries(reviewOptions)) {
-    for (const { key, label } of options) {
-      if (!reviewSelected[group].has(key)) continue
-      const chip = el('button', 'reviewChip')
-      chip.append(el('span', 'reviewName', label))
-      chip.insertAdjacentHTML('beforeend', ICO_X)
-      chip.title = label
-      chip.onclick = () => toggleReviewOption(group, key)
-      chips.append(chip)
-    }
-  }
-  $('reviewFilterBtn').classList.toggle('has-filters', !!chips.childElementCount)
-  reviewReset.disabled = !chips.childElementCount
-  $('reviewFilterCount').hidden = !chips.childElementCount
-  $('reviewFilterCount').textContent = chips.childElementCount
-  if (chips.childElementCount > 1) {
-    const reset = icoBtn('reviewClear', ICO_RESET)
-    reset.title = t('comments.clearFilters'); reset.setAttribute('aria-label', reset.title)
-    reset.onclick = clearReviewFilters
-    chips.append(reset)
-  }
-}
-
 const reviewCounts = { authors: new Map(), files: new Map(), personal: new Map() }
 function reviewMatches(q) {
   const { authors, files, personal } = reviewSelected
@@ -245,7 +219,9 @@ function renderReviewList() {
   const q = $('reviewQ').value.trim().toLowerCase()
   const { authors, files, personal } = reviewSelected
   $('reviewQClear').hidden = !$('reviewQ').value
-  reviewChips()
+  const filtered = authors.size + files.size + personal.size
+  reviewReset.disabled = $('reviewFilterCount').hidden = !filtered
+  $('reviewFilterCount').textContent = filtered
   const matches = reviewMatches(q)
   if ($('reviewMenu').matches(':popover-open')) updateReviewOptions()
   const status = $('reviewStatus'), list = $('reviewList')
@@ -287,7 +263,6 @@ function renderReviewList() {
     list.append(group)
   }
   if (!groups.size) {
-    const filtered = files.size || authors.size || personal.size
     const empty = el('div', 'histEmpty', filtered || q ? t('comments.emptyFilter') :
       { open: t('comments.emptyOpen'), resolved: t('comments.emptyResolved'), all: t('comments.emptyAll') }[reviewFilter])
     if (filtered || q) {
@@ -346,6 +321,8 @@ function reviewRow(th) {
   row.append(main)
   // A shared module opens from any live document, not just the one its comment was stored under.
   const open = () => {
+    autoCloseDrawer()
+    if (document.body.classList.contains('read')) setView('split')
     const doc = th.path && docProject === reviewProject && docId && !openedTrashed ? docId : th.doc_id
     goInbox({ type: 'comment', is_read: true, ref: th.id, doc_id: doc, path: th.path }).catch(e => toast(e.message))
   }
