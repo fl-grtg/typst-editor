@@ -27,10 +27,66 @@ def test_review_across_files(page):
     panel.locator(".cRow").click()
     expect(page.locator("#title")).to_have_text("Notes")
     expect(page.locator("#pop")).to_contain_text("Check this")
+    expect(page.locator("#commentPopTitle")).to_contain_text("Line 2")
     page.click("#reviewQClear")
+    opened = []
+    page.on("request", lambda r: opened.append(r.url) if r.url.endswith(f"/api/docs/{first}") else None)
     panel.locator(".cRow", has_text="Library").click()
     expect(page.locator("#pop")).to_contain_text("Library")
+    expect(panel.locator(".cRow.selected")).to_contain_text("Library")
+    expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("lib.typ")
+    assert not opened  # opening a module must not activate its comment's home document first
     page.click('#pop button[title="Done"]')
     expect(page.locator("#reviewCount")).to_have_text("2")
     panel.locator(".cTab", has_text="Resolved").click()
     expect(panel.locator(".cRowT")).to_have_text(["Library"])
+
+
+def test_combined_review_filters(page, browser, base_url):
+    register(page, "review_reader")
+    api = page.request
+    doc = api.post("/api/docs/create", data={"title": "Fieldwork", "content": "Hello"}).json()["id"]
+    pid = api.get(f"/api/docs/{doc}").json()["project_id"]
+    comments = f"/api/docs/{doc}/comments"
+    root = api.post(comments, data={"text": "First"}).json()["id"]
+    assert put_file(api, pid, "notes.typ", "Notes").ok
+    with browser.new_context(base_url=base_url) as other:
+        register(other.new_page(), "review_writer")
+        assert api.post(f"/api/projects/{pid}/members", data={"username": "review_writer", "role": "editor"}).ok
+        assert other.request.post(comments, data={"parent_id": root, "text": "Please check @review_reader"}).ok
+        assert other.request.post(comments, data={"path": "notes.typ", "text": "Second"}).ok
+    page.reload()
+    open_project(page, "Fieldwork")
+    expect(page.locator("#reviewCount")).to_have_text("2")
+    page.click("#reviewRail")
+    rows = page.locator("#reviewList .cRowT")
+    page.click("#reviewFilterBtn")
+    menu = page.locator("#reviewMenu")
+    menu.get_by_text("Mentions me").click()
+    expect(rows).to_have_text(["First"])
+    menu.get_by_text("review_writer").click()
+    expect(rows).to_have_count(0)
+    menu.get_by_text("review_reader", exact=True).click()
+    expect(rows).to_have_text(["First"])
+    menu.get_by_text("Mentions me").click()
+    menu.get_by_role("searchbox").fill("notes")
+    menu.get_by_text("notes.typ").click()
+    page.keyboard.press("Escape")
+    expect(menu).to_be_hidden()
+    expect(rows).to_have_text(["Second"])
+    page.click("#reviewChips .reviewClear")
+    expect(rows).to_have_count(2)
+    page.click("#reviewFilterBtn")
+    menu.get_by_text("Current file").click()
+    page.keyboard.press("Escape")
+    expect(rows).to_have_text(["First"])
+    expect(page.locator("#reviewCount")).to_have_text("2")
+    page.click("#reviewChips .reviewChip")
+    rows.filter(has_text="Second").click()
+    expect(page.locator("#pop")).to_contain_text("Second")
+    page.click("#reviewFilterBtn")
+    menu.get_by_text("Current file").click()
+    page.keyboard.press("Escape")
+    expect(rows).to_have_text(["Second"])
+    page.locator('#tabs .tab', has_text="Fieldwork").click()
+    expect(rows).to_have_text(["First"])

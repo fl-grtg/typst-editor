@@ -2,21 +2,23 @@ function sourceLocation(hit) {
   const { file, from } = hit
   return file.label + ':' + file.text.slice(0, from).split(/\r\n?|\n/).length
 }
+async function waitForDocumentText() {
+  if (synced || !prov) return true
+  const provider = prov
+  await new Promise(resolve => {
+    const finish = () => { clearTimeout(timer); provider.off('synced', finish); resolve() }
+    const timer = setTimeout(finish, FILE_LIVE_WAIT)
+    provider.on('synced', finish)
+  })
+  return provider === prov && !activeFile && synced
+}
 async function sourceJump(project, hit) {
   const { file, from, to } = hit
   if (project !== docProject) return
   if (file.doc_id && docId !== file.doc_id) await openDoc(file.doc_id)
   if (project !== docProject || (file.doc_id && file.doc_id !== docId)) return
   if (!await switchTab(file.path || '')) return
-  if (file.doc_id && !synced && prov) {
-    const provider = prov
-    await new Promise(resolve => {
-      const finish = () => { clearTimeout(timer); provider.off('synced', finish); resolve() }
-      const timer = setTimeout(finish, FILE_LIVE_WAIT)
-      provider.on('synced', finish)
-    })
-    if (provider !== prov || activeFile) return
-  }
+  if (file.doc_id && !await waitForDocumentText()) return
   if (getT() !== file.text.replace(/\r\n?/g, '\n')) return toast(t('nav.stale'))
   if (/\.[ct]sv$/i.test(activeFile) && !csvRaw) gridSwitch.click()
   if (document.body.classList.contains('read')) setView('split')
