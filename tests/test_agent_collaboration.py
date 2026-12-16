@@ -84,7 +84,7 @@ def test_project_history_and_proposed_recovery(team):
     assert a.fail("read", path="/Report/Main", package=p, snapshot=sid)["code"] == "bad_request"
 
 
-def test_public_agent_names_and_separate_delivery(team, monkeypatch):
+def test_webhook_agents_only_accept_their_owners_mentions(team, monkeypatch):
     c, pid, did, other = team
     called = []
     monkeypatch.setattr(agents, "endpoint", lambda url: "example")
@@ -95,16 +95,20 @@ def test_public_agent_names_and_separate_delivery(team, monkeypatch):
     login(c, "bob")
     b = Agent(c, c.post("/api/keys", json=data).json()["key"])
     listed = c.get(f"/api/docs/{did}/members").json()
-    assert listed["agents"] == [{"name": "Math helper", "owner": u} for u in ["alice", "bob"]]
+    assert listed["agents"] == [{"name": "Math helper", "owner": "bob"}]
+    assert c.get(f"/api/projects/{pid}").json()["agents"] == [{"name": "Math helper", "owner": u} for u in ["alice", "bob"]]
     assert "internal" not in str(listed)
-    c.post(f"/api/docs/{did}/comments", json={"text": "@[Math helper](alice) Please review"})
+    assert c.post(f"/api/docs/{did}/comments", json={"text": "@[Math helper](alice) Please review"}).is_success
+    assert called == [] and not a("inbox")["items"]
+    login(c, "alice")
+    assert c.post(f"/api/docs/{did}/comments", json={"text": "@[Math helper](alice) Please review"}).is_success
     assert called == [alice["id"]]
     item = a("inbox")["items"][0]
-    assert item["by"] == "bob" and not b("inbox")["items"]
+    assert item["by"] == "alice" and not b("inbox")["items"]
     other("inbox", ack=[item["id"]])
     assert a("inbox")["items"] == [item]
     a("comment", path=item["path"], reply_to=item["ref"], text="Done")
-    reply = c.get(f"/api/docs/{did}/comments").json()["comments"][0]["replies"][0]
+    reply, = [r for thread in c.get(f"/api/docs/{did}/comments").json()["comments"] for r in thread["replies"]]
     assert reply["author"] == "Math helper" and reply["username"] == "alice"
     assert not a("inbox", ack=[item["id"]])["items"]
 
@@ -185,18 +189,22 @@ def test_review_mention_wakes_once_and_reply_points_at_thread(team, monkeypatch)
     assert item["type"] == "mention"
     login(c, "bob")
     assert c.post(f"/api/docs/{did}/comments", json={"package_id": package, "parent_id": root, "text": "@Writer please"}).is_success
+    assert c.post(f"/api/docs/{did}/comments", json={"package_id": package, "text": "Review"}).is_success
+    assert writer("inbox")["items"] == [item] and len(posts) == 1
+    login(c, "alice")
+    assert c.post(f"/api/docs/{did}/comments", json={"package_id": package, "parent_id": root, "text": "@Writer please"}).is_success
     reply, = writer("inbox", ack=[item["id"]])["items"]
     assert reply["ref"] == root
     writer("comment", path=reply["path"], package=package, reply_to=reply["ref"], text="Done")
 
 
-def test_ambiguous_short_mention_does_not_suppress_reply(team):
+def test_short_mention_targets_own_agent_without_suppressing_reply(team):
     c, _, did, first = team
     root = first("comment", path="/Report/Main", text="What next?")["id"]
     login(c, "bob")
     other = make_agent(c, name="claude")
     assert c.post(f"/api/docs/{did}/comments", json={"parent_id": root, "text": "@claude continue"}).is_success
-    assert not other("inbox")["items"]
+    assert [item["type"] for item in other("inbox")["items"]] == ["mention"]
     assert [item["type"] for item in first("inbox")["items"]] == ["reply"]
 
 

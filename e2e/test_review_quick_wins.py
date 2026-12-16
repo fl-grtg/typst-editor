@@ -59,7 +59,7 @@ def test_mention_list_is_not_clipped_and_keyboard_picks(page):
     assert inp.evaluate("n => n.value") == "hi @qw_bob "  # Enter picked the name instead of sending the comment
 
 
-def test_shared_agent_mention_shows_owner_and_inserts_address(page):
+def test_agent_mention_only_offers_own_agent(page):
     assert page.request.post("/api/register", data={"username": "qw_peer", "password": "pass1234pass"}).ok
     assert page.request.post("/api/keys", data={"name": "internal", "agent_name": "Math helper"}).ok
     _, pid = _open_doc(page, "qw_owner")
@@ -72,13 +72,12 @@ def test_shared_agent_mention_shows_owner_and_inserts_address(page):
     page.click("#cNew")
     inp = page.locator("#popNew")
     inp.press_sequentially("@Math")
-    expect(page.locator(".mbox button")).to_have_count(2)
-    inp.press("ArrowDown")
+    expect(page.locator(".mbox button")).to_have_count(1)
     inp.press("Enter")
     chip = inp.locator(".mentionChip.is-agent")
     expect(chip.locator(".mentionName")).to_have_text("Math helper")
     expect(chip.locator("svg")).to_have_count(1)
-    assert inp.evaluate("n => n.value") == "@[Math helper](qw_peer) "
+    assert inp.evaluate("n => n.value") == "@[Math helper](qw_owner) "
 
 
 def test_agent_mention_space_converts_to_chip_and_agent_avatar_stays_distinct(page, base_url):

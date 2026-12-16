@@ -1,7 +1,6 @@
 import shutil
 
 import pytest
-from conftest import login
 from test_agent import Agent, make_agent
 from test_agent_collaboration import team as team
 
@@ -54,7 +53,6 @@ def test_reply_and_mention_reach_different_agents_of_same_owner(team):
     c, _, did, first = team
     second = make_agent(c, name="proof")
     root = first("comment", path="/Report/Main", text="Any thoughts?")["id"]
-    login(c, "bob")
     r = c.post(f"/api/docs/{did}/comments", json={"parent_id": root, "text": "Yes. @proof please check."})
     assert r.status_code == 200, r.text
     assert [i["type"] for i in second("inbox")["items"]] == ["mention"]

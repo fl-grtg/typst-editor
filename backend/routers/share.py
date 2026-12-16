@@ -261,6 +261,6 @@ def list_members(doc_id: str, req: Request, user: str = Depends(deps.me)) -> dic
             project_id = None
         rows = con.execute("SELECT username FROM shares WHERE doc_id=? UNION SELECT username FROM project_members WHERE project_id=? ORDER BY username", (doc_id, project_id)).fetchall()
         return {"members": [d["owner"], *[r["username"] for r in rows if r["username"] != d["owner"]]],
-                "agents": agents.members(con, project_id) if project_id else []}
+                "agents": [a for a in agents.members(con, project_id) if a["owner"] == user] if project_id else []}
     finally:
         con.close()

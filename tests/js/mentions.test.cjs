@@ -144,6 +144,7 @@ test('matchTypedMention converts full syntax, unique agents, closing punctuation
   ])
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@[Math helper](alice) '))), { kind: 'agent', name: 'Math helper', owner: 'alice', length: 22, delim: ' ' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@[claude](alice),'))), { kind: 'agent', name: 'claude', owner: 'alice', length: 17, delim: ',' })
+  assert.equal(c.matchTypedMention('@[claude](bob) '), null)
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('hi @claude '))), { kind: 'agent', name: 'claude', owner: 'alice', length: 8, delim: ' ' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('(@claude)'))), { kind: 'agent', name: 'claude', owner: 'alice', length: 8, delim: ')' })
   assert.equal(c.matchTypedMention('@claude.'), null) // always deferred at "." until next char or submit

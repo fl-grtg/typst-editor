@@ -75,7 +75,8 @@ function appendMentionNodes(into, text, editable = false) {
   while ((m = MENTION_SCAN.exec(str))) {
     if (m.index > last) into.appendChild(document.createTextNode(str.slice(last, m.index)))
     if (m[1]) {
-      into.appendChild(makeMentionChip({ kind: 'agent', name: m[1], owner: m[2] }, editable))
+      if (editable && !mentionAgents.some(a => a.name === m[1] && a.owner === m[2])) into.appendChild(document.createTextNode(m[0]))
+      else into.appendChild(makeMentionChip({ kind: 'agent', name: m[1], owner: m[2] }, editable))
     } else {
       const mem = memberByName(m[3])
       into.appendChild(mem ? makeMentionChip({ kind: 'user', name: mem }, editable) : document.createTextNode(m[0]))
@@ -103,7 +104,7 @@ function matchTypedMention(before, commit = false) { // before ends with space/p
     const full = body.match(/(?:^|[\s([{"'])(@\[([^\]\n]{1,40})\]\(([\w.-]+)\))$/)
     if (full) {
       const hit = mentionAgents.find(a => a.name.toLowerCase() === full[2].toLowerCase() && a.owner.toLowerCase() === full[3].toLowerCase())
-      return { kind: 'agent', name: hit ? hit.name : full[2], owner: hit ? hit.owner : full[3], length: full[1].length + 1, delim }
+      return hit ? { kind: 'agent', name: hit.name, owner: hit.owner, length: full[1].length + 1, delim } : null
     }
     const userM = body.match(/(?:^|[\s([{"'])(@([A-Za-z0-9_-]+))$/)
     if (userM && (commit || delim !== '.')) {

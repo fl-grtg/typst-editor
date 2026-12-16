@@ -216,7 +216,7 @@ def _notify_mentions(doc_id: str, author: str, text: str, ref: str, before: str 
         if user != author and user.lower() in names:
             _safely("mention", create_notification, user, "mention", doc_id, excerpt, project_id, ref, actor)
             notified.add(user)
-    sent = agents.deliver(project_id, set(audience), actor, "mention", text, thread["parent_id"] or ref, doc_id, thread["package_id"], names, before)
+    sent = agents.deliver(project_id, set(audience), author, actor, "mention", text, thread["parent_id"] or ref, doc_id, thread["package_id"], names, before)
     for user in set(sent.values()) - notified:
         if user == author and not agent:
             continue
@@ -271,10 +271,10 @@ def _notify_comment(doc_id: str, author: str, text: str, ref: str, parent_id: st
     finally:
         con.close()
     if proposal and proposal["author_name"] and proposal["author"] in audience and (author, agent) != (proposal["author"], proposal["author_name"]):
-        agents.deliver(project_id, {proposal["author"]}, agents.actor(author, agent), "review", text, root_id, doc_id,
+        agents.deliver(project_id, {proposal["author"]}, author, agents.actor(author, agent), "review", text, root_id, doc_id,
                        written["package_id"], agent=proposal["author_name"], created=proposal["created_at"], skip=skip_keys)
     if parent_id and thread["author"] and thread["username"] in audience and (author, agent) != (thread["username"], thread["author"]):
-        agents.deliver(project_id, {thread["username"]}, agents.actor(author, agent), "reply", text, root_id, doc_id, written["package_id"],
+        agents.deliver(project_id, {thread["username"]}, author, agents.actor(author, agent), "reply", text, root_id, doc_id, written["package_id"],
                        agent=thread["author"], created=thread["created_at"], skip=skip_keys)
     excerpt = _excerpt(text)
     for user in recipients:
@@ -329,7 +329,7 @@ def _notify_reviewed(project_id: str, reviewer: str, author: str, package_id: st
     msg = f"{verdict}: {title}"[:140]
     actor = agents.actor(reviewer, reviewer_name)
     if agent and (author != reviewer or verdict != "discarded"):
-        agents.deliver(project_id, {author}, actor, "reviewed", msg, package_id, package=package_id, agent=agent, created=created)
+        agents.deliver(project_id, {author}, reviewer, actor, "reviewed", msg, package_id, package=package_id, agent=agent, created=created)
     if author != reviewer:
         create_notification(author, "reviewed", "", msg, project_id, package_id, actor, True)
     if notify_owner:
