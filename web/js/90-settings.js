@@ -272,6 +272,7 @@ function settingHelp(id, label, href, linkText, ...texts) { // "?" next to a sec
 }
 function tokenVisibility(input, eye, showLabel, hideLabel) {
   // Password managers pair type=password with nearby text fields even with autocomplete off.
+  input.type = 'text'
   input.spellcheck = false
   input.autocapitalize = 'off'
   input.setAttribute('autocorrect', 'off')
