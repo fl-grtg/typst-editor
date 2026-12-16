@@ -22,6 +22,7 @@ async function api(m, url, body, tries = 3) { // Error carries .status/.detail; 
   if (m !== 'GET' && /\/files(\/|$)/.test(url)) filesDirty = true // any file write: next render refetches the list
   for (let a = 0; a < n; a++) {
     const r = await fetch(url, { method: m, headers: { 'Content-Type': 'application/json', 'Accept-Language': window.I18N_LANG || 'en' }, body: body && JSON.stringify(body) })
+    if (r.ok && m !== 'GET' && /^\/api\/docs\/[^/]+\/(comments|suggestions)\b/.test(url)) queueProjectComments()
     if (r.status === 204) return null
     if (r.status === 503 && a < n - 1) { lastErr = new Error(t('common.busyRetry')); lastErr.status = r.status; await sleep(500 * (a + 1)); continue }
     const txt = await r.text()

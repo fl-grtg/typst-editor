@@ -203,7 +203,10 @@ function watchSidebar() { // live sidebar: external list changes (MCP, other tab
     const es = sideES = new EventSource('/api/events')
     es.onopen = () => { sideESErr = 0; sideESRearms = 0; if (user) loadInbox().catch(() => {}) } // (re)connect resets counters
     es.addEventListener('sidebar', () => { if (!user) { if (sideES === es) sideES = null; return es.close() } sideResourcesDirty = true; filesDirty = true; queueSidebar(); refreshSessionPackage().catch(() => {}) })
-    es.addEventListener('comment', e => { if (e.data === docId) loadComments().catch(() => {}) })
+    es.addEventListener('comment', e => {
+      if (e.data === docId) loadComments().catch(() => {})
+      if (projects.find(p => p.id === wsLast)?.documents.some(d => d.id === e.data)) queueProjectComments()
+    })
     es.addEventListener('notification', () => { if (user) loadInbox().catch(() => {}) })
     es.addEventListener('member', e => { if (e.data === docId) { loadMembers(); sidebar() } })
     es.addEventListener('file', e => { if (e.data === docId) { filesDirty = true; queueRender(); queueSidebar() } })
@@ -376,12 +379,17 @@ function reanchorSideMenu() { // an open row menu moves to the new row instead o
   if (window.reanchorSidebarMenu) window.reanchorSidebarMenu()
 }
 let wsShown = '', wsAt = '', wsLast = '', lastSideView = 'all' // project panel: the project it shows, the doc/file it last followed, the project a module or trash peek keeps, last open slot view
+let reviewProject = ''
 function syncWs() { // an open project gets its own panel: the slot shows either the open project, all projects, or nothing (rail only)
   const b = document.body.classList
   const mobile = matchMedia('(max-width:720px)').matches // phones keep the drawer with the full tree
   const aside = !docProject && !!(tplName || trashEntryId) // modules and trash peeks are their own context: the open project stays loaded
   wsLast = docProject || (aside ? wsLast : '')
-  const p = !mobile && wsLast && projects.some(x => x.id === wsLast) ? wsLast : ''
+  const project = projects.find(x => x.id === wsLast)
+  const p = !mobile && project ? wsLast : ''
+  const review = project && project.role !== 'guest' ? wsLast : ''
+  syncProjectComments(review)
+  if ((!review || mobile) && b.contains('reviewon')) { b.remove('reviewon'); b.remove('wsoff') }
   const at = aside ? wsAt : p && p + '/' + docId + '/' + activeFile
   const sub = b.contains('modon') ? 'modules' : b.contains('trashon') ? 'trash' : ''
   if (at !== wsAt) {
@@ -390,7 +398,7 @@ function syncWs() { // an open project gets its own panel: the slot shows either
     if (!p && wsAt && !mobile && !b.contains('wsoff') && !sub) b.remove('noside') // back home from an open project panel: show all projects again
     wsAt = at
   }
-  const activeSub = !mobile && b.contains('noside') ? (b.contains('modon') ? 'modules' : b.contains('trashon') ? 'trash' : '') : ''
+  const activeSub = !mobile && b.contains('noside') ? (b.contains('reviewon') ? 'review' : sub) : ''
   wsShown = p && b.contains('noside') && !b.contains('wsoff') && !activeSub ? p : ''
   b.toggle('ws', !!p); b.toggle('wson', !!wsShown)
   if (!p) { $('wsHead').replaceChildren(); $('wsFiles').replaceChildren() }
@@ -400,6 +408,7 @@ function syncWs() { // an open project gets its own panel: the slot shows either
   if (document.querySelector) {
     document.querySelector('.sbRail [data-rail="docs"]')?.setAttribute('aria-pressed', String(view === 'all'))
     document.querySelector('.sbRail [data-rail="ws"]')?.setAttribute('aria-pressed', String(view === 'ws'))
+    $('reviewRail').setAttribute('aria-pressed', String(view === 'review'))
     document.querySelector('.sbRail [data-rail="modules"]')?.setAttribute('aria-pressed', String(view === 'modules'))
     document.querySelector('.sbRail [data-rail="trash"]')?.setAttribute('aria-pressed', String(view === 'trash'))
   }

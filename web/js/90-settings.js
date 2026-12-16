@@ -778,10 +778,11 @@ $('split').addEventListener('pointerdown', e => {
   $('split').addEventListener('pointermove', mv)
   $('split').addEventListener('lostpointercapture', up, { once: true })
 })
-function setSide(main, ws = true, sub = '') { // main: all projects; sub: 'modules'/'trash'; otherwise open project (ws) or rail only
+function setSide(main, ws = true, sub = '') { // main: all projects; sub: rail panel; otherwise open project (ws) or rail only
   if (typeof closePickPop === 'function') closePickPop()
   const b = document.body.classList
   b.toggle('noside', !main); b.toggle('wsoff', !ws || !!sub)
+  b.toggle('reviewon', !main && sub === 'review')
   b.toggle('modon', !main && sub === 'modules'); b.toggle('trashon', !main && sub === 'trash')
   if (!main && ws && !sub && docProject) wsAt = docProject + '/' + docId + '/' + activeFile // explicit project panel open overrides keep-closed heuristic
   updScrim(); paintOwn(); paintShared(lastShared); announceSearch() // syncWs sets aria-pressed/expanded on navToggle
@@ -792,9 +793,9 @@ function setSide(main, ws = true, sub = '') { // main: all projects; sub: 'modul
 }
 window.setSide = setSide
 $('navToggle').onclick = () => {
-  const b = document.body.classList, shown = !b.contains('noside') || b.contains('wson') || b.contains('modon') || b.contains('trashon')
+  const b = document.body.classList, shown = !b.contains('noside') || b.contains('wson') || b.contains('reviewon') || b.contains('modon') || b.contains('trashon')
   if (shown) setSide(false, false) // hide whatever panel is there (rail only)
-  else if (lastSideView === 'modules' || lastSideView === 'trash') setSide(false, false, lastSideView)
+  else if (lastSideView === 'modules' || lastSideView === 'trash' || (lastSideView === 'review' && b.contains('ws') && !$('reviewRail').disabled)) setSide(false, false, lastSideView)
   else setSide(!(b.contains('ws') && lastSideView !== 'all')) // reopen the last panel (project panel if in a project)
 }
 function updScrim() {

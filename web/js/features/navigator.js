@@ -234,7 +234,7 @@ function quickFiles() {
 
 function commandPalette() {
   const items = [], labels = new Set()
-  const rail = { home: 'home', allProjects: 'docs', currentProject: 'ws', modules: 'modules', trash: 'trash', toggleTheme: 'theme' }
+  const rail = { home: 'home', allProjects: 'docs', currentProject: 'ws', projectComments: 'review', modules: 'modules', trash: 'trash', toggleTheme: 'theme' }
   function add(label, run, group = t('nav.actions'), kbd = '', icon = null) {
     if (labels.has(label) || label === t('nav.commands')) return
     labels.add(label); items.push({ label, run, group, kbd, icon })
