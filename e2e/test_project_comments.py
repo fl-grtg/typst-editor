@@ -1,6 +1,6 @@
 from playwright.sync_api import expect
 
-from e2e.helpers import open_project, put_file, register
+from e2e.helpers import modules_panel, open_project, put_file, register
 
 
 def test_review_across_files(page):
@@ -53,6 +53,29 @@ def test_review_across_files(page):
     expect(page.locator("#reviewOptions .reviewOption", has_text="lib.typ").locator(".cCnt")).to_have_text("1")
 
 
+def test_module_comment_from_personal_template(page):
+    register(page, "review_template")
+    api = page.request
+    pid = api.post("/api/projects", data={"title": "Notebook"}).json()["id"]
+    docs = f"/api/projects/{pid}/docs"
+    old = api.post(docs, data={"title": "Old", "content": "Old"}).json()["id"]
+    assert api.post(docs, data={"title": "Live", "content": "Live"}).ok
+    assert put_file(api, pid, "theme.typ", "Theme").ok
+    assert api.post(f"/api/docs/{old}/comments", data={"path": "theme.typ", "text": "Check theme"}).ok
+    assert api.delete(f"/api/docs/{old}").ok
+    assert api.post("/api/templates", data={"name": "personal.typ", "content": "Personal"}).ok
+    page.reload()
+    open_project(page, "Notebook")
+    expect(page.locator("#title")).to_have_text("Live")
+    modules_panel(page)
+    page.locator("#tpls .doc .t", has_text="personal.typ").click()
+    expect(page.locator("#title")).to_have_text("personal.typ")
+    page.click("#reviewRail")
+    page.locator("#reviewList .cRow", has_text="Check theme").click()
+    expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("theme.typ")
+    expect(page.locator("#pop")).to_contain_text("Check theme")
+
+
 def test_combined_review_filters(page, browser, base_url):
     register(page, "review_reader")
     api = page.request
@@ -95,6 +118,7 @@ def test_combined_review_filters(page, browser, base_url):
     expect(rows).to_have_text(["Second"])
     page.fill("#reviewQ", "First")
     expect(rows).to_have_count(0)
+    expect(page.locator("#reviewList .histEmpty button")).to_have_text("Clear search")
     expect(page.locator("#reviewFilterCount")).to_have_text("3")
     page.click("#reviewFilterBtn")
     menu.get_by_role("button", name="Clear filters").click()

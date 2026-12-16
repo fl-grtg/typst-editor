@@ -265,9 +265,9 @@ function renderReviewList() {
   if (!groups.size) {
     const empty = el('div', 'histEmpty', filtered || q ? t('comments.emptyFilter') :
       { open: t('comments.emptyOpen'), resolved: t('comments.emptyResolved'), all: t('comments.emptyAll') }[reviewFilter])
-    if (filtered || q) {
-      const clear = el('button', 'reviewClear', filtered ? t('comments.clearFilters') : t('docs.clearSearch'))
-      clear.onclick = filtered ? clearReviewFilters : () => $('reviewQClear').click()
+    if (q) {
+      const clear = el('button', 'reviewClear', t('docs.clearSearch'))
+      clear.onclick = () => $('reviewQClear').click()
       empty.append(clear)
     }
     list.append(empty)
@@ -321,9 +321,14 @@ function reviewRow(th) {
   row.append(main)
   // A shared module opens from any live document, not just the one its comment was stored under.
   const open = () => {
+    let doc = th.doc_id
+    if (th.path) {
+      const project = projects.find(p => p.id === reviewProject)
+      doc = docProject === reviewProject && docId && !openedTrashed ? docId : projectEntries(project).documents[0]?.id
+      if (!doc) return toast(t('projects.needsDocument'))
+    }
     autoCloseDrawer()
     if (document.body.classList.contains('read')) setView('split')
-    const doc = th.path && docProject === reviewProject && docId && !openedTrashed ? docId : th.doc_id
     goInbox({ type: 'comment', is_read: true, ref: th.id, doc_id: doc, path: th.path }).catch(e => toast(e.message))
   }
   row.onclick = open; kb(row, open)
