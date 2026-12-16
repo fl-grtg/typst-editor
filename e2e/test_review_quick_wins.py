@@ -81,7 +81,8 @@ def test_shared_agent_mention_shows_owner_and_inserts_address(page):
     assert inp.evaluate("n => n.value") == "@[Math helper](qw_peer) "
 
 
-def test_agent_mention_space_converts_to_chip_and_agent_avatar_stays_distinct(page, playwright, base_url):
+def test_agent_mention_space_converts_to_chip_and_agent_avatar_stays_distinct(page, base_url):
+    import httpx
     _open_doc(page, "qw_agent_ui")
     expect(page.locator("#login")).to_have_count(0)  # login DOM removed after sign-in so autofill cannot leak
     key = page.request.post("/api/keys", data={"name": "claude", "agent_name": "claude"}).json()
@@ -108,23 +109,20 @@ def test_agent_mention_space_converts_to_chip_and_agent_avatar_stays_distinct(pa
     # Mentioning own agent does not notify the human owner
     assert page.request.get("/api/notifications").json()["items"] == []
     # Agent's own comment (via MCP) renders the bot icon avatar rather than the human owner's profile image
-    agent_req = playwright.request.new_context(
+    with httpx.Client(
         base_url=base_url,
-        extra_http_headers={"Authorization": f"Bearer {key['key']}", "Accept": "application/json, text/event-stream"},
-    )
-    try:
-        init = agent_req.post("/mcp", data={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        headers={"Authorization": f"Bearer {key['key']}", "Accept": "application/json, text/event-stream"},
+    ) as agent_req:
+        init = agent_req.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "e2e", "version": "1"},
         }})
-        assert init.ok
+        assert init.is_success
         sid = init.headers.get("mcp-session-id", "")
         hdr = {"mcp-session-id": sid} if sid else {}
-        res = agent_req.post("/mcp", headers=hdr, data={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+        res = agent_req.post("/mcp", headers=hdr, json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
             "name": "comment", "arguments": {"path": "/Alpha doc/Alpha doc", "line": 1, "text": "Agent reply"},
         }})
-        assert res.ok and '"id":' in res.text()
-    finally:
-        agent_req.dispose()
+        assert res.is_success and '"id":' in res.text
     page.click("#cBadge")
     expect(page.locator("#commentsPop .cRow").filter(has_text="Agent reply")).to_be_visible()
     page.locator("#commentsPop .cRow").filter(has_text="Agent reply").click()

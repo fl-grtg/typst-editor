@@ -38,7 +38,7 @@ $('colPick').onchange = () => {
 }
 // --- @-mentions: inline chips while typing (autocomplete or Space), colored in cards ---
 let members = [], mentionAgents = []
-const MENTION_SCAN = /@\[([^\]\n]{1,40})\]\(([\w.-]+)\)|(?<![A-Za-z0-9_@.-])@([A-Za-z0-9_-]+)(?![A-Za-z0-9_.-])/g
+const MENTION_SCAN = /@\[([^\]\n]{1,40})\]\(([\w.-]+)\)|(?<![A-Za-z0-9_@.-])@([A-Za-z0-9_-]+)(?![A-Za-z0-9_-]|\.[A-Za-z0-9])/g
 function uniqueAgentByName(name) {
   const low = name.toLowerCase()
   const hits = mentionAgents.filter(a => a.name.toLowerCase() === low)
@@ -96,7 +96,7 @@ function serializeMentions(root) {
   return out
 }
 function matchTypedMention(before) { // before ends with space or punctuation; returns { kind, name, owner?, length, delim } or null
-  const delim = before.slice(-1), body = before.slice(0, -1), isSpace = /[ \u00A0]/.test(delim)
+  const delim = before.slice(-1), body = before.slice(0, -1), delimLow = delim === '\u00A0' ? ' ' : delim.toLowerCase()
   const full = body.match(/(?:^|[\s([{"'])(@\[([^\]\n]{1,40})\]\(([\w.-]+)\))$/)
   if (full) {
     const hit = mentionAgents.find(a => a.name.toLowerCase() === full[2].toLowerCase() && a.owner.toLowerCase() === full[3].toLowerCase())
@@ -112,12 +112,28 @@ function matchTypedMention(before) { // before ends with space or punctuation; r
   for (const a of byLen) {
     if (!uniqueAgentByName(a.name) || memberByName(a.name)) continue
     const lowName = a.name.toLowerCase()
-    if (isSpace && mentionAgents.some(o => o.name.toLowerCase().startsWith(lowName + ' '))) continue
+    if (mentionAgents.some(o => o.name.toLowerCase().startsWith(lowName + delimLow))) continue
     const token = '@' + lowName
     if (lowBody.endsWith(token)) {
       const idx = body.length - token.length
       if (idx === 0 || /[\s([{"']/.test(body[idx - 1])) return { kind: 'agent', name: a.name, owner: a.owner, length: token.length + 1, delim }
     }
+  }
+  // Commit a previously deferred prefix match once the next token rules out every longer agent name
+  const lowFull = before.replace(/\u00A0/g, ' ').toLowerCase()
+  for (const a of byLen) {
+    if (!uniqueAgentByName(a.name) || memberByName(a.name)) continue
+    const lowName = a.name.toLowerCase(), token = '@' + lowName
+    const idx = lowFull.lastIndexOf(token)
+    if (idx < 0 || (idx > 0 && !/[\s([{"']/.test(before[idx - 1]))) continue
+    const rest = before.slice(idx + token.length)
+    if (rest.length < 2 || rest.includes('@')) continue
+    const d1 = rest[0], d1Low = d1 === '\u00A0' ? ' ' : d1.toLowerCase()
+    if (!/[ \u00A0,.!?:;)\]}"']/.test(d1)) continue
+    if (!mentionAgents.some(o => o.name.toLowerCase().startsWith(lowName + d1Low))) continue
+    if (d1 === '.' && /^[A-Za-z0-9]/.test(rest.slice(1))) continue // don't split domains like @Claude.com
+    if (mentionAgents.some(o => o.name.toLowerCase().startsWith(lowName + rest.replace(/\u00A0/g, ' ').toLowerCase()))) continue
+    return { kind: 'agent', name: a.name, owner: a.owner, length: token.length + rest.length, delim: rest }
   }
   return null
 }
@@ -140,8 +156,11 @@ function wireMentions(inp) {
     },
     configurable: true,
   })
-  let box = null, at = 0, items = [], activeSpan = null
-  const close = () => { if (box) { box.remove(); box = null; items = []; activeSpan = null } }
+  let box = null, at = 0, items = [], activeSpan = null, mutating = false
+  const onSelChange = () => { if (box && !spanValid()) close() }
+  const close = () => {
+    if (box) { box.remove(); box = null; items = []; activeSpan = null; document.removeEventListener?.('selectionchange', onSelChange) }
+  }
   const caretInText = () => {
     const sel = window.getSelection?.()
     if (!sel || !sel.rangeCount || !sel.isCollapsed) return null
@@ -155,16 +174,30 @@ function wireMentions(inp) {
     return null
   }
   const insertChip = (node, start, end, item, delim = ' ') => {
-    const before = node.nodeValue.slice(0, start)
     const after = node.nodeValue.slice(end)
+    const addDelim = delim === ' ' && /^[ \u00A0]/.test(after) ? '' : delim
+    const sel = window.getSelection?.()
+    if (typeof document.execCommand === 'function' && sel) {
+      const rep = document.createRange()
+      rep.setStart(node, start)
+      rep.setEnd(node, end)
+      sel.removeAllRanges()
+      sel.addRange(rep)
+      const tmp = document.createElement('div')
+      tmp.appendChild(makeMentionChip(item, true))
+      if (addDelim) tmp.appendChild(document.createTextNode(addDelim.replace(/ $/, '\u00A0')))
+      mutating = true
+      try { document.execCommand('insertHTML', false, tmp.innerHTML) } finally { mutating = false }
+      return
+    }
+    const before = node.nodeValue.slice(0, start)
     const chip = makeMentionChip(item, true)
-    const tail = document.createTextNode(delim === ' ' && /^[ \u00A0]/.test(after) ? after : delim + after)
+    const tail = document.createTextNode(addDelim + after)
     const parent = node.parentNode
     if (before) parent.insertBefore(document.createTextNode(before), node)
     parent.insertBefore(chip, node)
     parent.insertBefore(tail, node)
     node.remove()
-    const sel = window.getSelection?.()
     if (sel) {
       const r = document.createRange()
       r.setStart(tail, delim.length)
@@ -192,11 +225,17 @@ function wireMentions(inp) {
     if (!inp.contains(r.commonAncestorContainer)) return
     const anc = r.commonAncestorContainer
     const inChip = (anc.nodeType === 1 ? anc : anc.parentElement)?.closest?.('[data-mention]')
-    const text = inChip ? inChip.dataset.mention : serializeMentions(cut ? r.extractContents() : r.cloneContents())
-    if (cut && inChip) inChip.remove()
+    const text = inChip ? inChip.dataset.mention : serializeMentions(r.cloneContents())
     e.preventDefault()
     e.clipboardData.setData('text/plain', text)
-    if (cut) inp.dispatchEvent(new Event('input', { bubbles: true }))
+    if (cut) {
+      if (typeof document.execCommand === 'function') document.execCommand('delete')
+      else {
+        if (inChip) inChip.remove()
+        else r.deleteContents()
+        inp.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    }
   }
   inp.addEventListener('copy', e => copySelected(e, false))
   inp.addEventListener('cut', e => copySelected(e, true))
@@ -209,6 +248,14 @@ function wireMentions(inp) {
     if (!raw) return
     const sel = window.getSelection?.()
     if (!sel || !sel.rangeCount) return
+    if (typeof document.execCommand === 'function') {
+      const tmp = document.createElement('div')
+      appendMentionNodes(tmp, raw, true)
+      mutating = true
+      try { document.execCommand('insertHTML', false, tmp.innerHTML) } finally { mutating = false }
+      inp.dispatchEvent(new Event('input', { bubbles: true }))
+      return
+    }
     const r = sel.getRangeAt(0)
     r.deleteContents()
     const frag = document.createDocumentFragment()
@@ -223,6 +270,7 @@ function wireMentions(inp) {
     inp.dispatchEvent(new Event('input', { bubbles: true }))
   })
   inp.addEventListener('input', () => {
+    if (mutating) return
     if (!serializeMentions(inp) && inp.childNodes.length) inp.replaceChildren() // remove stray <br> so :empty placeholder shows
     close()
     const cur = caretInText()
@@ -258,19 +306,21 @@ function wireMentions(inp) {
       box.appendChild(b)
     })
     inp.parentNode.appendChild(box); mark(0)
+    document.addEventListener?.('selectionchange', onSelChange)
     const r = inp.getBoundingClientRect() // fixed: the comment popover scrolls and would clip an absolute list
     const below = r.bottom + 4 + box.offsetHeight <= innerHeight
     box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + 'px'
     box.style.top = Math.max(8, below ? r.bottom + 4 : r.top - 4 - box.offsetHeight) + 'px'
   })
-  inp.addEventListener('mouseup', () => { if (box && !spanValid()) close() })
+  inp.addEventListener('mouseup', onSelChange)
+  inp.addEventListener('keyup', onSelChange)
   inp.addEventListener('blur', () => setTimeout(close, 200))
   inp.addEventListener('keydown', e => { // registered before the field's own Enter/Escape handler, so an open list wins
     if (box) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') mark(at + (e.key === 'ArrowDown' ? 1 : -1))
       else if (e.key === 'Enter' || e.key === 'Tab') { if (!spanValid()) { close(); return } pick(items[at]) }
       else if (e.key === 'Escape') close()
-      else { if (/^(ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/.test(e.key)) queueMicrotask(() => { if (box && !spanValid()) close() }); return }
+      else return
       e.preventDefault(); e.stopImmediatePropagation(); e.stopPropagation()
       return
     }

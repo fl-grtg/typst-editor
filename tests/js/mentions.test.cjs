@@ -135,6 +135,7 @@ test('matchTypedMention converts full syntax, unique agents, closing punctuation
   const { c, setData } = makeMentionCtx()
   setData(['alice', 'bob'], [
     { name: 'claude', owner: 'alice' },
+    { name: 'claude.ai', owner: 'bob' },
     { name: 'alice', owner: 'bob' },
     { name: 'Math', owner: 'alice' },
     { name: 'Math helper', owner: 'alice' },
@@ -145,8 +146,13 @@ test('matchTypedMention converts full syntax, unique agents, closing punctuation
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@[claude](alice),'))), { kind: 'agent', name: 'claude', owner: 'alice', length: 17, delim: ',' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('hi @claude '))), { kind: 'agent', name: 'claude', owner: 'alice', length: 8, delim: ' ' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('(@claude)'))), { kind: 'agent', name: 'claude', owner: 'alice', length: 8, delim: ')' })
+  assert.equal(c.matchTypedMention('@claude.'), null) // deferred because "claude.ai" continues with "."
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@claude.ai '))), { kind: 'agent', name: 'claude.ai', owner: 'bob', length: 11, delim: ' ' })
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@claude. '))), { kind: 'agent', name: 'claude', owner: 'alice', length: 9, delim: '. ' }) // commits shorter agent once longer name ruled out
+  assert.equal(c.matchTypedMention('@claude.com '), null) // domain-like continuation never splits into agent
   assert.equal(c.matchTypedMention('email me@claude '), null) // email address is not a mention
   assert.equal(c.matchTypedMention('@Math '), null) // deferred on space because "Math helper" can still match
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@Math check '))), { kind: 'agent', name: 'Math', owner: 'alice', length: 12, delim: ' check ' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@Math)'))), { kind: 'agent', name: 'Math', owner: 'alice', length: 6, delim: ')' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('please @Math helper '))), { kind: 'agent', name: 'Math helper', owner: 'alice', length: 13, delim: ' ' })
   assert.equal(c.matchTypedMention('@Dup '), null) // ambiguous short name stays untouched without owner
@@ -158,14 +164,14 @@ test('matchTypedMention converts full syntax, unique agents, closing punctuation
 test('richText renders canonical agent chips and human chips without rewriting emails or bare text', () => {
   const { c, setData } = makeMentionCtx()
   setData(['alice', 'bob'], [{ name: 'claude', owner: 'alice' }, { name: 'alice', owner: 'bob' }, { name: 'Math helper', owner: 'bob' }])
-  const p = c.richText('Ask @[Math helper](bob), @alice, @bob, @claude and me@claude.com')
+  const p = c.richText('Ask @[Math helper](bob), @alice, Thanks @bob. Not @bob.com, @claude or me@claude.com')
   const chips = p.children.filter(n => n.classList.has('mentionChip'))
   assert.equal(chips.length, 3)
   assert.ok(chips[0].classList.has('is-agent') && chips[0].textContent === 'Math helper' && chips[0].children[0].innerHTML.includes('<svg'))
   assert.equal(chips[0].title, 'Math helper · Agent of bob')
   assert.ok(chips[1].classList.has('is-user') && chips[1].textContent === '@alice') // human not hijacked by same-named agent
-  assert.ok(chips[2].classList.has('is-user') && chips[2].textContent === '@bob' && chips[2].style.props['--mention-col'] === 'col:bob')
-  assert.equal(c.serializeMentions(p), 'Ask @[Math helper](bob), @alice, @bob, @claude and me@claude.com')
+  assert.ok(chips[2].classList.has('is-user') && chips[2].textContent === '@bob' && chips[2].style.props['--mention-col'] === 'col:bob') // sentence-ending period allowed, @bob.com excluded
+  assert.equal(c.serializeMentions(p), 'Ask @[Math helper](bob), @alice, Thanks @bob. Not @bob.com, @claude or me@claude.com')
   assert.equal(c.plainMentionText('Check @[Math helper](bob) now'), 'Check @Math helper now')
 })
 

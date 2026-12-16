@@ -56,6 +56,12 @@ def test_mentioning_own_agent_delivers_to_key_without_self_notification(c):
     c.post(f'/api/docs/{did}/comments', json={'anchor': 1, 'text': '@[Math helper](alice) please review'})
     alice_items = [i for i in _inbox(c, 'alice')['items'] if i['type'] == 'mention']
     assert len(alice_items) == 1 and alice_items[0]['actor'] == 'bob'
+    # Excerpt truncation at 140 chars never cuts a canonical @[name](owner) mention in half
+    long_text = ('word ' * 26) + '@[Math helper](alice) please check'
+    login(c, 'bob')
+    c.post(f'/api/docs/{did}/comments', json={'anchor': 1, 'text': long_text})
+    latest = [i for i in _inbox(c, 'alice')['items'] if i['type'] == 'mention'][0]['text']
+    assert '@[' not in latest and len(latest) <= 140
 
 
 def test_inbox_read_one_and_all(c):
