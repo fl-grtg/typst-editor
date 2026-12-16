@@ -153,7 +153,7 @@ const el = (tag, cls, text) => {
   const d = document.createElement(tag)
   if (cls) d.className = cls
   if (text !== undefined) d.textContent = text
-  if (tag === 'input') {
+  if (tag === 'input' || tag === 'textarea') {
     d.autocomplete = 'off'
     d.setAttribute('data-lpignore', 'true')
     d.setAttribute('data-1p-ignore', 'true')
