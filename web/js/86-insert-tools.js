@@ -224,11 +224,14 @@ function wireMentions(inp) {
   }
   const commitDeferred = (onlyCaret = false) => {
     if (onlyCaret) {
-      const cur = caretInText()
-      const exact = cur && cur.node.nodeValue.includes('@') ? matchTypedMention(cur.node.nodeValue, true) : null
-      if (!exact) return false
+      if (!spanValid()) return false
+      const head = activeSpan.node.nodeValue.slice(0, activeSpan.end), tail = activeSpan.node.nodeValue.slice(activeSpan.end)
+      if (head.endsWith('.') && /^[A-Za-z0-9]/.test(tail)) return false
+      const exact = matchTypedMention(head, true)
+      if (!exact || activeSpan.end - exact.length !== activeSpan.start) return false
+      const { node, start, end } = activeSpan
       close()
-      insertChip(cur.node, cur.node.nodeValue.length - exact.length, cur.node.nodeValue.length, exact, exact.delim)
+      insertChip(node, start, end, exact, exact.delim)
       return true
     }
     let changed = false

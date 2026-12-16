@@ -316,4 +316,16 @@ test('wireMentions handles chips, copy/cut canonical syntax, max length, and sta
   inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() { prev3 = true }, stopImmediatePropagation() {}, stopPropagation() {} })
   assert.equal(prev3, true) // autocomplete consumed Enter; comment was NOT sent
   assert.equal(inp.value, '@Math check @[Solo](alice) @[Solo](alice) ')
+
+  // Mid-node caret: "@So check @Math " with caret after "@So" lets Enter pick Solo without converting the later "@Math " or sending
+  inp.value = ''
+  const t10 = dom.mkText('@So check @Math ')
+  inp.appendChild(t10)
+  dom.setCaret(t10, 3)
+  inp.dispatchEvent({ type: 'input' })
+  assert.ok(wrap.children.find(n => n.className === 'mbox'))
+  let prev4 = false
+  inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() { prev4 = true }, stopImmediatePropagation() {}, stopPropagation() {} })
+  assert.equal(prev4, true)
+  assert.equal(inp.value, '@[Solo](alice) check @Math ')
 })
