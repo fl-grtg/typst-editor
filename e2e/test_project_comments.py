@@ -21,6 +21,8 @@ def test_review_across_files(page):
     page.click("#reviewRail")
     panel = page.locator("#reviewSide")
     expect(panel.locator(".reviewFile")).to_have_count(3)
+    intro = panel.locator(".reviewFile .stem", has_text="Intro")
+    assert intro.evaluate("el => el.scrollWidth <= el.clientWidth")
     for query in ("parts/notes", "two"):
         page.fill("#reviewQ", query)
         expect(panel.locator(".cRow")).to_have_count(1)
@@ -41,6 +43,9 @@ def test_review_across_files(page):
     page.click("#reviewStatus")
     page.locator("#menu", has_text="Resolved").get_by_text("Resolved (1)").click()
     expect(panel.locator(".cRowT")).to_have_text(["Library"])
+    page.click("#reviewFilterBtn")
+    expect(page.locator("#reviewOptions .reviewOption", has_text="Intro").locator(".cCnt")).to_have_text("0")
+    expect(page.locator("#reviewOptions .reviewOption", has_text="lib.typ").locator(".cCnt")).to_have_text("1")
 
 
 def test_combined_review_filters(page, browser, base_url):
@@ -63,8 +68,10 @@ def test_combined_review_filters(page, browser, base_url):
     rows = page.locator("#reviewList .cRowT")
     page.click("#reviewFilterBtn")
     menu = page.locator("#reviewMenu")
+    expect(menu.locator(".reviewOption", has_text="Mentions me").locator(".cCnt")).to_have_text("1")
     menu.get_by_text("Mentions me").click()
     expect(rows).to_have_text(["First"])
+    expect(menu.locator(".reviewOption", has_text="review_writer").locator(".cCnt")).to_have_text("0")
     menu.get_by_text("review_writer").click()
     expect(rows).to_have_count(0)
     menu.get_by_text("review_reader", exact=True).click()
@@ -83,6 +90,10 @@ def test_combined_review_filters(page, browser, base_url):
     page.click("#reviewQClear")
     expect(rows).to_have_count(2)
     page.click("#reviewFilterBtn")
+    menu.get_by_text("Current file").click()
+    expect(menu.locator(".reviewOption", has_text="Current file").locator(".cCnt")).to_have_text("1")
+    menu.get_by_role("button", name="Clear filters").click()
+    expect(rows).to_have_count(2)
     menu.get_by_text("Current file").click()
     page.keyboard.press("Escape")
     expect(rows).to_have_text(["First"])

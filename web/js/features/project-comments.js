@@ -57,11 +57,12 @@ function reviewAvatar(c) {
   return av
 }
 
-function reviewType(c) {
-  const icon = el('span', 'ti')
-  icon.dataset.kind = tabKind(c.path)
-  icon.setAttribute('aria-hidden', 'true')
-  return icon
+function reviewFileLabel(c) {
+  const path = reviewFile(c), slash = path.lastIndexOf('/')
+  const label = el('span', 'reviewPath')
+  label.append(navGlyph(c.path ? navIcons.editor : navIcons.document), nameSplitEl('', path.slice(slash + 1)))
+  if (slash >= 0) label.append(el('span', 'reviewDir', path.slice(0, slash)))
+  return label
 }
 
 const reviewOptions = { personal: [], authors: [], files: [] }
@@ -69,7 +70,13 @@ const reviewSearch = el('input')
 reviewSearch.type = 'search'
 reviewSearch.placeholder = t('comments.findOptions')
 reviewSearch.setAttribute('aria-label', reviewSearch.placeholder)
-$('reviewMenu').prepend(reviewSearch)
+const reviewReset = icoBtn('reviewClear', ICO_RESET)
+reviewReset.title = t('comments.clearFilters')
+reviewReset.setAttribute('aria-label', reviewReset.title)
+reviewReset.onclick = () => { clearReviewFilters(); reviewSearch.focus() }
+const reviewFilterTools = el('div', 'reviewFilterTools')
+reviewFilterTools.append(navField(navIcons.search, reviewSearch), reviewReset)
+$('reviewMenu').prepend(reviewFilterTools)
 
 function paintProjectComments() {
   const count = $('reviewCount'), open = reviewThreads.filter(c => !c.resolved).length
@@ -83,10 +90,8 @@ function paintProjectComments() {
     c.personal = { mentions: thread.some(mentioned), started: mine(c), participated: thread.some(mine) }
     c.search = [reviewFile(c), ...thread.flatMap(r => [plainMentionText(r.text), r.quote, r.username, commentAuthor(r)])].join('\n').toLowerCase()
     const name = commentAuthor(c), key = reviewKey(c)
-    if (!authors.has(name)) authors.set(name, { key: name, label: name, c, n: 0 })
-    if (!files.has(key)) files.set(key, { key, label: reviewFile(c), c, n: 0 })
-    authors.get(name).n++
-    files.get(key).n++
+    authors.set(name, { key: name, label: name, c })
+    files.set(key, { key, label: reviewFile(c), c })
   }
   const sorted = map => [...map.values()].sort((a, b) => a.label.localeCompare(b.label))
   reviewOptions.personal = [
@@ -99,8 +104,8 @@ function paintProjectComments() {
   for (const [group, set] of Object.entries(reviewSelected)) {
     for (const key of set) if (!reviewOptions[group].some(o => o.key === key)) set.delete(key)
   }
-  if ($('reviewMenu').matches(':popover-open')) renderReviewOptions()
   renderReviewList()
+  if ($('reviewMenu').matches(':popover-open')) renderReviewOptions()
 }
 
 function toggleReviewOption(group, key) {
@@ -117,22 +122,37 @@ function renderReviewOptions() {
   for (const [group, options] of Object.entries(reviewOptions)) {
     const shown = options.filter(o => !q || o.label.toLowerCase().includes(q))
     if (!shown.length) continue
-    box.append(el('div', 'reviewLabel', labels[group]))
-    for (const { key, label, c, n } of shown) {
+    box.append(el('div', 'mh', labels[group]))
+    for (const { key, label, c } of shown) {
       const b = el('button', 'reviewOption')
-      b.setAttribute('aria-pressed', String(reviewSelected[group].has(key)))
-      if (c) b.append(group === 'authors' ? reviewAvatar(c) : reviewType(c))
-      b.append(el('span', 'reviewName', label))
-      if (n) b.append(el('span', 'cCnt', n))
+      b.dataset.group = group
+      b.dataset.key = key
+      if (c && group === 'files') b.append(reviewFileLabel(c))
+      else {
+        if (group === 'files') b.append(navGlyph(navIcons.nav))
+        if (c) b.append(reviewAvatar(c))
+        b.append(el('span', 'reviewName', label))
+      }
       const check = el('span', 'reviewCheck')
       check.innerHTML = ICO_CHECK
-      b.append(check)
+      b.append(el('span', 'cCnt'), check)
       b.title = label
-      b.onclick = () => { toggleReviewOption(group, key); b.setAttribute('aria-pressed', String(reviewSelected[group].has(key))) }
+      b.onclick = () => toggleReviewOption(group, key)
       box.append(b)
     }
   }
   if (!box.childElementCount) box.append(el('div', 'histEmpty', t('comments.emptyOptions')))
+  updateReviewOptions()
+}
+
+function updateReviewOptions() {
+  for (const b of $('reviewOptions').querySelectorAll('.reviewOption')) {
+    const { group, key } = b.dataset
+    const n = reviewCounts[group].get(key) || 0
+    b.setAttribute('aria-pressed', String(reviewSelected[group].has(key)))
+    b.classList.toggle('noMatches', n === 0)
+    b.querySelector('.cCnt').textContent = n
+  }
 }
 
 reviewSearch.oninput = renderReviewOptions
@@ -171,6 +191,7 @@ function reviewChips() {
     }
   }
   $('reviewFilterBtn').classList.toggle('has-filters', !!chips.childElementCount)
+  reviewReset.disabled = !chips.childElementCount
   $('reviewFilterCount').hidden = !chips.childElementCount
   $('reviewFilterCount').textContent = chips.childElementCount
   if (chips.childElementCount > 1) {
@@ -181,15 +202,37 @@ function reviewChips() {
   }
 }
 
+const reviewCounts = { authors: new Map(), files: new Map(), personal: new Map() }
+function reviewMatches(q) {
+  const { authors, files, personal } = reviewSelected
+  for (const counts of Object.values(reviewCounts)) counts.clear()
+  const add = (counts, key) => counts.set(key, (counts.get(key) || 0) + 1)
+  return reviewThreads.filter(c => {
+    if (q && !c.search.includes(q)) return false
+    const author = commentAuthor(c), file = reviewKey(c)
+    const byAuthor = !authors.size || authors.has(author)
+    const byFile = !files.size || files.has(file) || (files.has('') && file === reviewCurrent)
+    const byPerson = !personal.size || [...personal].some(k => c.personal[k])
+    // Each filter's count includes the other groups, so alternatives stay visible.
+    if (reviewFilter === 'all' || reviewFilter === (c.resolved ? 'resolved' : 'open')) {
+      if (byFile && byPerson) add(reviewCounts.authors, author)
+      if (byAuthor && byPerson) {
+        add(reviewCounts.files, file)
+        if (file === reviewCurrent) add(reviewCounts.files, '')
+      }
+      if (byAuthor && byFile) for (const key of Object.keys(c.personal)) if (c.personal[key]) add(reviewCounts.personal, key)
+    }
+    return byAuthor && byFile && byPerson
+  })
+}
+
 function renderReviewList() {
   const q = $('reviewQ').value.trim().toLowerCase()
   const { authors, files, personal } = reviewSelected
   $('reviewQClear').hidden = !$('reviewQ').value
   reviewChips()
-  const matches = reviewThreads.filter(c => (!q || c.search.includes(q)) &&
-    (!authors.size || authors.has(commentAuthor(c))) &&
-    (!files.size || files.has(reviewKey(c)) || (files.has('') && reviewKey(c) === reviewCurrent)) &&
-    (!personal.size || [...personal].some(k => c.personal[k])))
+  const matches = reviewMatches(q)
+  if ($('reviewMenu').matches(':popover-open')) updateReviewOptions()
   const status = $('reviewStatus'), list = $('reviewList')
   const open = matches.filter(c => !c.resolved).length
   const options = [
@@ -224,7 +267,7 @@ function renderReviewList() {
     group.ontoggle = () => { if (group.isConnected) group.open ? reviewFolded.delete(key) : reviewFolded.add(key) }
     const head = el('summary', 'reviewFile' + (key === reviewCurrent ? ' current' : ''))
     head.title = label
-    head.append(reviewType(c), el('span', 'reviewName', label), el('span', 'cCnt', rows.length))
+    head.append(navGlyph(ICO_NEXT), reviewFileLabel(c), el('small', null, rows.length))
     group.append(head, ...rows.sort((a, b) => a.anchor - b.anchor).map(reviewRow))
     list.append(group)
   }
@@ -258,10 +301,11 @@ function reviewRow(th) {
   row.dataset.thread = th.id
   const main = el('div', 'cRowMain')
   const head = el('div', 'cRowMeta')
-  head.append(el('b', 'reviewName', commentAuthor(th)))
+  head.append(reviewAvatar(th), el('b', 'reviewName', commentAuthor(th)))
   if (th.personal.mentions) head.append(el('span', 'reviewAt', '@'))
   if (th.resolved || th.suggestion_status) {
     const mark = el('span', 'reviewMark')
+    if (th.suggestion_status) mark.classList.add('suggestion')
     mark.innerHTML = th.resolved ? ICO_CHECK : ICO_EDIT
     mark.title = th.resolved ? t('comments.done') : t('comments.suggestionpending')
     head.append(mark)
@@ -284,7 +328,7 @@ function reviewRow(th) {
     sub.append(rep)
   }
   main.append(sub)
-  row.append(reviewAvatar(th), main)
+  row.append(main)
   // A shared module opens from any live document, not just the one its comment was stored under.
   const open = () => {
     const doc = th.path && docProject === reviewProject && docId && !openedTrashed ? docId : th.doc_id
