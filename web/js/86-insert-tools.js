@@ -224,9 +224,8 @@ function wireMentions(inp) {
   }
   const commitDeferred = (onlyCaret = false) => {
     if (onlyCaret) {
-      if (!spanValid()) return false
-      const head = activeSpan.node.nodeValue.slice(0, activeSpan.end), tail = activeSpan.node.nodeValue.slice(activeSpan.end)
-      if (head.endsWith('.') && /^[A-Za-z0-9]/.test(tail)) return false
+      if (!spanValid() || activeSpan.end !== activeSpan.node.nodeValue.length) return false
+      const head = activeSpan.node.nodeValue
       const exact = matchTypedMention(head, true)
       if (!exact || activeSpan.end - exact.length !== activeSpan.start) return false
       const { node, start, end } = activeSpan
@@ -253,7 +252,14 @@ function wireMentions(inp) {
   inp.commitMentions = () => commitDeferred(false)
   const pick = item => {
     if (!item || !spanValid()) { close(); return }
-    insertChip(activeSpan.node, activeSpan.start, activeSpan.end, item)
+    const { node, start, end, text } = activeSpan
+    let replaceEnd = end
+    const typed = text.replace(/^@\[?/, ''), tail = node.nodeValue.slice(end)
+    if (item.name.toLowerCase().startsWith(typed.toLowerCase())) {
+      const rest = item.name.slice(typed.length)
+      if (rest && tail.toLowerCase().startsWith(rest.toLowerCase()) && !/^[A-Za-z0-9_-]/.test(tail.slice(rest.length))) replaceEnd += rest.length
+    }
+    insertChip(node, start, replaceEnd, item)
     inp.focus(); close()
   }
   const mark = i => { at = (i + box.children.length) % box.children.length; [...box.children].forEach((b, j) => b.classList.toggle('on', j === at)) }
