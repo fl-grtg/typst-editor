@@ -57,11 +57,14 @@ function reviewAvatar(c) {
   return av
 }
 
-function reviewFileLabel(c) {
+function reviewFileLabel(c, showFolder = true) {
   const path = reviewFile(c), slash = path.lastIndexOf('/')
   const label = el('span', 'reviewPath')
-  label.append(navGlyph(c.path ? navIcons.editor : navIcons.document), nameSplitEl('', path.slice(slash + 1)))
-  if (slash >= 0) label.append(el('span', 'reviewDir', path.slice(0, slash)))
+  const icon = el('span', 'ti')
+  icon.dataset.kind = tabKind(c.path)
+  icon.setAttribute('aria-hidden', 'true')
+  label.append(icon, nameSplitEl('', path.slice(slash + 1)))
+  if (showFolder && slash >= 0) label.append(el('span', 'reviewDir', path.slice(0, slash)))
   return label
 }
 
@@ -100,6 +103,12 @@ function paintProjectComments() {
     { key: 'participated', label: t('comments.participated') },
   ]
   reviewOptions.authors = sorted(authors)
+  const names = new Map()
+  for (const file of files.values()) {
+    const name = file.label.split('/').pop()
+    if (names.has(name)) names.get(name).duplicate = file.duplicate = true
+    names.set(name, file)
+  }
   reviewOptions.files = [{ key: '', label: t('comments.currentFile') }, ...sorted(files)]
   for (const [group, set] of Object.entries(reviewSelected)) {
     for (const key of set) if (!reviewOptions[group].some(o => o.key === key)) set.delete(key)
@@ -235,19 +244,19 @@ function renderReviewList() {
   const status = $('reviewStatus'), list = $('reviewList')
   const open = matches.filter(c => !c.resolved).length
   const options = [
-    ['open', t('comments.filterOpen'), open],
-    ['resolved', t('comments.filterResolved'), matches.length - open],
-    ['all', t('comments.filterAll'), matches.length],
+    ['open', t('comments.filterOpen'), open, '<span class="cRowDot" aria-hidden="true"></span>'],
+    ['resolved', t('comments.filterResolved'), matches.length - open, ICO_CHECK],
+    ['all', t('comments.filterAll'), matches.length, ICO_COMMENT],
   ]
-  const [, label, count] = options.find(([key]) => key === reviewFilter)
-  status.replaceChildren(label, el('span', 'cCnt', count))
+  const [, label, count, icon] = options.find(([key]) => key === reviewFilter)
+  status.replaceChildren(navGlyph(icon), label, el('span', 'cCnt', String(count)))
   status.onclick = e => {
     e.stopPropagation()
     if (status.getAttribute('aria-expanded') === 'true') return window.closeMenu(true)
-    window.showMenuAt(status, options.map(([key, name, n]) => ({
-      label: `${name} (${n})`, checked: key === reviewFilter,
+    window.showMenuAt(status, options.map(([key, label, count, icon]) => ({
+      label, count, icon, checked: key === reviewFilter,
       run: () => { reviewFilter = key; renderReviewList(); status.focus() },
-    })), 'left', { focusChecked: true })
+    })), 'left', { name: 'reviewStatus', focusChecked: true })
   }
   const groups = new Map()
   for (const c of matches) {
@@ -258,7 +267,7 @@ function renderReviewList() {
   }
   const scroll = list.scrollTop
   list.replaceChildren()
-  for (const { key, label, c } of reviewOptions.files) {
+  for (const { key, label, c, duplicate } of reviewOptions.files) {
     const rows = groups.get(key)
     if (!rows) continue
     const group = el('details', 'reviewGroup')
@@ -266,7 +275,7 @@ function renderReviewList() {
     group.ontoggle = () => { if (group.isConnected) group.open ? reviewFolded.delete(key) : reviewFolded.add(key) }
     const head = el('summary', 'reviewFile' + (key === reviewCurrent ? ' current' : ''))
     head.title = label
-    head.append(navGlyph(ICO_NEXT), reviewFileLabel(c), el('small', null, rows.length))
+    head.append(navGlyph(ICO_NEXT), reviewFileLabel(c, !!duplicate), el('small', null, rows.length))
     group.append(head, ...rows.sort((a, b) => a.anchor - b.anchor).map(reviewRow))
     list.append(group)
   }
