@@ -95,10 +95,13 @@ function serializeMentions(root) {
   }
   return out
 }
-function matchTypedMention(before) { // before ends with a space; returns { kind, name, owner?, length } or null
-  const body = before.slice(0, -1)
+function matchTypedMention(before) { // before ends with space or punctuation; returns { kind, name, owner?, length, delim } or null
+  const delim = before.slice(-1), body = before.slice(0, -1)
   const full = body.match(/(?:^|\s)(@\[([^\]\n]{1,40})\]\(([\w.-]+)\))$/)
-  if (full) return { kind: 'agent', name: full[2], owner: full[3], length: full[1].length + 1 }
+  if (full) {
+    const hit = mentionAgents.find(a => a.name.toLowerCase() === full[2].toLowerCase() && a.owner.toLowerCase() === full[3].toLowerCase())
+    return { kind: 'agent', name: hit ? hit.name : full[2], owner: hit ? hit.owner : full[3], length: full[1].length + 1, delim }
+  }
   const lowBody = body.toLowerCase()
   const byLen = [...mentionAgents].sort((a, b) => b.name.length - a.name.length)
   for (const a of byLen) {
@@ -106,13 +109,13 @@ function matchTypedMention(before) { // before ends with a space; returns { kind
     const token = '@' + a.name.toLowerCase()
     if (lowBody.endsWith(token)) {
       const idx = body.length - token.length
-      if (idx === 0 || /\s/.test(body[idx - 1])) return { kind: 'agent', name: a.name, owner: a.owner, length: token.length + 1 }
+      if (idx === 0 || /\s/.test(body[idx - 1])) return { kind: 'agent', name: a.name, owner: a.owner, length: token.length + 1, delim }
     }
   }
   const userM = body.match(/(?:^|\s)(@([A-Za-z0-9_-]+))$/)
   if (userM) {
     const mem = memberByName(userM[2])
-    if (mem) return { kind: 'user', name: mem, length: userM[1].length + 1 }
+    if (mem) return { kind: 'user', name: mem, length: userM[1].length + 1, delim }
   }
   return null
 }
@@ -149,11 +152,11 @@ function wireMentions(inp) {
     }
     return null
   }
-  const insertChip = (node, start, end, item) => {
+  const insertChip = (node, start, end, item, delim = ' ') => {
     const before = node.nodeValue.slice(0, start)
     const after = node.nodeValue.slice(end)
     const chip = makeMentionChip(item, true)
-    const tail = document.createTextNode(/^[ \u00A0]/.test(after) ? after : ' ' + after)
+    const tail = document.createTextNode(delim === ' ' && /^[ \u00A0]/.test(after) ? after : delim + after)
     const parent = node.parentNode
     if (before) parent.insertBefore(document.createTextNode(before), node)
     parent.insertBefore(chip, node)
@@ -162,7 +165,7 @@ function wireMentions(inp) {
     const sel = window.getSelection?.()
     if (sel) {
       const r = document.createRange()
-      r.setStart(tail, 1)
+      r.setStart(tail, delim.length)
       r.collapse(true)
       sel.removeAllRanges()
       sel.addRange(r)
@@ -202,14 +205,15 @@ function wireMentions(inp) {
     const cur = caretInText()
     if (!cur) return
     const head = cur.node.nodeValue.slice(0, cur.offset)
-    if (/[ \u00A0]$/.test(head)) {
+    if (/[ \u00A0,.!?:;]$/.test(head)) {
       const typed = matchTypedMention(head)
-      if (typed) { insertChip(cur.node, cur.offset - typed.length, cur.offset, typed); return }
+      if (typed) { insertChip(cur.node, cur.offset - typed.length, cur.offset, typed, typed.delim); return }
     }
-    const m = head.match(/(?:^|\s)@([^\s@][^@]{0,40}|)$/)
+    const m = head.match(/(?:^|\s)@(\[(?:[^\s@][^@]{0,40})?|[^\s@][^@]{0,40}|)$/)
     if (!m) return
-    const q = m[1].toLowerCase(), hasSpace = /\s/.test(q)
-    const list = hasSpace ? [] : members.filter(n => n.toLowerCase().startsWith(q) && n !== user).map(n => ({ kind: 'user', name: n }))
+    const bracketed = m[1].startsWith('[')
+    const q = (bracketed ? m[1].slice(1) : m[1]).toLowerCase(), hasSpace = /\s/.test(q)
+    const list = (bracketed || hasSpace) ? [] : members.filter(n => n.toLowerCase().startsWith(q) && n !== user).map(n => ({ kind: 'user', name: n }))
     for (const { name, owner } of mentionAgents) {
       if (name.toLowerCase().startsWith(q) || (!hasSpace && owner.toLowerCase().startsWith(q))) list.push({ kind: 'agent', name, owner })
     }

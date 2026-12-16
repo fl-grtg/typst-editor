@@ -137,11 +137,12 @@ test('matchTypedMention converts full syntax, unique single/multi-word agents an
     { name: 'Dup', owner: 'alice' },
     { name: 'Dup', owner: 'bob' },
   ])
-  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@[Math helper](alice) '))), { kind: 'agent', name: 'Math helper', owner: 'alice', length: 22 })
-  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('hi @claude '))), { kind: 'agent', name: 'claude', owner: 'alice', length: 8 })
-  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('please @Math helper '))), { kind: 'agent', name: 'Math helper', owner: 'alice', length: 13 })
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@[Math helper](alice) '))), { kind: 'agent', name: 'Math helper', owner: 'alice', length: 22, delim: ' ' })
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@[claude](alice),'))), { kind: 'agent', name: 'claude', owner: 'alice', length: 17, delim: ',' })
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('hi @claude '))), { kind: 'agent', name: 'claude', owner: 'alice', length: 8, delim: ' ' })
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('please @Math helper '))), { kind: 'agent', name: 'Math helper', owner: 'alice', length: 13, delim: ' ' })
   assert.equal(c.matchTypedMention('@Dup '), null) // ambiguous short name stays untouched without owner
-  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('hey @bob '))), { kind: 'user', name: 'bob', length: 5 })
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('hey @bob '))), { kind: 'user', name: 'bob', length: 5, delim: ' ' })
   assert.equal(c.matchTypedMention('@nobody '), null)
 })
 
@@ -195,4 +196,15 @@ test('wireMentions replaces typed syntax on Space and autocomplete picks with cl
   assert.equal(wrap.children.find(n => n.className === 'mbox'), undefined)
   assert.equal(inp.children[0].textContent, 'Math helper')
   assert.equal(inp.value, '@[Math helper](bob) ')
+
+  // Typing @[ opens agent autocomplete (excluding humans) and replaces @[ prefix cleanly
+  inp.value = ''
+  const t3 = dom.mkText('@[cl')
+  inp.appendChild(t3)
+  dom.setCaret(t3, t3.nodeValue.length)
+  inp.dispatchEvent({ type: 'input' })
+  const mbox2 = wrap.children.find(n => n.className === 'mbox')
+  assert.ok(mbox2 && mbox2.children.length === 1)
+  inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {}, stopImmediatePropagation() {}, stopPropagation() {} })
+  assert.equal(inp.value, '@[claude](alice) ')
 })
