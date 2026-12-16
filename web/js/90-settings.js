@@ -709,11 +709,12 @@ function updSplitAria() {
 }
 function updVsplitAria() { try { $('vsplit').setAttribute('aria-valuenow', Math.round($('leftCol').getBoundingClientRect().height)) } catch (e) {} }
 try { const w = +localStorage.getItem('typst_split'); if (w >= SPLIT_MIN && w <= SPLIT_MAX) $('leftCol').style.width = clampSplit(w) + '%' } catch (e) {}
-function closeSplitOverlays() { // hide menus, comment cards, and hover/error tooltips while dragging a splitter
-  window.closeFloatPanels?.()
+function closeSplitOverlays() { // close menus/error tooltips while dragging; #pop stays hidden via CSS so drafts survive
+  hidePops()
   if (typeof errTipHide === 'function') errTipHide()
   if (typeof closeCompletion === 'function' && typeof cm !== 'undefined') closeCompletion(cm)
 }
+function afterSplitDrag() { if (typeof movePop === 'function' && $('pop')?.style.display !== 'none') movePop() }
 $('split').addEventListener('pointerdown', e => {
   if (!e.isPrimary || e.button !== 0) return
   e.preventDefault()
@@ -747,6 +748,7 @@ $('split').addEventListener('pointerdown', e => {
     m.style.setProperty('--snap', 0) // hint fades out, then goes
     setTimeout(() => { if (!$('split').classList.contains('drag')) m.classList.remove('snap-code', 'snap-preview') }, 150)
     lsSet('typst_split', parseFloat($('leftCol').style.width))
+    afterSplitDrag()
   }
   $('split').addEventListener('pointermove', mv)
   $('split').addEventListener('lostpointercapture', up, { once: true })
@@ -795,6 +797,7 @@ $('sideSplit').addEventListener('mousedown', e => {
     $('sideSplit').classList.remove('drag')
     document.body.classList.remove('sideDrag')
     lsSet('typst_side', sideW())
+    afterSplitDrag()
   }
   addEventListener('mousemove', mv); addEventListener('mouseup', up)
 })
@@ -847,10 +850,11 @@ function vStart(y0) { // mobile: drag editor height (mouse + touch)
   const up = () => {
     $('vsplit').classList.remove('drag')
     removeEventListener('mousemove', mm); removeEventListener('mouseup', up)
-    removeEventListener('touchmove', tm); removeEventListener('touchend', up)
+    removeEventListener('touchmove', tm); removeEventListener('touchend', up); removeEventListener('touchcancel', up)
+    afterSplitDrag()
   }
   addEventListener('mousemove', mm); addEventListener('mouseup', up)
-  addEventListener('touchmove', tm, { passive: true }); addEventListener('touchend', up)
+  addEventListener('touchmove', tm, { passive: true }); addEventListener('touchend', up); addEventListener('touchcancel', up)
 }
 $('vsplit').addEventListener('mousedown', e => { e.preventDefault(); vStart(e.clientY) })
 $('vsplit').addEventListener('touchstart', e => vStart(e.touches[0].clientY), { passive: true })

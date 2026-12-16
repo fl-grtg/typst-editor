@@ -95,39 +95,42 @@ function serializeMentions(root) {
   }
   return out
 }
-function matchTypedMention(before, commit = false) { // before ends with space or punctuation; commit=true resolves deferred trailing mentions on submit
+function matchTypedMention(before, commit = false) { // before ends with space/punctuation when commit=false; commit=true also resolves deferred mid-sentence mentions on submit
+  const endDelim = /[ \u00A0,.!?:;)\]}"']$/.test(before)
   const delim = before.slice(-1), body = before.slice(0, -1), delimLow = delim === '\u00A0' ? ' ' : delim.toLowerCase()
-  const full = body.match(/(?:^|[\s([{"'])(@\[([^\]\n]{1,40})\]\(([\w.-]+)\))$/)
-  if (full) {
-    const hit = mentionAgents.find(a => a.name.toLowerCase() === full[2].toLowerCase() && a.owner.toLowerCase() === full[3].toLowerCase())
-    return { kind: 'agent', name: hit ? hit.name : full[2], owner: hit ? hit.owner : full[3], length: full[1].length + 1, delim }
-  }
-  const userM = body.match(/(?:^|[\s([{"'])(@([A-Za-z0-9_-]+))$/)
-  if (userM && (commit || delim !== '.')) {
-    const mem = memberByName(userM[2])
-    if (mem) return { kind: 'user', name: mem, length: userM[1].length + 1, delim }
-  }
-  const lowBody = body.toLowerCase()
   const byLen = [...mentionAgents].sort((a, b) => b.name.length - a.name.length)
-  if (commit || delim !== '.') {
-    for (const a of byLen) {
-      if (!uniqueAgentByName(a.name) || memberByName(a.name)) continue
-      const lowName = a.name.toLowerCase()
-      if (!commit && mentionAgents.some(o => o.name.toLowerCase().startsWith(lowName + delimLow))) continue
-      const token = '@' + lowName
-      if (lowBody.endsWith(token)) {
-        const idx = body.length - token.length
-        if (idx === 0 || /[\s([{"']/.test(body[idx - 1])) return { kind: 'agent', name: a.name, owner: a.owner, length: token.length + 1, delim }
+  if (endDelim) {
+    const full = body.match(/(?:^|[\s([{"'])(@\[([^\]\n]{1,40})\]\(([\w.-]+)\))$/)
+    if (full) {
+      const hit = mentionAgents.find(a => a.name.toLowerCase() === full[2].toLowerCase() && a.owner.toLowerCase() === full[3].toLowerCase())
+      return { kind: 'agent', name: hit ? hit.name : full[2], owner: hit ? hit.owner : full[3], length: full[1].length + 1, delim }
+    }
+    const userM = body.match(/(?:^|[\s([{"'])(@([A-Za-z0-9_-]+))$/)
+    if (userM && (commit || delim !== '.')) {
+      const mem = memberByName(userM[2])
+      if (mem) return { kind: 'user', name: mem, length: userM[1].length + 1, delim }
+    }
+    const lowBody = body.toLowerCase()
+    if (commit || delim !== '.') {
+      for (const a of byLen) {
+        if (!uniqueAgentByName(a.name) || memberByName(a.name)) continue
+        const lowName = a.name.toLowerCase()
+        if (!commit && mentionAgents.some(o => o.name.toLowerCase().startsWith(lowName + delimLow))) continue
+        const token = '@' + lowName
+        if (lowBody.endsWith(token)) {
+          const idx = body.length - token.length
+          if (idx === 0 || /[\s([{"']/.test(body[idx - 1])) return { kind: 'agent', name: a.name, owner: a.owner, length: token.length + 1, delim }
+        }
       }
     }
+    const dotUser = body.match(/(?:^|[\s([{"'])(@([A-Za-z0-9_-]+))\.$/)
+    if (dotUser && !/^[A-Za-z0-9]/.test(delim)) {
+      const mem = memberByName(dotUser[2])
+      if (mem) return { kind: 'user', name: mem, length: dotUser[1].length + 2, delim: '.' + delim }
+    }
   }
-  // Commit a previously deferred match (period or prefix collision) once the next token rules out domain/longer continuations
+  // Commit a previously deferred match (period or prefix collision) once following text rules out domain/longer continuations
   const lowFull = before.replace(/\u00A0/g, ' ').toLowerCase()
-  const dotUser = body.match(/(?:^|[\s([{"'])(@([A-Za-z0-9_-]+))\.$/)
-  if (dotUser && !/^[A-Za-z0-9]/.test(delim)) {
-    const mem = memberByName(dotUser[2])
-    if (mem) return { kind: 'user', name: mem, length: dotUser[1].length + 2, delim: '.' + delim }
-  }
   for (const a of byLen) {
     if (!uniqueAgentByName(a.name) || memberByName(a.name)) continue
     const lowName = a.name.toLowerCase(), token = '@' + lowName
@@ -219,18 +222,24 @@ function wireMentions(inp) {
     const cur = caretInText()
     return !!cur && cur.node === activeSpan.node && cur.offset > activeSpan.start && cur.offset <= activeSpan.end
   }
-  const commitDeferred = (atEnd = false) => {
-    const cur = caretInText() || (atEnd && inp.lastChild?.nodeType === 3 ? { node: inp.lastChild, offset: inp.lastChild.nodeValue.length } : null)
-    if (!cur) return false
-    const head = cur.node.nodeValue.slice(0, cur.offset)
-    if (!/[ \u00A0,.!?:;)\]}"']$/.test(head)) return false
-    const exact = matchTypedMention(head, true)
-    if (!exact) return false
-    close()
-    insertChip(cur.node, cur.offset - exact.length, cur.offset, exact, exact.delim)
-    return true
+  const commitDeferred = () => {
+    let changed = false
+    for (let guard = 0; guard < 16; guard++) {
+      let step = false
+      for (const node of [...inp.childNodes]) {
+        if (node.nodeType !== 3 || !node.nodeValue.includes('@')) continue
+        const exact = matchTypedMention(node.nodeValue, true)
+        if (!exact) continue
+        close()
+        insertChip(node, node.nodeValue.length - exact.length, node.nodeValue.length, exact, exact.delim)
+        changed = step = true
+        break
+      }
+      if (!step) break
+    }
+    return changed
   }
-  inp.commitMentions = () => commitDeferred(true)
+  inp.commitMentions = commitDeferred
   const pick = item => {
     if (!item || !spanValid()) { close(); return }
     insertChip(activeSpan.node, activeSpan.start, activeSpan.end, item)

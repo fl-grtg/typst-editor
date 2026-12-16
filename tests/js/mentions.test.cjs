@@ -166,6 +166,7 @@ test('matchTypedMention converts full syntax, unique agents, closing punctuation
   ])
   assert.equal(c.matchTypedMention('email me@claude '), null) // email address is not a mention
   assert.equal(c.matchTypedMention('@Math '), null) // deferred on space because "Math helper" can still match
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@Math check', true))), { kind: 'agent', name: 'Math', owner: 'alice', length: 11, delim: ' check' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@Math check '))), { kind: 'agent', name: 'Math', owner: 'alice', length: 12, delim: ' check ' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@Math)'))), { kind: 'agent', name: 'Math', owner: 'alice', length: 6, delim: ')' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('please @Math helper '))), { kind: 'agent', name: 'Math helper', owner: 'alice', length: 13, delim: ' ' })
@@ -280,4 +281,27 @@ test('wireMentions handles chips, copy/cut canonical syntax, max length, and sta
   assert.equal(prev2, false)
   assert.equal(wrap.children.find(n => n.className === 'mbox'), undefined)
   assert.equal(inp.value, 'Thanks @[claude](alice).')
+
+  // Submitting "@Math check" without a trailing delimiter still resolves deferred "@Math"
+  setData(['alice', 'bob'], [{ name: 'Math', owner: 'alice' }, { name: 'Math helper', owner: 'alice' }, { name: 'Solo', owner: 'alice' }])
+  inp.value = ''
+  const t6 = dom.mkText('@Math check')
+  inp.appendChild(t6)
+  dom.setCaret(t6, t6.nodeValue.length)
+  inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {}, stopImmediatePropagation() {}, stopPropagation() {} })
+  assert.equal(inp.value, '@[Math](alice) check')
+
+  // Moving caret right after "." in "See @Solo.com" and pressing Enter does not split the domain; caret before trailing "@Solo." still resolves it
+  inp.value = ''
+  const t7 = dom.mkText('See @Solo.com')
+  inp.appendChild(t7)
+  dom.setCaret(t7, 'See @Solo.'.length)
+  inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {}, stopImmediatePropagation() {}, stopPropagation() {} })
+  assert.equal(inp.value, 'See @Solo.com')
+  inp.value = ''
+  const t8 = dom.mkText('See @Solo.')
+  inp.appendChild(t8)
+  dom.setCaret(t8, 0)
+  inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {}, stopImmediatePropagation() {}, stopPropagation() {} })
+  assert.equal(inp.value, 'See @[Solo](alice).')
 })
