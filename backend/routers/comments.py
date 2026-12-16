@@ -125,6 +125,35 @@ _COLS = ("id, username, author, anchor, quote, text, parent_id, resolved, create
          "suggestion_status, package_id, anchor_quote, anchor_range, replaces_id, deleted, resolve, path")
 
 
+@router.get("/api/projects/{project_id}/comments")
+def project_comments(project_id: str, req: Request, user: str = Depends(deps.me)) -> dict:
+    deps.limited(req, "files_list")
+    con = db.connect()
+    try:
+        projects.require(con, project_id, user)
+        rows = con.execute("""
+            SELECT c.id, c.parent_id, c.doc_id, d.title AS doc_title, d.folder AS doc_folder,
+                   c.path, c.anchor, c.author, c.username, c.text, c.quote, c.resolved, c.created_at, c.suggestion_status
+            FROM docs d JOIN comments c ON c.doc_id=d.id
+            WHERE d.project_id=? AND c.package_id='' AND COALESCE(c.replaces_id,'')=''
+              AND ((c.path='' AND d.trashed=0) OR (c.path!='' AND EXISTS (
+                  SELECT 1 FROM project_files f WHERE f.project_id=d.project_id AND f.path=c.path)))
+            ORDER BY c.created_at
+        """, (project_id,))
+        tops = []
+        replies: dict[str, list] = {}
+        for row in rows:
+            if row["parent_id"]:
+                replies.setdefault(row["parent_id"], []).append(dict(row))
+            else:
+                tops.append(dict(row))
+        for thread in tops:
+            thread["replies"] = replies.get(thread["id"], [])
+        return {"comments": tops}
+    finally:
+        con.close()
+
+
 @router.get("/api/docs/{doc_id}/comments")
 def list_comments(doc_id: str, req: Request, package_id: str = "", path: str = "", user: str = Depends(deps.me)) -> dict:
     deps.limited(req, "files_list")

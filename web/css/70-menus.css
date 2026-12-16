@@ -1,7 +1,7 @@
 /* ==========================================================================
    Menus (dropdowns + submenus)
    ========================================================================== */
-#menu, #submenu, #watchBox, #searchFilters, #pickPop {
+#menu, #submenu, #watchBox, #searchFilters, #pickPop, #reviewMenu {
   position: fixed; z-index: var(--z-menu); padding: 4px;
   background: var(--card); color: var(--text); font-size: 13px;
   border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--sh-pop);
@@ -9,13 +9,13 @@
 #watchBox, #searchFilters {
   max-height: calc(100dvh - 16px); max-width: calc(100vw - 16px); overflow: auto;
 }
-:is(#menu, #submenu) :is(button, a), #watchBox .wItem, #searchFilters .sfItem {
+:is(#menu, #submenu) :is(button, a), #watchBox .wItem, #searchFilters .sfItem, #reviewMenu .reviewOption {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--menu-row);
   padding: 3px 8px; background: none; border: 0; border-radius: var(--r-xs);
   text-align: left; font: 400 13px/1.4 var(--ui); color: var(--text); text-decoration: none;
 }
-:is(#watchBox .wItem, #searchFilters .sfItem):is(:hover, :focus-visible) { background: var(--hover); }
-:is(#watchBox .wItem, #searchFilters .sfItem):focus-visible { outline-offset: -2px; }
+:is(#watchBox .wItem, #searchFilters .sfItem, #reviewMenu .reviewOption):is(:hover, :focus-visible) { background: var(--hover); }
+:is(#watchBox .wItem, #searchFilters .sfItem, #reviewMenu .reviewOption):focus-visible { outline-offset: -2px; }
 #menu, #submenu {
   width: max-content; max-width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 24px); overflow: auto;
 }
@@ -28,6 +28,8 @@
 #menu .chk, #submenu .chk, #watchBox .ck, #searchFilters .ck { width: 14px; flex: none; font-size: 12px; text-align: center; color: var(--active-fg); }
 #menu .lb, #submenu .lb { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #menu[data-name="versions"] .lb { white-space: normal; overflow-wrap: anywhere; }
+#menu[data-name="reviewStatus"] .chk { order: 1; }
+#menu .mCount { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
 #menu .kbd, #submenu .kbd { flex: none; font: 12px var(--ui); color: var(--sub); letter-spacing: .02em; }
 #menu .ext, #submenu .ext { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--faint); }
 #menu .ext svg, #submenu .ext svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -36,7 +38,7 @@
 #menu button:hover:not(:disabled) .ext, #menu button:focus-visible .ext, #menu button.sub-open .ext, #menu a:hover .ext, #menu a:focus-visible .ext, #submenu button:hover:not(:disabled) .ext, #submenu button:focus-visible .ext, #submenu button.sub-open .ext, #submenu a:hover .ext, #submenu a:focus-visible .ext,
 #menu button:hover:not(:disabled) .arrow, #menu button:focus-visible .arrow, #menu button.sub-open .arrow, #submenu button:hover:not(:disabled) .arrow, #submenu button:focus-visible .arrow, #submenu button.sub-open .arrow { color: var(--sub); }
 #menu hr, #submenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 3px; }
-#menu .mh, #submenu .mh { padding: 6px 8px 2px; font-size: 10.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); }
+#menu .mh, #submenu .mh, #reviewMenu .mh { padding: 6px 8px 2px; font-size: 10.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); }
 :is(#menu, #submenu) .mRange { display: flex; align-items: center; gap: 8px; min-height: var(--menu-row); padding: 3px 8px; font-size: 13px; color: var(--text); }
 :is(#menu, #submenu) .mRange.disabled { opacity: .4; }
 :is(#menu, #submenu) .mRange .lb { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

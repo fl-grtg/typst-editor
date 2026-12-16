@@ -373,6 +373,10 @@
     if (d.checked !== undefined) b.appendChild(c)
     if (d.icon) { var ic = document.createElement('span'); ic.className = 'mIco'; ic.innerHTML = d.icon; ic.setAttribute('aria-hidden', 'true'); b.appendChild(ic) }
     b.appendChild(l)
+    if (d.count != null) {
+      var count = document.createElement('span'); count.className = 'mCount'; count.textContent = d.count; b.appendChild(count)
+      b.setAttribute('aria-label', d.label + ' ' + d.count)
+    }
     if (d.palette) {
       var swatch = document.createElement('span')
       swatch.className = 'palettePreview'; swatch.dataset.palette = d.palette
@@ -617,6 +621,7 @@
       window.setSide(false, true)
     },
     docs: function () { section('ownH') },
+    review: function () { window.setSide(false, false, 'review') },
     modules: function () { window.setSide(false, false, 'modules') },
     trash: function () { window.setSide(false, false, 'trash') },
     theme: function () { setTheme(effective() === 'dark' ? 'light' : 'dark') },

@@ -86,6 +86,7 @@ async function goInbox(it) {
     if (s && s.package?.id !== pkg && !await inboxLeaveSession()) return
     if (it.doc_id !== docId) { await openDoc(it.doc_id); if (docId !== it.doc_id) return }
     if (activeFile !== (it.path || '') && !await switchTab(it.path || '')) return // a module comment opens its file
+    if (!it.path && !await waitForDocumentText()) return
     if (pkg && window.changeSession?.package?.id !== pkg) {
       const proposal = await api('GET', `/api/projects/${it.project_id}/proposals/${pkg}`).catch(e => { if (e.status === 404) return null; throw e })
       if (!proposal) { toast(t('inbox.gone')); return }
@@ -97,9 +98,12 @@ async function goInbox(it) {
     }
     read()
     await loadComments(true)
-    if (it.doc_id !== docId || pkg !== commentPackage()) return
+    if (it.doc_id !== docId || activeFile !== (it.path || '') || pkg !== commentPackage()) return
     const th = threads.find(x => x.id === it.ref) || threads.find(x => (x.replies || []).some(r => r.id === it.ref))
     if (!th) { toast(t('inbox.gone')); return }
+    // A source-anchored card needs a visible editor to measure its position.
+    if (/\.[ct]sv$/i.test(activeFile) && !csvRaw) gridSwitch.click()
+    if (/\.bib$/i.test(activeFile) && !bibRaw) bibSwitch.click()
     await jumpThread(th)
     return
   }

@@ -1,4 +1,4 @@
-from conftest import login, make_doc, register_user
+from conftest import login, make_doc, project_of, put_file, register_user
 
 from backend import db
 from backend.mcp_fs import open_comments
@@ -20,6 +20,40 @@ def test_create_list_reply(c):
     comments = c.get(f"/api/docs/{did}/comments").json()["comments"]
     assert [t["id"] for t in comments] == [cid]
     assert [r["id"] for r in comments[0]["replies"]] == [rid]
+
+
+def test_project_comments(c):
+    did, cid = _setup(c)
+    pid = project_of(c, did)
+    url = f"/api/projects/{pid}/comments"
+    other = make_doc(c)
+    c.post(f"/api/docs/{other}/comments", json={"anchor": 1, "text": "unrelated"})
+    second = c.post(f"/api/projects/{pid}/docs", json={"title": "Notes", "folder": "Parts", "content": "Two"}).json()["id"]
+    comments = f"/api/docs/{second}/comments"
+    sid = c.post(comments, json={"anchor": 1, "text": "second"}).json()["id"]
+    c.post(comments + f"/{sid}/resolve", json={"resolved": True})
+    put_file(c, pid, "lib.typ")
+    mid = c.post(comments, json={"anchor": 2, "path": "lib.typ", "text": "module"}).json()["id"]
+    c.post(comments, json={"anchor": 0, "parent_id": mid, "text": "reply"})
+    threads = {x["id"]: x for x in c.get(url).json()["comments"]}
+    assert set(threads) == {cid, sid, mid}
+    assert (threads[cid]["doc_id"], threads[cid]["doc_title"], threads[cid]["doc_folder"]) == (did, "Kommentare", "")
+    assert threads[sid]["resolved"] and threads[sid]["doc_folder"] == "Parts"
+    assert threads[mid]["path"] == "lib.typ"
+    assert [r["text"] for r in threads[mid]["replies"]] == ["reply"]
+    assert c.delete(f"/api/docs/{second}").status_code == 200
+    threads = {x["id"]: x for x in c.get(url).json()["comments"]}
+    assert set(threads) == {cid, mid}
+    assert [r["text"] for r in threads[mid]["replies"]] == ["reply"]
+    with db.tx() as con:
+        con.execute("UPDATE comments SET path='missing.typ' WHERE id=?", (mid,))
+    assert [x["id"] for x in c.get(url).json()["comments"]] == [cid]
+    login(c, "bob")
+    assert c.get(url).status_code == 404  # document share, not project membership
+    login(c, "alice")
+    assert c.post(f"/api/projects/{pid}/members", json={"username": "bob", "role": "editor"}).status_code == 200
+    login(c, "bob")
+    assert [x["id"] for x in c.get(url).json()["comments"]] == [cid]
 
 
 def test_invalid_400(c):
@@ -72,6 +106,8 @@ def test_suggestion_delete_resolve_guards(c):
     login(c, "alice")
     did = make_doc(c, "Vorschlag", content="alpha beta gamma")
     sid = c.post(f"/api/docs/{did}/suggestions", json={"old_string": "beta", "new_string": "BETA"}).json()["id"]
+    url = f"/api/projects/{project_of(c, did)}/comments"
+    assert c.get(url).json()["comments"][0]["suggestion_status"] == "pending"
     # pending: use accept/reject, not delete/resolve/move
     assert c.delete(f"/api/docs/{did}/comments/{sid}").status_code == 400
     assert c.post(f"/api/docs/{did}/comments/{sid}/resolve", json={"resolved": True}).status_code == 400
@@ -86,6 +122,7 @@ def test_suggestion_delete_resolve_guards(c):
     login(c, "alice")
     # decided: deletable again, resolve stays frozen, anchor move allowed
     assert c.post(f"/api/docs/{did}/suggestions/{sid}/accept").status_code == 200
+    assert c.get(url).json()["comments"][0]["suggestion_status"] == "accepted"
     assert c.post(f"/api/docs/{did}/comments/{sid}/resolve", json={"resolved": True}).status_code == 400
     assert c.post(f"/api/docs/{did}/comments/{sid}/anchor", json={"anchor": 9}).status_code == 200
     got = next(t for t in c.get(f"/api/docs/{did}/comments").json()["comments"] if t["id"] == sid)
@@ -117,6 +154,7 @@ def test_package_scoped_comments_isolated_and_cleaned(c):
     live, = c.get(f"/api/docs/{did}/comments").json()["comments"]
     assert (live["id"], live["quote"], live["anchor_quote"], live["anchor_range"]) == (live_id, "GAMMA", "beta", "AQI=.AwQ=")
     assert [t["id"] for t in open_comments(did)] == [live_id]
+    assert [t["id"] for t in c.get(f"/api/projects/{pid}/comments").json()["comments"]] == [live_id]
     pkg_list = c.get(f"/api/docs/{did}/comments", params={"package_id": pkg}).json()["comments"]
     assert [t["id"] for t in pkg_list] == [pkg_cid]
     assert len(pkg_list[0]["replies"]) == 1
