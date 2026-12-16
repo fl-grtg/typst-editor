@@ -38,6 +38,7 @@ def test_review_across_files(page):
     page.on("request", lambda r: opened.append(r.url) if r.url.endswith(f"/api/docs/{first}") else None)
     panel.locator(".cRow", has_text="Library").click()
     expect(page.locator("#pop")).to_contain_text("Library")
+    expect(page.locator("#pop")).to_be_visible()
     expect(panel.locator(".cRow.selected")).to_contain_text("Library")
     expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("lib.typ")
     assert not opened  # opening a module must not activate its comment's home document first
@@ -51,6 +52,25 @@ def test_review_across_files(page):
     page.click("#reviewFilterBtn")
     expect(page.locator("#reviewOptions .reviewOption", has_text="Intro").locator(".cCnt")).to_have_text("0")
     expect(page.locator("#reviewOptions .reviewOption", has_text="lib.typ").locator(".cCnt")).to_have_text("1")
+
+
+def test_review_structured_files(page):
+    register(page, "review_sources")
+    api = page.request
+    doc = api.post("/api/docs/create", data={"title": "Sources", "content": "Hello"}).json()["id"]
+    pid = api.get(f"/api/docs/{doc}").json()["project_id"]
+    files = {"data.csv": "a,b\n1,2", "data.tsv": "a\tb\n1\t2", "refs.bib": "@book{key,\ntitle={Book}\n}"}
+    for path, content in files.items():
+        assert put_file(api, pid, path, content).ok
+        assert api.post(f"/api/docs/{doc}/comments", data={"path": path, "text": path, "anchor": 2}).ok
+    page.reload()
+    open_project(page, "Sources")
+    page.click("#reviewRail")
+    for path in files:
+        page.locator("#reviewList .cRow", has_text=path).click()
+        expect(page.locator("#pop")).to_contain_text(path)
+        expect(page.locator("#pop")).to_be_visible()
+        expect(page.locator("#commentPopTitle")).to_contain_text("Line 2")
 
 
 def test_module_comment_from_personal_template(page):

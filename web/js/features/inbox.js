@@ -101,6 +101,9 @@ async function goInbox(it) {
     if (it.doc_id !== docId || activeFile !== (it.path || '') || pkg !== commentPackage()) return
     const th = threads.find(x => x.id === it.ref) || threads.find(x => (x.replies || []).some(r => r.id === it.ref))
     if (!th) { toast(t('inbox.gone')); return }
+    // A source-anchored card needs a visible editor to measure its position.
+    if (/\.[ct]sv$/i.test(activeFile) && !csvRaw) gridSwitch.click()
+    if (/\.bib$/i.test(activeFile) && !bibRaw) bibSwitch.click()
     await jumpThread(th)
     return
   }
