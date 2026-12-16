@@ -261,7 +261,7 @@
 #reviewFilterBtn.has-filters:is(:hover, [aria-expanded="true"]) { background: var(--press); }
 #reviewFilterCount { font-variant-numeric: tabular-nums; font-weight: 600; }
 #reviewList { padding-top: 4px; border-top: 1px solid var(--line); scroll-padding-top: 34px; }
-#reviewSide .cRow { display: block; padding: 8px; }
+#reviewSide .cRow { display: block; margin-left: 19px; padding: 8px; }
 #reviewSide .cRow.selected { background: var(--sel); }
 #reviewSide .cRow:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
 #reviewSide .cRowMeta, #reviewSide .cRowRep, .reviewMark { display: flex; align-items: center; }
@@ -275,7 +275,8 @@
 .reviewAv { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; color: #fff; font: 700 8px/1 var(--ui); }
 .reviewAv.agentAv { color: var(--sub); background: var(--hover); }
 .reviewName { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.reviewGroup { flex: none; }
+.reviewGroup { flex: none; position: relative; }
+.reviewGroup[open]::before { content: ''; position: absolute; left: 15px; top: 30px; bottom: 6px; width: 1px; background: var(--line); }
 .reviewGroup + .reviewGroup { margin-top: 4px; }
 .reviewPath { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
 .reviewPath .nameSplit { flex-shrink: 0; max-width: calc(100% - 21px); overflow: hidden; }
@@ -297,7 +298,6 @@
 #reviewMenu input { width: 100%; min-height: 32px; padding: 5px 9px 5px 30px; font-size: 12.5px; border: 1px solid transparent; border-radius: var(--r-sm); background: var(--hover); appearance: none; }
 #reviewMenu input:focus { background: var(--field); border-color: var(--acc); outline: none; }
 #reviewOptions .mh:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--line); }
-#reviewMenu .reviewOption.noMatches[aria-pressed="false"] { color: var(--faint); }
 .reviewCheck { display: flex; visibility: hidden; color: var(--active-fg); }
 [aria-pressed="true"] > .reviewCheck { visibility: visible; }
 #reviewChips:not(:empty) { display: flex; gap: 4px; flex-wrap: wrap; max-height: 56px; overflow: auto; padding-bottom: 6px; }

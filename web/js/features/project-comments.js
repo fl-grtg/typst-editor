@@ -150,7 +150,6 @@ function updateReviewOptions() {
     const { group, key } = b.dataset
     const n = reviewCounts[group].get(key) || 0
     b.setAttribute('aria-pressed', String(reviewSelected[group].has(key)))
-    b.classList.toggle('noMatches', n === 0)
     b.querySelector('.cCnt').textContent = n
   }
 }
