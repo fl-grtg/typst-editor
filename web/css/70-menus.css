@@ -28,7 +28,6 @@
 #menu .chk, #submenu .chk, #watchBox .ck, #searchFilters .ck { width: 14px; flex: none; font-size: 12px; text-align: center; color: var(--active-fg); }
 #menu .lb, #submenu .lb { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #menu[data-name="versions"] .lb { white-space: normal; overflow-wrap: anywhere; }
-#menu[data-name="reviewStatus"] { min-width: 170px; }
 #menu[data-name="reviewStatus"] .chk { order: 1; }
 #menu .mCount { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
 #menu .kbd, #submenu .kbd { flex: none; font: 12px var(--ui); color: var(--sub); letter-spacing: .02em; }
