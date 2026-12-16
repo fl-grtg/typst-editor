@@ -222,7 +222,15 @@ function wireMentions(inp) {
     const cur = caretInText()
     return !!cur && cur.node === activeSpan.node && cur.offset > activeSpan.start && cur.offset <= activeSpan.end
   }
-  const commitDeferred = () => {
+  const commitDeferred = (onlyCaret = false) => {
+    if (onlyCaret) {
+      const cur = caretInText()
+      const exact = cur && cur.node.nodeValue.includes('@') ? matchTypedMention(cur.node.nodeValue, true) : null
+      if (!exact) return false
+      close()
+      insertChip(cur.node, cur.node.nodeValue.length - exact.length, cur.node.nodeValue.length, exact, exact.delim)
+      return true
+    }
     let changed = false
     for (let guard = 0; guard < 16; guard++) {
       let step = false
@@ -239,7 +247,7 @@ function wireMentions(inp) {
     }
     return changed
   }
-  inp.commitMentions = commitDeferred
+  inp.commitMentions = () => commitDeferred(false)
   const pick = item => {
     if (!item || !spanValid()) { close(); return }
     insertChip(activeSpan.node, activeSpan.start, activeSpan.end, item)
@@ -344,7 +352,10 @@ function wireMentions(inp) {
   inp.addEventListener('keyup', onSelChange)
   inp.addEventListener('blur', () => setTimeout(close, 200))
   inp.addEventListener('keydown', e => { // registered before the field's own Enter/Escape handler, so an open list wins
-    if (e.key === 'Enter' && (!box || !userPicked) && commitDeferred()) return
+    if (e.key === 'Enter') {
+      if (!box) { commitDeferred(false); return }
+      if (!userPicked && commitDeferred(true)) { commitDeferred(false); return }
+    }
     if (box) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { userPicked = true; mark(at + (e.key === 'ArrowDown' ? 1 : -1)) }
       else if (e.key === 'Enter' || e.key === 'Tab') { if (!spanValid()) { close(); return } pick(items[at]) }

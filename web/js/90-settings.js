@@ -714,7 +714,6 @@ function closeSplitOverlays() { // close menus/error tooltips while dragging; #p
   if (typeof errTipHide === 'function') errTipHide()
   if (typeof closeCompletion === 'function' && typeof cm !== 'undefined') closeCompletion(cm)
 }
-function afterSplitDrag() { if (typeof movePop === 'function' && $('pop')?.style.display !== 'none') movePop() }
 $('split').addEventListener('pointerdown', e => {
   if (!e.isPrimary || e.button !== 0) return
   e.preventDefault()
@@ -748,7 +747,7 @@ $('split').addEventListener('pointerdown', e => {
     m.style.setProperty('--snap', 0) // hint fades out, then goes
     setTimeout(() => { if (!$('split').classList.contains('drag')) m.classList.remove('snap-code', 'snap-preview') }, 150)
     lsSet('typst_split', parseFloat($('leftCol').style.width))
-    afterSplitDrag()
+    movePop()
   }
   $('split').addEventListener('pointermove', mv)
   $('split').addEventListener('lostpointercapture', up, { once: true })
@@ -797,7 +796,7 @@ $('sideSplit').addEventListener('mousedown', e => {
     $('sideSplit').classList.remove('drag')
     document.body.classList.remove('sideDrag')
     lsSet('typst_side', sideW())
-    afterSplitDrag()
+    movePop()
   }
   addEventListener('mousemove', mv); addEventListener('mouseup', up)
 })
@@ -851,7 +850,7 @@ function vStart(y0) { // mobile: drag editor height (mouse + touch)
     $('vsplit').classList.remove('drag')
     removeEventListener('mousemove', mm); removeEventListener('mouseup', up)
     removeEventListener('touchmove', tm); removeEventListener('touchend', up); removeEventListener('touchcancel', up)
-    afterSplitDrag()
+    movePop()
   }
   addEventListener('mousemove', mm); addEventListener('mouseup', up)
   addEventListener('touchmove', tm, { passive: true }); addEventListener('touchend', up); addEventListener('touchcancel', up)

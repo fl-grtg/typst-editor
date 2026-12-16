@@ -304,4 +304,16 @@ test('wireMentions handles chips, copy/cut canonical syntax, max length, and sta
   dom.setCaret(t8, 0)
   inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {}, stopImmediatePropagation() {}, stopPropagation() {} })
   assert.equal(inp.value, 'See @[Solo](alice).')
+
+  // With an earlier deferred "@Math check " before a chip, pressing Enter while autocomplete is open for "@So" selects Solo without sending
+  inp.value = '@Math check @[Solo](alice) '
+  const t9 = dom.mkText('@So')
+  inp.appendChild(t9)
+  dom.setCaret(t9, t9.nodeValue.length)
+  inp.dispatchEvent({ type: 'input' })
+  assert.ok(wrap.children.find(n => n.className === 'mbox'))
+  let prev3 = false
+  inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() { prev3 = true }, stopImmediatePropagation() {}, stopPropagation() {} })
+  assert.equal(prev3, true) // autocomplete consumed Enter; comment was NOT sent
+  assert.equal(inp.value, '@Math check @[Solo](alice) @[Solo](alice) ')
 })
