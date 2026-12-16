@@ -95,7 +95,7 @@ function serializeMentions(root) {
   }
   return out
 }
-function matchTypedMention(before) { // before ends with space or punctuation; returns { kind, name, owner?, length, delim } or null
+function matchTypedMention(before, commit = false) { // before ends with space or punctuation; commit=true resolves deferred trailing mentions on submit
   const delim = before.slice(-1), body = before.slice(0, -1), delimLow = delim === '\u00A0' ? ' ' : delim.toLowerCase()
   const full = body.match(/(?:^|[\s([{"'])(@\[([^\]\n]{1,40})\]\(([\w.-]+)\))$/)
   if (full) {
@@ -103,24 +103,31 @@ function matchTypedMention(before) { // before ends with space or punctuation; r
     return { kind: 'agent', name: hit ? hit.name : full[2], owner: hit ? hit.owner : full[3], length: full[1].length + 1, delim }
   }
   const userM = body.match(/(?:^|[\s([{"'])(@([A-Za-z0-9_-]+))$/)
-  if (userM) {
+  if (userM && (commit || delim !== '.')) {
     const mem = memberByName(userM[2])
     if (mem) return { kind: 'user', name: mem, length: userM[1].length + 1, delim }
   }
   const lowBody = body.toLowerCase()
   const byLen = [...mentionAgents].sort((a, b) => b.name.length - a.name.length)
-  for (const a of byLen) {
-    if (!uniqueAgentByName(a.name) || memberByName(a.name)) continue
-    const lowName = a.name.toLowerCase()
-    if (mentionAgents.some(o => o.name.toLowerCase().startsWith(lowName + delimLow))) continue
-    const token = '@' + lowName
-    if (lowBody.endsWith(token)) {
-      const idx = body.length - token.length
-      if (idx === 0 || /[\s([{"']/.test(body[idx - 1])) return { kind: 'agent', name: a.name, owner: a.owner, length: token.length + 1, delim }
+  if (commit || delim !== '.') {
+    for (const a of byLen) {
+      if (!uniqueAgentByName(a.name) || memberByName(a.name)) continue
+      const lowName = a.name.toLowerCase()
+      if (!commit && mentionAgents.some(o => o.name.toLowerCase().startsWith(lowName + delimLow))) continue
+      const token = '@' + lowName
+      if (lowBody.endsWith(token)) {
+        const idx = body.length - token.length
+        if (idx === 0 || /[\s([{"']/.test(body[idx - 1])) return { kind: 'agent', name: a.name, owner: a.owner, length: token.length + 1, delim }
+      }
     }
   }
-  // Commit a previously deferred prefix match once the next token rules out every longer agent name
+  // Commit a previously deferred match (period or prefix collision) once the next token rules out domain/longer continuations
   const lowFull = before.replace(/\u00A0/g, ' ').toLowerCase()
+  const dotUser = body.match(/(?:^|[\s([{"'])(@([A-Za-z0-9_-]+))\.$/)
+  if (dotUser && !/^[A-Za-z0-9]/.test(delim)) {
+    const mem = memberByName(dotUser[2])
+    if (mem) return { kind: 'user', name: mem, length: dotUser[1].length + 2, delim: '.' + delim }
+  }
   for (const a of byLen) {
     if (!uniqueAgentByName(a.name) || memberByName(a.name)) continue
     const lowName = a.name.toLowerCase(), token = '@' + lowName
@@ -130,7 +137,7 @@ function matchTypedMention(before) { // before ends with space or punctuation; r
     if (rest.length < 2 || rest.includes('@')) continue
     const d1 = rest[0], d1Low = d1 === '\u00A0' ? ' ' : d1.toLowerCase()
     if (!/[ \u00A0,.!?:;)\]}"']/.test(d1)) continue
-    if (!mentionAgents.some(o => o.name.toLowerCase().startsWith(lowName + d1Low))) continue
+    if (d1 !== '.' && !mentionAgents.some(o => o.name.toLowerCase().startsWith(lowName + d1Low))) continue
     if (d1 === '.' && /^[A-Za-z0-9]/.test(rest.slice(1))) continue // don't split domains like @Claude.com
     if (mentionAgents.some(o => o.name.toLowerCase().startsWith(lowName + rest.replace(/\u00A0/g, ' ').toLowerCase()))) continue
     return { kind: 'agent', name: a.name, owner: a.owner, length: token.length + rest.length, delim: rest }
@@ -156,10 +163,10 @@ function wireMentions(inp) {
     },
     configurable: true,
   })
-  let box = null, at = 0, items = [], activeSpan = null, mutating = false
+  let box = null, at = 0, items = [], activeSpan = null, mutating = false, userPicked = false
   const onSelChange = () => { if (box && !spanValid()) close() }
   const close = () => {
-    if (box) { box.remove(); box = null; items = []; activeSpan = null; document.removeEventListener?.('selectionchange', onSelChange) }
+    if (box) { box.remove(); box = null; items = []; activeSpan = null; userPicked = false; document.removeEventListener?.('selectionchange', onSelChange) }
   }
   const caretInText = () => {
     const sel = window.getSelection?.()
@@ -210,8 +217,20 @@ function wireMentions(inp) {
     if (!activeSpan || !activeSpan.node.isConnected) return false
     if (activeSpan.node.nodeValue.slice(activeSpan.start, activeSpan.end) !== activeSpan.text) return false
     const cur = caretInText()
-    return !!cur && cur.node === activeSpan.node && cur.offset >= activeSpan.start && cur.offset <= activeSpan.end
+    return !!cur && cur.node === activeSpan.node && cur.offset > activeSpan.start && cur.offset <= activeSpan.end
   }
+  const commitDeferred = (atEnd = false) => {
+    const cur = caretInText() || (atEnd && inp.lastChild?.nodeType === 3 ? { node: inp.lastChild, offset: inp.lastChild.nodeValue.length } : null)
+    if (!cur) return false
+    const head = cur.node.nodeValue.slice(0, cur.offset)
+    if (!/[ \u00A0,.!?:;)\]}"']$/.test(head)) return false
+    const exact = matchTypedMention(head, true)
+    if (!exact) return false
+    close()
+    insertChip(cur.node, cur.offset - exact.length, cur.offset, exact, exact.delim)
+    return true
+  }
+  inp.commitMentions = () => commitDeferred(true)
   const pick = item => {
     if (!item || !spanValid()) { close(); return }
     insertChip(activeSpan.node, activeSpan.start, activeSpan.end, item)
@@ -316,8 +335,9 @@ function wireMentions(inp) {
   inp.addEventListener('keyup', onSelChange)
   inp.addEventListener('blur', () => setTimeout(close, 200))
   inp.addEventListener('keydown', e => { // registered before the field's own Enter/Escape handler, so an open list wins
+    if (e.key === 'Enter' && (!box || !userPicked) && commitDeferred()) return
     if (box) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') mark(at + (e.key === 'ArrowDown' ? 1 : -1))
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { userPicked = true; mark(at + (e.key === 'ArrowDown' ? 1 : -1)) }
       else if (e.key === 'Enter' || e.key === 'Tab') { if (!spanValid()) { close(); return } pick(items[at]) }
       else if (e.key === 'Escape') close()
       else return
@@ -331,8 +351,17 @@ function wireMentions(inp) {
         const prev = r.startContainer.nodeType === 3 && r.startOffset === 0 ? r.startContainer.previousSibling
           : r.startContainer === inp && r.startOffset > 0 ? inp.childNodes[r.startOffset - 1] : null
         if (prev?.dataset?.mention) {
-          e.preventDefault(); prev.remove()
-          inp.dispatchEvent(new Event('input', { bubbles: true }))
+          e.preventDefault()
+          if (typeof document.execCommand === 'function') {
+            const del = document.createRange()
+            del.selectNode(prev)
+            sel.removeAllRanges()
+            sel.addRange(del)
+            document.execCommand('delete')
+          } else {
+            prev.remove()
+            inp.dispatchEvent(new Event('input', { bubbles: true }))
+          }
         }
       }
     }

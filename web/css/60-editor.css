@@ -47,6 +47,7 @@
 #cmWrap.cardOpen .cm-tooltip-hover { display: none !important; } /* an open inline card wins: never two floating cards at once */
 #cmWrap:has(.cm-tooltip-autocomplete) .cm-tooltip-hover { display: none; }
 body:has(#cmWrap .cm-tooltip-hover) > .typ-hover.err { display: none; }
+body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(.cm-tooltip-hover, .typ-hover) { display: none !important; }
 #cmWrap .cm-tooltip-autocomplete { border-radius: var(--r-xs); box-shadow: 0 3px 12px #0002; }
 #cmWrap .cm-tooltip-autocomplete > ul {
   min-width: min(166px, 90vw); max-width: min(370px, 90vw); max-height: min(244px, 40vh);

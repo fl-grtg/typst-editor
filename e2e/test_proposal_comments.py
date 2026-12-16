@@ -160,9 +160,9 @@ def test_an_open_review_turns_read_only_when_it_is_accepted_elsewhere(browser, b
         author.locator(f'[data-comment-id="{note}"]').click()
         card = author.locator('#pop')
         expect(card.locator('.thTag')).to_have_text('Done in proposal')
-        expect(card.locator('.rr input')).to_have_count(1)
+        expect(card.locator('.rr [data-comment-input]')).to_have_count(1)
         assert owner.request.post(f'/api/projects/{project}/proposals/{package["id"]}/accept', data={'revision': package['revision']}).ok
-        expect(card.locator('.rr input')).to_have_count(0)  # the project event turns the open card into a record
+        expect(card.locator('.rr [data-comment-input]')).to_have_count(0)  # the project event turns the open card into a record
         expect(card.locator('.th > .hd .acts button')).to_have_count(0)
         expect(author.locator('#sugSend')).to_be_hidden()
     finally:

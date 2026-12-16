@@ -692,6 +692,7 @@ function sessionCard(box) {
       const ok = icoBtn('ib', ICO_SEND); ok.title = t('comments.send'); ok.setAttribute('aria-label', ok.title)
       const doc = docId, epoch = openN, pkgId = commentPackage()
       const post = async () => {
+        inp.commitMentions?.()
         if (doc !== docId || epoch !== openN || window.changeSession !== s || s.original || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return
         ok.disabled = true
         const text = inp.value; inp.value = ''; commentTooLong(inp)

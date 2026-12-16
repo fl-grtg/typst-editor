@@ -201,7 +201,7 @@ function ask(head, o = {}) { // custom modal not prompt/confirm (string|null, no
     const done = v => { ov.style.display = 'none'; modalInert(false); askRes = null; body?.remove(); richWrap?.remove(); if (mentions) inp.id = 'mInp'; alt?.remove(); if (prev && document.contains(prev) && prev.classList && prev.classList.contains('mini')) prev.blur(); else if (prev && document.contains(prev)) prev?.focus?.(); res(v) }
     $('mNo').onclick = () => done(noInput ? false : null)
     if (alt) alt.onclick = () => done('alt')
-    yes.onclick = () => { if (rich && commentTooLong(rich)) { rich.focus(); return } done(noInput ? true : rich ? rich.value : inp.value) }
+    yes.onclick = () => { if (rich) { rich.commitMentions?.(); if (commentTooLong(rich)) { rich.focus(); return } } done(noInput ? true : rich ? rich.value : inp.value) }
     inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); yes.onclick() } }
     if (rich) rich.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); yes.onclick() } }
     if (noInput) yes.focus()
@@ -701,6 +701,7 @@ function newBox() {
   const inp = commentField({ id: 'popNew', placeholder: t('comments.newPh'), ariaLabel: t('comments.newAria'), maxLength: 2000 })
   const ok = icoBtn('ib', ICO_SEND); ok.title = t('comments.send'); ok.setAttribute('aria-label', ok.title)
   const post = async () => {
+    inp.commitMentions?.()
     if (doc !== docId || epoch !== openN || session !== window.changeSession || suggestion !== window.suggestionDraft || pkg !== commentPackage() || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return
     ok.disabled = true
     try {
@@ -940,7 +941,7 @@ function threadCard(th) {
     const row = el('div', 'rr')
     const inp = commentField({ id: 'r_' + th.id, placeholder: t('comments.replyPh'), ariaLabel: t('comments.replyAria'), draft: true, value: popDrafts.get('r_' + th.id) || '' })
     const ok = icoBtn('ib', ICO_SEND); ok.title = t('comments.send'); ok.setAttribute('aria-label', ok.title)
-    const send = () => { if (!current() || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return; ok.disabled = true
+    const send = () => { inp.commitMentions?.(); if (!current() || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return; ok.disabled = true
       const text = inp.value; inp.value = ''; commentTooLong(inp) // clear first: else loadComments keeps it as draft and skips renderPop
       const body = { anchor: th.anchor, text, parent_id: th.id }
       ;(session ? postReviewComment(session, doc, body) : api('POST', `/api/docs/${doc}/comments`, body))

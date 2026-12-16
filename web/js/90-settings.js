@@ -709,9 +709,15 @@ function updSplitAria() {
 }
 function updVsplitAria() { try { $('vsplit').setAttribute('aria-valuenow', Math.round($('leftCol').getBoundingClientRect().height)) } catch (e) {} }
 try { const w = +localStorage.getItem('typst_split'); if (w >= SPLIT_MIN && w <= SPLIT_MAX) $('leftCol').style.width = clampSplit(w) + '%' } catch (e) {}
+function closeSplitOverlays() { // hide menus, comment cards, and hover/error tooltips while dragging a splitter
+  window.closeFloatPanels?.()
+  if (typeof errTipHide === 'function') errTipHide()
+  if (typeof closeCompletion === 'function' && typeof cm !== 'undefined') closeCompletion(cm)
+}
 $('split').addEventListener('pointerdown', e => {
   if (!e.isPrimary || e.button !== 0) return
   e.preventDefault()
+  closeSplitOverlays()
   $('split').setPointerCapture(e.pointerId)
   const r0 = $('mid').getBoundingClientRect(), x0 = e.clientX, w0 = $('leftCol').getBoundingClientRect().width
   const { min, max } = splitLimits() // measured once per drag
@@ -779,6 +785,7 @@ function setSideW(w) { // rail + slot: all projects and the project panel share 
 try { const sw = +localStorage.getItem('typst_side'); if (sw >= SIDE_MIN && sw <= SIDE_MAX) setSideW(sw) } catch (e) {}
 $('sideSplit').addEventListener('mousedown', e => {
   e.preventDefault()
+  closeSplitOverlays()
   document.body.classList.add('sideDrag')
   $('sideSplit').classList.add('drag')
   const x0 = e.clientX, w0 = sideW()
@@ -808,6 +815,7 @@ const wsOlToggle = () => { const shut = !$('wsSide').classList.contains('olShut'
 $('wsOlH').onclick = wsOlToggle; kb($('wsOlH'), wsOlToggle)
 $('wsSplit').addEventListener('mousedown', e => {
   e.preventDefault()
+  closeSplitOverlays()
   const side = $('wsSide'), cs = getComputedStyle(side), top = $('wsFiles').getBoundingClientRect().top
   const h = side.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) // the basis is a share of the panel's content box
   const dy = e.clientY - $('wsFiles').getBoundingClientRect().bottom // grab offset: the border follows the pointer without a jump
@@ -827,6 +835,8 @@ $('wsSplit').addEventListener('keydown', e => {
   lsSet('typst_ws_split', wsSplitSet(+$('wsSplit').getAttribute('aria-valuenow') + (e.key === 'ArrowDown' ? 5 : -5)))
 })
 function vStart(y0) { // mobile: drag editor height (mouse + touch)
+  closeSplitOverlays()
+  $('vsplit').classList.add('drag')
   const r = $('mid').getBoundingClientRect(), h0 = $('leftCol').getBoundingClientRect().height
   const set = dy => {
     $('leftCol').style.flex = 'none'
@@ -835,6 +845,7 @@ function vStart(y0) { // mobile: drag editor height (mouse + touch)
   }
   const mm = e => set(e.clientY - y0), tm = e => set(e.touches[0].clientY - y0)
   const up = () => {
+    $('vsplit').classList.remove('drag')
     removeEventListener('mousemove', mm); removeEventListener('mouseup', up)
     removeEventListener('touchmove', tm); removeEventListener('touchend', up)
   }

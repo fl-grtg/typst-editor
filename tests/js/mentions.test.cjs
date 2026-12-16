@@ -146,10 +146,24 @@ test('matchTypedMention converts full syntax, unique agents, closing punctuation
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@[claude](alice),'))), { kind: 'agent', name: 'claude', owner: 'alice', length: 17, delim: ',' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('hi @claude '))), { kind: 'agent', name: 'claude', owner: 'alice', length: 8, delim: ' ' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('(@claude)'))), { kind: 'agent', name: 'claude', owner: 'alice', length: 8, delim: ')' })
-  assert.equal(c.matchTypedMention('@claude.'), null) // deferred because "claude.ai" continues with "."
+  assert.equal(c.matchTypedMention('@claude.'), null) // always deferred at "." until next char or submit
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@claude.', true))), { kind: 'agent', name: 'claude', owner: 'alice', length: 8, delim: '.' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@claude.ai '))), { kind: 'agent', name: 'claude.ai', owner: 'bob', length: 11, delim: ' ' })
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@claude. '))), { kind: 'agent', name: 'claude', owner: 'alice', length: 9, delim: '. ' }) // commits shorter agent once longer name ruled out
   assert.equal(c.matchTypedMention('@claude.com '), null) // domain-like continuation never splits into agent
+  setData(['alice', 'bob'], [{ name: 'solo', owner: 'alice' }]) // even with no dotted agent registered, @solo. defers so @solo.com is never rewritten
+  assert.equal(c.matchTypedMention('@solo.'), null)
+  assert.equal(c.matchTypedMention('@solo.com '), null)
+  assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@solo. '))), { kind: 'agent', name: 'solo', owner: 'alice', length: 7, delim: '. ' })
+  setData(['alice', 'bob'], [
+    { name: 'claude', owner: 'alice' },
+    { name: 'claude.ai', owner: 'bob' },
+    { name: 'alice', owner: 'bob' },
+    { name: 'Math', owner: 'alice' },
+    { name: 'Math helper', owner: 'alice' },
+    { name: 'Dup', owner: 'alice' },
+    { name: 'Dup', owner: 'bob' },
+  ])
   assert.equal(c.matchTypedMention('email me@claude '), null) // email address is not a mention
   assert.equal(c.matchTypedMention('@Math '), null) // deferred on space because "Math helper" can still match
   assert.deepEqual(JSON.parse(JSON.stringify(c.matchTypedMention('@Math check '))), { kind: 'agent', name: 'Math', owner: 'alice', length: 12, delim: ' check ' })
@@ -239,17 +253,31 @@ test('wireMentions handles chips, copy/cut canonical syntax, max length, and sta
   inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {}, stopImmediatePropagation() {}, stopPropagation() {} })
   assert.equal(inp.value, '@[claude](alice) ')
 
-  // Moving caret away from activeSpan (e.g. Home) invalidates autocomplete before Enter
+  // Moving caret away from activeSpan (including Home at offset 0 on leading @cl) invalidates autocomplete before Enter
   inp.value = ''
-  const t4 = dom.mkText('begin @cl')
+  const t4 = dom.mkText('@cl')
   inp.appendChild(t4)
   dom.setCaret(t4, t4.nodeValue.length)
   inp.dispatchEvent({ type: 'input' })
   assert.ok(wrap.children.find(n => n.className === 'mbox'))
-  dom.setCaret(t4, 0) // caret moved to start of field
+  dom.setCaret(t4, 0) // Home before '@' at offset 0
   let prevented = false
   inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() { prevented = true }, stopImmediatePropagation() {}, stopPropagation() {} })
   assert.equal(prevented, false)
   assert.equal(wrap.children.find(n => n.className === 'mbox'), undefined)
-  assert.equal(inp.value, 'begin @cl')
+  assert.equal(inp.value, '@cl')
+
+  // Pressing Enter on "Thanks @claude." with "claude.ai" open in menu resolves shorter exact "@claude." instead of picking "claude.ai"
+  setData(['alice', 'bob'], [{ name: 'claude', owner: 'alice' }, { name: 'claude.ai', owner: 'bob' }])
+  inp.value = ''
+  const t5 = dom.mkText('Thanks @claude.')
+  inp.appendChild(t5)
+  dom.setCaret(t5, t5.nodeValue.length)
+  inp.dispatchEvent({ type: 'input' })
+  assert.ok(wrap.children.find(n => n.className === 'mbox'))
+  let prev2 = false
+  inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() { prev2 = true }, stopImmediatePropagation() {}, stopPropagation() {} })
+  assert.equal(prev2, false)
+  assert.equal(wrap.children.find(n => n.className === 'mbox'), undefined)
+  assert.equal(inp.value, 'Thanks @[claude](alice).')
 })
