@@ -433,7 +433,7 @@ async def share(project: str, action: Literal["members", "set", "remove", "invit
         if action == "members":
             with db.tx() as con:
                 rows = con.execute("SELECT username,role FROM project_members WHERE project_id=?", (pid,))
-                return {"owner": c.user, "members": [dict(r) for r in rows], "agents": agents.members(con, pid, c.user)}
+                return {"owner": c.user, "members": [dict(r) for r in rows], "agents": agents.members(con, pid)}
         if action == "set":
             return await projects.set_member(pid, Share(username=username, role=role), req, c.user)
         if action == "remove":

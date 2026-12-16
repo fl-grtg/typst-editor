@@ -91,13 +91,12 @@ def _wake(kid: str, sealed: str) -> None:
         logging.getLogger("typst.agents").warning("Agent wake failed: %s", type(exc).__name__)
 
 
-def members(con, project_id: str, user: str) -> list[dict]:
+def members(con, project_id: str) -> list[dict]:
     rows = con.execute(
         "SELECT k.username, a.display_name FROM api_keys k JOIN agent_profiles a ON a.key_id=k.id "
         "WHERE k.revoked=0 AND (k.expires_at='' OR k.expires_at>?) AND (k.scope_project='' OR k.scope_project=?) "
         "AND k.username IN (SELECT owner FROM projects WHERE id=? UNION SELECT username FROM project_members WHERE project_id=?) "
-        "AND (a.webhook='' OR k.username=?) "
-        "ORDER BY a.display_name,k.username", (db.now_iso(), project_id, project_id, project_id, user))
+        "ORDER BY a.display_name,k.username", (db.now_iso(), project_id, project_id, project_id))
     return [{"name": r[1], "owner": r[0]} for r in rows]
 
 
@@ -107,6 +106,8 @@ def deliver(project: str, recipients: set[str], sender: str, actor: str, kind: s
     addressed = set(_mention.findall(text)) - set(_mention.findall(before))
     sent: dict[str, str] = {}
     hooks = []
+    if names is not None:
+        recipients = recipients & {sender}
     if not project or not recipients:
         return sent
     with db.tx() as con:

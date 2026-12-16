@@ -96,7 +96,7 @@ def test_webhook_agents_only_accept_their_owners_mentions(team, monkeypatch):
     b = Agent(c, c.post("/api/keys", json=data).json()["key"])
     listed = c.get(f"/api/docs/{did}/members").json()
     assert listed["agents"] == [{"name": "Math helper", "owner": "bob"}]
-    assert c.get(f"/api/projects/{pid}").json()["agents"] == listed["agents"]
+    assert c.get(f"/api/projects/{pid}").json()["agents"] == [{"name": "Math helper", "owner": u} for u in ["alice", "bob"]]
     assert "internal" not in str(listed)
     assert c.post(f"/api/docs/{did}/comments", json={"text": "@[Math helper](alice) Please review"}).is_success
     assert called == [] and not a("inbox")["items"]
@@ -198,13 +198,13 @@ def test_review_mention_wakes_once_and_reply_points_at_thread(team, monkeypatch)
     writer("comment", path=reply["path"], package=package, reply_to=reply["ref"], text="Done")
 
 
-def test_ambiguous_short_mention_does_not_suppress_reply(team):
+def test_short_mention_targets_own_agent_without_suppressing_reply(team):
     c, _, did, first = team
     root = first("comment", path="/Report/Main", text="What next?")["id"]
     login(c, "bob")
     other = make_agent(c, name="claude")
     assert c.post(f"/api/docs/{did}/comments", json={"parent_id": root, "text": "@claude continue"}).is_success
-    assert not other("inbox")["items"]
+    assert [item["type"] for item in other("inbox")["items"]] == ["mention"]
     assert [item["type"] for item in first("inbox")["items"]] == ["reply"]
 
 

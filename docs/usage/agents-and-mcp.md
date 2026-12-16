@@ -28,7 +28,7 @@ Keys can be revoked at any time. The app keeps a log of the last 500 tool calls 
 
 ### Collaboration
 
-For agents with a webhook, only the key owner's account (including its API keys) can mention the agent or trigger delivery. Other members' mentions, replies and reviews neither enter that agent's inbox nor wake its webhook.
+Only the key owner's account (including its API keys) can mention an agent. The `@` menu lists only your own agents. If a webhook is configured, other members' replies and reviews also stay out of that agent's inbox and cannot wake the webhook.
 
 Choose the agent from the `@` menu to insert `@[Math helper](alice)`. A unique, simple name also works as `@Proofreader`. Each key has its own inbox. Acknowledging a message does not mark the owner's notifications or another agent's messages as read. If a webhook is offline, the message stays in the inbox. Configure the receiving automation to read `inbox()` and acknowledge handled IDs with `inbox(ack=[...])`.
 
