@@ -177,6 +177,16 @@ def mention_names(text: str) -> set[str]:
     return {m.group(1).lower() for m in MENTION.finditer(text or "")}
 
 
+def _excerpt(text: str, limit: int = 140) -> str:
+    s = text.strip()
+    if len(s) <= limit:
+        return s
+    for m in agents._mention.finditer(s):
+        if m.start() < limit < m.end():
+            return s[:m.start()].rstrip() if m.start() else s[:m.end()]
+    return s[:limit]
+
+
 def _notify_mentions(doc_id: str, author: str, text: str, ref: str, before: str = "", agent: str = "") -> tuple[set[str], set[str]]:
     """@name in a comment: reaches people with access to the doc (new mentions only when editing)."""
     from backend.services.sidebar import doc_users
@@ -200,14 +210,17 @@ def _notify_mentions(doc_id: str, author: str, text: str, ref: str, before: str 
         con.close()
     project_id = d["project_id"] if d else ""
     actor = agents.actor(author, agent)
+    excerpt = _excerpt(text)
     notified: set[str] = set()
     for user in audience:
         if user != author and user.lower() in names:
-            _safely("mention", create_notification, user, "mention", doc_id, text.strip()[:140], project_id, ref, actor)
+            _safely("mention", create_notification, user, "mention", doc_id, excerpt, project_id, ref, actor)
             notified.add(user)
     sent = agents.deliver(project_id, set(audience), actor, "mention", text, thread["parent_id"] or ref, doc_id, thread["package_id"], names, before)
     for user in set(sent.values()) - notified:
-        _safely("mention", create_notification, user, "mention", doc_id, text.strip()[:140], project_id, ref, actor)
+        if user == author and not agent:
+            continue
+        _safely("mention", create_notification, user, "mention", doc_id, excerpt, project_id, ref, actor)
         notified.add(user)
     return notified, set(sent)
 
@@ -263,9 +276,10 @@ def _notify_comment(doc_id: str, author: str, text: str, ref: str, parent_id: st
     if parent_id and thread["author"] and thread["username"] in audience and (author, agent) != (thread["username"], thread["author"]):
         agents.deliver(project_id, {thread["username"]}, agents.actor(author, agent), "reply", text, root_id, doc_id, written["package_id"],
                        agent=thread["author"], created=thread["created_at"], skip=skip_keys)
+    excerpt = _excerpt(text)
     for user in recipients:
         actor = agent if user == author else agents.actor(author, agent)
-        _safely("comment", create_notification, user, "comment", doc_id, text.strip()[:140], project_id, ref, actor)
+        _safely("comment", create_notification, user, "comment", doc_id, excerpt, project_id, ref, actor)
 
 
 def _notify_share(recipient: str, actor: str, project_id: str = "", doc_id: str = "", role: str = "",

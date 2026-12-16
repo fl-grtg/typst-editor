@@ -153,6 +153,12 @@ const el = (tag, cls, text) => {
   const d = document.createElement(tag)
   if (cls) d.className = cls
   if (text !== undefined) d.textContent = text
+  if (tag === 'input') {
+    d.autocomplete = 'off'
+    d.setAttribute('data-lpignore', 'true')
+    d.setAttribute('data-1p-ignore', 'true')
+    d.setAttribute('data-bwignore', 'true')
+  }
   return d
 }
 function kb(row, fn) { // rows via keyboard: Tab in, Enter/Space opens (minis via :focus-within)
@@ -169,7 +175,7 @@ function modalInert(on) { // background not focusable while dialog open (no iner
   else { a.removeAttribute('inert'); a.removeAttribute('aria-hidden') }
 }
 function ask(head, o = {}) { // custom modal not prompt/confirm (string|null, no input: true/false, o.alt: extra button -> 'alt')
-  const { value = '', ph = '', ok = t('common.ok'), danger = false, noInput = false, body = null, stem = false, selectAll = false } = o
+  const { value = '', ph = '', ok = t('common.ok'), danger = false, noInput = false, body = null, stem = false, selectAll = false, mentions = false } = o
   return new Promise(res => {
     if (askRes) askRes(null)
     askRes = res
@@ -179,22 +185,31 @@ function ask(head, o = {}) { // custom modal not prompt/confirm (string|null, no
     document.querySelector('#mCard .mRow').style.display = '' // show again after askPick
     $('mYes').style.display = '' // show again after askPick (Cancel stays visible there)
     $('mHead').textContent = head
-    const inp = $('mInp'); inp.style.display = noInput ? 'none' : ''
-    inp.value = noInput ? '' : value; inp.placeholder = ph; inp.setAttribute('aria-label', ph || head)
+    const inp = $('mInp'); inp.disabled = false; inp.style.display = (noInput || mentions) ? 'none' : ''
+    inp.value = (noInput || mentions) ? '' : value; inp.placeholder = ph; inp.setAttribute('aria-label', ph || head)
+    const richWrap = mentions ? el('div', 'mBody mMentionBody') : null
+    if (mentions) inp.id = 'mInpNative'
+    const rich = mentions ? commentField({ id: 'mInp', placeholder: ph, ariaLabel: ph || head, value, maxLength: o.maxLen || 2000 }) : null
     if (body) $('mCard').insertBefore(body, inp)
+    if (richWrap) { richWrap.append(rich, rich._limitNote); $('mCard').insertBefore(richWrap, inp) }
     if (o.maxLen) inp.setAttribute('maxlength', o.maxLen); else inp.removeAttribute('maxlength')
     const yes = $('mYes'); yes.textContent = ok
     yes.disabled = false
     yes.style.background = danger ? 'var(--danger)' : ''; yes.style.color = danger ? '#fff' : ''
     const alt = o.alt ? el('button', 'mAlt', o.alt) : null
     if (alt) yes.before(alt)
-    const done = v => { ov.style.display = 'none'; modalInert(false); askRes = null; body?.remove(); alt?.remove(); if (prev && document.contains(prev) && prev.classList && prev.classList.contains('mini')) prev.blur(); else if (prev && document.contains(prev)) prev?.focus?.(); res(v) }
+    const done = v => { ov.style.display = 'none'; modalInert(false); askRes = null; body?.remove(); richWrap?.remove(); if (mentions) inp.id = 'mInp'; alt?.remove(); if (prev && document.contains(prev) && prev.classList && prev.classList.contains('mini')) prev.blur(); else if (prev && document.contains(prev)) prev?.focus?.(); res(v) }
     $('mNo').onclick = () => done(noInput ? false : null)
     if (alt) alt.onclick = () => done('alt')
-    yes.onclick = () => done(noInput ? true : inp.value)
+    yes.onclick = () => { if (rich) { rich.commitMentions?.(); if (commentTooLong(rich)) { rich.focus(); return } } done(noInput ? true : rich ? rich.value : inp.value) }
     inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); yes.onclick() } }
+    if (rich) rich.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); yes.onclick() } }
     if (noInput) yes.focus()
-    else {
+    else if (rich) {
+      rich.focus()
+      const sel = window.getSelection?.()
+      if (sel) { const r = document.createRange(); r.selectNodeContents(rich); r.collapse(false); sel.removeAllRanges(); sel.addRange(r) }
+    } else {
       inp.focus()
       if (selectAll) inp.select()
       else if (stem && value) inp.setSelectionRange(nameStemStart(value), nameStemEnd(value))
@@ -322,7 +337,7 @@ function pickPop(head, opts, anchor = null, o = {}) { // compact menu-style anch
 $('modal').onclick = e => { if (e.target === $('modal')) $('mNo').click() } // click outside = cancel
 $('modal').addEventListener('keydown', e => { // minimal focus trap: Tab cycles in card
   if (e.key !== 'Tab') return
-  const f = [...$('mCard').querySelectorAll('button,input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && x.getClientRects().length) // visible only: hidden mYes/mInp excluded
+  const f = [...$('mCard').querySelectorAll('button,input,select,textarea,[contenteditable="true"],[tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && x.getClientRects().length) // visible only: hidden mYes/mInp excluded
   if (!f.length) return
   const i = f.indexOf(document.activeElement)
   if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus() }
@@ -612,7 +627,7 @@ function paintPopItems(items) {
 }
 function renderPop() {
   const pop = $('pop')
-  for (const input of pop.querySelectorAll('input[data-comment-draft]')) {
+  for (const input of pop.querySelectorAll('[data-comment-draft]')) {
     if (input.value) popDrafts.set(input.id, input.value)
     else popDrafts.delete(input.id)
   }
@@ -683,11 +698,11 @@ function newBox() {
     return box
   }
   if (quote && quote.trim()) box.appendChild(el('div', 'qt nwQt', '"' + (quote.length > 90 ? quote.slice(0, 90) + '…' : quote) + '"'))
-  const inp = el('input'); inp.id = 'popNew'; inp.maxLength = 2000; inp.placeholder = t('comments.newPh'); inp.setAttribute('aria-label', t('comments.newAria'))
-  wireMentions(inp)
+  const inp = commentField({ id: 'popNew', placeholder: t('comments.newPh'), ariaLabel: t('comments.newAria'), maxLength: 2000 })
   const ok = icoBtn('ib', ICO_SEND); ok.title = t('comments.send'); ok.setAttribute('aria-label', ok.title)
   const post = async () => {
-    if (doc !== docId || epoch !== openN || session !== window.changeSession || suggestion !== window.suggestionDraft || pkg !== commentPackage() || !inp.value.trim() || ok.disabled) return
+    inp.commitMentions?.()
+    if (doc !== docId || epoch !== openN || session !== window.changeSession || suggestion !== window.suggestionDraft || pkg !== commentPackage() || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return
     ok.disabled = true
     try {
       if (draft) { target.doc = doc; draft.commentRanges.set(target, target) }
@@ -701,7 +716,7 @@ function newBox() {
     } catch (e) { if (draft) draft.commentRanges.delete(target); toast(e.message) } finally { ok.disabled = false }
   }
   ok.onclick = post; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); post() } else if (e.key === 'Escape') closePop() }
-  row.append(inp, ok); box.append(row)
+  row.append(inp, ok); box.append(row, inp._limitNote)
   return box
 }
 function agentLabel(name, owner) {
@@ -709,6 +724,51 @@ function agentLabel(name, owner) {
 }
 function commentAuthor(c) {
   return agentLabel(c.author, c.username) || '?'
+}
+const ICO_AGENT = '<svg class="agentIco" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2v2"/><rect x="2.8" y="4.2" width="10.4" height="8.6" rx="2.4"/><circle cx="6.2" cy="8.5" r=".9" fill="currentColor" stroke="none"/><circle cx="9.8" cy="8.5" r=".9" fill="currentColor" stroke="none"/></svg>'
+function paintAuthorAvatar(av, username, agentName) {
+  av.setAttribute('aria-hidden', 'true')
+  if (agentName) {
+    av.classList.add('agentAv')
+    av.style.background = ''
+    av.innerHTML = ICO_AGENT
+    return
+  }
+  const who = username || '?'
+  av.textContent = who.slice(0, 1).toUpperCase()
+  av.style.background = colOf(who)
+  if (username) paintAvatar(av, username, colOf(username))
+}
+function commentTooLong(inp) {
+  const max = Number(inp?.dataset?.maxLength) || 0
+  const len = max ? inp.value.length : 0
+  const over = max > 0 && len > max
+  inp?.classList?.toggle?.('overLimit', over)
+  inp?.setAttribute?.('aria-invalid', over ? 'true' : 'false')
+  const note = inp?._limitNote
+  if (note) { note.textContent = over ? `${len} / ${max}` : ''; note.hidden = !over }
+  return over
+}
+function commentField({ id, placeholder, ariaLabel, draft = false, value = '', maxLength = 2000 }) {
+  const inp = el('div', 'commentInput')
+  inp.id = id
+  inp.contentEditable = 'true'
+  inp.setAttribute('role', 'textbox')
+  inp.setAttribute('aria-multiline', 'false')
+  inp.setAttribute('aria-label', ariaLabel)
+  inp.dataset.placeholder = placeholder
+  inp.dataset.commentInput = ''
+  inp.dataset.maxLength = String(maxLength)
+  if (draft) inp.dataset.commentDraft = ''
+  inp.spellcheck = true
+  const note = el('div', 'commentLimit')
+  note.hidden = true
+  inp._limitNote = note
+  wireMentions(inp)
+  inp.addEventListener?.('input', () => commentTooLong(inp))
+  inp.value = value
+  commentTooLong(inp)
+  return inp
 }
 function commentProposal() { // the session that collects comment changes: a draft, or the author's own open proposal
   const s = window.changeSession
@@ -780,8 +840,8 @@ function threadCard(th) {
   const d = el('div', 'th')
   const hd = el('div', 'hd')
   const author = commentAuthor(th)
-  const av = el('span', 'av', author.slice(0, 1).toUpperCase()); av.style.background = colOf(th.username || author); av.setAttribute('aria-hidden', 'true')
-  if (th.username) paintAvatar(av, th.username, colOf(th.username))
+  const av = el('span', 'av')
+  paintAuthorAvatar(av, th.username, th.author)
   const meta = el('span', 'hdMeta')
   const nm = el('b', 'nm', author)
   if (th.author) nm.classList.add('agentName')
@@ -802,7 +862,7 @@ function threadCard(th) {
   if (own.username === user && (mayAct(own) || own.package_id === 'draft' && !roC) && !own._proposedDelete) { // only author edits (owner deletes)
     const ed = icoBtn('ib', ICO_EDIT); ed.title = t('comments.edit'); ed.setAttribute('aria-label', ed.title)
     ed.onclick = async () => {
-      const v = await ask(t('comments.editHead'), { value: own.text, maxLen: 2000 })
+      const v = await ask(t('comments.editHead'), { value: own.text, maxLen: 2000, mentions: true })
       if (!current() || v === null || !v.trim()) return
       saveCommentChange(proposal, doc, own, v).then(fresh).catch(e => toast(e.message))
     }
@@ -848,8 +908,8 @@ function threadCard(th) {
   th.replies.forEach(r => {
     const rd = el('div', 'rp'), rh = el('div', 'hd')
     const rAuthor = commentAuthor(r)
-    const rav = el('span', 'av', rAuthor.slice(0, 1).toUpperCase()); rav.style.background = colOf(r.username || rAuthor); rav.setAttribute('aria-hidden', 'true')
-    if (r.username) paintAvatar(rav, r.username, colOf(r.username))
+    const rav = el('span', 'av')
+    paintAuthorAvatar(rav, r.username, r.author)
     const rMeta = el('span', 'hdMeta')
     const rn = el('b', 'nm', rAuthor)
     if (r.author) rn.classList.add('agentName')
@@ -860,7 +920,7 @@ function threadCard(th) {
     if ((mayAct(rOwn) || r.package_id === 'draft' && !roC) && r.username === user && !rOwn._proposedDelete) {
       const red = icoBtn('ib', ICO_EDIT); red.title = t('comments.edit'); red.setAttribute('aria-label', red.title)
       red.onclick = async () => {
-        const v = await ask(t('comments.editHead'), { value: rOwn.text, maxLen: 2000 })
+        const v = await ask(t('comments.editHead'), { value: rOwn.text, maxLen: 2000, mentions: true })
         if (current() && v !== null && v.trim()) saveCommentChange(proposal, doc, rOwn, v).then(fresh).catch(e => toast(e.message))
       }
       rActs.appendChild(red)
@@ -879,17 +939,16 @@ function threadCard(th) {
   })
   if (!roC) {
     const row = el('div', 'rr')
-    const inp = el('input'); inp.id = 'r_' + th.id; inp.dataset.commentDraft = ''; inp.value = popDrafts.get(inp.id) || ''; inp.placeholder = t('comments.replyPh'); inp.setAttribute('aria-label', t('comments.replyAria'))
-    wireMentions(inp)
+    const inp = commentField({ id: 'r_' + th.id, placeholder: t('comments.replyPh'), ariaLabel: t('comments.replyAria'), draft: true, value: popDrafts.get('r_' + th.id) || '' })
     const ok = icoBtn('ib', ICO_SEND); ok.title = t('comments.send'); ok.setAttribute('aria-label', ok.title)
-    const send = () => { if (!current() || !inp.value.trim() || ok.disabled) return; ok.disabled = true
-      const text = inp.value; inp.value = '' // clear first: else loadComments keeps it as draft and skips renderPop
+    const send = () => { inp.commitMentions?.(); if (!current() || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return; ok.disabled = true
+      const text = inp.value; inp.value = ''; commentTooLong(inp) // clear first: else loadComments keeps it as draft and skips renderPop
       const body = { anchor: th.anchor, text, parent_id: th.id }
       ;(session ? postReviewComment(session, doc, body) : api('POST', `/api/docs/${doc}/comments`, body))
         .then(() => { if (doc === docId && epoch === openN) return refresh('r_' + th.id) }).catch(e => { inp.value = text; toast(e.message) }).finally(() => ok.disabled = false) }
     ok.onclick = send; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); send() } else if (e.key === 'Escape') closePop() }
     row.append(inp, ok)
-    d.appendChild(row)
+    d.append(row, inp._limitNote)
   }
   return d
 }
@@ -933,7 +992,7 @@ async function loadComments(force) {
   ])
   if (doc !== docId || epoch !== openN || session !== window.changeSession || pkg !== commentPackage() || scope !== (mainThreads !== null ? activeFile : '')) return
   const paintPop = () => {
-    const draft = [...$('pop').querySelectorAll('input,textarea')].some(i => i.value.trim())
+    const draft = [...$('pop').querySelectorAll('input,textarea,[data-comment-input]')].some(i => i.value.trim())
     if (popAnchor != null && !draft && (force || !$('pop').contains(document.activeElement))) renderPop()
   }
   if (seq < commentsShown) { if (force) paintPop(); return }
@@ -1018,7 +1077,10 @@ function renderCommentsList() {
     head.append(el('b', null, commentAuthor(th)), el('span', 'cRowSep', '·'), el('span', 'cRowLn', t('comments.lineHead', { n: th.anchor })), el('span', 'tm', ago(th.created_at)))
     main.appendChild(head)
     const sKey = { pending: 'comments.suggestionpending', accepted: 'comments.suggestionaccepted', rejected: 'comments.suggestionrejected' }[th.suggestion_status]
-    main.appendChild(el('div', 'cRowT', th.text || (sKey ? t(sKey) : '')))
+    const body = el('div', 'cRowT')
+    if (th.text) appendMentionNodes(body, th.text, false)
+    else if (sKey) body.textContent = t(sKey)
+    main.appendChild(body)
     const rc = (th.replies || []).length
     if (th.quote || rc) {
       const sub = el('div', 'cRowSub')

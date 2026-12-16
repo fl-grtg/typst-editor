@@ -224,17 +224,21 @@ test('the admin invite-code field stays unless the join link itself admits sign-
   assert.equal(fields.regHint.style.display, '')
 })
 
-test('login and session restore enable and clear sidebar search inputs', async () => {
+test('login and session restore remove #login and enable/clear static non-login inputs', async () => {
   const mkNodes = () => ({
-    login: { style: {} },
+    login: { style: {}, removed: false, remove() { this.removed = true } },
     app: { classList: { add() {} } },
     go: { disabled: false, textContent: '' },
     mode: { disabled: false },
+    u: { value: 'alice' },
     p: { value: 'secret123' },
     inv: { value: '' },
     q: { disabled: true, value: 'alice' },
     wsQ: { disabled: true, value: 'alice' },
     modQ: { disabled: true, value: 'alice' },
+    fQ: { disabled: true, value: 'alice' },
+    fR: { disabled: true, value: 'alice' },
+    mInp: { disabled: true, value: 'alice' },
   })
   const bootNodes = mkNodes()
   await vm.runInContext(restore, vm.createContext({
@@ -244,7 +248,8 @@ test('login and session restore enable and clear sidebar search inputs', async (
     checkJoin: async () => false, lastOwn: [], lastShared: [], openDoc() {},
     bootDoc: null, docId: '', openingDoc: false, tplName: '', URLSearchParams, location: { search: '', hash: '' }, console,
   }))
-  for (const id of ['q', 'wsQ', 'modQ']) {
+  assert.equal(bootNodes.login.removed, true)
+  for (const id of ['q', 'wsQ', 'modQ', 'fQ', 'fR', 'mInp']) {
     assert.equal(bootNodes[id].disabled, false)
     assert.equal(bootNodes[id].value, '')
   }
@@ -261,7 +266,9 @@ test('login and session restore enable and clear sidebar search inputs', async (
   })
   vm.runInContext(loginFn, ctx)
   await ctx.login('alice', 'secret123')
-  for (const id of ['q', 'wsQ', 'modQ']) {
+  assert.equal(loginNodes.login.removed, true)
+  assert.equal(loginNodes.u.value, '')
+  for (const id of ['q', 'wsQ', 'modQ', 'fQ', 'fR', 'mInp']) {
     assert.equal(loginNodes[id].disabled, false)
     assert.equal(loginNodes[id].value, '')
   }

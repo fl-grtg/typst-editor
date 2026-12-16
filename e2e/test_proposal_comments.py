@@ -36,12 +36,12 @@ def test_proposal_comments_stay_at_changes_and_live_suggestions_can_be_decided(p
     expect(card.locator('.sugAdd')).to_have_text('new')
     expect(card.locator('.popStep')).to_have_text('1 / 2')
     expect(card).not_to_contain_text('Live note')
-    card.locator('input[id^="popPackageComment"]').fill('Package note')
-    card.locator('input[id^="popPackageComment"]').press('Enter')
+    card.locator('[id^="popPackageComment"]').fill('Package note')
+    card.locator('[id^="popPackageComment"]').press('Enter')
     expect(card.locator('.popStep')).to_have_text('1 / 2')  # the note belongs to the change card, not a page of its own
     expect(card.locator('.changeTalk')).to_contain_text('Package note')
-    card.locator('.changeTalk input[id^="r_"]').fill('Second thought')
-    card.locator('.changeTalk input[id^="r_"]').press('Enter')
+    card.locator('.changeTalk [id^="r_"]').fill('Second thought')
+    card.locator('.changeTalk [id^="r_"]').press('Enter')
     expect(card.locator('.changeTalk')).to_contain_text('Second thought')
     expect(card.locator('.changeTalk')).to_have_count(1)
     card.locator('.changeTalk .hd .acts button.danger').first.click()
@@ -96,8 +96,8 @@ def test_a_reply_alone_is_sent_as_a_discussion_and_closed_as_done(page):
     expect(page.locator('#suggestionToggle')).to_have_attribute('aria-pressed', 'true')  # input before the session stands goes live or is dropped
     expect(page.locator('#sugSend')).to_be_hidden()
     page.locator('[data-comment-id]').click()
-    page.locator('#pop input[id^="r_"]').fill('Why?')
-    page.locator('#pop input[id^="r_"]').press('Enter')
+    page.locator('#pop [id^="r_"]').fill('Why?')
+    page.locator('#pop [id^="r_"]').press('Enter')
     expect(page.locator('#sugSend')).to_be_visible()
     page.keyboard.press('Escape')
     page.locator('#sugSend').click()
@@ -160,9 +160,9 @@ def test_an_open_review_turns_read_only_when_it_is_accepted_elsewhere(browser, b
         author.locator(f'[data-comment-id="{note}"]').click()
         card = author.locator('#pop')
         expect(card.locator('.thTag')).to_have_text('Done in proposal')
-        expect(card.locator('.rr input')).to_have_count(1)
+        expect(card.locator('.rr [data-comment-input]')).to_have_count(1)
         assert owner.request.post(f'/api/projects/{project}/proposals/{package["id"]}/accept', data={'revision': package['revision']}).ok
-        expect(card.locator('.rr input')).to_have_count(0)  # the project event turns the open card into a record
+        expect(card.locator('.rr [data-comment-input]')).to_have_count(0)  # the project event turns the open card into a record
         expect(card.locator('.th > .hd .acts button')).to_have_count(0)
         expect(author.locator('#sugSend')).to_be_hidden()
     finally:

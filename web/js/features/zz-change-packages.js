@@ -615,8 +615,8 @@ function sessionCard(box) {
     const range = ranges[index]
     const card = el('div', 'th'), header = el('div', 'hd')
     const author = agentLabel(s.package?.author_name, s.package?.author) || user || '?'
-    const av = el('span', 'av', author.slice(0, 1).toUpperCase()); av.style.background = colOf(s.package?.author || author); av.setAttribute('aria-hidden', 'true')
-    paintAvatar(av, s.package?.author || author, colOf(s.package?.author || author))
+    const av = el('span', 'av')
+    paintAuthorAvatar(av, s.package?.author || user, s.package?.author_name)
     const meta = el('span', 'hdMeta')
     const nm = el('b', 'nm', author)
     if (s.package?.author_name) nm.classList.add('agentName')
@@ -688,14 +688,14 @@ function sessionCard(box) {
     for (const th of replies) { const thread = threadCard(th); thread.classList.add('changeTalk'); card.append(thread) }
     if (!openedTrashed && !activeFile && !replies.length) {
       const row = el('div', 'rr')
-      const inp = el('input'); inp.id = 'popPackageComment-' + index; inp.maxLength = 2000; inp.dataset.commentDraft = ''; inp.value = popDrafts.get(inp.id) || ''; inp.placeholder = t('comments.newPh'); inp.setAttribute('aria-label', t('comments.newAria'))
-      wireMentions(inp)
+      const inp = commentField({ id: 'popPackageComment-' + index, placeholder: t('comments.newPh'), ariaLabel: t('comments.newAria'), draft: true, value: popDrafts.get('popPackageComment-' + index) || '', maxLength: 2000 })
       const ok = icoBtn('ib', ICO_SEND); ok.title = t('comments.send'); ok.setAttribute('aria-label', ok.title)
       const doc = docId, epoch = openN, pkgId = commentPackage()
       const post = async () => {
-        if (doc !== docId || epoch !== openN || window.changeSession !== s || s.original || !inp.value.trim() || ok.disabled) return
+        inp.commitMentions?.()
+        if (doc !== docId || epoch !== openN || window.changeSession !== s || s.original || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return
         ok.disabled = true
-        const text = inp.value; inp.value = ''
+        const text = inp.value; inp.value = ''; commentTooLong(inp)
         try {
           const anchor = cm.state.doc.lineAt(Math.min(range.a, cm.state.doc.length)).number
           const quote = (range.next || range.old || '').slice(0, 500)
@@ -707,7 +707,7 @@ function sessionCard(box) {
         } catch (e) { inp.value = text; toast(e.message) } finally { ok.disabled = false }
       }
       ok.onclick = post; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); post() } else if (e.key === 'Escape') closePop() }
-      row.append(inp, ok); card.append(row)
+      row.append(inp, ok); card.append(row, inp._limitNote)
     }
     return card
   }
