@@ -185,7 +185,7 @@ function wireMentions(inp) {
   }
   const insertChip = (node, start, end, item, delim = ' ') => {
     const after = node.nodeValue.slice(end)
-    const addDelim = delim === ' ' && /^[ \u00A0]/.test(after) ? '' : delim
+    const addDelim = delim === ' ' && /^[ \u00A0,.!?:;)\]}"']/.test(after) ? '' : delim
     const sel = window.getSelection?.()
     if (typeof document.execCommand === 'function' && sel) {
       const rep = document.createRange()
@@ -210,7 +210,7 @@ function wireMentions(inp) {
     node.remove()
     if (sel) {
       const r = document.createRange()
-      r.setStart(tail, delim.length)
+      r.setStart(tail, addDelim.length)
       r.collapse(true)
       sel.removeAllRanges()
       sel.addRange(r)

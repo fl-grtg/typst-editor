@@ -329,9 +329,9 @@ test('wireMentions handles chips, copy/cut canonical syntax, max length, and sta
   assert.equal(prev4, true)
   assert.equal(inp.value, '@[Solo](alice) check @Math ')
 
-  // Mid-node caret in "@Math |helper": Enter selects "Math helper" from picker, consumes "helper", and does not submit
+  // Mid-node caret in "@Math |helper, please": Enter selects "Math helper", consumes "helper", avoids space before comma, and does not submit
   inp.value = ''
-  const t11 = dom.mkText('@Math helper')
+  const t11 = dom.mkText('@Math helper, please')
   inp.appendChild(t11)
   dom.setCaret(t11, '@Math '.length)
   inp.dispatchEvent({ type: 'input' })
@@ -339,5 +339,5 @@ test('wireMentions handles chips, copy/cut canonical syntax, max length, and sta
   let prev5 = false
   inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() { prev5 = true }, stopImmediatePropagation() {}, stopPropagation() {} })
   assert.equal(prev5, true)
-  assert.equal(inp.value, '@[Math helper](alice) ')
+  assert.equal(inp.value, '@[Math helper](alice), please')
 })
