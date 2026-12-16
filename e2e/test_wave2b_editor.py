@@ -165,7 +165,7 @@ def test_11_shortcut_settings_conflict_reset(page):
     categories = page.evaluate("() => Object.fromEntries([...document.querySelectorAll('[data-shortcut-row]')].map(r => [r.dataset.shortcutRow, r.closest('.grp').querySelector('h4').textContent]))")
     assert categories == {
         "commands": "Navigation", "files": "Navigation", "replace": "Navigation", "definition": "Navigation", "rename": "Navigation", "citations": "Navigation",
-        "home": "Navigation", "allProjects": "Navigation", "currentProject": "Navigation", "modules": "Navigation", "trash": "Navigation",
+        "home": "Navigation", "allProjects": "Navigation", "currentProject": "Navigation", "projectComments": "Navigation", "modules": "Navigation", "trash": "Navigation",
         "search": "Navigation", "nextTab": "Navigation", "prevTab": "Navigation", "settings": "Navigation", "openHelp": "Navigation", "closeLayer": "Navigation",
         "toggleSidebar": "View", "toggleTheme": "View", "cycleView": "View", "viewEditor": "View", "viewSplit": "View", "viewPreview": "View",
         "presentation": "View", "toggleWrap": "View",
@@ -252,6 +252,7 @@ def test_11_shortcut_settings_conflict_reset(page):
     assert page.evaluate("() => JSON.parse(localStorage.getItem('typst_shortcuts'))['format']") == "mod+alt+k"
     page.reload()
     page.wait_for_function("window.__booted === true")
+    expect(page.locator("#railAv")).to_be_visible()
     pop = open_settings(page)
     pop.locator('.setNavItem[data-category="shortcuts"]').click()
     fmt = pop.locator('[data-shortcut-row="format"]')
