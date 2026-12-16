@@ -294,10 +294,8 @@
 .reviewFile small { font-weight: 500; color: var(--faint); font-variant-numeric: tabular-nums; }
 #reviewMenu { inset: auto; margin: 0; width: min(270px, 100vw - 16px); max-height: min(520px, 75dvh); }
 #reviewMenu:popover-open { display: flex; flex-direction: column; }
-.reviewFilterTools { display: flex; align-items: center; gap: 4px; margin: 2px; }
+#reviewMenu .sideSearch { gap: 4px; margin: 2px; font-size: 12.5px; }
 #reviewOptions { overflow-y: auto; scrollbar-width: thin; }
-#reviewMenu input { width: 100%; min-height: 32px; padding: 5px 9px 5px 30px; font-size: 12.5px; border: 1px solid transparent; border-radius: var(--r-sm); background: var(--hover); appearance: none; }
-#reviewMenu input:focus { background: var(--field); border-color: var(--acc); outline: none; }
 #reviewOptions .mh:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--line); }
 .reviewCheck { display: flex; visibility: hidden; color: var(--active-fg); }
 [aria-pressed="true"] > .reviewCheck { visibility: visible; }

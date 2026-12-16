@@ -77,8 +77,14 @@ const reviewReset = icoBtn('reviewClear', ICO_RESET)
 reviewReset.title = t('comments.clearFilters')
 reviewReset.setAttribute('aria-label', reviewReset.title)
 reviewReset.onclick = () => { clearReviewFilters(); reviewSearch.focus() }
-const reviewFilterTools = el('div', 'reviewFilterTools')
-reviewFilterTools.append(navField(navIcons.search, reviewSearch), reviewReset)
+const reviewSearchClear = icoBtn('qClear', ICO_X)
+reviewSearchClear.title = t('docs.clearSearch')
+reviewSearchClear.setAttribute('aria-label', reviewSearchClear.title)
+reviewSearchClear.onclick = () => { reviewSearch.value = ''; renderReviewOptions(); reviewSearch.focus() }
+const reviewSearchBox = el('div', 'qBox')
+reviewSearchBox.append($('reviewSearch').querySelector('.qIco').cloneNode(true), reviewSearch, reviewSearchClear)
+const reviewFilterTools = el('div', 'sideSearch')
+reviewFilterTools.append(reviewSearchBox, reviewReset)
 $('reviewMenu').prepend(reviewFilterTools)
 
 function paintProjectComments() {
@@ -126,6 +132,7 @@ function toggleReviewOption(group, key) {
 
 function renderReviewOptions() {
   const box = $('reviewOptions'), q = reviewSearch.value.trim().toLowerCase()
+  reviewSearchClear.hidden = !reviewSearch.value
   box.replaceChildren()
   const labels = { personal: t('comments.personal'), authors: t('comments.authors'), files: t('comments.files') }
   for (const [group, options] of Object.entries(reviewOptions)) {
