@@ -163,6 +163,10 @@
 }
 #histPop .srow { display: flex; align-items: center; position: relative; gap: 6px; padding: 0 4px 0 10px; border-radius: var(--r-sm); }
 #histPop .srow:not(.histDraft):is(:hover, :has(:focus-visible)) { background: var(--hover); }
+#histPop .histList .srow.selected { background: var(--acc-soft); }
+#histPop .srow.selected:has(+ .srow.selected) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+#histPop .srow.selected + .srow.selected { border-top-left-radius: 0; border-top-right-radius: 0; }
+#histPop .histList .srow.selected .histMarker svg { color: var(--acc); fill: currentColor; }
 #histPop .histMarker { display: grid; grid-template-rows: 1fr auto 1fr; justify-items: center; align-self: stretch; flex: none; color: var(--faint); }
 #histPop .histMarker svg { grid-row: 2; width: 10px; height: 10px; overflow: visible; }
 #histPop .srow ~ .srow .histMarker::before, #histPop .srow:has(~ .srow) .histMarker::after { content: ''; width: 1px; background: var(--line-2); }

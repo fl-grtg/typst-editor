@@ -106,15 +106,47 @@ async function renderHist(open = false) {
     return
   }
   if (!list.length) { const em = el('div', 'histEmpty'); em.textContent = t('history.autoHint'); body.appendChild(em) }
-  list.forEach(s => {
-    const projUrl = historyUrl(doc).includes('/projects/')
+  const projUrl = historyUrl(doc).includes('/projects/')
+  const canDelete = s => projUrl ? canEdit && (isOwner || s.author === user) : docRole === 'owner'
+  const selected = new Set(), rows = []
+  const selectedVersions = () => list.filter(v => selected.has(v.id)) // newest first, independent of click order
+  let anchor = -1
+  function paintSelection() {
+    hideVerCard()
+    rows.forEach((row, i) => {
+      const active = selected.has(list[i].id)
+      row.classList.toggle('selected', active)
+      row.querySelector('.histCompare')?.setAttribute('aria-pressed', String(active))
+    })
+  }
+  async function deleteVersions(ids) {
+    hideVerCard()
+    const prompt = ids.length === 1 ? t('history.delSnapConfirm') : t('history.deleteMany', { n: ids.length })
+    if (!await ask(prompt, { noInput: true, ok: t('common.delete'), danger: true })) return
+    if (doc !== docId || epoch !== openN || !body.isConnected) return
+    try {
+      if (ids.length === 1) await api('DELETE', `${historyUrl(doc)}/${ids[0]}`)
+      else await api('POST', `${historyUrl(doc)}/delete`, { ids })
+      if (doc === docId && epoch === openN) await renderHist()
+    } catch (e) { toast(e.message) }
+  }
+  body.onkeydown = e => {
+    if (!selected.size || e.target.tagName === 'INPUT') return
+    if (e.key === 'Delete') {
+      e.preventDefault(); e.stopPropagation()
+      if (selectedVersions().every(canDelete)) deleteVersions([...selected])
+    }
+    if (e.key === 'Escape') { e.stopPropagation(); selected.clear(); anchor = -1; paintSelection() }
+  }
+  list.forEach((s, index) => {
     const row = el('div', 'srow')
-    const compare = async () => {
+    rows.push(row)
+    const compare = async (sid = s.id, after) => {
       if (histComparing) return
       histComparing = true
       try {
-        if (projUrl) await openChanges({ url: historyUrl(doc), sid: s.id, list })
-        else await showDiff(s.id, row, doc)
+        if (projUrl) await openChanges({ url: historyUrl(doc), sid, after, list })
+        else await showDiff(sid, row, doc, after)
       } finally { histComparing = false }
     }
     const tx = el('button', 'histCompare')
@@ -122,7 +154,23 @@ async function renderHist(open = false) {
     const name = versionName(s)
     tx.append(el('span', 'nm', name), el('time', null, when))
     tx.setAttribute('aria-label', [t('history.compare'), name, when, s.label && versionKind(s), s.summary].filter(Boolean).join(', '))
-    tx.onclick = compare
+    tx.onclick = e => {
+      const toggle = e.ctrlKey || e.metaKey
+      if (!toggle && !e.shiftKey) {
+        if (selected.size) { selected.clear(); paintSelection() }
+        anchor = index
+        return compare()
+      }
+      if (e.shiftKey && anchor >= 0) {
+        if (!toggle) selected.clear()
+        for (let i = Math.min(anchor, index); i <= Math.max(anchor, index); i++) selected.add(list[i].id)
+      } else {
+        anchor = index
+        if (selected.has(s.id)) selected.delete(s.id)
+        else selected.add(s.id)
+      }
+      paintSelection()
+    }
     row.append(histMarker(), tx)
     const gitRun = async (action, done) => {
       try { await api('POST', `${historyUrl(doc)}/${s.id}/${action}`); toast(t(done)); if (doc === docId && epoch === openN) renderHist() }
@@ -165,22 +213,24 @@ async function renderHist(open = false) {
       inp.onblur = () => finish(true)
       setTimeout(() => { inp.focus(); inp.select() }, 0)
     }
-    const del = async () => {
-      if (!await ask(t('history.delSnapConfirm'), { noInput: true, ok: t('common.delete'), danger: true })) return
-      if (doc !== docId || epoch !== openN) return
-      try { await api('DELETE', `${historyUrl(doc)}/${s.id}`); if (doc === docId && epoch === openN) renderHist() }
-      catch (e) { toast(e.message) }
-    }
-    const canDel = projUrl ? (projects.find(p => p.id === project)?.role === 'owner' || (s.author && s.author === user)) : docRole === 'owner'
-    const items = [{ label: t('history.compare'), title: t('history.compareTitle'), run: compare }]
+    const items = [{ label: t('history.compare'), title: t('history.compareTitle'), run: () => compare() }]
     if (canEdit && projUrl) items.push({ label: t('history.renameSnap'), run: rename })
     if (canEdit) items.push({ label: t('docs.restore'), title: t('history.restoreTitle'), run: doRestore0 })
     if (projUrl && isOwner && git.git && !s.commit_hash) items.push({ label: t('history.commitVer'), run: () => gitRun('commit', 'history.committed') })
     if (projUrl && isOwner && git.remote && s.commit_hash && !s.pushed) items.push({ label: t('history.pushVer'), run: () => gitRun('push', 'history.setPushOk') })
-    if (canDel) items.push({ label: t('history.delSnap'), danger: true, run: del })
+    if (canDelete(s)) items.push({ label: t('history.delSnap'), danger: true, run: () => deleteVersions([s.id]) })
     const more = icoBtn('histMore', ICO_MORE); more.title = t('shell.menuMore'); more.setAttribute('aria-label', `${name}, ${when}: ${more.title}`)
     more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false')
-    more.dataset.sideMenu = ''; more.sideMenuItems = () => { hideVerCard(); return items }
+    more.dataset.sideMenu = ''
+    more.sideMenuItems = () => {
+      hideVerCard()
+      if (selected.size < 2 || !selected.has(s.id)) return items
+      const versions = selectedVersions(), ids = versions.map(v => v.id)
+      const actions = []
+      if (ids.length === 2) actions.push({ label: t('history.compareSelected'), run: () => compare(ids[1], ids[0]) })
+      if (versions.every(canDelete)) actions.push({ label: t('history.deleteSelected', { n: ids.length }), danger: true, run: () => deleteVersions(ids) })
+      return actions.length ? actions : items.filter(item => !item.danger)
+    }
     row.onpointerenter = e => { if (e.pointerType !== 'touch' && tx.isConnected && more.getAttribute('aria-expanded') !== 'true') queueVerCard(row, s, git) }
     row.onpointerleave = e => { if (e.pointerType !== 'touch') hideVerCard() }
     tx.onfocus = () => { if (tx.matches(':focus-visible')) queueVerCard(row, s, git) }
@@ -343,18 +393,22 @@ function lineDiff(a, b) { // LCS on lines (caps see above), output max DIFF_OUT 
   if (cut || out.length > DIFF_OUT) out.push([' ', t('history.truncated')])
   return out.slice(0, DIFF_OUT + 1)
 }
-async function showDiff(sid, row, doc = docId) {
+async function showDiff(sid, row, doc = docId, after) {
   const epoch = openN
   if (!row.isConnected || doc !== docId) return
   const open = row.nextSibling && row.nextSibling.classList && row.nextSibling.classList.contains('diff')
   row.parentNode.querySelectorAll('pre.diff').forEach(x => x.remove())
-  if (open) return // was open: just collapse
+  if (open && !after) return // was open: just collapse
   if (!await flushTab() || !await flushTpl()) return
-  let s
-  try { s = await api('GET', `${historyUrl(doc)}/${sid}`) } catch (e) { toast(e.message); return }
+  const url = historyUrl(doc)
+  let s, target
+  try {
+    s = await api('GET', `${url}/${sid}`)
+    if (after) target = await api('GET', `${url}/${after}`)
+  } catch (e) { toast(e.message); return }
   if (doc !== docId || epoch !== openN || !row.isConnected) return
   const pre = el('pre', 'diff')
-  const changes = s.changes || [{ name: '', before: s.content, after: activeFile ? shadow : getT() }]
+  const changes = s.changes || [{ name: '', before: s.content, after: target ? target.content : activeFile ? shadow : getT() }]
   if (!changes.length) pre.appendChild(el('span', null, t('history.identical')))
   for (const change of changes) {
     if (change.name) pre.appendChild(el('span', null, (change.status === 'added' ? '+ ' : change.status === 'deleted' ? '− ' : '') + change.name + '\n'))

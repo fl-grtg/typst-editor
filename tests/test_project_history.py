@@ -108,6 +108,10 @@ def test_checkpoint_rename_delete_rights_and_compare(c):
     login(c, 'bob')
     bobs = c.post(f'/api/projects/{pid}/snapshots', json={'label': 'Bob'}).json()['id']
     assert c.delete(f'/api/projects/{pid}/snapshots/{first}').status_code == 403  # alice's, bob is not owner
+    delete_many = f'/api/projects/{pid}/snapshots/delete'
+    assert c.post(delete_many, json={'ids': [bobs, first]}).status_code == 403
+    assert c.post(delete_many, json={'ids': [bobs, 'absent']}).status_code == 404
+    assert c.post(delete_many, json={'ids': []}).status_code == 400
     assert c.patch(f'/api/projects/{pid}/snapshots/{first}', json={'label': 'Renamed by editor'}).status_code == 403
     assert c.patch(f'/api/projects/{pid}/snapshots/{bobs}', json={'label': 'Bob 2'}).json()['label'] == 'Bob 2'  # own checkpoint
     # compare two stored checkpoints and a missing one

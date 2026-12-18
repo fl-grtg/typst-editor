@@ -139,7 +139,39 @@ function navField(icon, input) {
   field.append(navGlyph(icon), input)
   return field
 }
-function navPick(title, items, initial = '') {
+function navFuzzyScore(label, word) {
+  let end = 0, gaps = 0
+  for (const ch of word) {
+    const at = label.indexOf(ch, end)
+    if (at < 0) return 0
+    if (end) gaps += at - end
+    end = at + ch.length
+  }
+  return 1 / (1 + gaps)
+}
+function navMatches(items, query, fuzzy) {
+  if (!query) return items
+  const words = query.split(/\s+/), matches = []
+  for (const item of items) {
+    const label = item.label.toLowerCase()
+    const meta = [item.project?.title, item.detail, item.group, item.kbd].join(' ').toLowerCase()
+    let score = Number(label.startsWith(words[0]))
+    if (fuzzy && label === query) score++
+    for (const word of words) {
+      if (label.includes(word)) score += fuzzy ? 3 : 2
+      else if (meta.includes(word)) score += 2
+      else {
+        const match = fuzzy && navFuzzyScore(label, word)
+        if (!match) { score = 0; break }
+        score += match
+      }
+    }
+    if (score) matches.push({ item, score })
+  }
+  // Stable ties retain pin and current-project priority.
+  return matches.sort((a, b) => b.score - a.score).map(m => m.item)
+}
+function navPick(title, items, initial = '', fuzzy = false) {
   const { dialog, list, head, fade } = navDialog(title)
   dialog.classList.add('navPicker')
   const input = el('input')
@@ -156,18 +188,12 @@ function navPick(title, items, initial = '') {
     input.setAttribute('aria-activedescendant', rows[i].id)
   }
   const paint = () => {
-    const words = input.value.toLowerCase().trim().split(/\s+/)
+    const query = input.value.toLowerCase().trim()
     list.replaceChildren(); selected = 0; rows = []; input.removeAttribute('aria-activedescendant')
-    const matches = items.filter(item => {
-      const key = [item.label, item.project?.title, item.detail, item.group, item.kbd].join(' ').toLowerCase()
-      return words.every(w => key.includes(w))
-    })
-    const rank = item => item.label.toLowerCase().startsWith(words[0])
-    if (words[0]) matches.sort((a, b) => rank(b) - rank(a))
     let group = ''
-    for (const item of matches) {
+    for (const item of navMatches(items, query, fuzzy)) {
       const groupKey = item.pinned ? item.group : item.project || item.group
-      if (!words[0] && item.group && groupKey !== group) {
+      if (!query && item.group && groupKey !== group) {
         group = groupKey
         const heading = el('div', 'navGroup', item.group)
         if (item.project && !item.pinned) heading.prepend(navGlyph(projectIcon(item.project)))
@@ -176,7 +202,7 @@ function navPick(title, items, initial = '') {
       const row = el('button', 'navRow')
       const text = el('span', 'navTitle')
       text.append(item.file ? nameSplitEl('', item.label) : el('span', null, item.label))
-      const showProject = item.project && (words[0] || item.pinned)
+      const showProject = item.project && (query || item.pinned)
       const path = showProject ? [item.project.title, item.detail].filter(Boolean).join(' / ') : item.detail
       if (path) {
         const detail = el('small', null, path)
@@ -229,7 +255,7 @@ function quickFiles() {
     for (const f of files) add(f.path, () => openProjectEntry(p, fileHost(p), f.path), `file:${p.id}:${f.path}`)
   }
   for (const m of myTpl) items.push({ label: m.name, group: t('shortcuts.modules'), file: true, icon: navIcons.document, rank: -1, run: () => openTpl(m.name) })
-  navPick(t('nav.files'), items.sort((a, b) => b.rank - a.rank))
+  navPick(t('nav.files'), items.sort((a, b) => b.rank - a.rank), '', true)
 }
 
 function commandPalette() {
@@ -277,5 +303,5 @@ function commandPalette() {
   }
   if (scShown('undoBtn')) add(t('shortcuts.undo'), () => scClick('undoBtn'))
   if (scShown('redoBtn')) add(t('shortcuts.redo'), () => scClick('redoBtn'))
-  navPick(t('nav.commands'), items)
+  navPick(t('nav.commands'), items, '', true)
 }

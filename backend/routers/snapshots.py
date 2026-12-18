@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from backend import config, db, deps, render, sync
 from backend.constants import EXPORT_MAX
-from backend.schemas import SnapNew, SnapRename, SnapRestore, VersionSettings
+from backend.schemas import SnapNew, SnapRename, SnapRestore, SnapSelection, VersionSettings
 from backend.services import quota
 from backend.services.locks import _export_lock
 from backend.services.snapshots import prune_snaps
@@ -123,12 +123,17 @@ async def restore_snap(doc_id: str, sid: str, req: Request, user: str = Depends(
 
 @router.delete("/api/docs/{doc_id}/snapshots/{sid}")
 def delete_snap(doc_id: str, sid: str, req: Request, user: str = Depends(deps.me)) -> dict:
+    return delete_snaps(doc_id, SnapSelection(ids={sid}), req, user)
+
+
+@router.post("/api/docs/{doc_id}/snapshots/delete")
+def delete_snaps(doc_id: str, b: SnapSelection, req: Request, user: str = Depends(deps.me)) -> dict:
     deps.check_doc_id(doc_id)
     deps.limited(req, "snapshots")
     with db.tx() as con:
         if deps._tx_role(con, user, doc_id) != "owner":
             raise HTTPException(403, "Only the owner can delete versions")
-        con.execute("DELETE FROM snapshots WHERE id=? AND doc_id=?", (sid, doc_id))
+        con.executemany("DELETE FROM snapshots WHERE id=? AND doc_id=?", ((sid, doc_id) for sid in b.ids))
     quota.invalidate_quota_cache(user)
     return {"ok": True}
 
@@ -261,17 +266,23 @@ def rename_project_snap(project_id: str, sid: str, b: SnapRename, req: Request, 
 
 @router.delete("/api/projects/{project_id}/snapshots/{sid}")
 def delete_project_snap(project_id: str, sid: str, req: Request, user: str = Depends(deps.me)) -> dict:
+    return delete_project_snaps(project_id, SnapSelection(ids={sid}), req, user)
+
+
+@router.post("/api/projects/{project_id}/snapshots/delete")
+def delete_project_snaps(project_id: str, b: SnapSelection, req: Request, user: str = Depends(deps.me)) -> dict:
     from backend.services import projects, quota
     deps.limited(req, "snapshots")
     with db.tx() as con:
         projects.require(con, project_id, user, edit=True, note=False)
         owner = con.execute("SELECT owner FROM projects WHERE id=?", (project_id,)).fetchone()[0]
-        row = con.execute("SELECT author FROM project_snapshots WHERE project_id=? AND id=?", (project_id, sid)).fetchone()
-        if not row:
-            raise HTTPException(404, "Version not found")
-        if user != owner and user != row["author"]:
-            raise HTTPException(403, "Only the owner or the author can delete a version")
-        con.execute("DELETE FROM project_snapshots WHERE project_id=? AND id=?", (project_id, sid))
+        for sid in b.ids:
+            row = con.execute("SELECT author FROM project_snapshots WHERE project_id=? AND id=?", (project_id, sid)).fetchone()
+            if not row:
+                raise HTTPException(404, "Version not found")
+            if user != owner and user != row["author"]:
+                raise HTTPException(403, "Only the owner or the author can delete a version")
+        con.executemany("DELETE FROM project_snapshots WHERE project_id=? AND id=?", ((project_id, sid) for sid in b.ids))
     quota.invalidate_quota_cache(owner)
     return {"ok": True}
 
