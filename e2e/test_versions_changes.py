@@ -18,6 +18,32 @@ def _setup(page, name):
     return doc["id"], pid
 
 
+def test_bulk_version_selection_and_confirmation(page):
+    _, pid = _setup(page, "bulk_versions")
+    url = f"/api/projects/{pid}/snapshots"
+    for name in ("Draft A", "Keep me", "Draft B"):
+        assert page.request.post(url, data={"label": name}).ok
+    page.click("#histBtn")
+    pop = page.locator("#histPop")
+    selected = pop.locator(".srow.selected")
+    pop.locator(".histCompare", has_text="Draft B").click(modifiers=["ControlOrMeta"])
+    pop.locator(".histCompare", has_text="Draft A").click(modifiers=["Shift"])
+    expect(selected).to_have_count(3)
+    pop.locator(".histCompare", has_text="Keep me").click(modifiers=["ControlOrMeta"])
+    expect(selected).to_have_count(2)
+    expect(pop.locator(".srow.selected", has_text="Keep me")).to_have_count(0)
+    selected.first.locator(".histMore").click()
+    page.get_by_role("menuitem", name="Delete 2 versions").click()
+    expect(page.locator("#mHead")).to_contain_text("2 versions")
+    page.click("#mNo")
+    expect(selected).to_have_count(2)
+    selected.first.locator(".histCompare").press("Delete")
+    page.click("#mYes")
+    expect(pop).not_to_contain_text("Draft")
+    expect(pop.locator(".histCompare", has_text="Keep me")).to_be_visible()
+    assert not any(s["label"].startswith("Draft") for s in page.request.get(url).json()["snapshots"])
+
+
 def test_name_checkpoint_rename_compare_and_delete(page):
     did, pid = _setup(page, "versions_user")
     assert page.request.post(f"/api/projects/{pid}/snapshots", data={}).ok

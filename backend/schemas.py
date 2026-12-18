@@ -108,6 +108,10 @@ class FolderRename(BaseModel):
     new: str = Field(max_length=40)
 
 
+class SnapSelection(BaseModel):
+    ids: set[str] = Field(min_length=1)
+
+
 class SnapNew(BaseModel):
     label: str = Field(default="", max_length=80)
 
