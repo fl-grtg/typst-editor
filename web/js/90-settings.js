@@ -13,13 +13,12 @@ const SETTINGS_CATS = [
   ['integrations', 'settings.navIntegrations'], ['api', 'settings.navApi'], ['storage', 'settings.navStorage']
 ]
 const settingsError = message => toast(message || t('common.requestFailed'), null, null, 5000, 'error')
-const AGENT_PROMPT = [ // location.origin: the address this browser uses; the prompt tells the agent to ask if it cannot reach it
-  `Connect to my Typst Editor at ${location.origin}. If it is unreachable from where you run, ask me for an address that is.`,
-  '1. Read and follow this skill (install it if your client supports skills): https://raw.githubusercontent.com/fl-grtg/typst-editor/main/skills/typst-editor/SKILL.md',
-  '2. Ask me for an API key. I create it under Settings > API and agent > API keys.',
-  `3. Add ${location.origin}/mcp as a remote MCP server your client's way (Streamable HTTP, header "Authorization: Bearer <key>"). Keep the key out of committed files.`,
-  '4. Test with the MCP tool ls("/"), after a restart if needed.'
-].join('\n')
+const AGENT_PROMPT = `This setup prompt was copied from Typst Editor, a web app for Typst documents. The user may not have read it. Explain in their language what access the API key grants, then set up MCP for them.
+1. Read this skill first and install it if supported: https://raw.githubusercontent.com/fl-grtg/typst-editor/main/skills/typst-editor/SKILL.md
+2. Use ${location.origin} as the server address. If unreachable, ask for one you can reach instead.
+3. Guide the user to create a key under Settings > API and agent > API keys. Use secure input or guide them to enter it locally. Never put it in chat or commits.
+4. Configure your client: Streamable HTTP at <server address>/mcp, header "Authorization: Bearer <key>".
+5. Explain any required restart. Confirm success only after the MCP tool ls("/") succeeds.`
 // Language without reload (same module as 05-i18n: shadow t, keep ?lang helper)
 const LANG_KEY = 'typst_lang'
 function curLangInit() {

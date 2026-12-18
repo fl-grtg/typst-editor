@@ -88,11 +88,8 @@ ALLOW_EXACT |= {
     '#set page(paper: "a4", margin: 2cm)\n#set text(size: 11pt)\n#set heading(numbering: "1.")\n\n= Introduction\n\nText here …\n',
     '#set page(paper: "presentation-16-9", margin: 1.5cm)\n#set text(size: 20pt)\n\n= Slide 1\n\n- First point\n- Second point\n\n#pagebreak()\n\n= Slide 2\n\nText here …\n',
 }
-# Agent prompt: English instructions + URL for an AI agent, must stay English.
-ALLOW_EXACT |= {
-    "2. Ask me for an API key. I create it under Settings > API and agent > API keys.",
-    "4. Test with the MCP tool ls(\"/\"), after a restart if needed.",
-}
+# The copied setup prompt is addressed to the agent, not UI chrome.
+ALLOW_EXACT.add("This setup prompt was copied from Typst Editor, a web app for Typst documents. The user may not have read it. Explain in their language what access the API key grants, then set up MCP for them.")
 ALLOW_RES = [
     re.compile(r"^[#=$/`+<@]"),  # Typst/HTML/code inserts ('#fig', '= x', '<p ..>', ...)
     re.compile(r"^\s+[a-z][\w-]*\s*$"),  # CSS class fragments (' on', ' cur')
