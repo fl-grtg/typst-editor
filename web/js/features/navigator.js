@@ -139,46 +139,62 @@ function navField(icon, input) {
   field.append(navGlyph(icon), input)
   return field
 }
-function navFuzzyScore(label, word) {
+function navFuzzyScore(label, word, positions) {
   let end = 0, gaps = 0
   for (const ch of word) {
     const at = label.indexOf(ch, end)
     if (at < 0) return 0
+    for (let i = 0; i < ch.length; i++) positions.add(at + i)
     if (end) gaps += at - end
     end = at + ch.length
   }
   return 1 / (1 + gaps)
 }
 function navMatches(items, query, fuzzy) {
-  if (!query) return items
+  if (!query) return items.map(item => ({ item }))
   const words = query.split(/\s+/), matches = []
   for (const item of items) {
     const label = item.label.toLowerCase()
     const meta = [item.project?.title, item.detail, item.group, item.kbd].join(' ').toLowerCase()
+    const positions = new Set()
     let score = Number(label.startsWith(words[0]))
     if (fuzzy && label === query) score++
     for (const word of words) {
-      if (label.includes(word)) score += fuzzy ? 3 : 2
-      else if (meta.includes(word)) score += 2
+      const at = label.indexOf(word)
+      if (at >= 0) {
+        score += fuzzy ? 3 : 2
+        if (fuzzy) for (let i = 0; i < word.length; i++) positions.add(at + i)
+      } else if (meta.includes(word)) score += 2
       else {
-        const match = fuzzy && navFuzzyScore(label, word)
+        const match = fuzzy && navFuzzyScore(label, word, positions)
         if (!match) { score = 0; break }
         score += match
       }
     }
-    if (score) matches.push({ item, score })
+    if (score) matches.push({ item, score, positions })
   }
   // Stable ties retain pin and current-project priority.
-  return matches.sort((a, b) => b.score - a.score).map(m => m.item)
+  return matches.sort((a, b) => b.score - a.score)
 }
-function navPick(title, items, initial = '', fuzzy = false) {
+function navHighlight(text, positions) {
+  const span = el('span')
+  for (let i = 0, j; i < text.length; i = j) {
+    j = i + 1
+    while (j < text.length && positions.has(j) === positions.has(i)) j++
+    const part = text.slice(i, j)
+    span.append(positions.has(i) ? el('mark', null, part) : part)
+  }
+  return span
+}
+function navPick(title, items, initial = '', mode = '') {
   const { dialog, list, head, fade } = navDialog(title)
   dialog.classList.add('navPicker')
   const input = el('input')
-  input.placeholder = title; input.setAttribute('aria-label', title); input.value = initial
+  input.placeholder = mode === 'files' ? t('nav.searchFiles') : mode === 'action' ? t('nav.searchCommands') : title
+  input.setAttribute('aria-label', title); input.value = initial
   input.autocomplete = 'off'; input.autofocus = true
   input.setAttribute('aria-description', `↑ ↓ ${t('nav.navigate')}, Enter ${t('nav.select')}, Esc ${t('common.close')}`)
-  head.prepend(navField(navIcons.search, input))
+  head.prepend(navField(navIcons[mode] || navIcons.search, input))
   let selected = -1, rows = []
   const choose = i => {
     rows[selected]?.classList.remove('selected')
@@ -191,7 +207,7 @@ function navPick(title, items, initial = '', fuzzy = false) {
     const query = input.value.toLowerCase().trim()
     list.replaceChildren(); selected = 0; rows = []; input.removeAttribute('aria-activedescendant')
     let group = ''
-    for (const item of navMatches(items, query, fuzzy)) {
+    for (const { item, positions } of navMatches(items, query, !!mode)) {
       const groupKey = item.pinned ? item.group : item.project || item.group
       if (!query && item.group && groupKey !== group) {
         group = groupKey
@@ -201,7 +217,8 @@ function navPick(title, items, initial = '', fuzzy = false) {
       }
       const row = el('button', 'navRow')
       const text = el('span', 'navTitle')
-      text.append(item.file ? nameSplitEl('', item.label) : el('span', null, item.label))
+      if (item.file) text.classList.add('navFile')
+      text.append(positions?.size ? navHighlight(item.label, positions) : item.file ? nameSplitEl('', item.label) : el('span', null, item.label))
       const showProject = item.project && (query || item.pinned)
       const path = showProject ? [item.project.title, item.detail].filter(Boolean).join(' / ') : item.detail
       if (path) {
@@ -209,7 +226,7 @@ function navPick(title, items, initial = '', fuzzy = false) {
         if (showProject) detail.prepend(navGlyph(projectIcon(item.project)))
         text.append(detail)
       }
-      row.append(navGlyph(item.icon || navIcons.action), text)
+      row.append(navGlyph(item.file ? navFileIcon(item.label) : item.icon || navIcons.action), text)
       if (item.pinned) row.append(navGlyph(navPinIcon))
       if (item.kbd) row.append(el('kbd', null, item.kbd))
       const i = rows.length
@@ -229,9 +246,8 @@ function navPick(title, items, initial = '', fuzzy = false) {
   dialog.onpointermove = e => {
     if (e.pointerType === 'touch') return
     const i = rows.indexOf(e.target.closest('.navRow'))
-    if (i !== selected) choose(i)
+    if (i >= 0 && i !== selected) choose(i)
   }
-  dialog.onpointerleave = e => { if (e.pointerType !== 'touch') choose(-1) }
   input.oninput = paint
   input.onkeydown = e => {
     if (e.isComposing || !rows.length) return
@@ -244,6 +260,12 @@ function navPick(title, items, initial = '', fuzzy = false) {
   paint(); dialog.showModal(); input.select()
 }
 
+function navFileIcon(name) {
+  if (/\.bib$/i.test(name)) return navIcons.citations
+  if (/\.csv$/i.test(name)) return svgI('<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6h12M2 10h12M6 6v7.5"/>')
+  if (/\.typ$/i.test(name)) return svgI('<path d="M2.5 5V3h11v2M8 3v10M5.5 13h5"/>')
+  return navIcons.document
+}
 function quickFiles() {
   const pins = pinnedIds(), items = []
   for (const p of projects) {
@@ -255,7 +277,7 @@ function quickFiles() {
     for (const f of files) add(f.path, () => openProjectEntry(p, fileHost(p), f.path), `file:${p.id}:${f.path}`)
   }
   for (const m of myTpl) items.push({ label: m.name, group: t('shortcuts.modules'), file: true, icon: navIcons.document, rank: -1, run: () => openTpl(m.name) })
-  navPick(t('nav.files'), items.sort((a, b) => b.rank - a.rank), '', true)
+  navPick(t('nav.files'), items.sort((a, b) => b.rank - a.rank), '', 'files')
 }
 
 function commandPalette() {
@@ -303,5 +325,5 @@ function commandPalette() {
   }
   if (scShown('undoBtn')) add(t('shortcuts.undo'), () => scClick('undoBtn'))
   if (scShown('redoBtn')) add(t('shortcuts.redo'), () => scClick('redoBtn'))
-  navPick(t('nav.commands'), items, '', true)
+  navPick(t('nav.commands'), items, '', 'action')
 }
