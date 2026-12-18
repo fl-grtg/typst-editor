@@ -119,7 +119,7 @@ function replacePreview(project, sources, initial, uses = null, names = null) {
   projectName.append(navGlyph(projectIcon(p)), el('span', null, p.title))
   projectName.title = t('nav.scope', { n: sources.length, project: p.title })
   head.classList.add('sTop')
-  head.prepend(navGlyph(uses ? navIcons.rename : navIcons.search), el('b', null, t(uses ? 'nav.rename' : 'shell.wsSearch')), projectName)
+  head.prepend(el('b', null, t(uses ? 'nav.rename' : 'shell.wsSearch')), projectName)
   const fields = el('div', 'navFields'), replaceField = uses ? replacement : navField(navIcons.replace, replacement)
   head.after(fields)
   if (uses) {
@@ -127,7 +127,7 @@ function replacePreview(project, sources, initial, uses = null, names = null) {
     before.title = initial
     fields.append(before, navGlyph(svgI('<path d="M2 8h12m-5-5 5 5-5 5"/>')), replaceField)
   } else {
-    fields.append(query, replace, replaceField)
+    fields.append(navField(navIcons.search, query), replace, replaceField)
     replaceField.hidden = true
   }
   foot.append(all, count, apply); dialog.append(foot)
@@ -148,8 +148,7 @@ function replacePreview(project, sources, initial, uses = null, names = null) {
     dialog.classList.toggle('hasReplacement', editing && !!name && !invalid)
     count.textContent = invalid && name && name !== initial ? t('nav.invalid') : editing && !uses
       ? t('nav.count', { selected, total: hits.length }) : t('nav.matches', { total: hits.length })
-    if (!uses && !query.value) count.textContent = projectName.title
-    else if (!uses && !editing && hits.length) count.textContent = t('nav.found', { total: hits.length, files: groups.size })
+    foot.hidden = !hits.length
     apply.hidden = !editing || !hits.length
     apply.textContent = uses ? t('nav.rename') : hits.length && !name ? t('nav.remove') : t('nav.apply')
     apply.classList.toggle('remove', !uses && !!hits.length && !name)
@@ -208,7 +207,6 @@ function replacePreview(project, sources, initial, uses = null, names = null) {
         if (editing) line.append(el('ins', null, replacement.value))
         line.append(text.slice(to, to + 55).split('\n')[0])
         jump.append(el('small', null, sourceLocation(hit).split(':').pop()), line)
-        jump.append(navGlyph(navIcons.definition))
         jump.onclick = () => { dialog.close(); sourceJump(project, hit).catch(e => toast(e.message)) }
         row.append(check, jump); group.body.append(row)
         drawn++

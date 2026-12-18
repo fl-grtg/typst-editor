@@ -18,60 +18,48 @@ aside .pinBtn.pinned svg { fill: var(--acc-soft); }
 #welcome .pinLift { background: var(--bg); }
 :is(#side, #welcome) .pinRaised { position: relative; z-index: 2; }
 .navigator {
-  width: min(490px, 94vw); margin: min(16dvh, 152px) auto auto; max-height: 80dvh;
+  width: min(500px, 94vw); margin: auto; max-height: 80dvh;
   padding: 0; border: 1px solid var(--popup-edge); border-radius: var(--r-lg); background: var(--card); color: var(--text);
-  box-shadow: 0 18px 60px rgb(0 0 0 / 20%), 0 4px 12px rgb(0 0 0 / 8%);
+  box-shadow: 0 12px 36px rgb(0 0 0 / 18%);
 }
 .navigator[open] { display: flex; flex-direction: column; }
 .navigator::backdrop { background: rgb(12 16 26 / 30%); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
 @media (prefers-reduced-transparency: reduce) { .navigator::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; } }
 .navHead, .navFields, .navFoot { display: flex; align-items: center; gap: 6px; padding: 10px 12px; flex: none; }
-.navHead { padding: 8px; margin: 0; }
-.navPicker .navHead { position: relative; }
-.navPicker .navHead .navField input { background: var(--panel); border: 1px solid transparent; box-shadow: none; padding: 8px 38px 8px 34px; font-size: 14px; }
-.navPicker .navHead .navField input:focus { border-color: var(--line-2); }
-.navPicker .navHead button { position: absolute; right: 13px; }
-.navPicker .navHead .navIcon { color: var(--sub); }
+.navHead { padding: 10px 8px 9px 10px; margin: 0; }
 .navHead button { width: 28px; height: 28px; padding: 0; }
 .navField { display: flex; position: relative; align-items: center; min-width: 0; flex: 1; }
 .navField .navIcon { position: absolute; left: 10px; pointer-events: none; }
 .navigator .navField input { padding-left: 30px; background: var(--field); border-color: var(--line-2); }
 .navigator .navField input:focus { background: var(--field); border-color: var(--acc); }
 .navField:focus-within .navIcon { color: var(--acc); }
-.navList { overflow: auto; padding: 0 7px 7px; overscroll-behavior: contain; scrollbar-width: thin; max-height: min(50dvh, 332px); scroll-padding-block: 22px; }
+.navList { overflow: auto; padding: 5px 6px 7px; overscroll-behavior: contain; scrollbar-width: thin; max-height: min(55dvh, 410px); scroll-padding-block: 22px; }
 .navList.moreAbove { --fadeTop: 22px; }
 .navList.moreBelow { --fadeBottom: 22px; }
 .navList:is(.moreAbove,.moreBelow) { mask-image: linear-gradient(transparent, #000 var(--fadeTop, 0px), #000 calc(100% - var(--fadeBottom, 0px)), transparent); }
-.projectSearch .navList:not(:empty) { border-top: 1px solid var(--line); max-height: min(55dvh, 456px); }
+.navList:not(:empty) { border-top: 1px solid var(--line); }
 .navList:empty { padding: 0; }
 .navList .empty { padding: 22px 10px; color: var(--sub); text-align: center; }
-.navGroup { color: var(--sub); padding: 5px 9px; font-size: 11.5px; font-weight: 600; overflow-wrap: anywhere; }
-.navRow + .navGroup { margin-top: 6px; border-top: 1px solid var(--line); }
-.navRow { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 5px 10px; font: 400 13px/1.4 var(--ui); text-align: left; overflow-wrap: anywhere; background: none; border: 0; border-radius: var(--r-xs); }
+.navGroup { color: var(--sub); padding: 7px 9px 3px; font-size: 11.5px; font-weight: 600; overflow-wrap: anywhere; }
+.navRow { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 29px; padding: 4px 9px; font: 450 13px/1.4 var(--ui); text-align: left; overflow-wrap: anywhere; background: none; border: 0; border-radius: var(--r-xs); }
 .navRow:focus-visible { outline-offset: -2px; }
 .navIcon { display: inline-flex; align-items: center; justify-content: center; color: var(--sub); flex: none; }
 .navIcon svg { width: 15px; height: 15px; }
-.navRow.selected { background: var(--active-bg); color: var(--active-fg); }
-.navRow.selected > .navIcon { color: inherit; }
-.navTitle mark { background: transparent; color: var(--acc); font-weight: 700; }
+.navRow.selected { background: var(--active-bg); }
+.navRow.selected .navIcon { color: var(--active-fg); }
 .navTitle { display: flex; align-items: baseline; gap: 10px; flex: 1; min-width: 0; }
 .navTitle > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .navTitle small { flex-shrink: 2; }
-.navFile small { margin-left: auto; }
 .navGroup .navIcon, .navTitle small .navIcon { vertical-align: -2px; margin-right: 4px; }
 .navGroup .navIcon svg, .navTitle small .navIcon svg { width: 13px; height: 13px; }
 .navTitle small, .navRow kbd, .navFoot small { font-size: 12px; font-weight: 400; color: var(--sub); }
-.navRow kbd { font: 12px var(--ui); white-space: nowrap; letter-spacing: .02em; }
-.projectSearch { width: min(700px, 94vw); }
-.projectSearch .navHead { padding: 14px 16px 0 19px; border: 0; gap: 10px; }
-.projectSearch .navHead b { font-size: 15px; }
-.projectSearch .navHead > .navIcon { color: var(--acc); }
-.navFields { flex-wrap: wrap; gap: 10px; padding: 12px 18px 16px; }
-.navFields > input { min-width: 0; flex: 1; }
-.projectSearch .navFields input { min-height: 36px; font-size: 14px; }
+.navRow kbd { font-family: var(--ui); white-space: nowrap; }
+.projectSearch { width: min(600px, 94vw); }
+.projectSearch .navHead { padding: 10px 14px 0; border: 0; }
+.navFields { flex-wrap: wrap; gap: 8px; padding: 8px 14px 14px; }
 .navFields input, .searchToggle { font-size: 13px; line-height: 18px; }
 .navFields .navField:last-child:not(:first-child) { flex-basis: 100%; }
-.searchToggle { min-height: 36px; padding: 0 12px; background: var(--hover); font-weight: 500; }
+.searchToggle { min-height: 32px; padding: 0 10px; background: var(--hover); font-weight: 500; }
 .searchToggle:not(:disabled):hover { background: var(--press); }
 .searchToggle[aria-expanded=true] { color: var(--active-fg); background: var(--active-bg); }
 .searchProject { display: flex; align-items: center; gap: 6px; max-width: 40%; min-width: 0; color: var(--sub); font-size: 12px; }
@@ -82,29 +70,27 @@ aside .pinBtn.pinned svg { fill: var(--acc-soft); }
 }
 .oldSymbol + .navIcon { margin-inline: 3px; }
 .oldSymbol ~ input { font-family: var(--mono); min-width: 0; flex: 1; }
-.projectSearch .navList { padding: 8px 10px; }
-.searchGroup + .searchGroup { margin-top: 8px; }
-.searchGroupHead { background: var(--panel); border-radius: var(--r-sm); }
+.projectSearch .navList { padding: 3px 6px 8px; }
+.projectSearch:has(.navList:not([hidden])) .navFields { padding-bottom: 10px; }
+.searchGroup + .searchGroup { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 3px; }
 .searchGroupHead, .searchGroupHead button { display: flex; align-items: center; gap: 5px; }
-.searchGroupHead button { padding: 8px 10px; flex: 1; min-width: 0; background: none; border: none; text-align: left; font-weight: 600; gap: 8px; }
+.searchGroupHead button { padding: 9px 10px 6px; flex: 1; min-width: 0; background: none; border: none; text-align: left; font-weight: 600; gap: 7px; }
 .searchGroupHead button:hover { color: var(--acc); }
 .searchGroupHead .navIcon svg { width: 14px; height: 14px; }
 .searchGroupHead button[aria-expanded=true] .navIcon:first-child { transform: rotate(90deg); }
-.searchGroupHead small { margin-left: auto; color: var(--sub); background: var(--card); border-radius: 9px; padding: 1px 7px; font-weight: 550; }
+.searchGroupHead small { color: var(--sub); background: var(--hover); border-radius: 9px; padding: 0 6px; font-weight: 500; }
 .searchFile { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .projectSearch input[type=checkbox] { margin: 0 0 0 11px; accent-color: var(--acc); }
 .projectSearch .navFoot input { margin: 0; }
-.navFoot { background: var(--panel); border-top: 1px solid var(--line); padding: 10px 18px; gap: 10px; }
+.navFoot { border-top: 1px solid var(--line); padding: 9px 14px; gap: 10px; }
 .navFoot small { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .navFoot .save.primary.remove { background: var(--danger-soft); color: var(--danger); }
 .navHit { display: flex; align-items: center; gap: 4px; }
 .navHit:hover { background: var(--hover); border-radius: var(--r-sm); }
-.navHit .navRow { flex: 1; min-width: 0; min-height: 34px; gap: 13px; font: 12.5px/1.55 var(--mono); }
-.navHit .navIcon { margin-left: auto; visibility: hidden; color: var(--acc); }
-.navHit :is(:hover,:focus-visible) > .navIcon { visibility: visible; }
-.navHit small { color: var(--faint); min-width: 5ch; text-align: right; font-size: 12px; padding-right: 10px; border-right: 1px solid var(--line-2); }
+.navHit .navRow { flex: 1; min-width: 0; min-height: 28px; gap: 13px; font: 12.5px/1.55 var(--mono); }
+.navHit small { color: var(--faint); min-width: 4ch; text-align: right; font-size: 12px; }
 .navHit code { font: inherit; white-space: pre-wrap; }
-.navHit mark { padding: 1px 2px; background: var(--acc-soft); color: var(--acc); font-weight: 650; border-radius: 3px; }
+.navHit mark { background: var(--acc-soft); color: var(--acc); border-radius: 3px; }
 .navHit:has(input:not([hidden]):not(:checked)) code { opacity: .6; }
 .navHit ins { display: none; }
 .hasReplacement .navHit ins { display: inline; margin-left: 3px; padding: 1px 2px; background: color-mix(in srgb, var(--addition) 14%, transparent); color: var(--addition); text-decoration: none; border-radius: 3px; }
@@ -152,9 +138,6 @@ aside .pinBtn.pinned svg { fill: var(--acc-soft); }
   .chgModes .navIcon { display: none; }
 }
 @media (max-width: 520px) {
-  .projectSearch .navHead { flex-wrap: wrap; }
-  .projectSearch .navHead b { flex: auto; }
-  .projectSearch .searchProject { max-width: 32%; }
   .pdfPair { grid-template-columns: 1fr; }
   .pdfPager button { min-width: 40px; min-height: 40px; }
 }
