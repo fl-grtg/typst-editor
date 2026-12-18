@@ -615,7 +615,11 @@
     setTimeout(function () { try { h.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) } catch (e) {} }, 60)
   }
   var RAIL = {
-    toggle: function () { click('navToggle') },
+    logo: function (e) {
+      if (e.shiftKey || e.metaKey || e.altKey) return // let the browser open the link in a new tab or window
+      e.preventDefault()
+      if (e.ctrlKey) click('navToggle'); else window.goHome()
+    },
     ws: function () {
       if (!body.classList.contains('ws')) { if (window.toast) window.toast(t('shell.wsNone')); return }
       window.setSide(false, true)
@@ -652,6 +656,12 @@
       var f = RAIL[b.dataset.rail]; if (f) f(e)
     })
   })
+
+  /* Logo: with Ctrl held it turns into the sidebar toggle */
+  var mark = document.querySelector('.sbRail .mark')
+  function ctrlMark(e) { mark.classList.toggle('ctrl', e.ctrlKey) }
+  ;['keydown', 'keyup', 'pointerenter', 'pointermove'].forEach(function (n) { (n.indexOf('key') === 0 ? document : mark).addEventListener(n, ctrlMark) })
+  addEventListener('blur', function () { mark.classList.remove('ctrl') })
 
   /* Collapsed strip shows the same avatar as the user box */
   var meDot = $('meDot'), railAv = $('railAv')

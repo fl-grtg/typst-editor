@@ -428,7 +428,7 @@ test('the full list keeps projects folded until opened; the panel project is nev
   c.revealProject('q'); assert.equal(c.shut.has('open:q'), true); assert.equal(folded('q'), false)
 })
 
-test('rail view buttons open/switch without collapsing; only toggle collapses and restores', () => {
+test('rail view buttons open/switch without collapsing; only the logo with Ctrl collapses and restores', () => {
   const ui = readFileSync('web/js/ui-layer.js', 'utf8')
   const railCode = ui.slice(ui.indexOf('  var RAIL ='), ui.indexOf('  document.querySelectorAll(\'[data-rail]\')'))
   const calls = []
@@ -448,7 +448,10 @@ test('rail view buttons open/switch without collapsing; only toggle collapses an
   })
   vm.runInContext(railCode + '; globalThis.RAIL = RAIL', c)
   assert.equal('search' in c.RAIL, false)
-  c.RAIL.toggle(); assert.deepEqual(calls.pop(), ['click', 'navToggle'])
+  const ev = o => ({ shiftKey: false, metaKey: false, altKey: false, ctrlKey: false, preventDefault: () => calls.push(['prevent']), ...o })
+  c.RAIL.logo(ev({ ctrlKey: true })); assert.deepEqual(calls.splice(0), [['prevent'], ['click', 'navToggle']])
+  c.RAIL.logo(ev()); assert.deepEqual(calls.splice(0), [['prevent'], ['home']])
+  c.RAIL.logo(ev({ shiftKey: true })); assert.deepEqual(calls.splice(0), []) // modified clicks keep the link's own behaviour
   c.RAIL.ws(); assert.deepEqual(calls.pop(), ['setSide', false, true, undefined])
   c.RAIL.docs(); assert.deepEqual(calls.pop(), ['section', 'ownH'])
   c.RAIL.modules(); assert.deepEqual(calls.pop(), ['setSide', false, false, 'modules'])

@@ -35,7 +35,7 @@
   #pvTools { max-width: calc(100% - 12px); overflow-x: auto; scrollbar-width: none; }
   #pvTools > * { flex-shrink: 0; }
   #tools > * { flex-shrink: 0; }
-  #tabs button.tab, #menu button, #submenu button, #pvTools button, .sbRail button { min-height: 40px; min-width: 40px; }
+  #tabs button.tab, #menu button, #submenu button, #pvTools button, .sbRail button, .sbRail .mark { min-height: 40px; min-width: 40px; }
   aside .doc .mini, aside .fhd .mini { visibility: visible; min-width: 26px; height: 28px; }
   #wsHead .wsName { padding-inline: 2px; }
   #wsHead .fhd.project { gap: 0; }
