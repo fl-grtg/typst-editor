@@ -112,6 +112,25 @@ def test_project_search_takes_sidebar_query_without_changing_the_filter(page):
     expect(details).to_be_focused()
 
 
+def test_fuzzy_file_and_command_search(page):
+    _open(page, "nav_fuzzy", ("parts/methods.typ", "mthds.typ", "parts/metadata.typ"))
+    page.keyboard.press("Control+p")
+    search = page.locator(".navPicker[open] input")
+    rows = page.locator(".navPicker[open] .navRow")
+    search.fill("mthds")
+    expect(rows.first).to_contain_text("mthds.typ")
+    search.fill("parts MTHDS")
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text("methods.typ")
+    search.press("Enter")
+    expect(page.locator("#title")).to_contain_text("parts/methods.typ")
+    page.keyboard.press("Control+Shift+p")
+    search.fill("fnd rplc prjct")
+    expect(rows.first).to_contain_text("Find and replace in project")
+    search.press("Enter")
+    expect(page.get_by_role("dialog", name="Find and replace in project")).to_be_visible()
+
+
 def test_palette_pointer_and_folder_pin(page):
     _open(page, "nav_folder", ("parts/a.typ", "parts/zebra.typ"))
     page.keyboard.press("Control+Shift+p")
