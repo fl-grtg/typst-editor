@@ -109,6 +109,7 @@ async function renderHist(open = false) {
   const projUrl = historyUrl(doc).includes('/projects/')
   const canDelete = s => projUrl ? canEdit && (isOwner || s.author === user) : docRole === 'owner'
   const selected = new Set(), rows = []
+  const selectedVersions = () => list.filter(v => selected.has(v.id)) // newest first, independent of click order
   let anchor = -1
   function paintSelection() {
     hideVerCard()
@@ -131,7 +132,10 @@ async function renderHist(open = false) {
   }
   body.onkeydown = e => {
     if (!selected.size || e.target.tagName === 'INPUT') return
-    if (e.key === 'Delete') { e.preventDefault(); e.stopPropagation(); deleteVersions([...selected]) }
+    if (e.key === 'Delete') {
+      e.preventDefault(); e.stopPropagation()
+      if (selectedVersions().every(canDelete)) deleteVersions([...selected])
+    }
     if (e.key === 'Escape') { e.stopPropagation(); selected.clear(); anchor = -1; paintSelection() }
   }
   list.forEach((s, index) => {
@@ -157,12 +161,9 @@ async function renderHist(open = false) {
         anchor = index
         return compare()
       }
-      if (!canDelete(s)) return
       if (e.shiftKey && anchor >= 0) {
         if (!toggle) selected.clear()
-        for (let i = Math.min(anchor, index); i <= Math.max(anchor, index); i++) {
-          if (canDelete(list[i])) selected.add(list[i].id)
-        }
+        for (let i = Math.min(anchor, index); i <= Math.max(anchor, index); i++) selected.add(list[i].id)
       } else {
         anchor = index
         if (selected.has(s.id)) selected.delete(s.id)
@@ -224,11 +225,11 @@ async function renderHist(open = false) {
     more.sideMenuItems = () => {
       hideVerCard()
       if (selected.size < 2 || !selected.has(s.id)) return items
-      const ids = list.filter(v => selected.has(v.id)).map(v => v.id) // newest first, independent of click order
+      const versions = selectedVersions(), ids = versions.map(v => v.id)
       const actions = []
       if (ids.length === 2) actions.push({ label: t('history.compareSelected'), run: () => compare(ids[1], ids[0]) })
-      actions.push({ label: t('history.deleteSelected', { n: ids.length }), danger: true, run: () => deleteVersions(ids) })
-      return actions
+      if (versions.every(canDelete)) actions.push({ label: t('history.deleteSelected', { n: ids.length }), danger: true, run: () => deleteVersions(ids) })
+      return actions.length ? actions : items.filter(item => !item.danger)
     }
     row.onpointerenter = e => { if (e.pointerType !== 'touch' && tx.isConnected && more.getAttribute('aria-expanded') !== 'true') queueVerCard(row, s, git) }
     row.onpointerleave = e => { if (e.pointerType !== 'touch') hideVerCard() }
