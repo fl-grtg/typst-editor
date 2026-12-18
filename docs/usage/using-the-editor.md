@@ -69,7 +69,7 @@ Downgrading a member from editor to reviewer takes effect immediately, including
 
 A version is a saved state of the whole project, including its files. Choose **Save version**, enter an optional name in the timeline and press Enter or select the check mark. Select a saved version to compare it with the current project. Hover over a version or focus it with the keyboard for half a second to see how it was saved, who edited the project, changed files and Git commits when available. On touchscreens, tap the info icon for the same details. The ⋯ menu lets you rename, restore or delete a version.
 
-To delete several versions, Ctrl+click (Cmd+click on macOS) to select individual versions and Shift+click to extend a range. Open the three-dot menu on a selected version or press Delete, then confirm. Esc clears the selection.
+Ctrl+click (Cmd+click on macOS) to select individual versions and Shift+click to extend a range. With exactly two selected, open the three-dot menu on either version and choose **Compare versions** to see what changed from the older to the newer version. To delete the selection, use the same menu or press Delete, then confirm. Esc clears the selection.
 
 - Versions you save yourself are kept until you delete them. Naming an automatic version keeps it too.
 - Automatic versions are saved while you edit, but only when something changed since the last version. The project owner can turn them off. The project owner sets the minimum interval between two automatic versions (from *Immediately* to 7 days, default 30 minutes) and how many of them are kept (default 15) under **Version settings** (the slider icon in the version history). The first version of a project is always kept.

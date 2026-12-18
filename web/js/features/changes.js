@@ -79,7 +79,7 @@ function flyToFile(view, box) { // quick eased swoosh instead of an instant jump
 }
 
 // url: ".../snapshots" ; sid: the checkpoint the diff starts from (compared with the current project)
-async function openChanges({ url, sid, list = [], onClose = null }) { // false: a dirty tab could not be saved, nothing opened
+async function openChanges({ url, sid, after = 'current', list = [], onClose = null }) { // false: a dirty tab could not be saved, nothing opened
   if (!await flushTab() || !await flushTpl()) return false
   const prev = document.activeElement
   const ov = el('div', 'chgOverlay'), card = el('div', 'chgCard')
@@ -127,7 +127,7 @@ async function openChanges({ url, sid, list = [], onClose = null }) { // false: 
   pdfMode.title = t('nav.pdf')
   modes.append(codeMode, pdfMode)
   const pair = el('div', 'chgPair')
-  const against = versionButton('chgAgainst', t('nav.after'), new Map([['current', t('nav.current')], ...versions]), 'current')
+  const against = versionButton('chgAgainst', t('nav.after'), new Map([['current', t('nav.current')], ...versions]), after)
   pair.title = t('changes.since')
   pair.append(sel, navGlyph(ICO_NEXT), against)
   head.append(el('b', null, t('changes.title')), modes, pair, x)
