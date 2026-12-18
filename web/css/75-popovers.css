@@ -256,7 +256,8 @@
 .reviewControls { display: flex; align-items: center; justify-content: space-between; gap: 2px; margin: 4px 0; }
 .reviewControls button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--r-sm); box-shadow: none; background: none; color: var(--sub); font-size: 12px; font-weight: 500; }
 .reviewControls button:is(:hover, [aria-expanded="true"]) { color: var(--text); background: var(--hover); }
-#reviewStatus { color: var(--text); font-weight: 600; }
+#reviewStatus { color: var(--text); line-height: 1; }
+#reviewStatus .cCnt { font-size: inherit; line-height: 1; }
 #reviewStatus::after { content: ''; width: 5px; height: 5px; margin-top: -3px; border: solid var(--sub); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 #reviewFilterBtn:has(#reviewFilterCount:not([hidden])) { color: var(--text); }
 #reviewList { padding-top: 4px; border-top: 1px solid var(--line); scroll-padding-top: 34px; }

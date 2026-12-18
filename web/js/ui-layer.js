@@ -621,7 +621,11 @@
       window.setSide(false, true)
     },
     docs: function () { section('ownH') },
-    review: function () { window.setSide(false, false, 'review') },
+    review: function () {
+      var side = $('reviewSide')
+      if (!side || side.hidden) { if (window.toast) window.toast(t('shell.wsNone')); return }
+      window.setSide(false, false, 'review')
+    },
     modules: function () { window.setSide(false, false, 'modules') },
     trash: function () { window.setSide(false, false, 'trash') },
     theme: function () { setTheme(effective() === 'dark' ? 'light' : 'dark') },
