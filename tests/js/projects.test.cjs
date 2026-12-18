@@ -433,6 +433,7 @@ test('rail view buttons open/switch without collapsing; only toggle collapses an
   const railCode = ui.slice(ui.indexOf('  var RAIL ='), ui.indexOf('  document.querySelectorAll(\'[data-rail]\')'))
   const calls = []
   const cls = new Set(['ws'])
+  const reviewSide = { hidden: false }
   const c = vm.createContext({
     body: { classList: { contains: k => cls.has(k), add: k => cls.add(k) } },
     window: { setSide: (m, w, s) => calls.push(['setSide', m, w, s]), goHome: () => calls.push(['home']), toast: m => calls.push(['toast', m]) },
@@ -440,7 +441,7 @@ test('rail view buttons open/switch without collapsing; only toggle collapses an
     click: id => calls.push(['click', id]),
     section: id => calls.push(['section', id]),
     expand: () => calls.push(['expand']),
-    $: () => null,
+    $: id => id === 'reviewSide' ? reviewSide : null,
     setTimeout: f => f(),
     setTheme: m => calls.push(['theme', m]),
     effective: () => 'light',
@@ -453,6 +454,8 @@ test('rail view buttons open/switch without collapsing; only toggle collapses an
   c.RAIL.modules(); assert.deepEqual(calls.pop(), ['setSide', false, false, 'modules'])
   c.RAIL.trash(); assert.deepEqual(calls.pop(), ['setSide', false, false, 'trash'])
   c.RAIL.home(); assert.deepEqual(calls.pop(), ['home'])
+  c.RAIL.review(); assert.deepEqual(calls.pop(), ['setSide', false, false, 'review'])
+  reviewSide.hidden = true; c.RAIL.review(); assert.deepEqual(calls.pop(), ['toast', 'shell.wsNone'])
   cls.delete('ws'); c.RAIL.ws(); assert.deepEqual(calls.pop(), ['toast', 'shell.wsNone']) // on home: ws button shows a message instead of opening an empty panel
 })
 

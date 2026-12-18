@@ -798,7 +798,7 @@ window.setSide = setSide
 $('navToggle').onclick = () => {
   const b = document.body.classList, shown = !b.contains('noside') || b.contains('wson') || b.contains('reviewon') || b.contains('modon') || b.contains('trashon')
   if (shown) setSide(false, false) // hide whatever panel is there (rail only)
-  else if (lastSideView === 'modules' || lastSideView === 'trash' || (lastSideView === 'review' && b.contains('ws') && !$('reviewRail').disabled)) setSide(false, false, lastSideView)
+  else if (lastSideView === 'modules' || lastSideView === 'trash' || (lastSideView === 'review' && b.contains('ws') && !$('reviewSide').hidden)) setSide(false, false, lastSideView)
   else setSide(!(b.contains('ws') && lastSideView !== 'all')) // reopen the last panel (project panel if in a project)
 }
 function updScrim() {

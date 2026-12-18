@@ -19,7 +19,7 @@ function syncProjectComments(id) {
   reviewFolded.clear()
   for (const set of Object.values(reviewSelected)) set.clear()
   $('reviewMenu').hidePopover()
-  $('reviewRail').disabled = $('reviewSide').hidden = !id
+  $('reviewSide').hidden = !id
   $('reviewQ').value = ''
   $('reviewList').scrollTop = 0
   paintProjectComments()
