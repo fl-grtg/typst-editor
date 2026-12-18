@@ -569,8 +569,11 @@ body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from t
 :is(#setPop .setView .settingRow, #mExtra .vsSwitch) > input.settingSwitch:checked { border-color: var(--ink); background: var(--ink); }
 :is(#setPop .setView .settingRow, #mExtra .vsSwitch) > input.settingSwitch:checked::before { transform: translateX(16px); background: var(--on-ink); }
 :is(#setPop .setView .settingRow, #mExtra .vsSwitch) > input.settingSwitch:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-#setPop .agentRow { flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 12px; }
+#setPop .agentRow { position: relative; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 12px; }
 #setPop .agentRow > span { flex: 1; min-width: 0; }
+#setPop .agentHint .setHelp { position: static; } /* card anchors to the row, not the "?" after the hint text: nothing clipped at the right edge */
+#setPop .agentHint .setHelpCard { left: 0; max-width: 100%; box-sizing: border-box; }
+#setPop .agentHint .setHelpBtn { border: 0; background: none; box-shadow: none; color: var(--faint); vertical-align: middle; } /* inside .row: undo the primary .row button look */
 #setPop .agentCopyBtn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 7px; min-height: 32px; padding: 5px 11px; white-space: nowrap; }
 #setPop .setView .row input { flex: 0 1 280px; width: auto; max-width: 280px; }
 #setPop .setView .row select { flex: 0 1 220px; width: auto; max-width: 220px; }

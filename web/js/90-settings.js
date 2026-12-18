@@ -13,12 +13,12 @@ const SETTINGS_CATS = [
   ['integrations', 'settings.navIntegrations'], ['api', 'settings.navApi'], ['storage', 'settings.navStorage']
 ]
 const settingsError = message => toast(message || t('common.requestFailed'), null, null, 5000, 'error')
-const AGENT_PROMPT = [ // no server address: the browser only knows its own, the agent may run elsewhere
-  'Connect yourself to my Typst Editor server:',
-  '1. Install the skill from https://raw.githubusercontent.com/fl-grtg/typst-editor/main/skills/typst-editor/SKILL.md',
-  '2. Ask me for the server address (as reachable from where you run) and an API key (Settings > API keys in the editor).',
-  '3. Register the MCP server in your own client: Streamable HTTP at <server>/mcp with the header "Authorization: Bearer <key>". Find out yourself how your client adds a remote MCP server; keep the key out of files that get committed.',
-  '4. Check the connection with ls("/").'
+const AGENT_PROMPT = [ // location.origin: the address this browser uses; the prompt tells the agent to ask if it cannot reach it
+  `Connect to my Typst Editor at ${location.origin}. If it is unreachable from where you run, ask me for an address that is.`,
+  '1. Read and follow this skill (install it if your client supports skills): https://raw.githubusercontent.com/fl-grtg/typst-editor/main/skills/typst-editor/SKILL.md',
+  '2. Ask me for an API key. I create it under Settings > API and agent > API keys.',
+  `3. Add ${location.origin}/mcp as a remote MCP server your client's way (Streamable HTTP, header "Authorization: Bearer <key>"). Keep the key out of committed files.`,
+  '4. Test with the MCP tool ls("/"), after a restart if needed.'
 ].join('\n')
 // Language without reload (same module as 05-i18n: shadow t, keep ?lang helper)
 const LANG_KEY = 'typst_lang'
@@ -265,8 +265,8 @@ function settingHelp(id, label, href, linkText, ...texts) { // "?" next to a sec
   const box = el('span', 'setHelp'), btn = icoBtn('setHelpBtn', ICO_HELP), card = el('span', 'setHelpCard'), link = el('a', null, linkText)
   btn.type = 'button'; btn.classList.add('ibtn'); btn.setAttribute('aria-label', label)
   card.id = id; card.setAttribute('role', 'tooltip'); btn.setAttribute('aria-describedby', card.id)
-  link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer'
-  texts.forEach(x => card.appendChild(el('span', null, x))); card.appendChild(link)
+  if (href) { link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer' }
+  texts.forEach(x => card.appendChild(el('span', null, x))); if (href) card.appendChild(link)
   box.append(btn, card)
   return box
 }
@@ -526,7 +526,9 @@ function renderSettings() {
   const agCp = el('button', 'agentCopyBtn'); agCp.type = 'button'; agCp.append(el('span', null, t('common.copy')))
   agCp.title = t('settings.agentCopy'); agCp.setAttribute('aria-label', t('settings.agentCopy'))
   agCp.onclick = () => copyTxt(AGENT_PROMPT)
-  const agRow = el('div', 'row agentRow'); agRow.append(el('span', null, t('settings.agentHint')), agCp)
+  const agHelp = settingHelp('agentHelpCard', t('settings.agentAbout'), null, null, t('settings.agentAboutText'))
+  const agHint = el('span', 'agentHint'); agHint.append(t('settings.agentHint'), ' ', agHelp)
+  const agRow = el('div', 'row agentRow'); agRow.append(agHint, agCp)
   put('api', grp(t('settings.agent'), sec(agRow)))
   const keySecs = []
   const ksec = (...kids) => sec(...kids)
