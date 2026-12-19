@@ -345,6 +345,24 @@ test('unchanged page fit does not trigger the zoom label observer on each render
   assert.deepEqual(writes, ['100%', '50%'])
 })
 
+test('a corrected target already in reach cancels the provisional preview jump', () => {
+  const pv = { scrollTop: 0, scrollHeight: 3000, clientHeight: 600 }
+  let frame
+  const c = vm.createContext({
+    SYNC_PX: 8, performance: { now: () => 0 }, $: () => pv,
+    requestAnimationFrame: fn => (frame = fn), cancelAnimationFrame: () => { frame = null },
+  })
+  vm.runInContext(cut(preview, 'const scrollAnims = new WeakMap()', 'function pvScrollStop')
+    + cut(syncSource, 'function pvFollowTarget', 'function pvCaptionCut'), c)
+  c.pvFollowTarget(pv, 2000, true)
+  frame(16)
+  const reached = pv.scrollTop
+  assert.ok(reached > 0 && reached <= c.SYNC_PX)
+  c.pvFollowTarget(pv, 0, true)
+  if (frame) frame(400)
+  assert.equal(pv.scrollTop, reached)
+})
+
 test('smoothWrote accepts CodeMirror height-map growth and rejects manual scroll', () => {
   const rafs = []
   let now = 0

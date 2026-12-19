@@ -405,7 +405,10 @@ function pvFollowTarget(pv, want, force, typing) {
   const target = smoothTarget(pv, want)
   if (target == null) return
   const distance = Math.abs(target - pv.scrollTop)
-  if (distance <= SYNC_PX) return
+  if (distance <= SYNC_PX) {
+    if (!typing) smoothStop(pv) // a corrected navigation target supersedes the old glide
+    return
+  }
   syncEdOff = 0
   syncEdX = -1
   if (force && distance > 300) smoothScroll(pv, target)
