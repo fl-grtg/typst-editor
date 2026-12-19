@@ -246,7 +246,7 @@ function paintBib() {
   const source = getT(), editable = cm.state.facet(EditorView.editable)
   const proposal = window.changeSession?.files.get(sessionKey(sessionCurrent())) || null, original = !!window.changeSession?.original
   if (source === bibSource && editable === bibEditable && proposal === bibProposal && original === bibOriginal) return
-  const listScroll = bibPanel.querySelector('.bibList')?.scrollTop || 0
+  const listScroll = bibPanel.querySelector('.bibEntries')?.scrollTop || 0
   bibSource = source; bibEditable = editable; bibProposal = proposal; bibOriginal = original; bibPanel.replaceChildren()
   const entries = parseBib(source)
   loadBibUsage()
@@ -379,7 +379,9 @@ function paintBib() {
   }
   search.oninput = () => { bibQuery = search.value; paintFilter() }
   paintFilter()
-  body.append(list, form); bibPanel.append(body); list.scrollTop = listScroll
+  entryList.onscroll = () => entryList.classList.toggle('moreAbove', entryList.scrollTop > 0)
+  body.append(list, form); bibPanel.append(body); entryList.scrollTop = listScroll
+  entryList.onscroll()
   const formInner = el('div', 'bibFormInner'); form.append(formInner)
   const entry = entries[bibSelected]
   if (!entry) { const empty = el('div', 'bibEmpty'); empty.append(el('p', null, t('editor.emptyEntries'))); formInner.append(empty); return }
