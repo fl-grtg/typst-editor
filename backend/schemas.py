@@ -112,6 +112,10 @@ class SnapSelection(BaseModel):
     ids: set[str] = Field(min_length=1)
 
 
+class TrashSelection(BaseModel):
+    ids: set[str] = Field(min_length=1, max_length=10000)
+
+
 class SnapNew(BaseModel):
     label: str = Field(default="", max_length=80)
 

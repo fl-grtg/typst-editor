@@ -288,3 +288,127 @@ def test_trash_preview_reads_trashed_doc_and_module_owner_only(c):
     login(c, "bob")
     assert c.get(f"/api/trash/{did}").status_code == 404
     assert c.get(f"/api/trash/{trash_id}").status_code == 404
+
+
+def _trashed_folder_project(c):
+    """A project with a live root document and a trashed folder (document + file) next to a trashed root file."""
+    pid = c.post("/api/projects", json={"title": "Folders"}).json()["id"]
+    keep = c.post(f"/api/projects/{pid}/docs", json={"title": "Main"}).json()["id"]
+    chapter = c.post(f"/api/projects/{pid}/docs", json={"title": "Intro", "folder": "chap"}).json()["id"]
+    assert put_file(c, pid, "chap/fig.png", b"png").status_code == 200
+    v = put_file(c, pid, "loose.txt", b"loose").json()["version"]
+    assert c.delete(f"/api/projects/{pid}/files/loose.txt", params={"version": v}).status_code == 200
+    folder = c.delete(f"/api/projects/{pid}/folders", params={"path": "chap"}).json()
+    assert folder["documents"] == [chapter] and len(folder["trash_ids"]) == 1
+    return pid, keep, chapter, folder["trash_ids"][0]
+
+
+def _trash_ids(c):
+    return {t["id"] for t in c.get("/api/docs").json()["trash"]}
+
+
+def test_delete_selection_removes_a_trashed_folder_and_keeps_the_rest(c):
+    register_user(c, "alice")
+    pid, keep, chapter, fig = _trashed_folder_project(c)
+    loose = _trash_for(c, "loose.txt")[0]["id"]
+    assert _trash_ids(c) == {chapter, fig, loose}
+    r = c.post("/api/trash/delete", json={"ids": [chapter, fig]})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"documents": [chapter], "entries": [fig]}
+    assert _trash_ids(c) == {loose}
+    assert c.get(f"/api/docs/{chapter}").status_code == 404
+    assert c.get(f"/api/docs/{keep}").status_code == 200  # the project stays: it still has a live document
+    assert c.post(f"/api/trash/{fig}/restore").status_code == 404
+    # A repeated request (second tab) finds nothing left and changes nothing.
+    assert c.post("/api/trash/delete", json={"ids": [chapter, fig]}).json() == {"documents": [], "entries": []}
+    assert _trash_ids(c) == {loose}
+
+
+def test_delete_selection_of_a_trashed_project_removes_the_project_and_its_files(c):
+    register_user(c, "alice")
+    baseline = quota.user_bytes("alice")
+    pid = c.post("/api/projects", json={"title": "Whole"}).json()["id"]
+    docs = [c.post(f"/api/projects/{pid}/docs", json={"title": t, "folder": f}).json()["id"] for t, f in (("A", ""), ("B", "sub"))]
+    assert put_file(c, pid, "sub/live.png", b"live").status_code == 200
+    v = put_file(c, pid, "gone.txt", b"gone").json()["version"]
+    assert c.delete(f"/api/projects/{pid}/files/gone.txt", params={"version": v}).status_code == 200
+    assert c.delete(f"/api/projects/{pid}").json()["trashed"] == 2
+    folder = backend_main.get_files_dir() / pid
+    assert (folder / "sub" / "live.png").exists()
+    group = [t["id"] for t in c.get("/api/docs").json()["trash"] if t["project_id"] == pid]
+    assert len(group) == 3
+    r = c.post("/api/trash/delete", json={"ids": group})
+    assert r.status_code == 200, r.text
+    assert set(r.json()["documents"]) == set(docs)
+    assert c.get("/api/docs").json()["trash"] == []
+    assert not folder.exists()
+    with db.tx() as con:
+        assert con.execute("SELECT 1 FROM projects WHERE id=?", (pid,)).fetchone() is None
+        assert con.execute("SELECT 1 FROM trash_entries WHERE project_id=?", (pid,)).fetchone() is None
+    quota.invalidate_quota_cache("alice")
+    assert quota.user_bytes("alice") == baseline
+
+
+def test_delete_selection_of_part_of_a_trashed_project_keeps_it_restorable(c):
+    register_user(c, "alice")
+    pid = c.post("/api/projects", json={"title": "Partial"}).json()["id"]
+    a, b = (c.post(f"/api/projects/{pid}/docs", json={"title": t}).json()["id"] for t in ("A", "B"))
+    assert put_file(c, pid, "img.png", b"img").status_code == 200
+    c.delete(f"/api/projects/{pid}")
+    assert c.post("/api/trash/delete", json={"ids": [a]}).json()["documents"] == [a]
+    assert (backend_main.get_files_dir() / pid / "img.png").exists()
+    assert c.post(f"/api/docs/{b}/restore").status_code == 200
+    assert c.get(f"/api/projects/{pid}/files/img.png").content == b"img"
+
+
+def test_selection_never_touches_foreign_or_unknown_entries(c):
+    register_user(c, "bob")
+    foreign = make_doc(c, "Bob doc")
+    bob_pid = project_of(c, foreign)
+    v = put_file(c, bob_pid, "bob.txt", b"bob").json()["version"]
+    c.delete(f"/api/projects/{bob_pid}/files/bob.txt", params={"version": v})
+    foreign_entry = _trash_for(c, "bob.txt")[0]["id"]
+    c.delete(f"/api/docs/{foreign}")
+    register_user(c, "alice")
+    ids = [foreign, foreign_entry, "tr_missing", "d_missing"]
+    assert c.post("/api/trash/delete", json={"ids": ids}).json() == {"documents": [], "entries": []}
+    restored = c.post("/api/trash/restore", json={"ids": ids}).json()
+    assert restored["restored"] == []
+    assert {f["id"]: f["status"] for f in restored["failed"]} == dict.fromkeys(ids, 404)
+    login(c, "bob")
+    assert _trash_ids(c) == {foreign, foreign_entry}
+
+
+def test_trash_selection_must_name_entries(c):
+    register_user(c, "alice")
+    assert c.post("/api/trash/delete", json={"ids": []}).status_code == 400
+    assert c.post("/api/trash/restore", json={"ids": []}).status_code == 400
+    assert c.post("/api/trash/delete", json={}).status_code == 400
+
+
+def test_restore_selection_brings_a_trashed_project_back_with_its_files(c):
+    register_user(c, "alice")
+    pid = c.post("/api/projects", json={"title": "Back"}).json()["id"]
+    docs = [c.post(f"/api/projects/{pid}/docs", json={"title": t, "folder": "part"}).json()["id"] for t in ("One", "Two")]
+    v = put_file(c, pid, "part/old.txt", b"old").json()["version"]
+    assert c.delete(f"/api/projects/{pid}/files/part/old.txt", params={"version": v}).status_code == 200
+    entry = _trash_for(c, "part/old.txt")[0]["id"]
+    c.delete(f"/api/projects/{pid}")
+    # The file entry first: the endpoint still restores the documents before it, which unarchive the project.
+    r = c.post("/api/trash/restore", json={"ids": [entry, *docs]})
+    assert r.status_code == 200, r.text
+    assert r.json()["failed"] == [] and set(r.json()["restored"]) == {entry, *docs}
+    assert c.get("/api/docs").json()["trash"] == []
+    assert c.get(f"/api/projects/{pid}/files/part/old.txt").content == b"old"
+    assert {d["folder"] for d in c.get(f"/api/projects/{pid}").json()["documents"]} == {"part"}
+
+
+def test_restore_selection_reports_conflicts_and_restores_the_rest(c):
+    register_user(c, "alice")
+    pid, keep, chapter, fig = _trashed_folder_project(c)
+    assert put_file(c, pid, "chap/fig.png", b"new").status_code == 200  # the name is taken again
+    r = c.post("/api/trash/restore", json={"ids": [chapter, fig]}).json()
+    assert r["restored"] == [chapter]
+    assert [(f["id"], f["status"]) for f in r["failed"]] == [(fig, 409)]
+    assert _trash_ids(c) == {fig, _trash_for(c, "loose.txt")[0]["id"]}
+    assert c.get(f"/api/projects/{pid}/files/chap/fig.png").content == b"new"

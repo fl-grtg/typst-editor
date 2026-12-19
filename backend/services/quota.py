@@ -69,7 +69,7 @@ def quota_cap() -> int:
 
         return int(_cfg.load().MAX_BYTES_PER_USER)
     except Exception:
-        return 524288000
+        return 2147483648
 
 
 def user_bytes(user: str, con: sqlite3.Connection | None = None) -> int:

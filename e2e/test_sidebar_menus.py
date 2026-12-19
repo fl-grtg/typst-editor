@@ -437,7 +437,7 @@ def test_module_and_trash_rows_sit_close_to_their_sections(page):
     modules_panel(page)
     assert page.locator("#tpls .doc").first.evaluate("el => getComputedStyle(el).marginLeft") == "0px"
     trash_panel(page)
-    assert page.locator("#trash .doc").first.evaluate("el => getComputedStyle(el).marginLeft") == "0px"
+    assert page.locator("#trash .trashGroup .fhd.project").first.evaluate("el => getComputedStyle(el).marginLeft") == "0px"
 
 
 def test_move_into_a_subfolder_and_copy_to_another_project(page):
@@ -594,3 +594,56 @@ def test_a_sidebar_repaint_keeps_keyboard_focus_on_the_row(page):
     page.evaluate("window.dispatchEvent(new Event('online'))")
     expect(page.locator("#nav .fhd.project b", has_text="Focus refresh")).to_have_count(1)  # another project: in the full list
     expect(more).to_be_focused()
+
+
+def test_trash_groups_projects_and_folders_and_deletes_or_restores_them_whole(page):
+    register(page, "e2e_trash_groups")
+    api = page.request
+    tree = api.post("/api/projects", data={"title": "Trash tree"}).json()["id"]
+    assert api.post(f"/api/projects/{tree}/docs", data={"title": "Main"}).ok
+    assert api.post(f"/api/projects/{tree}/docs", data={"title": "Intro", "folder": "chap"}).ok
+    assert put_file(api, tree, "chap/fig.png", b"png").ok
+    assert put_file(api, tree, "chap/sub/notes.txt", "notes").ok
+    assert api.delete(f"/api/projects/{tree}/folders?path=chap").ok
+    projects = {}
+    for title in ("Gone project", "Back project"):
+        projects[title] = api.post("/api/projects", data={"title": title}).json()["id"]
+        for doc in ("A", "B"):
+            assert api.post(f"/api/projects/{projects[title]}/docs", data={"title": doc}).ok
+        assert put_file(api, projects[title], "data.csv", "a,b").ok
+        assert api.delete(f"/api/projects/{projects[title]}").ok
+    page.reload()
+    page.wait_for_function("window.__booted === true")
+    trash_panel(page)
+
+    groups = page.locator("#trash .trashGroup")
+    expect(groups).to_have_count(3)
+    expect(page.locator("#trash > .doc")).to_have_count(0)  # nothing lies around loose
+    group = groups.filter(has=page.locator(".fhd.project b", has_text="Trash tree"))
+    head = group.locator(".fhd.project")
+    expect(head).not_to_contain_text("3")  # no entry count next to the name
+    expect(group.locator(".doc")).to_have_count(0)  # folded until opened
+    head.locator("button.fold").click()
+    folder = group.locator(".fhd.folder").filter(has=page.locator("b", has_text="chap"))
+    expect(group.locator(".fhd.folder b", has_text="sub")).to_be_visible()
+    expect(group.locator(".doc .t")).to_have_count(3)
+    expect(group.locator(".doc .t", has_text="notes.txt")).to_be_visible()
+
+    hover_click(folder, folder.get_by_role("button", name="Delete all permanently: Trash tree/chap"))
+    expect(page.locator("#mHead")).to_have_text('Delete "Trash tree/chap" with 3 entries permanently?')
+    page.click("#mYes")
+    expect(groups).to_have_count(2)
+    assert {t["project_title"] for t in api.get("/api/docs").json()["trash"]} == {"Gone project", "Back project"}
+
+    gone = groups.filter(has=page.locator(".fhd.project b", has_text="Gone project")).locator(".fhd.project")
+    hover_click(gone, gone.get_by_role("button", name="Delete all permanently: Gone project"))
+    expect(page.locator("#mHead")).to_have_text('Delete "Gone project" with 2 entries permanently?')
+    page.click("#mYes")
+    expect(groups).to_have_count(1)
+    assert api.get(f"/api/projects/{projects['Gone project']}").status == 404
+
+    back = groups.filter(has=page.locator(".fhd.project b", has_text="Back project")).locator(".fhd.project")
+    hover_click(back, back.get_by_role("button", name="Restore all: Back project"))
+    expect(page.locator("#trash")).to_contain_text("Trash is empty")
+    assert file_paths(api, projects["Back project"]) == ["data.csv"]
+    assert len(api.get(f"/api/projects/{projects['Back project']}").json()["documents"]) == 2

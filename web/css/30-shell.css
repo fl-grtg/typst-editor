@@ -306,6 +306,9 @@ aside #tpls .doc.sub, aside #libs .doc.sub, aside #tbls .doc.sub, aside #trash .
 #nav .project-group:has(> .doc, > .fhd.folder, > .folderEmpty) { position: relative; }
 #nav .project-group:has(> .doc, > .fhd.folder, > .folderEmpty)::before { content: ''; position: absolute; left: 14px; top: 34px; bottom: 4px; width: 1px; background: var(--line); pointer-events: none; }
 aside .project-group .doc.sub { margin-left: calc(20px + var(--lv, 0) * 14px); } /* root entries sit on the folder chevron, nested ones on the folder text */
+#trash .trashGroup { position: relative; margin-bottom: 2px; }
+#trash .trashGroup:has(> .doc, > .fhd.folder)::before { content: ''; position: absolute; left: 14px; top: 34px; bottom: 4px; width: 1px; background: var(--line); pointer-events: none; }
+aside #trash .trashGroup .doc.sub { margin-left: calc(20px + var(--lv, 0) * 14px); } /* trash groups indent like project trees */
 aside .fhd.folder { margin-left: calc(20px + var(--lv, 0) * 14px); font-size: 12.5px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--text); }
 aside .fhd.folder b { font-weight: 400; }
 aside .folderEmpty { margin-left: calc(20px + var(--lv, 0) * 14px); padding: 3px 8px 5px; font-size: 11.5px; color: var(--faint); }

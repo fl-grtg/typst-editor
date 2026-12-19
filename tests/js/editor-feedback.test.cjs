@@ -482,3 +482,16 @@ test('the word caption in prose or a heading is not a caption option', () => {
   assert.equal(syncAnchor(['= The caption: [Foo]'], 1, pages).it.s, 'The caption: Foo')
   assert.equal(syncAnchor(['  caption: [Fundamental constants.],'], 1, [page(['Fundamental constants.'])]).it.s, 'Fundamental constants.')
 })
+
+test('storage sizes read as whole MB below 1 GB and as GB with one decimal at most', () => {
+  const settings = read('90-settings.js')
+  const fn = settings.slice(settings.indexOf('function storageSize('), settings.indexOf('function renderSettings('))
+  for (const [lang, cases] of Object.entries({
+    de: [[0, '0 MB'], [83_690_000, '80 MB'], [1023 * 1048576, '1.023 MB'], [1024 * 1048576 - 1, '1 GB'], [1.55 * 1073741824, '1,6 GB'], [2 * 1073741824, '2 GB']],
+    en: [[1.5 * 1073741824, '1.5 GB'], [2147483648, '2 GB']],
+  })) {
+    const c = vm.createContext({ langCur: lang, Intl, t: (key, p) => key === 'docs.sizeMb' ? p.mb + ' MB' : p.gb + ' GB' })
+    vm.runInContext(fn, c)
+    for (const [bytes, text] of cases) assert.equal(c.storageSize(bytes), text)
+  }
+})
