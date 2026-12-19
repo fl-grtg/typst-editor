@@ -120,7 +120,7 @@
 #tabs .tn { max-width: 200px; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; padding: 1px 0; } /* descenders (main.typ, test.typ) must not clip */
 #tabs .te { min-width: 16px; padding: 0 4px; border-radius: 5px; background: var(--danger-soft); color: var(--danger); font: 600 11px/16px var(--ui); text-align: center; }
 #tabs button.tx { position: absolute; left: 3px; align-self: center; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; color: var(--sub); background: none; border: 0; box-shadow: none; opacity: 0; pointer-events: none; }
-#tabs .ti { transition: opacity .12s ease; }
+#tabs .ti, #tabs button.tx { transition: opacity 65ms ease-out; }
 #tabs .tabw:is(:hover, :has(:focus-visible)) .ti { opacity: 0; }
 #tabs .tabw:is(:hover, :has(:focus-visible)) button.tx { opacity: 1; pointer-events: auto; }
 #tabs button.tx svg { width: 16px; height: 16px; overflow: visible; }
