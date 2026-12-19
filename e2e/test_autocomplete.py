@@ -242,7 +242,7 @@ def test_bibliography_keys_complete_refs_and_cites(page):
     type_source(page, '#bibliography("bibliography.bib")\n\n')
     expect(page.locator('#preview .pvPage[data-done]').first).to_be_visible(timeout=60_000)
 
-    item = page.locator('.cm-tooltip-autocomplete li').filter(
+    item = page.locator('.cm-tooltip-autocomplete:not(.cm-tooltip-autocomplete-disabled) li').filter(
         has=page.locator('.cm-completionLabel', has_text=re.compile(r'^smith2020$')))
     for source, inserted in [('@', '@smith2020'), ('#cite(<', '#cite(<smith2020>')]:
         type_source(page, '#bibliography("bibliography.bib")\n\n' + source)
