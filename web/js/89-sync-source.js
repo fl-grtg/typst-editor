@@ -221,32 +221,20 @@ function pvSrcMath() { // block formulas with their visible glyphs and a source 
     if (!src || !src.text) continue
     const view = srcViewOf(src.text), base = src.key ? (pvFileAnchor(src.key, main) || mainN + (++loose) * 1e5) : 0
     const ord = line => src.key ? base + line / (view.lines.length + 1) : line // a file line is a fraction of its include line: units stay main-file lines
-    const blocks = srcObjs(src.text).formulas
-    for (const f of blocks) {
+    for (const f of view.math) {
       let s = ''
       const own = []
-      for (let li = f.line - 1; li < f.end && li < view.lines.length; li++) { // source lines are dense: never scan the whole file per formula
+      for (let li = f.line - 1; li < f.end; li++) {
         const L = view.lines[li]
         for (const seg of L.note ? [L, L.note] : [L]) for (let i = 0; i < seg.s.length; i++) { // a formula inside a footnote lives in the note segment
+          const at = seg.map[i]
+          if ((L.line === f.line && at < f.from) || (L.line === f.end && at >= f.to)) continue
           const ch = pvMathNorm(seg.s[i])
-          for (const c of ch) { s += c; own.push({ line: L.line, at: seg.map[i] }) }
+          for (const c of ch) { s += c; own.push({ line: L.line, at }) }
         }
       }
-      if (s) out.push({ key: src.key || '', line: f.line, end: f.end, s, own, order: ord(f.line) })
-    }
-    for (const sp of view.math || []) { // inline formulas (grid/table cells, #math.equation): their own glyphs only
-      if (blocks.some(f => sp.line >= f.line && sp.line <= f.end)) continue // a block formula already owns the line
-      const L = view.lines[sp.line - 1]
-      if (!L) continue
-      let s = ''
-      const own = []
-      for (const seg of L.note ? [L, L.note] : [L]) for (let i = 0; i < seg.s.length; i++) {
-        const at = seg.map[i]
-        if (at == null || at < sp.from || at >= sp.to) continue
-        const ch = pvMathNorm(seg.s[i])
-        for (const c of ch) { s += c; own.push({ line: sp.line, at }) }
-      }
-      if (s) out.push({ key: src.key || '', line: sp.line, end: sp.line, s, own, order: ord(sp.line), inline: !sp.equation?.display && !/\s/.test(L.raw?.[sp.from]) })
+      const display = f.equation ? f.equation.display : f.display
+      if (s) out.push({ key: src.key || '', line: f.line, end: f.end, s, own, order: ord(f.line), inline: !display })
     }
   }
   pvSrcMathMemo = { sig, out: out.sort((a, b) => a.order - b.order) }
@@ -618,9 +606,11 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
     }
     const word = (w, at) => { if (hidden()) return; const o = inNote() ? note : body; for (let k = 0; k < w.length; k++) { o.s += w[k]; o.map.push(at + k) } }
     const literalMark = k => wordChar(line[k - 1]) && wordChar(line[k + 1])
-    const mathSpan = (from, to) => {
-      // The block argument can follow the formula, so retain the enclosing equation until the scan ends.
-      if (to > from && !hidden()) mathSpans.push({ line: li + 1, from, to, equation: st.find(f => f.name === 'equation') })
+    const closeMath = (span, to) => {
+      if (hidden()) return
+      // Newlines count as whitespace, including when a delimiter occupies its own line.
+      const display = /\s/.test(lines[span.line - 1][span.from] ?? '\n') && /\s/.test(line[to - 1] ?? '\n')
+      mathSpans.push({ line: span.line, from: span.from, end: li + 1, to, display, equation: st.find(f => f.name === 'equation') })
     }
     const mathEnd = from => {
       for (let j = from; j < n; j++) {
@@ -700,11 +690,11 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       }
     }
     const openMath = at => { // at the opening $: inline on this line, or a display formula that runs over several lines
-      const close = mathEnd(at + 1)
-      if (close >= 0) { mathSpan(at + 1, close); emit(' ', at); math(at + 1, close); emit(' ', close); return close + 1 }
+      const close = mathEnd(at + 1), span = { k: 'x', line: li + 1, from: at + 1 }
+      if (close >= 0) { closeMath(span, close); emit(' ', at); math(at + 1, close); emit(' ', close); return close + 1 }
       if (!mathAhead(li + 1)) return at + 1 // a $ typed alone: the text below stays text
-      mathSpan(at + 1, n); emit(' ', at); math(at + 1, n)
-      st.push({ k: 'x' })
+      emit(' ', at); math(at + 1, n)
+      st.push(span)
       return n
     }
     const hash = at => { // # in markup: an expression or statement starts here
@@ -753,8 +743,9 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       }
       if (f.k === 'x') { // display math continued from a line above
         const close = mathEnd(i), to = close < 0 ? n : close
-        mathSpan(i, to); math(i, to)
+        math(i, to)
         if (close < 0) { i = n; continue }
+        closeMath(f, close)
         emit(' ', close); st.pop(); i = close + 1; continue
       }
       if (f.k === 'e') {
@@ -786,7 +777,15 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         if (c === '/' && c2 === '*') { block = 1; i += 2; continue }
         if (c === '`') { i = rawInline(i); continue }
         if (c === '[') { st.push({ k: 'm', c: true, d: 0, inl: SRC_INLINE.has(f.name) }); if (!SRC_INLINE.has(f.name)) emit(' ', i); i++; continue }
-        if (f.name === 'equation' && f.cl.length === 1 && c === 'b' && /^block\s*:\s*true\b/.test(srcMask(raw).slice(base + i))) f.display = true
+        if (f.name === 'equation' && f.cl.length === 1) {
+          // The scanner already skips nested comments and tracks parentheses across lines.
+          if (c === 'b' && /^block\b/.test(line.slice(i))) f.blockAt = base + i
+          if ((c === ',' || c === ')') && f.blockAt != null) {
+            const arg = srcMask(raw.slice(f.blockAt, base + i))
+            f.display = /^block\s*:\s*(?:\(\s*)*true(?:\s*\))*\s*$/.test(arg)
+            f.blockAt = null
+          }
+        }
         if (c === '$') { i = openMath(i); continue }
         if (c === '(' || c === '{') { f.cl.push(c === '(' ? ')' : '}'); i++; continue }
         if (c === ')' || c === '}') {
@@ -850,11 +849,11 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
   }
   return { lines: out, math: mathSpans, notes }
 }
-function srcObjs(text) { // source constructs in document order: images, block formulas, tables
+function srcObjs(text) { // source constructs in document order: images and tables
   const raw = String(text), hit = srcObjCache.get(raw)
   if (hit) return hit
   const src = raw, lines = src.split('\n'), mask = srcMask(src).split('\n')
-  const images = [], formulas = [], tables = []
+  const images = [], tables = []
   for (let i = 0; i < lines.length; i++) {
     const m = mask[i] || ''
     if (!/^\s*#let\s+[\w-]+\s*\(/.test(m)) for (const im of m.matchAll(/(?:^|[^\w.])image(?:\.decode)?\s*\(/g)) { // every call on the line, not just the first; a "#let fig(p) = image(p)" definition draws nothing where it stands
@@ -866,13 +865,8 @@ function srcObjs(text) { // source constructs in document order: images, block f
       images.push({ line: i + 1, col: at })
     }
     if (/(?:^|[^\w])table\s*\(/.test(m)) tables.push({ line: i + 1 })
-    if (!/^\s*(?:[-+]\s+)?\$(?:\s|$)/.test(m)) continue // a display formula: "$ x $", also as a list item; "$x$ is …" is inline math in a paragraph
-    let end = i, closed = (m.match(/(?<!\\)\$/g) || []).length % 2 === 0
-    while (!closed && ++end < lines.length) closed = ((mask[end] || '').match(/(?<!\\)\$/g) || []).length % 2 === 1
-    formulas.push({ line: i + 1, end: end + 1 })
-    i = end
   }
-  const res = { images, formulas, tables }
+  const res = { images, tables }
   srcObjCache.set(raw, res)
   if (srcObjCache.size > 8) srcObjCache.delete(srcObjCache.keys().next().value)
   return res

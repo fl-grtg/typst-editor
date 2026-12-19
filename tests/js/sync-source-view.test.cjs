@@ -82,7 +82,7 @@ test('multi-line display math is math: commands and shorthands become their glyp
   const v = ctx.srcViewScan('$\n  sum_(i=1)^n x -> frac(a, b) <= sqrt(y)\n$\nAfter.')
   assert.equal(v.lines[1].s, '∑ (i=1) n x → (a, b) ≤ √(y)')
   assert.equal(v.lines[3].s, 'After.')
-  assert.deepEqual(Array.from(v.math, m => m.line), [2])
+  assert.deepEqual(Array.from(v.math, m => [m.line, m.end, m.display]), [[1, 3, true]])
   assert.equal(ctx.srcViewScan('$a - b$').lines[0].s, 'a − b') // the PDF shows a minus sign, not a hyphen
 })
 
@@ -117,7 +117,7 @@ test('statements inside content blocks and styling calls keep word boundaries', 
 test('a formula line may start with "=", code in math is no glyph', () => {
   const v = ctx.srcViewScan('$ f(x)\n  = x^2 + 1 $\nAfter.')
   assert.equal(v.lines[2].s, 'After.')
-  assert.equal(v.math.length, 2) // both lines are formula body, the second one is no heading
+  assert.deepEqual(Array.from(v.math, m => [m.line, m.end, m.display]), [[1, 2, true]]) // second line is no heading
   assert.equal(ctx.srcViewScan('$ x #h(1em) y $').lines[0].s, 'x y')
 })
 

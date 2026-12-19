@@ -300,7 +300,7 @@ test('block formulas read only their own source lines, never the whole file', ()
   } })
   const c = vm.createContext({
     pvMainText: () => 'main\n', pvSrcList: () => [{ key: '', text: 'src' }], pvFileAnchor: () => 0,
-    srcViewOf: () => ({ lines: guarded }), srcObjs: () => ({ formulas: [{ line: 2, end: 3 }] }),
+    srcViewOf: () => ({ lines: guarded, math: [{ line: 2, from: 10, end: 3, to: 22, display: true }] }),
     pvMathNorm: s => s,
   })
   vm.runInContext(src, c)

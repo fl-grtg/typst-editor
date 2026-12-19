@@ -1350,7 +1350,15 @@ function srcMask(t) { // document with raw blocks, URLs and comments blanked (ne
       if (m) { cut(i, i + m[0].length, ' '.repeat(m[0].length)); continue }
     } else if (c === 47) { // /
       const d = s.charCodeAt(i + 1)
-      if (d === 42) { const e = s.indexOf('*/', i + 2), end = e < 0 ? n : e + 2; cut(i, end, blank(i, end)); continue }
+      if (d === 42) {
+        let end = i + 2, depth = 1
+        while (end < n && depth) {
+          if (s.startsWith('/*', end)) { depth++; end += 2 }
+          else if (s.startsWith('*/', end)) { depth--; end += 2 }
+          else end++
+        }
+        cut(i, end, blank(i, end)); continue
+      }
       if (d === 47) { const e = s.indexOf('\n', i), end = e < 0 ? n : e; cut(i, end, ' '.repeat(end - i)); continue } // only lowercase http(s) is a URL, every other // is a comment
     }
     i++

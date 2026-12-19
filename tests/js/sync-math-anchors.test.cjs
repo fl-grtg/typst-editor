@@ -71,14 +71,19 @@ test('a formula cell in a grid keeps its own source line and letter', async () =
 })
 
 test('an identical display formula elsewhere never owns a line of prose with inline math', () => {
-  const c = formulaCtx('#let eq = $ x + y = z $\n= Page One\n#eq\n#pagebreak()\n= Page Two\nThe result $x + y = z$ holds.', () => 6)
-  c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z']), []]
-  assert.ok(c.pvSrcMath().some(f => f.line === 6 && f.inline))
-  assert.equal(c.pvMathLineHit(6), null)
+  for (const body of ['The result $x + y = z$ holds.', 'The result $ x + y = z$ holds.', '$ x+y=z$', '$x+y=z $',
+    '$\n x+y=z$', '$x+y=z\n$', '#math.equation(block: true and false, $x+y=z$)']) {
+    const c = formulaCtx('#let eq = $ x + y = z $\n= Page One\n#eq\n#pagebreak()\n= Page Two\n' + body, () => 6)
+    c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z']), []]
+    assert.ok(c.pvSrcMath().some(f => f.line === 6 && f.inline), body)
+    assert.equal(c.pvMathLineHit(6), null, body)
+    assert.equal(c.pvMathLineHit(7), null, body)
+  }
 })
 
 test('an explicit block equation owns its display even with compact math delimiters', () => {
   for (const args of ['block: true, $x + y = z$', '$x + y = z$, block: true',
+    'block: (true), $x+y=z$', 'block: /* outer /* inner */ tail */ true, $x+y=z$',
     'block: /* note */ true, $x + y = z$', 'block: // note\n true, $x + y = z$', '$x + y = z$, block:\n true']) {
     const line = args.slice(0, args.indexOf('$')).split('\n').length
     const c = formulaCtx(`#math.equation(${args})`, () => line)
