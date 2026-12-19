@@ -305,7 +305,8 @@ aside .fhd.project.cur b { font-weight: 600; }
 aside .project-group + .project-group { margin-top: 2px; padding-top: 0; border-top: 0; }
 aside .fhd.project b { font-weight: 500; }
 aside .doc.sub { margin-left: 30px; } /* shared rows keep the folder-text line */
-aside #tpls .doc.sub, aside #libs .doc.sub, aside #tbls .doc.sub, aside #trash .doc.sub { margin-left: 20px; } /* modules and trash sit closer to their section */
+aside #libs .doc.sub, aside #tbls .doc.sub, aside #trash .doc.sub { margin-left: 20px; } /* trash sits closer to its section */
+aside #tpls .doc.sub { margin-left: 0; } /* the inline create row lines up with the module rows */
 #nav .project-group:has(> .doc, > .fhd.folder, > .folderEmpty) { position: relative; }
 #nav .project-group:has(> .doc, > .fhd.folder, > .folderEmpty)::before { content: ''; position: absolute; left: 14px; top: 34px; bottom: 4px; width: 1px; background: var(--line); pointer-events: none; }
 aside .project-group .doc.sub { margin-left: calc(20px + var(--lv, 0) * 14px); } /* root entries sit on the folder chevron, nested ones on the folder text */

@@ -12,6 +12,7 @@ def test_global_library_and_table_can_be_created_and_reused(page):
         page.locator("#menu button").filter(has_text=label).click()
         inp = page.locator("#tpls input.renameInput")
         expect(inp).to_be_visible()
+        assert inp.bounding_box()["x"] - page.locator("#tpls").bounding_box()["x"] < 8  # lines up with the module rows
         inp.fill(name)
         inp.press("Enter")
         expect(page.locator("#title")).to_have_text(name)
