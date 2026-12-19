@@ -166,6 +166,15 @@ test('the cursor stays in a footnote across punctuation and returns to the parag
   assert.equal(ctx.smItem(M, ctx.smFind(M, '', src.length).ti).y, 150)
 })
 
+test('a formatting call and its closing bracket stay in the surrounding footnote', () => {
+  const src = 'Top paragraph text#footnote[#emph[Footnote explanation] continued] after note'
+  const M = build([[...row(150, 'Top paragraph text after note'), ...row(740, 'Footnote explanation continued')]], { '': src })
+  const y = pos => ctx.smItem(M, ctx.smFind(M, '', pos).ti).y
+  assert.equal(y(src.indexOf('#emph')), 740)
+  assert.equal(y(src.indexOf(']') + 1), 740)
+  assert.equal(y(src.lastIndexOf(']') + 1), 150)
+})
+
 test('computed values and loop output land on the expression that printed them', () => {
   const src = 'Text first.\n#let x = 5\nThe value is #x and #(x + 1) computed.\n#for p in ("Ada", "Grace") [Person #p listed. ]\n'
   const M = build([[...row(100, 'Text first.'), ...row(130, 'The value is', '5', 'and', '6', 'computed.'), ...row(160, 'Person Ada listed. Person Grace listed.')]], { '': src })

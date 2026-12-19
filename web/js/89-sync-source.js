@@ -591,9 +591,9 @@ function srcViewOf(text) { // visible source text with a raw offset per characte
   return view
 }
 function srcViewScan(raw) { // one pass over the whole text: a mode stack carries calls, code blocks, [content] and math across lines
-  const lines = raw.split('\n'), out = [], mathSpans = []
+  const lines = raw.split('\n'), out = [], mathSpans = [], notes = []
   const st = [{ k: 'm' }] // m: markup (c: inside [..]), e: code after # (cl: open brackets, kw: statement), x: display math
-  let block = 0, fence = 0
+  let block = 0, fence = 0, base = 0
   const top = () => st[st.length - 1]
   const hidden = () => { for (const f of st) if (f.hide) return true; return false }
   const inNote = () => { for (const f of st) if (f.fn) return true; return false } // footnote body: printed at the page bottom, not inside the paragraph
@@ -607,6 +607,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
     return false
   }
   for (let li = 0; li < lines.length; li++) {
+    if (li) base += lines[li - 1].length + 1
     const line = lines[li], n = line.length, body = { s: '', map: [] }, note = { s: '', map: [] }
     const emit = (ch, at) => {
       if (!ch || ch === '\n' || hidden()) return
@@ -764,6 +765,10 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         }
         if ((c === ']' || c === ')' || c === '}') && !f.cl.length && st.length > 1) { st.pop(); continue } // a closer for the enclosing content block or call, not for this statement
         if (!f.cl.length && !f.kw) { // between the parts of one expression: name, .field, (args), [content]
+          if (f.fn && (c === '[' || c === '(')) {
+            f.note = { from: base + i + 1, to: raw.length }
+            notes.push(f.note)
+          }
           if (c === '(') { f.cl.push(')'); i++; continue }
           if (c === '[') { st.push({ k: 'm', c: true, d: 0, inl: SRC_INLINE.has(f.name) }); if (!SRC_INLINE.has(f.name)) emit(' ', i); i++; continue }
           if (c === '.' && /[\p{L}_]/u.test(c2 || '')) { const m = line.slice(i + 1).match(/^[\p{L}_][\p{L}\p{N}_-]*/u); f.name = m[0]; i += 1 + m[0].length; continue }
@@ -781,11 +786,12 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         if (c === '/' && c2 === '*') { block = 1; i += 2; continue }
         if (c === '`') { i = rawInline(i); continue }
         if (c === '[') { st.push({ k: 'm', c: true, d: 0, inl: SRC_INLINE.has(f.name) }); if (!SRC_INLINE.has(f.name)) emit(' ', i); i++; continue }
-        if (f.name === 'equation' && f.cl.length === 1 && c === 'b' && /^block\s*:\s*true\b/.test(line.slice(i))) f.display = true
+        if (f.name === 'equation' && f.cl.length === 1 && c === 'b' && /^block\s*:\s*true\b/.test(srcMask(raw).slice(base + i))) f.display = true
         if (c === '$') { i = openMath(i); continue }
         if (c === '(' || c === '{') { f.cl.push(c === '(' ? ')' : '}'); i++; continue }
         if (c === ')' || c === '}') {
           if (f.cl.length) f.cl.pop()
+          if (!f.cl.length && f.note) f.note.to = base + i
           i++
           if (!f.cl.length && f.url) {
             if (line[i] !== '[' && f.url.li === li) { const u = line.slice(f.url.from, f.url.to), cut = (u.match(/^(?:mailto|tel):/) || [''])[0].length; emit(' ', f.url.from); word(u.slice(cut), f.url.from + cut); emit(' ', i) } // a link whose address sits on another line has no honest offset here
@@ -824,7 +830,12 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         i++
         if (f.c) {
           if (f.d) f.d--
-          else { st.pop(); const up = top(); if (up.k === 'e' && up.kw && !up.cl.length && SRC_BLOCKS.has(up.name)) up.after = true } // the content block ends: back to its call
+          else {
+            st.pop()
+            const up = top()
+            if (up.note && !up.cl.length) up.note.to = base + i - 1
+            if (up.k === 'e' && up.kw && !up.cl.length && SRC_BLOCKS.has(up.name)) up.after = true
+          }
         }
         continue
       }
@@ -837,7 +848,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
     if (note.s.trim()) L.note = trim(note) // srcViewNorm places it after the paragraph, where the PDF has it too
     out.push(L)
   }
-  return { lines: out, math: mathSpans }
+  return { lines: out, math: mathSpans, notes }
 }
 function srcObjs(text) { // source constructs in document order: images, block formulas, tables
   const raw = String(text), hit = srcObjCache.get(raw)

@@ -78,10 +78,12 @@ test('an identical display formula elsewhere never owns a line of prose with inl
 })
 
 test('an explicit block equation owns its display even with compact math delimiters', () => {
-  for (const args of ['block: true, $x + y = z$', '$x + y = z$, block: true']) {
-    const c = formulaCtx(`#math.equation(${args})`, () => 1)
+  for (const args of ['block: true, $x + y = z$', '$x + y = z$, block: true',
+    'block: /* note */ true, $x + y = z$', 'block: // note\n true, $x + y = z$', '$x + y = z$, block:\n true']) {
+    const line = args.slice(0, args.indexOf('$')).split('\n').length
+    const c = formulaCtx(`#math.equation(${args})`, () => line)
     c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z'])]
-    assert.equal(c.pvMathLineHit(1)?.page, 0)
+    assert.equal(c.pvMathLineHit(line)?.page, 0, args)
   }
 })
 

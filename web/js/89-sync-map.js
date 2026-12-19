@@ -558,7 +558,6 @@ function smTokenAt(M, pi, ii, col) { // item + clicked offset -> {ti, k}; an ite
   })
   return best
 }
-function smNoteGap(s) { return !/[[\]]/.test(s) && /^[\s\p{P}]*$/u.test(s) } // parentheses are prose; square brackets delimit content
 function smFind(M, key, pos, typing) { // source position -> {ti, k} on paper: the word at pos, the output of the construct at pos, else the word nearby on its line
   const si = M.srcs.findIndex(s => s.key === (key || ''))
   if (si < 0) return null
@@ -574,13 +573,20 @@ function smFind(M, key, pos, typing) { // source position -> {ti, k} on paper: t
     const o = M.own[prev[1]], w = s.words[o.wi]
     const end = srcAfter(s.text, w.map[w.map.length - 1])
     if (typing && o.p !== 1) return null // a copy in a header or outline must not steer typing
-    if (pos <= end || (typing && /^[\s.,;:!?]*$/.test(s.text.slice(end, pos))) || (w.note && smNoteGap(s.text.slice(end, pos)))) {
+    if (pos <= end || (typing && /^[\s.,;:!?]*$/.test(s.text.slice(end, pos)))) {
       let k = 0
       while (k < w.map.length && w.map[k] < pos) k++
       return { ti: prev[1], k }
     }
   }
   if (typing) return null // a command or the next word on a wrapped source line can print pages away
+  // The enclosing footnote, not its nested markup, decides which words can anchor a gap.
+  const note = srcViewOf(s.text).notes?.find(n => n.from <= pos && pos <= n.to)
+  if (note) {
+    if (next && next[0] <= note.to) return { ti: next[1], k: 0 }
+    if (prev && prev[0] >= note.from) return { ti: prev[1], k: M.toks[prev[1]].w.length }
+    return null
+  }
   const lineS = smLineStart(s.text, pos), lineE = smLineEnd(s.text, pos)
   const A = prev ? prev[1] : -1, B = next ? next[1] : M.toks.length
   let best = null // the cursor inside a construct: the first word it printed (innermost construct wins)
@@ -593,10 +599,9 @@ function smFind(M, key, pos, typing) { // source position -> {ti, k} on paper: t
     if (c && (!best || c.at > best.at)) best = { ti: j, at: c.at }
   }
   if (best) return { ti: best.ti, k: 0 }
-  // Stay in a note across punctuation or indentation, but not across its brackets.
   for (; q < arr.length && arr[q][0] <= lineE; q++) {
     const ti = arr[q][1]
-    if (!s.words[M.own[ti].wi].note || (arr[q] === next && smNoteGap(s.text.slice(pos, next[0])))) return { ti, k: 0 }
+    if (!s.words[M.own[ti].wi].note) return { ti, k: 0 }
   }
   for (; k >= 0 && arr[k][0] >= lineS; k--) {
     const ti = arr[k][1]
