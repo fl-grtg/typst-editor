@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import tempfile
+import time
 import zipfile
 from datetime import UTC, datetime
 from urllib.parse import urlparse
@@ -202,12 +203,17 @@ def export_doc(doc_id: str, req: Request, format: str = "pdf", pdf_standard: str
     lock = _export_lock(user)
     if not lock.acquire(blocking=False):
         raise HTTPException(429, "Export already running")
+    t_collect = time.perf_counter()
     try:
         main_text, files, skipped = _mt._collect_export_source(doc_id, user)
+        collect_ms = (time.perf_counter() - t_collect) * 1000
+        _mt._LAST_PERF.entry = None
         payload, mime, filename = _mt.build_export_payload(
             row["title"], main_text, files, fmt, skipped, std, pg, res)
+        timing = _mt.format_server_timing(collect_ms, getattr(_mt._LAST_PERF, "entry", None))
     finally:
         lock.release()
     return Response(content=payload, media_type=mime,
                     headers={"Content-Disposition": f'attachment; filename="{filename}"',
-                             "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
+                             "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
+                             "Server-Timing": timing})
