@@ -121,8 +121,8 @@
 #tabs .te { min-width: 16px; padding: 0 4px; border-radius: 5px; background: var(--danger-soft); color: var(--danger); font: 600 11px/16px var(--ui); text-align: center; }
 #tabs button.tx { position: absolute; left: 3px; align-self: center; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; color: var(--sub); background: none; border: 0; box-shadow: none; opacity: 0; pointer-events: none; }
 #tabs .ti, #tabs button.tx { transition: opacity 65ms ease-out; }
-html:not(.touch-input) #tabs .tabw:hover .ti, #tabs .tabw:has(:focus-visible) .ti { opacity: 0; }
-html:not(.touch-input) #tabs .tabw:hover button.tx, #tabs .tabw:has(:focus-visible) button.tx { opacity: 1; pointer-events: auto; }
+html:not(.touch-input) #tabs .tabw:hover .ti { opacity: 0; }
+html:not(.touch-input) #tabs .tabw:hover button.tx { opacity: 1; pointer-events: auto; }
 #tabs button.tx svg { width: 16px; height: 16px; overflow: visible; }
 #tabs .tsp { flex: 1; }
 #tabs button.tab:focus-visible, #tabs button.tx:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
