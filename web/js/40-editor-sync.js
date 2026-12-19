@@ -2,6 +2,9 @@
 function diffSpan(old, v) { // common prefix/suffix: fallback when editor and Y drifted apart
   let a = 0; while (a < Math.min(old.length, v.length) && old[a] === v[a]) a++
   let b = 0; while (b < Math.min(old.length - a, v.length - a) && old[old.length - 1 - b] === v[v.length - 1 - b]) b++
+  // Splitting a UTF-16 pair makes Yjs replace its retained half with U+FFFD.
+  if (a && (old.codePointAt(a - 1) > 0xffff || v.codePointAt(a - 1) > 0xffff)) a--
+  if (b && (old.codePointAt(old.length - b - 1) > 0xffff || v.codePointAt(v.length - b - 1) > 0xffff)) b--
   return { a, b }
 }
 const diffMap = (old, v) => { // position mapper for the diff fallback
@@ -18,7 +21,6 @@ const deltaMap = delta => (p, end) => { // position mapper from a Y delta (start
   return n + (p - o)
 }
 function setYText(v, yd = ydoc, yt = ytext) { // replace Y content with minimal edit (never delete+reinsert everything: keeps peers' work outside the span)
-  if (yPush._k) yPush._k.delete(yt)
   const old = yt.toString(), { a, b } = diffSpan(old, v)
   if (a + b === old.length && a + b === v.length) return
   yd.transact(() => {
@@ -31,40 +33,25 @@ function pushLocal(changes, oldLen) {
   shadow = yPush(ydoc, ytext, shadow, changes, oldLen)
 }
 function yPush(yd, yt, base, changes, oldLen) { // editor changes -> Y text; base: the text editor and Y shared before this edit
-  const yKnownText = yPush._k || (yPush._k = new WeakMap()) // Y.Text -> last verified string (invalidated on any external Y mutation; avoids 2x CRDT walks per keystroke)
-  const yObserved = yPush._o || (yPush._o = new WeakSet())
-  if (yt && !yObserved.has(yt) && typeof yt.observe === 'function') {
-    yObserved.add(yt)
-    yt.observe((_ev, tr) => { if (!tr || tr.origin !== 'local') yKnownText.delete(yt) })
-  }
-  const known = yKnownText.get(yt)
-  const inSync = changes && yt.length === oldLen && base.length === oldLen && (known !== undefined ? known === base : yt.toString() === base)
-  if (inSync) { // in sync: apply CM changes 1:1 without serializing the full Y CRDT on every keystroke
-    let expected = '', pos = 0
+  const now = getT()
+  if (changes && yt.length === oldLen && base.length === oldLen && yt.toString() === base) {
+    let split = false
+    changes.iterChanges((a, b) => {
+      if (base.codePointAt(a - 1) > 0xffff || base.codePointAt(b - 1) > 0xffff) split = true
+    })
+    if (split) { setYText(now, yd, yt); return now }
     yd.transact(() => {
       let adj = 0 // later changes shift by earlier ones (iterChanges reports old-doc positions)
       changes.iterChanges((fromA, toA, _fb, _tb, ins) => {
         const s = ins.toString(), del = toA - fromA
-        expected += base.slice(pos, fromA) + s
-        pos = toA
         if (del) yt.delete(fromA + adj, del)
         if (s) yt.insert(fromA + adj, s)
         adj += s.length - del
       })
     }, 'local') // own edits: skip pullRemote via observer (see openDoc)
-    expected += base.slice(pos)
-    const now = getT()
-    if (expected === now && yt.length === now.length) {
-      yKnownText.set(yt, now)
-      return now
-    }
-    setYText(now, yd, yt) // drift between editor start text and Y: diff repairs it
-    yKnownText.set(yt, now)
-    return now
+    if (yt.toString() === now) return now
   }
-  const now = getT()
   setYText(now, yd, yt) // drift: diff fallback
-  yKnownText.set(yt, now)
   return now
 }
 function editorTake(v, old, delta) { // a peer's text into the editor: exact delta when editor and Y agree, else a minimal replace

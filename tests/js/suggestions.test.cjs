@@ -287,6 +287,10 @@ test('draft gutter marks include mapped comments and new draft suggestions', () 
   c.gutter()
   assert.deepEqual(Array.from(c.marks).sort(), [3, 5])
   assert.deepEqual(plain(painted), [20, 40])
+  c.threads = []
+  c.marks.clear()
+  c.gutter()
+  assert.deepEqual(plain(painted), [40])
 })
 test('gutter opens every draft change on the same line', () => {
   let box

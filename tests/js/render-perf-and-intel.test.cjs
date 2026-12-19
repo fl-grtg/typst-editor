@@ -104,6 +104,35 @@ test('preview worker uses delta shadow updates without resetShadow/c.reset and h
   assert.equal(r3.perf.deltaFiles, 1)
 })
 
+test('minimal edits and stash restores keep complete UTF-16 pairs in Yjs', async () => {
+  const Y = await import('../../vendor/yjs-13.6.27-232b4982bc3f.js')
+  const source = fs.readFileSync('web/js/40-editor-sync.js', 'utf8')
+  const ctx = vm.createContext({ getT: () => 'A😁B' })
+  vm.runInContext(source.slice(0, source.indexOf('function editorTake')), ctx)
+  const yd = new Y.Doc(), yt = yd.getText()
+  yt.insert(0, 'A😀B')
+  const state = CMV.EditorState.create({ doc: yt.toString() })
+  const changes = state.changes({ from: 2, to: 3, insert: '😁'.slice(1) })
+  ctx.yPush(yd, yt, yt.toString(), changes, yt.length)
+  assert.equal(yt.toString(), 'A😁B')
+  ctx.setYText('A😀B', yd, yt)
+  const peer = new Y.Doc()
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(yd))
+  assert.equal(peer.getText().toString(), 'A😀B')
+})
+
+test('mixed page sizes reconcile estimated slots even inside an expanded pre-draw window', async () => {
+  const page = { width: 500, height: 1000 }, short = { width: 800, height: 500 }
+  const sizes = [page, short, page]
+  const slots = sizes.map(v => ({ dataset: { w: v.width, r: v.height / v.width }, style: {} }))
+  const ctx = vm.createContext({ pvSlots: slots, pvMetaGen: 1, pvStale: () => false, pvCssW: w => w, $: () => null })
+  vm.runInContext(previewSrc.slice(previewSrc.indexOf('async function pvReconcileSizes'), previewSrc.indexOf('async function pvTextAll')), ctx)
+  const doc = { async getPage(n) { assert.equal(n, 3); return { getViewport: () => short } } }
+  await ctx.pvReconcileSizes(doc, 1, 'main', '', sizes, 1, 3)
+  assert.equal(slots[2].style.width, '800px')
+  assert.equal(slots[2].style.height, '500px')
+})
+
 test('zero-allocation wcFromDoc and utf8BytesDoc match exact word and UTF-8 byte counts including emoji', () => {
   const slice = commentsSrc.slice(commentsSrc.indexOf('function wcFromDoc'), commentsSrc.indexOf('let posStatsKey'))
   const ctx = vm.createContext({})
@@ -179,6 +208,9 @@ test('label rename covers method arguments and selectors, not citations or unrel
   assert.equal(scope().renameSafe, false)
   part.text = '#include chapter'
   assert.equal(scope().renameSafe, false)
+  part.text = 'See @intro.'
+  const second = { doc_id: 'second', text: '#include "part.typ"\n#bibliography("refs.bib")' }
+  assert.equal(ctx.typstIndex([main, part, second]).labelScope(main, 'intro').renameSafe, false)
 })
 
 test('typst-intel provides signature help, import/show/param completions, and diagnostic quick fixes', () => {
@@ -207,6 +239,11 @@ test('typst-intel provides signature help, import/show/param completions, and di
     parenApply: () => {},
   })
   vm.runInContext(setupSrc + '\n' + indexSrc + '\n' + intelSrc, ctx)
+
+  const callAtEnd = doc => ctx.typstCallAt(CMV.EditorState.create({ doc, extensions: CMV.typst_lezer() }), doc.length)
+  assert.equal(callAtEnd('ordinary text('), null)
+  assert.equal(callAtEnd('A 12" ruler\n#text(').name, 'text')
+  assert.equal(callAtEnd('#set text(size: rgb(1,2,3), /* , */ fill: ').activeNamed, 'fill')
 
   // 1. Signature help inside builtin `#text(size: 12pt, fill: `
   const s1 = CMV.EditorState.create({ doc: '#text(size: 12pt, fill: ', extensions: CMV.typst_lezer() })
@@ -267,6 +304,16 @@ test('typst-intel provides signature help, import/show/param completions, and di
   assert.ok(!hiddenFixes.some(f => f.name.includes('fixImport')))
   const hintFixes = ctx.typstQuickFixes(doc6, { message: 'unknown variable: txt', hints: ['did you mean `text`?'] }, 40, 43)
   assert.ok(hintFixes.some(f => f.name.includes('text')))
+  const view = {
+    state: CMV.EditorState.create({ doc: 'line\n#txet' }), focus() {},
+    dispatch(tr) { this.state = this.state.update(tr).state },
+  }
+  const [fix] = ctx.typstQuickFixes(CMV.EditorState.create({ doc: '#txet' }).doc, { hints: ['did you mean `text`?'] }, 1, 5)
+  fix.apply(view, 6, 10)
+  assert.equal(view.state.sliceDoc(), 'line\n#text')
+  view.dispatch({ changes: { from: 6, to: 10, insert: 'math' } })
+  fix.apply(view, 6, 10)
+  assert.equal(view.state.sliceDoc(), 'line\n#math')
   const lblFixes = ctx.typstQuickFixes(doc6, { message: 'label `<sec:intr>` does not exist', hints: [] }, 51, 60)
   assert.ok(lblFixes.some(f => f.name.includes('@sec:intro')))
   const unrelatedLblFixes = ctx.typstQuickFixes(doc6, { message: 'label `<sec:unrelate>` does not exist', hints: [] }, 51, 64)

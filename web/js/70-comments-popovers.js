@@ -496,7 +496,6 @@ function updPos() { // cursor line/column into the hover card (no aria-live: no 
 }
 const lineOf = pos => getT().slice(0, pos).split('\n').length
 function gutter() { // refresh markers: CM paints numbers itself (wrap-safe), only new marks need refresh
-  if (!threads.length && !marks.size) return
   let m = new Set()
   const suggestions = new Set()
   if (docId && !tplName && !activeFile) {

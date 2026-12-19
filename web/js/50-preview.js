@@ -82,7 +82,7 @@ onmessage = function (e) {
       var fontsChanged = await applyWorkerFonts(j)
       fontsMs = nowMs() - tf
       fontsApplied = true
-      var cacheKey = (j.mainPath || '') + '\\x01' + (j.sig || '') + '\\x01' + (j.fontSig || '') + '\\x01' + (j.main || '')
+      var cacheKey = JSON.stringify([j.mainPath, j.sig, j.fontSig, j.clock]) + j.main
       if (!j.full && !delta && !fontsChanged && lastPdf && cacheKey === lastKey) {
         var copy = lastPdf.slice()
         postMessage({ kind: 'done', id: j.id, pdf: copy, diags: lastDiags, mapped: true, fontsApplied: true, cacheHit: true,
@@ -594,6 +594,13 @@ async function shadowAll(main) { // project files as shadow, the document at doc
   return current()
 }
 const pvStale = (id, myDoc, myTplName) => id < shownN || myDoc !== docId || myTplName !== tplName // a newer result is on screen: drop older work
+function pvClock() {
+  const now = new Date()
+  return Math.floor(now.getTime() / 3600000) + now.toDateString()
+}
+function pvRenderKey(main, sig, fontSig, clock = pvClock()) {
+  return JSON.stringify([docMain(), sig, fontSig, clock]) + main
+}
 const pvDecoded = new WeakMap() // bytes -> decoded text
 function pvSrcList() { // live source texts for honest cross-file anchors: [{key, text}]
   const out = []
@@ -648,7 +655,8 @@ async function renderNow() {
     const job = { cmd: 'work', id: ++pvJobN, main, mainPath: docMain(), sig: pf.sig, fileSigs: pf.fileSigs,
       files: [...fileCache].map(([n, c]) => ({ name: n, bytes: c.bytes })),
       fontSig: rf.fontSig, serverFonts: rf.serverFonts, projectFonts: rf.projectFonts }
-    const renderKey = job.mainPath + '\u0001' + job.sig + '\u0001' + job.fontSig + '\u0001' + main
+    job.clock = pvClock()
+    const renderKey = pvRenderKey(main, pf.sig, rf.fontSig, job.clock)
     const tWorker = pNow()
     const m = await pvCall(job, id) // compile off the main thread: typing stays fluid
     const workerMs = pNow() - tWorker
@@ -745,7 +753,7 @@ async function renderNow() {
     if (settled) scrollApplyPreview() // first render of a reopened doc: back to its saved page + offset
     const swapMs = pNow() - tSwap
     pvWatch(doc, id, myDoc, myTplName) // visible pages (+ buffer) rasterize, far ones evict
-    if (needsReconcile && typeof pvReconcileSizes === 'function') pvReconcileSizes(doc, id, myDoc, myTplName, sizes, first, preEnd)
+    if (needsReconcile) pvReconcileSizes(doc, id, myDoc, myTplName, sizes)
     pvTextAll(doc, id, myDoc, myTplName, first) // text index for every page: sync works past the visible window
     pvLoadOutline(doc, id).catch(() => {}) // badges keep the last outline until the new one is ready
     if (typeof syncAfterRender !== 'undefined' && syncAfterRender) { syncAfterRender = false; if (typeof queueSyncPv === 'function') queueSyncPv() }
@@ -1408,9 +1416,10 @@ if (pvBox0 && pvBox0.addEventListener) pvBox0.addEventListener('click', e => { /
   }).finally(pvClicked)
 })
 function pvClicked() { window.__pvClicks = (window.__pvClicks || 0) + 1 } // test hook: a preview click or link jump finished moving the cursor
-async function pvReconcileSizes(doc, id, myDoc, myTplName, sizes, preFirst, preEnd) { // large docs: reconcile predicted off-screen page sizes in parallel batches
+async function pvReconcileSizes(doc, id, myDoc, myTplName, sizes) {
   const n = sizes.length, todo = []
-  for (let k = 1; k < n; k++) if (k < preFirst || k >= preEnd) todo.push(k)
+  // Estimated slots share page one's viewport, even when pre-drawing expanded the window.
+  for (let k = 1; k < n; k++) if (sizes[k] === sizes[0]) todo.push(k)
   for (let i = 0; i < todo.length; i += 16) {
     if (pvStale(id, myDoc, myTplName) || id !== pvMetaGen) return
     if (i > 0 && window.__pvQueued) await new Promise(r => setTimeout(r, 30))

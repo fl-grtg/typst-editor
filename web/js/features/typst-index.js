@@ -289,8 +289,10 @@ function typstIndex(sources, cursor = null, pos = 0) {
       const def = defs[0]
       const touched = new Set([def.file, ...uses.map(u => u.file)])
       for (const tf of touched) {
-        const tfFiles = reachableFor(tf).files
-        if (labels.some(l => l !== def && l.name === name && tfFiles.has(l.file))) { renameSafe = false; break }
+        const scope = reachableFor(tf)
+        // The same @key can be a bibliography citation in another document.
+        if (!scope.units.every(unit => unit.has(def.file)) ||
+            labels.some(l => l !== def && l.name === name && scope.files.has(l.file))) { renameSafe = false; break }
       }
     }
     return { units, files, affectedFiles, defs, uses, ambiguous: defs.length > 1, renameSafe }

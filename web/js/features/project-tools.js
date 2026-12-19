@@ -210,7 +210,7 @@ function replacePreview(project, sources, initial, uses = null, names = null, is
   }
   const update = () => {
     const name = replacement.value
-    const nameRe = isLabel ? /^[\p{ID_Start}_][\p{ID_Continue}_:.-]*$/u : /^[\p{ID_Start}_][\p{ID_Continue}_-]*$/u
+    const nameRe = isLabel ? /^[\p{ID_Start}_][\p{ID_Continue}_:.-]*(?<![.:])$/u : /^[\p{ID_Start}_][\p{ID_Continue}_-]*$/u
     const invalid = uses && (!nameRe.test(name) || names.has(name) || (!isLabel && (T_KW.includes(name) ||
       ['_', 'none', 'auto', 'true', 'false'].includes(name))))
     const selected = hits.filter(h => h.checked).length

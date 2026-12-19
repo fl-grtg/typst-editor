@@ -95,6 +95,9 @@ def test_reachable_labels_scoping_and_conservative_rename(page):
     page.locator("#cm .cm-line").nth(2).get_by_text("sec:ch1").click()
     page.keyboard.press("F2")
     expect(page.locator(".navHit")).to_have_count(2)
+    for invalid in ("new.", "new:"):
+        page.locator(".navigator").get_by_placeholder("New name").fill(invalid)
+        expect(page.locator(".navigator .primary")).to_be_disabled()
     page.locator(".navigator").get_by_placeholder("New name").fill("sec:chapter_one")
     page.locator(".navigator .primary").click()
     expect(page.locator("#cm .cm-content")).to_contain_text("@sec:chapter_one")

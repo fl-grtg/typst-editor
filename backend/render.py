@@ -303,6 +303,9 @@ def _font_args() -> list[str]:
 
 def _content_hash(doc_id: str, main_text: str, files: list[tuple[str, bytes]]) -> str:
     h = hashlib.sha256()
+    # datetime.today() uses local midnight, or UTC plus an explicit hour offset.
+    now = time.time()
+    h.update(f"{int(now // 3600)}:{time.strftime('%Y-%m-%d', time.localtime(now))}:".encode())
     h.update(_typst_tag().encode("utf-8"))
     h.update(b"\0")
     h.update(fonts_svc.fingerprint().encode("utf-8"))
@@ -454,6 +457,8 @@ def _remote_compile(operation: str, *args) -> Any:
                     raise _compile_503()
                 if response.is_error:
                     raise HTTPException(response.status_code, json.loads(body)["detail"])
+                if operation == "export":
+                    _LAST_PERF.entry = json.loads(response.headers.get("X-Compiler-Timing", "{}"))
                 return msgpack.unpackb(body)
         except (httpx.HTTPError, OSError, ValueError, KeyError) as e:
             raise _bad("Typst compiler unavailable", 503) from e
@@ -949,7 +954,9 @@ def _compile_export_doc(main_text: str, files: list[tuple[str, bytes]], fmt: str
     if TYPST_SOCKET:
         t0 = time.perf_counter()
         payload, _, multi = _remote_compile("export", main_text, files, f, None, std, pg, res)
-        _record_perf("export", total_ms=(time.perf_counter() - t0) * 1000, format=f, bytes=len(payload), remote=True)
+        timing = _LAST_PERF.entry
+        stages = {k: timing[k] for k in ("cache_hit", "stage_ms", "compile_ms", "post_ms") if k in timing}
+        _record_perf("export", total_ms=(time.perf_counter() - t0) * 1000, format=f, bytes=len(payload), remote=True, **stages)
         return _sized(payload, EXPORT_MIMES["zip" if multi else f], multi)
     t0 = time.perf_counter()
     pdf_key = f"{_content_hash('', main_text, files)}:{std}:{pg}" if f == "pdf" else ""

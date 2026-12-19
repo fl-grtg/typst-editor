@@ -11,71 +11,27 @@ function typstFormatBuiltinParam(p) {
 function typstCallAt(state, pos) { // find innermost unclosed call `#fn(...)` / `#mod.fn(...)` / `#set fn(...)` around pos
   const doc = state.doc
   if (doc.length > TYPST_INDEX_MAX) return null
-  const start = Math.max(0, pos - 2048)
-  const before = doc.sliceString(start, pos)
-  const stack = [] // { open, idx }
-  let inStr = false, esc = false
-  for (let i = 0; i < before.length; i++) {
-    const ch = before[i]
-    if (inStr) {
-      if (esc) { esc = false; continue }
-      if (ch === '\\') { esc = true; continue }
-      if (ch === '"') inStr = false
-      continue
+  // An unfinished call can leave trailing whitespace outside Args.
+  const end = pos - doc.sliceString(Math.max(0, pos - 2048), pos).match(/\s*$/)[0].length
+  const word = n => doc.sliceString(n.from, n.to)
+  for (let args = CMV.syntaxTree(state).resolveInner(end, -1); args; args = args.parent) {
+    if (args.name !== 'Args' || pos - args.from > 2048 || doc.sliceString(args.from, args.from + 1) !== '(') continue
+    const callee = args.prevSibling
+    if (!callee || !['Ident', 'FieldAccess'].includes(callee.name)) continue
+    const usedNamed = new Set()
+    let start = args.from + 1, positionalIndex = 0, activeNamed = '', closed = false
+    for (let n = args.firstChild; n && n.from < pos; n = n.nextSibling) {
+      if (n.name === 'RightParen') { closed = true; break }
+      if (n.name === 'Named' && n.getChild('Colon')?.to <= pos) activeNamed = word(n.firstChild)
+      if (n.name !== 'Comma') continue
+      if (activeNamed) usedNamed.add(activeNamed)
+      else positionalIndex++
+      activeNamed = ''
+      start = n.to
     }
-    if (ch === '/' && before[i + 1] === '/') { const nl = before.indexOf('\n', i); if (nl < 0) break; i = nl; continue }
-    if (ch === '/' && before[i + 1] === '*') { const end = before.indexOf('*/', i + 2); if (end < 0) break; i = end + 1; continue }
-    if (ch === '"') { inStr = true; continue }
-    if (ch === '(' || ch === '[' || ch === '{') stack.push({ ch, i })
-    else if (ch === ')' || ch === ']' || ch === '}') {
-      const want = { ')': '(', ']': '[', '}': '{' }[ch]
-      if (stack.length && stack[stack.length - 1].ch === want) stack.pop()
-    }
+    if (!closed) return { name: word(callee), openPos: args.from, positionalIndex, activeNamed, usedNamed, curArg: doc.sliceString(start, pos) }
   }
-  let openParen = null
-  for (let k = stack.length - 1; k >= 0; k--) {
-    if (stack[k].ch === '(') { openParen = stack[k].i; break }
-  }
-  if (openParen == null) return null
-  const head = before.slice(0, openParen)
-  const hm = head.match(/(?:#(?:set\s+)?|(?<![\p{ID_Continue}_.-]))([\p{ID_Start}_][\p{ID_Continue}_-]*(?:\.[\p{ID_Start}_][\p{ID_Continue}_-]*)*)\s*$/u)
-  if (!hm) return null
-  const fullName = hm[1]
-  const argsStr = before.slice(openParen + 1)
-  // Split top-level arguments inside argsStr
-  const parts = []
-  let pStart = 0, s2 = false, e2 = false, d2 = 0
-  for (let i = 0; i < argsStr.length; i++) {
-    const ch = argsStr[i]
-    if (s2) {
-      if (e2) { e2 = false; continue }
-      if (ch === '\\') { e2 = true; continue }
-      if (ch === '"') s2 = false
-      continue
-    }
-    if (ch === '"') { s2 = true; continue }
-    if (ch === '(' || ch === '[' || ch === '{') d2++
-    else if ((ch === ')' || ch === ']' || ch === '}') && d2 > 0) d2--
-    else if (ch === ',' && d2 === 0) { parts.push(argsStr.slice(pStart, i)); pStart = i + 1 }
-  }
-  parts.push(argsStr.slice(pStart))
-  const usedNamed = new Set()
-  let positionalCount = 0
-  for (let i = 0; i < parts.length - 1; i++) {
-    const nm = parts[i].match(/^\s*([\p{ID_Start}_][\p{ID_Continue}_-]*)\s*:/u)
-    if (nm) usedNamed.add(nm[1])
-    else if (parts[i].trim()) positionalCount++
-  }
-  const cur = parts[parts.length - 1]
-  const curNamed = cur.match(/^\s*([\p{ID_Start}_][\p{ID_Continue}_-]*)\s*:/u)?.[1] || ''
-  return {
-    name: fullName,
-    openPos: start + openParen,
-    positionalIndex: positionalCount,
-    activeNamed: curNamed,
-    usedNamed,
-    curArg: cur,
-  }
+  return null
 }
 
 function typstResolveSignature(state, pos, fullName) { // lookup builtin or user/imported function signature
@@ -407,9 +363,11 @@ function typstQuickFixes(doc, diag, from, to) { // return [{ name, apply(view) }
   const msg = String(diag?.message || '')
   const hints = Array.isArray(diag?.hints) ? diag.hints.map(String) : []
   const fixes = []
-  const replaceFix = (label, next, a = from, b = to) => ({
+  const original = doc.sliceString(from, to)
+  const replaceFix = (label, next) => ({
     name: label,
-    apply(view) {
+    apply(view, a = from, b = to) {
+      if (view.state.readOnly || view.state.sliceDoc(a, b) !== original) return
       view.dispatch({ changes: { from: a, to: b, insert: next }, selection: { anchor: a + next.length } })
       view.focus()
     },
@@ -437,7 +395,11 @@ function typstQuickFixes(doc, diag, from, to) { // return [{ name, apply(view) }
           const stmt = `#import "${ref}": ${name}\n`
           fixes.push({
             name: t('editor.fixImport', { name, file: ref }),
-            apply(view) { view.dispatch({ changes: { from: 0, to: 0, insert: stmt } }); view.focus() },
+            apply(view, a = from, b = to) {
+              if (view.state.readOnly || view.state.sliceDoc(a, b) !== original) return
+              view.dispatch({ changes: { from: 0, to: 0, insert: stmt } })
+              view.focus()
+            },
           })
           break
         }

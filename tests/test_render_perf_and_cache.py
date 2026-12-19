@@ -2,17 +2,50 @@
 Server-Timing headers, and fast PDF page counting."""
 
 import shutil
+from datetime import UTC, datetime
 
+import httpx
 import pytest
 from conftest import make_doc, register_user
+from fastapi.testclient import TestClient
 
-from backend import render
+from backend import compiler, render
 
 
 def test_cache_distinguishes_source_paths_and_binary_file_boundaries():
     key = render._content_hash
     assert key("", "Chapter", [("notes.typ", b"hi")]) != key("", "Chapterno", [("tes.typ", b"hi")])
     assert key("", "A", [("a", b"B\0c\0D")]) != key("", "A", [("a", b"B"), ("c", b"D")])
+
+
+def test_clock_dependent_pdf_expires_at_midnight(monkeypatch):
+    now = datetime(2026, 1, 1, 23, 59, tzinfo=UTC).timestamp()
+    monkeypatch.setattr(render.time, "time", lambda: now)
+    key = render._content_hash("", "#datetime.today(offset: 0)", [])
+    now += 60
+    assert render._content_hash("", "#datetime.today(offset: 0)", []) != key
+
+
+@pytest.mark.skipif(not shutil.which("typst"), reason="typst CLI not installed")
+def test_compiler_transport_reports_export_cache_hits(monkeypatch):
+    # Exercise both sides of the socket protocol in-process, including on Windows.
+    worker = TestClient(compiler.app)
+
+    def send(request):
+        with monkeypatch.context() as sidecar:
+            sidecar.setattr(render, "TYPST_SOCKET", None)
+            result = worker.post("/export", content=request.content, headers={"Content-Type": "application/octet-stream"})
+        return httpx.Response(result.status_code, headers=result.headers, stream=httpx.ByteStream(result.content))
+
+    monkeypatch.setattr(render, "TYPST_SOCKET", "compiler.sock")
+    monkeypatch.setattr(render, "_sync_compiler_assets", lambda: None)
+    monkeypatch.setattr(httpx, "HTTPTransport", lambda uds: httpx.MockTransport(send))
+    for hit in (False, True):
+        data, _, _ = render._compile_export_doc("= Sidecar", [], "pdf")
+        assert data.startswith(b"%PDF")
+        timing = render.format_server_timing(0, render._LAST_PERF.entry)
+        assert ('cache;desc="hit"' in timing) == hit
+        assert ("compile;dur=" in timing) != hit
 
 
 @pytest.mark.skipif(not shutil.which("typst"), reason="typst CLI not installed")

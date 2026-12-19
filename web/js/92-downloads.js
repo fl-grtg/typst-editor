@@ -59,11 +59,24 @@ async function dlSvgClient() {
 }
 async function dlPdfClient() {
   if (!docId) return
-  if (!typstReady()) { ensureTypst().catch(() => {}); toast(t('downloads.compilerLoading'), () => $('dlPdf').click()); return }
   const doc = docId, epoch = openN, name = dlName('.pdf')
   try {
-    if (!await shadowAll(activeFile ? shadow : getT()) || doc !== docId || epoch !== openN) return
-    const pdf = await $typst.pdf({ mainFilePath: docMain() })
+    const main = window.changeSession ? sessionMainText() : activeFile ? shadow : getT()
+    const pf = await pvFiles()
+    if (!pf || doc !== docId || epoch !== openN) return
+    let pdf
+    if (oldPdf && pvShownDoc === doc) {
+      const fonts = await collectRenderFonts(main)
+      if (doc !== docId || epoch !== openN) return
+      if (oldPdf && pvShownKey === pvRenderKey(main, pf.sig, fonts.fontSig)) {
+        try { pdf = await oldPdf.getData() } catch (_) {} // preview swapped during export
+      }
+    }
+    if (!pdf) {
+      if (!typstReady()) await ensureTypst()
+      if (doc !== docId || epoch !== openN || !await shadowAll(main)) return
+      pdf = await $typst.pdf({ mainFilePath: docMain() })
+    }
     if (doc !== docId || epoch !== openN) return
     dlBlob(new Blob([pdf], { type: 'application/pdf' }), name)
   } catch (e) { toast(t('downloads.pdfError', { msg: e.message })) }
