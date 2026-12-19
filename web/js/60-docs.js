@@ -403,7 +403,8 @@ function syncWs() { // an open project gets its own panel: the slot shows either
   wsShown = p && b.contains('noside') && !b.contains('wsoff') && !activeSub ? p : ''
   b.toggle('ws', !!p); b.toggle('wson', !!wsShown)
   if (!p) { $('wsHead').replaceChildren(); $('wsFiles').replaceChildren() }
-  const view = !b.contains('noside') ? 'all' : activeSub || (wsShown ? 'ws' : '')
+  if (mobile && $('side').dataset.mtab === 'review' && $('reviewSide').hidden) $('side').dataset.mtab = 'all'
+  const view = !b.contains('noside') ? (mobile ? $('side').dataset.mtab : 'all') : activeSub || (wsShown ? 'ws' : '')
   if (view) lastSideView = view
   $('navToggle').setAttribute('aria-pressed', String(!!view)); $('navToggle').setAttribute('aria-expanded', String(!!view))
   if (document.querySelector) {

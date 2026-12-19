@@ -82,7 +82,12 @@ function compactSidebarActions(host, keep = 0, decorate = null) {
     const s = window.changeSession
     const staged = s && host.closest('.project-group')?.dataset.projectId === s.project ? s.files.get(host.dataset.packageKey) : null
     if (staged?.action === 'delete') return [{ label: t('packages.discardFile'), danger: true, run: () => discardSessionFile(staged).catch(e => toast(e.message)) }]
-    return decorate ? decorate(actions) : actions.map(menuButtonItem)
+    const items = decorate ? decorate(actions) : actions.map(menuButtonItem)
+    const pid = host.dataset.pinId && host.closest('[data-project-id]')?.dataset.projectId
+    if (!pid || !matchMedia('(max-width:720px)').matches) return items
+    const at = items.findIndex(item => item?.danger) // phones hide the pin button: pinning sits above the danger actions
+    const cut = at < 0 ? items.length : at
+    return [...items.slice(0, cut), pinItem(pid, host.dataset.pinId), ...items.slice(cut)]
   }
   if (!more.sideMenuItems().length) return // e.g. folder row in a change/suggestion session: no dead three-dot
   host.appendChild(more)

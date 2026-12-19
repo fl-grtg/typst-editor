@@ -56,8 +56,6 @@ body.noside:not(.wson, .reviewon, .modon, .trashon) :is(.sbPanel, #wsSide, .sbSu
 .sbHead { display: flex; align-items: center; gap: 10px; height: 32px; margin: 0 0 10px; padding: 0 8px; } /* the title on the rows' text line, like the project panel's */
 .sbHead .name { flex: 1; min-width: 0; font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
 .sbHead .mini { visibility: visible; }
-.sbHead .hact { display: none; gap: 2px; } /* phones only: the rail carries theme and home */
-.sbHead .hact button { width: 32px; height: 32px; padding: 0; }
 .sbSub .sbBody { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; margin: 0 -4px; padding: 0 4px; }
 .sbSub .sbBody::-webkit-scrollbar { width: 6px; }
 .sbSub .sbBody::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; }

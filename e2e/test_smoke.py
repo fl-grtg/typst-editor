@@ -76,6 +76,12 @@ def test_7_mobile_viewport_login_and_open_doc(browser, base_url):
         mp = mctx.new_page()
         register(mp, "e2e_grace")
         mp.click("#navToggle")  # <=720px the sidebar is a closed drawer; open it first
+        mp.click('.sbRail [data-rail="modules"]')  # the rail is the drawer's tab bar: one panel at a time
+        expect(mp.locator("#modSide")).to_be_visible()
+        expect(mp.locator("#nav")).to_be_hidden()
+        expect(mp.locator("#userBox")).to_be_in_viewport()
+        mp.click('.sbRail [data-rail="docs"]')
+        expect(mp.locator("#modSide")).to_be_hidden()
         create_doc(mp, "Mobile doc")
         expect(mp.locator("#title")).to_have_text("Mobile doc")
         expect(mp.locator("#cm .cm-content")).to_be_visible()
