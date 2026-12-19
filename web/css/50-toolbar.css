@@ -13,18 +13,14 @@
 }
 #tools button { min-width: 28px; height: 30px; padding: 0 5px; font-size: 13px; }
 #tools button:disabled { opacity: .35; }
+#tools button > svg { flex: none; display: block; }
 #tools .fmt { display: inline-flex; gap: 1px; padding-right: 4px; margin-right: 4px; border-right: 1px solid var(--line); }
 #tools .fmt.last { border-right: 0; padding-right: 0; margin-right: 0; }
 #tools .fmt button { color: var(--sub); }
 #tools .fmt button:hover:not(:disabled) { color: var(--text); }
 #tools .fmt .glyph { font: 700 13px/1 var(--ui); }
-#tools .fmt .glyph.i { font-style: italic; font-family: Georgia, "Times New Roman", serif; font-size: 14px; }
-#tools .fmt .glyph.u { text-decoration: underline; text-underline-offset: 2px; }
-#tools .fmt .glyph.m { font: 500 13px/1 var(--mono); }
 #tools .tsp { flex: 1; }
 #tools .grp { display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; }
-#tools #fontBtn .aa { display: inline-flex; align-items: baseline; gap: 1px; font: 650 16px/1 var(--ui); letter-spacing: -.03em; }
-#tools #fontBtn .aa .small { font-size: 11px; font-weight: 600; letter-spacing: 0; }
 #tools #imgBtn, #tools #tplBtn, #tools #symBtn, #tools #citeLibrary, #tools #colWrap { display: none !important; }
 #tools #fmtDoc { display: none; }
 #tools .colBtn { position: relative; width: 30px; height: 30px; flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; border-radius: var(--r-sm); color: var(--text); cursor: pointer; transition: background-color .12s ease; }
