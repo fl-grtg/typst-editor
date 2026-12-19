@@ -369,7 +369,7 @@ function paintBib() {
     }
     const title = bibField(entry, 'title')?.value || entry.type
     b.append(el('span', 'bibEntryKey', entry.key || '@' + entry.type), usage, el('span', 'bibEntryTitle', title), type)
-    if (!b.title) b.title = title
+    if (!b.title) b.title = `${entry.key}\n${title}`
     b.onclick = () => { bibSelected = i; bibSource = null; paintBib() }; entryList.append(b)
   })
   const paintFilter = () => {
@@ -588,7 +588,7 @@ function paintBib() {
         usage.textContent = count + '×'; usage.title = t('editor.citationCount', { count }); usage.classList.toggle('zero', !count)
         const title = bibField(current, 'title')?.value || current.type
         button.querySelector('.bibEntryTitle').textContent = title
-        if (!button.classList.contains('bibEntryPending')) button.title = title
+        if (!button.classList.contains('bibEntryPending')) button.title = `${current.key}\n${title}`
       }
     }
     input.onchange = () => {

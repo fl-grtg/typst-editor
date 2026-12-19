@@ -180,7 +180,7 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(#pop, .m
 #tools .bibInlineAdd input { width: 140px; min-height: 26px; }
 
 .bibEditor { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--editor); container-type: inline-size; }
-.bibBody { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
+.bibBody { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(160px, 30%, 220px) minmax(0, 1fr); }
 .bibList { min-width: 0; overflow: auto; padding: 10px 8px; border-right: 1px solid var(--line); background: var(--panel); }
 .bibListSearch { position: sticky; top: -10px; z-index: 1; padding: 0 0 8px; background: var(--panel); }
 .bibList input[type=search] { width: 100%; min-width: 0; min-height: 32px; margin: 0; padding: 6px 9px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--field); }
@@ -190,7 +190,7 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(#pop, .m
 .bibList button.bibEntry.on { background: var(--sel); color: var(--text); box-shadow: none; }
 .bibList button.bibEntry:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
 .bibList button.bibEntry:focus:not(:focus-visible) { outline: none; }
-.bibEntryKey { grid-area: key; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 600 12px var(--mono); color: var(--text); }
+.bibEntryKey { grid-area: key; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12px var(--mono); color: var(--text); }
 .bibEntryUsage { grid-area: usage; justify-self: end; color: var(--sub); font: 500 10.5px var(--mono); line-height: 1.35; }
 .bibEntryUsage.zero { color: var(--faint); opacity: .58; }
 .bibEntryTitle { grid-area: title; min-width: 0; overflow: hidden; font-size: 12px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
@@ -198,12 +198,12 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(#pop, .m
 .bibEntry.on .bibEntryType { color: var(--sub); }
 .bibEntry.invalid .bibEntryType { color: var(--danger); }
 .bibListEmpty { padding: 14px 8px; color: var(--faint); font-size: 12px; text-align: center; }
-.bibForm { flex: 1; min-width: 0; overflow: auto; padding: 20px 24px 26px; }
+.bibForm { flex: 1; min-width: 0; overflow: auto; padding: clamp(14px, 3cqi, 24px); container-type: inline-size; }
 .bibFormInner { max-width: 780px; }
 .bibEmpty { max-width: 420px; margin: 14vh auto 0; color: var(--sub); font-size: 13px; line-height: 1.5; text-align: center; }
 .bibEmpty p { margin: 0 0 12px; }
 .bibMetadata, .bibMainFields, .bibExtraFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
-.bibMetadata { grid-template-columns: minmax(0, 1.4fr) minmax(170px, .8fr); padding-bottom: 13px; margin-bottom: 15px; border-bottom: 1px solid var(--line); }
+.bibMetadata { grid-template-columns: minmax(0, 1.5fr) minmax(120px, 1fr); padding-bottom: 13px; margin-bottom: 15px; border-bottom: 1px solid var(--line); }
 .bibField { position: relative; display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; color: var(--sub); font-size: 12px; }
 .bibField.wide { grid-column: 1 / -1; }
 .bibMetadata .bibField.wide { grid-row: 2; }
@@ -245,10 +245,8 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(#pop, .m
 .bibFooter button:not(:disabled):active { background: var(--danger-soft); color: var(--danger); filter: brightness(.94); }
 .fileStatus { flex: none; padding: 5px 12px; color: var(--sub); background: var(--editor); border-bottom: 1px solid var(--line); font-size: 12px; max-height: 72px; overflow: auto; }
 .fileStatus.invalid { color: var(--danger); }
-@container (max-width: 700px) {
-  .bibBody { grid-template-columns: 150px minmax(0, 1fr); }
-  .bibForm { padding: 14px; }
-  .bibMetadata, .bibMainFields, .bibExtraFields { grid-template-columns: 1fr; }
+@container (max-width: 280px) {
+  .bibMetadata, .bibMainFields, .bibExtraFields { grid-template-columns: minmax(0, 1fr); }
 }
 @container (max-width: 480px) {
   .bibBody { display: flex; flex-direction: column; }

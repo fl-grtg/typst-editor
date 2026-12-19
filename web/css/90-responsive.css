@@ -57,7 +57,6 @@
   aside .doc .mini, aside .fhd .mini { visibility: visible; min-width: 26px; height: 28px; }
   #wsHead .wsName { padding-inline: 2px; }
   #wsHead .fhd.project { gap: 0; }
-  #tabs .tabw button.tx { display: inline-flex; min-width: 36px; min-height: 36px; }
 }
 html.touch-input #docCrumb:not(.touch-open):not(:focus-visible) #docInfo { visibility: hidden; opacity: 0; }
 html.touch-input #docCrumb:hover { background: transparent; }
@@ -78,7 +77,8 @@ html.touch-input aside :is(h3, .fhd, .doc):not(.cur):not(.sel):not(.menu-open):h
 html.touch-input :is(.wsName, .qClear, .qFilter, .hitN, #ol .olFold, #userMain, #out, .fold, .mhBtn, #fToggle, #tabs .tabw:not(.on), #tabs button:not(.on), #sugBar button, .wItem, .sfItem, .reviewOption, #pickPop .pkRow, #pickPop .pkBack, #sharePop #shares button, #sharePop #readList button, #sharePop #invList button, #histPop .save, #histPop .srow:not(.histDraft), #histPop .srow button, #tplPop button, #symPop button, .mbox button, #commentsPop .cRow, #commentsPop .cTab:not(.on), #pop button.er, .reviewFile, #setPop .setNavItem:not(.active), #setPop .setOut, #setPop .shortcutResetAll, #keySecret .keySecretClose, .chgItem, .inItem, .bibList button.bibEntry:not(.on), .bibRemoveField, .mTop .zoteroClose, #mwActions #mwNever):hover:not(:active):not(:focus-visible) { background: transparent; box-shadow: none; }
 html.touch-input #menu :is(button, a):hover:not(:focus-visible):not(.sub-open),
 html.touch-input #submenu :is(button, a):hover:not(:focus-visible):not(.sub-open) { background: none; }
-html.touch-input #tabs button.tx { visibility: visible; }
+html.touch-input #tabs .tabw.on button.tx { opacity: 1; pointer-events: auto; width: 34px; height: 34px; left: 0; }
+html.touch-input #tabs .tabw.on .ti { opacity: 0; }
 html.touch-input #cmWrap .cm-foldGutter .foldMk { opacity: 1; }
 html.touch-input .wRow .wGo { opacity: 1; }
 html.touch-input .inDismiss { visibility: visible; }

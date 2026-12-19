@@ -263,8 +263,8 @@ function paintTabs() {
     b.onclick = () => switchTab(k)
     b.ondblclick = tabRun(() => { if (canEdit) { const p = projects.find(p => p.id === docProject); if (main) return renameProjectDocument({ id: entry.document, title }); if (p) return renameProjectEntry(p, entry.name); toast(t('projects.contextGone')) } })
     w.appendChild(b)
-    b.onauxclick = e => { if (e.button === 1) { e.preventDefault(); closeTab(k) } }
-    b.oncontextmenu = e => { e.preventDefault(); tabMenu(k, nm, b) }
+    w.onauxclick = e => { if (e.button === 1) { e.preventDefault(); closeTab(k) } }
+    w.oncontextmenu = e => { e.preventDefault(); tabMenu(k, nm, b) }
     const x = icoBtn('tx', deleted ? ICO_UNDO : ICO_TAB_CLOSE)
     x.title = deleted ? t('packages.discardFile') : t('files.tabCloseName', { name: nm }); x.setAttribute('aria-label', x.title); x.tabIndex = -1
     x.onclick = async e => { e.stopPropagation(); try { if (deleted) await discardSessionFile(staged); else await closeTab(k) } catch (error) { toast(error.message) } }
