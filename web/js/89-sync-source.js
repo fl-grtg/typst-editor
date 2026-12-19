@@ -246,7 +246,7 @@ function pvSrcMath() { // block formulas with their visible glyphs and a source 
         const ch = pvMathNorm(seg.s[i])
         for (const c of ch) { s += c; own.push({ line: sp.line, at }) }
       }
-      if (s) out.push({ key: src.key || '', line: sp.line, end: sp.line, s, own, order: ord(sp.line), inline: !/\s/.test(L.raw?.[sp.from]) })
+      if (s) out.push({ key: src.key || '', line: sp.line, end: sp.line, s, own, order: ord(sp.line), inline: !sp.equation?.display && !/\s/.test(L.raw?.[sp.from]) })
     }
   }
   pvSrcMathMemo = { sig, out: out.sort((a, b) => a.order - b.order) }
@@ -617,7 +617,10 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
     }
     const word = (w, at) => { if (hidden()) return; const o = inNote() ? note : body; for (let k = 0; k < w.length; k++) { o.s += w[k]; o.map.push(at + k) } }
     const literalMark = k => wordChar(line[k - 1]) && wordChar(line[k + 1])
-    const mathSpan = (from, to) => { if (to > from && !hidden()) mathSpans.push({ line: li + 1, from, to }) } // formula body in raw line offsets
+    const mathSpan = (from, to) => {
+      // The block argument can follow the formula, so retain the enclosing equation until the scan ends.
+      if (to > from && !hidden()) mathSpans.push({ line: li + 1, from, to, equation: st.find(f => f.name === 'equation') })
+    }
     const mathEnd = from => {
       for (let j = from; j < n; j++) {
         if (line[j] === '\\') { j++; continue }
@@ -778,6 +781,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         if (c === '/' && c2 === '*') { block = 1; i += 2; continue }
         if (c === '`') { i = rawInline(i); continue }
         if (c === '[') { st.push({ k: 'm', c: true, d: 0, inl: SRC_INLINE.has(f.name) }); if (!SRC_INLINE.has(f.name)) emit(' ', i); i++; continue }
+        if (f.name === 'equation' && f.cl.length === 1 && c === 'b' && /^block\s*:\s*true\b/.test(line.slice(i))) f.display = true
         if (c === '$') { i = openMath(i); continue }
         if (c === '(' || c === '{') { f.cl.push(c === '(' ? ')' : '}'); i++; continue }
         if (c === ')' || c === '}') {

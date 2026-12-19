@@ -77,6 +77,14 @@ test('an identical display formula elsewhere never owns a line of prose with inl
   assert.equal(c.pvMathLineHit(6), null)
 })
 
+test('an explicit block equation owns its display even with compact math delimiters', () => {
+  for (const args of ['block: true, $x + y = z$', '$x + y = z$, block: true']) {
+    const c = formulaCtx(`#math.equation(${args})`, () => 1)
+    c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z'])]
+    assert.equal(c.pvMathLineHit(1)?.page, 0)
+  }
+})
+
 test('a displayed formula with no matching source line never hijacks a click', () => {
   const source = '= Math\n\n$ a = b $\n'
   const c = formulaCtx(source, () => 3)

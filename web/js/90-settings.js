@@ -1000,6 +1000,7 @@ function paintSteps() { // dead clicks give no feedback: disable the zoom button
 }
 let syncOn = true, syncT = 0, syncMiss = false, syncView = -1 // click sync preview->editor, scroll-follow pos (-1: use cursor)
 let syncAfterRender = '' // 'edit' keeps visible text still, 'cursor' centers a subsequent caret move
+let syncCursorDoc = null // document of the latest move sharing the throttle timer
 let syncEdOff = 0 // distance from the preview reading point to the clicked content
 let syncEdX = -1 // clicked column as a share of the page width: two-column previews follow that column, not the gutter
 let syncEdMiss = false // follow hit a page whose text index was still being built: retry once it is done
@@ -1017,6 +1018,7 @@ const SCROLL_OMEGA = 42 // live scroll-link spring: ~47ms tracking lag, glides s
 function scrollEdge(el) { return el.scrollHeight - el.clientHeight <= 2 * SYNC_EDGE_PX ? 0 : el.scrollTop <= SYNC_EDGE_PX ? -1 : el.scrollTop + el.clientHeight >= el.scrollHeight - SYNC_EDGE_PX ? 1 : 0 }
 function cancelSyncPv() {
   if (syncT) { clearTimeout(syncT); syncT = 0 }
+  syncCursorDoc = null
   if (linkPvRaf) { cancelAnimationFrame(linkPvRaf); linkPvRaf = 0 }
   syncAfterRender = ''; syncMiss = false; syncEdge = 0
 }
@@ -1031,9 +1033,13 @@ function queueSyncPv(at, edge) { // throttle: continuous cursor/scroll movement 
   syncMiss = false
   syncView = Number.isFinite(at) ? at : -1
   syncEdge = edge || 0
+  syncCursorDoc = cm.state.doc
   if (syncT) return // a run is already scheduled and reads the latest position
-  const doc = cm.state.doc
-  syncT = setTimeout(() => { syncT = 0; if (cm.state.doc === doc) syncToPv() }, SYNC_MS)
+  syncT = setTimeout(() => {
+    const doc = syncCursorDoc
+    syncT = 0; syncCursorDoc = null
+    if (cm.state.doc === doc) syncToPv()
+  }, SYNC_MS)
 }
 function queueSyncPvEdit() { // never look up a new cursor offset in the previous PDF
   if (syncSkip || !followAll) return

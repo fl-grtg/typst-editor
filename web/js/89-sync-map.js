@@ -558,7 +558,7 @@ function smTokenAt(M, pi, ii, col) { // item + clicked offset -> {ti, k}; an ite
   })
   return best
 }
-const SM_NOTE_GAP = /^[\s\p{Pd}\p{Po}\p{Pi}\p{Pf}]*$/u // punctuation and quotes, never opening or closing brackets
+function smNoteGap(s) { return !/[[\]]/.test(s) && /^[\s\p{P}]*$/u.test(s) } // parentheses are prose; square brackets delimit content
 function smFind(M, key, pos, typing) { // source position -> {ti, k} on paper: the word at pos, the output of the construct at pos, else the word nearby on its line
   const si = M.srcs.findIndex(s => s.key === (key || ''))
   if (si < 0) return null
@@ -574,7 +574,7 @@ function smFind(M, key, pos, typing) { // source position -> {ti, k} on paper: t
     const o = M.own[prev[1]], w = s.words[o.wi]
     const end = srcAfter(s.text, w.map[w.map.length - 1])
     if (typing && o.p !== 1) return null // a copy in a header or outline must not steer typing
-    if (pos <= end || (typing && /^[\s.,;:!?]*$/.test(s.text.slice(end, pos))) || (w.note && SM_NOTE_GAP.test(s.text.slice(end, pos)))) {
+    if (pos <= end || (typing && /^[\s.,;:!?]*$/.test(s.text.slice(end, pos))) || (w.note && smNoteGap(s.text.slice(end, pos)))) {
       let k = 0
       while (k < w.map.length && w.map[k] < pos) k++
       return { ti: prev[1], k }
@@ -596,7 +596,7 @@ function smFind(M, key, pos, typing) { // source position -> {ti, k} on paper: t
   // Stay in a note across punctuation or indentation, but not across its brackets.
   for (; q < arr.length && arr[q][0] <= lineE; q++) {
     const ti = arr[q][1]
-    if (!s.words[M.own[ti].wi].note || (arr[q] === next && SM_NOTE_GAP.test(s.text.slice(pos, next[0])))) return { ti, k: 0 }
+    if (!s.words[M.own[ti].wi].note || (arr[q] === next && smNoteGap(s.text.slice(pos, next[0])))) return { ti, k: 0 }
   }
   for (; k >= 0 && arr[k][0] >= lineS; k--) {
     const ti = arr[k][1]

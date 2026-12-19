@@ -150,13 +150,15 @@ test('typing does not follow a distant neighbour or generated text on the same s
 
 test('the cursor stays in a footnote across punctuation and returns to the paragraph after it', () => {
   const note = 'Footnote explanation, text here'
-  for (const body of [note, `\n  ${note}\n`, `\n  \u2026 ${note}\n`]) {
+  for (const body of [note, `\n  ${note}\n`, `\n  \u2026 ${note}\n`, `(${note})`, `\uff08${note}\uff09`]) {
     const src = `Top paragraph text#footnote[${body}] after note`
     const M = build([[...row(150, 'Top paragraph text after note'), ...row(740, note)]], { '': src })
     const y = pos => ctx.smItem(M, ctx.smFind(M, '', pos).ti).y
     assert.equal(y(src.indexOf('explanation')), 740)
     assert.equal(y(src.indexOf(',') + 1), 740)
-    if (body !== note) assert.equal(y(src.indexOf('  ')), 740)
+    assert.equal(y(body.startsWith('\n') ? src.indexOf('  ') : src.indexOf('[') + 1), 740)
+    assert.equal(y(src.indexOf(']')), 740)
+    assert.equal(y(src.indexOf('[')), 150)
     assert.equal(y(src.indexOf(']') + 1), 150)
   }
   const src = `Top paragraph text#footnote[${note}] `

@@ -74,6 +74,11 @@ test('typing waits for the matching PDF, holds visible lines still and follows a
   c.cm.state.doc = { ...c.cm.state.doc } // remote edit, same length
   timer()
   assert.deepEqual(log, [360, 130])
+  c.queueSyncPv()
+  c.cm.state.doc = { ...c.cm.state.doc }
+  c.queueSyncPv() // a new move after the remote edit shares the same throttle window
+  timer()
+  assert.deepEqual(log, [360, 130, 130])
 })
 
 test('the visible edge stays put, but a line above the viewport follows to the clamped top', () => {
