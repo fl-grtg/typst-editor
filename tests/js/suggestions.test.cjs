@@ -217,13 +217,27 @@ test('multiline deletions retain the entire old text and open the shared popup d
   let opened
   const c = vm.createContext({ WidgetType: class {}, el: (tag, cls, text) => ({ className: cls, textContent: text, dataset: {}, setAttribute() {} }),
     t: value => value, openSuggestionBox: node => opened = node })
+  const ui = fs.readFileSync('web/js/70-comments-popovers.js', 'utf8')
+  vm.runInContext(ui.slice(ui.indexOf('function bindPick('), ui.indexOf('function kb(')), c)
   vm.runInContext(code.slice(code.indexOf('class DraftDeletion'), code.indexOf('function sourceToEditor')) + ';globalThis.Deletion = DraftDeletion', c)
   const old = 'removed line\n'.repeat(100), widget = new c.Deletion({ key: '0:1300', old })
   const node = widget.toDOM()
   assert.equal(node.textContent, old)
   assert.equal(widget.lineBreaks, 100)
   assert.ok(node.className.includes('suggestionDeleted'))
-  node.onmousedown({ preventDefault() {}, stopPropagation() {} })
+  const down = { isPrimary: true, pointerType: 'touch', pointerId: 1, button: 0, clientX: 0, clientY: 0, timeStamp: 0, preventDefault() {}, stopPropagation() {} }
+  node.onpointerdown(down)
+  node.onpointerup({ ...down, clientY: 30 })
+  assert.equal(opened, undefined)
+  node.onpointerdown(down)
+  node.onpointercancel()
+  node.onpointerup(down)
+  assert.equal(opened, undefined)
+  node.onpointerdown(down)
+  node.onpointerup({ ...down, timeStamp: 150 })
+  assert.equal(opened, node)
+  opened = undefined
+  node.onpointerdown({ ...down, pointerType: 'mouse' })
   assert.equal(opened, node)
 })
 test('the sync fallback cannot publish recorded draft text', () => {
@@ -287,6 +301,10 @@ test('draft gutter marks include mapped comments and new draft suggestions', () 
   c.gutter()
   assert.deepEqual(Array.from(c.marks).sort(), [3, 5])
   assert.deepEqual(plain(painted), [20, 40])
+  c.threads = []
+  c.marks.clear()
+  c.gutter()
+  assert.deepEqual(plain(painted), [40])
 })
 test('gutter opens every draft change on the same line', () => {
   let box

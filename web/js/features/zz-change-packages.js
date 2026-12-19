@@ -345,7 +345,7 @@ async function endChangeSession(discard = false, preserveView = false, mainText 
   clearTimeout(sessionStashTimer)
   packageDraft('delete', sessionStashKey(s)).catch(() => {})
   try { localStorage.removeItem(sessionStashKey(s)) } catch (e) {}
-  filesDirty = true; fileCache.clear(); shadowSig = ''; pvSentSig = ''; pvMapped = false; tabSig = ''
+  filesDirty = true; fileCache.clear(); shadowSig = ''; if (typeof pvResetShadowState === 'function') pvResetShadowState(); tabSig = ''
   const current = docId, key = addedTab ? '' : activeFile
   if (addedTab) activeFile = ''
   if (current) {
@@ -443,7 +443,7 @@ async function acceptSessionSelection(fileId = '', changeId = '', cell = null, f
       if (window.changeSession !== s) return
       s.files.set(sessionKey(old), sessionRuntime({ ...old, action: 'modify', base: current.content, content: current.content, changes: [] }))
     }
-    s.commentRanges.clear(); s.dirty = false; s.previewRevision++; s.original = false; filesDirty = true; fileCache.clear(); pvSentSig = ''; closePop(true)
+    s.commentRanges.clear(); s.dirty = false; s.previewRevision++; s.original = false; filesDirty = true; fileCache.clear(); if (typeof pvResetShadowState === 'function') pvResetShadowState(); closePop(true)
     for (const th of threads) if (th.package_id) { th.a = null; th.b = null }
     invalidateCommentCache()
     if (deletedActive && !deletedCurrent) {
@@ -507,21 +507,8 @@ class PackageDeletion extends WidgetType {
     if (this.commented) node.classList.add('cm-hl-mix')
     node.contentEditable = 'false'; node.dataset.packageChange = this.index
     node.tabIndex = 0; node.setAttribute('role', 'button'); node.setAttribute('aria-label', t('comments.suggestMode'))
-    let openedAt = 0, touchAt = null
-    const open = e => { e.preventDefault(); e.stopPropagation(); if (Date.now() - openedAt < 250) return; openedAt = Date.now(); openSessionChange(this.index) }
-    node.onpointerdown = e => {
-      if (e.pointerType === 'touch') { touchAt = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() }; return }
-      open(e)
-    }
-    node.onpointerup = e => {
-      const s = touchAt; touchAt = null
-      if (!s || e.pointerType !== 'touch' || e.pointerId !== s.id) return
-      if (Date.now() - s.t > 500 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8) return
-      open(e)
-    }
-    node.onpointercancel = () => { touchAt = null }
-    node.onmousedown = open
-    node.onclick = e => e.stopPropagation() // pointerdown/mousedown already opened it: the editor's click handler must not reopen
+    bindPick(node, e => { e.stopPropagation(); openSessionChange(this.index) })
+    node.onclick = e => e.stopPropagation()
     node.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openSessionChange(this.index) } }
     return node
   }
@@ -993,17 +980,21 @@ tabItems = () => {
   }
   return items
 }
-const sessionOriginalPvFiles = pvFiles
-pvFiles = async () => {
-  const s = window.changeSession, pf = await sessionOriginalPvFiles()
-  if (!pf || !s || s !== window.changeSession) return pf
+const sessionPreviewBytes = new WeakMap()
+function sessionOverlayFiles() {
+  const s = window.changeSession
+  if (!s) return
   for (const f of s.files.values()) if (f.kind === 'file') {
-    const bytes = sessionBytes(f, s.original)
     if (!s.original && (f.action === 'delete' || f.action === 'rename')) fileCache.delete(f.path)
-    if (bytes && (s.original || f.action !== 'delete')) fileCache.set(!s.original && f.action === 'rename' ? f.target : f.path, { bytes, mtime: 'proposal', version: 'proposal:' + s.previewRevision + ':' + s.original })
+    const value = s.original ? f.base : f.content
+    if (value == null || (!s.original && f.action === 'delete')) continue
+    let cached = sessionPreviewBytes.get(f)
+    if (cached?.value !== value) {
+      cached = { value, bytes: sessionBytes(f, s.original), version: 'proposal' }
+      sessionPreviewBytes.set(f, cached)
+    }
+    fileCache.set(!s.original && f.action === 'rename' ? f.target : f.path, cached)
   }
-  pf.sig += '\u0002package:' + s.previewRevision + ':' + s.original
-  return pf
 }
 const sessionOriginalUpFile = upFile, sessionOriginalUpText = upText
 const stageToPackage = async file => { // suggest-mode drafts must never write the live project - offer the package flow instead

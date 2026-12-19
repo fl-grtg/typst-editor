@@ -15,7 +15,9 @@ import shutil
 import subprocess
 import tempfile
 import threading as _compile_threading
+import time
 import zipfile
+from collections import deque
 from contextlib import contextmanager as _compile_cm
 from functools import lru_cache
 from pathlib import Path
@@ -209,6 +211,86 @@ _COMPILE_WAITING = 0
 
 _VIEW_CACHE: dict[str, dict] = {}
 _VIEW_TOTALS: dict[str, int] = {}
+PDF_CACHE_MAX = 20
+PDF_CACHE_BYTES = 30 * 1024 * 1024
+_PDF_CACHE: dict[str, bytes] = {}
+_PDF_CACHE_LOCK = _compile_threading.Lock()
+_PERF_LOG: deque[dict[str, Any]] = deque(maxlen=100)
+_PERF_LOCK = _compile_threading.Lock()
+_LAST_PERF = _compile_threading.local()
+
+
+def _record_perf(op: str, *, total_ms: float, cache_hit: bool = False, **fields: Any) -> dict[str, Any]:
+    entry: dict[str, Any] = {"op": op, "at": round(time.time(), 3), "total_ms": round(total_ms, 2),
+                             "cache_hit": cache_hit, **{k: round(v, 2) if isinstance(v, float) else v for k, v in fields.items()}}
+    with _PERF_LOCK:
+        _PERF_LOG.append(entry)
+    _LAST_PERF.entry = entry
+    return entry
+
+
+def perf_summary() -> dict[str, Any]:
+    """Rolling backend render/export latency statistics (p50/p95/avg/cache-hit rate)."""
+    with _PERF_LOCK:
+        rows = list(_PERF_LOG)
+    if not rows:
+        return {"count": 0, "cache_hit_rate": 0.0, "last": None, "by_op": {}}
+    totals = sorted(r["total_ms"] for r in rows)
+    hits = sum(1 for r in rows if r.get("cache_hit"))
+    by_op: dict[str, dict[str, Any]] = {}
+    for op in {r["op"] for r in rows}:
+        sub = sorted(r["total_ms"] for r in rows if r["op"] == op)
+        by_op[op] = {
+            "count": len(sub),
+            "avg_ms": round(sum(sub) / len(sub), 2),
+            "p50_ms": sub[len(sub) // 2],
+            "p95_ms": sub[min(len(sub) - 1, int(len(sub) * 0.95))],
+            "max_ms": sub[-1],
+        }
+    return {
+        "count": len(rows),
+        "cache_hit_rate": round(hits / len(rows), 3),
+        "avg_ms": round(sum(totals) / len(totals), 2),
+        "p50_ms": totals[len(totals) // 2],
+        "p95_ms": totals[min(len(totals) - 1, int(len(totals) * 0.95))],
+        "max_ms": totals[-1],
+        "last": rows[-1],
+        "by_op": by_op,
+    }
+
+
+def format_server_timing(collect_ms: float, entry: dict[str, Any] | None) -> str:
+    parts = [f"collect;dur={collect_ms:.1f}"]
+    if entry:
+        if entry.get("cache_hit"):
+            parts.append('cache;desc="hit"')
+        for key, label in (("stage_ms", "stage"), ("compile_ms", "compile"), ("post_ms", "post")):
+            val = entry.get(key)
+            if isinstance(val, (int, float)) and val >= 0:
+                parts.append(f"{label};dur={val:.1f}")
+        parts.append(f"total;dur={(collect_ms + entry.get('total_ms', 0.0)):.1f}")
+    return ", ".join(parts)
+
+
+def _pdf_cache_get(key: str) -> bytes | None:
+    with _PDF_CACHE_LOCK:
+        hit = _PDF_CACHE.pop(key, None)
+        if hit is None:
+            return None
+        _PDF_CACHE[key] = hit
+        return hit
+
+
+def _pdf_cache_put(key: str, data: bytes) -> None:
+    if len(data) > PDF_CACHE_BYTES:
+        return
+    with _PDF_CACHE_LOCK:
+        _PDF_CACHE.pop(key, None)
+        total = sum(len(b) for b in _PDF_CACHE.values())
+        while len(_PDF_CACHE) >= PDF_CACHE_MAX or (_PDF_CACHE and total + len(data) > PDF_CACHE_BYTES):
+            dropped = _PDF_CACHE.pop(next(iter(_PDF_CACHE)))
+            total -= len(dropped)
+        _PDF_CACHE[key] = data
 
 
 def _font_args() -> list[str]:
@@ -221,15 +303,23 @@ def _font_args() -> list[str]:
 
 def _content_hash(doc_id: str, main_text: str, files: list[tuple[str, bytes]]) -> str:
     h = hashlib.sha256()
+    # today() accepts arbitrary duration offsets; package sources are outside this manifest.
+    if ("today" in main_text or "@preview/" in main_text
+            or any(b"today" in data or b"@preview/" in data for name, data in files if name.lower().endswith(".typ"))):
+        h.update(str(time.time_ns()).encode())
     h.update(_typst_tag().encode("utf-8"))
     h.update(b"\0")
     h.update(fonts_svc.fingerprint().encode("utf-8"))
     h.update(b"\0")
-    h.update(main_text.encode("utf-8"))
+    # Source, paths and binary uploads have no safe delimiter.
+    def field(value: bytes) -> None:
+        h.update(len(value).to_bytes(8, "big"))
+        h.update(value)
+
+    field(main_text.encode("utf-8"))
     for name, data in files:
-        h.update(name.encode("utf-8"))
-        h.update(b"\0")
-        h.update(data)
+        field(name.encode("utf-8"))
+        field(data)
     return f"{doc_id}:{h.hexdigest()}"
 
 
@@ -368,6 +458,8 @@ def _remote_compile(operation: str, *args) -> Any:
                     raise _compile_503()
                 if response.is_error:
                     raise HTTPException(response.status_code, json.loads(body)["detail"])
+                if operation == "export":
+                    _LAST_PERF.entry = json.loads(response.headers.get("X-Compiler-Timing", "{}"))
                 return msgpack.unpackb(body)
         except (httpx.HTTPError, OSError, ValueError, KeyError) as e:
             raise _bad("Typst compiler unavailable", 503) from e
@@ -487,8 +579,11 @@ def _typst_page_files(root: Path, typst: str, entry: str = ENTRY) -> int | None:
 def _compile_pngs(main_text: str, files: list[tuple[str, bytes]],
                   pages: str, ppi: int = VIEW_BASE_PPI) -> list[bytes]:
     """Temp-dir typst compile, 10s timeout. Returns PNG bytes (<=20, longest side <=1280)."""
+    t0 = time.perf_counter()
     if TYPST_SOCKET:
-        return _remote_compile("pngs", main_text, files, pages, ppi)
+        out = _remote_compile("pngs", main_text, files, pages, ppi)
+        _record_perf("pngs", total_ms=(time.perf_counter() - t0) * 1000, pages=len(out), remote=True)
+        return out
     with _compile_slot():
         typst = shutil.which("typst")
         if not typst:
@@ -500,14 +595,17 @@ def _compile_pngs(main_text: str, files: list[tuple[str, bytes]],
 
         with tempfile.TemporaryDirectory(prefix="mcp-view-") as tmp:
             root = Path(tmp)
+            ts = time.perf_counter()
             try:
                 entry = _write_root(root, main_text, files)
             except OSError as e:
                 raise _bad(f"compile failed: {e}", 500) from e
+            stage_ms = (time.perf_counter() - ts) * 1000
             (root / "__shots__").mkdir(exist_ok=True)  # own output folder: uploaded page-*.png files are never returned as pages
             cmd = [typst, "compile", "--root", ".", *_font_args(), "--format", "png", "--ppi", str(ppi),
                    "--pages", pages, entry, "__shots__/page-{p}.png"]
             env = _typst_env(root)
+            tc = time.perf_counter()
             try:
                 proc = subprocess.run(cmd, cwd=tmp, capture_output=True, timeout=VIEW_TIMEOUT, env=env,
                                       preexec_fn=_subprocess_preexec())
@@ -515,6 +613,7 @@ def _compile_pngs(main_text: str, files: list[tuple[str, bytes]],
                 raise _bad("compile timed out (10s)", 500) from e
             except OSError as e:
                 raise _bad(f"compile failed: {e}", 500) from e
+            compile_ms = (time.perf_counter() - tc) * 1000
             if proc.returncode != 0:
                 raw = (proc.stderr or b"").decode("utf-8", "replace").strip()
                 diags = _parse_typst_diagnostics(raw)
@@ -524,6 +623,7 @@ def _compile_pngs(main_text: str, files: list[tuple[str, bytes]],
             shots = sorted((root / "__shots__").glob("page-*.png"), key=_page_no)[:VIEW_MAX_PAGES]
             if not shots:
                 raise _bad("no pages rendered", 500)
+            tp = time.perf_counter()
             out = []
             for shot in shots:
                 try:
@@ -535,16 +635,30 @@ def _compile_pngs(main_text: str, files: list[tuple[str, bytes]],
                             out.append(_png_bytes(im.resize(
                                 (round(im.width * s), round(im.height * s)))))
                         else:
-                            out.append(_png_bytes(im))
+                            out.append(shot.read_bytes())  # already PNG within bounds: avoid redundant re-encode
                 except OSError as e:
                     raise _bad(f"render failed: {e}", 500) from e
+            post_ms = (time.perf_counter() - tp) * 1000
+            _record_perf("pngs", total_ms=(time.perf_counter() - t0) * 1000, stage_ms=stage_ms,
+                         compile_ms=compile_ms, post_ms=post_ms, pages=len(out),
+                         bytes=sum(len(b) for b in out))
             return out
 
 
 def _compile_pdf_pages(main_text: str, files: list[tuple[str, bytes]]) -> int | None:
-    """Count every page of a compile. SVG files first (stable), PDF markers as fallback."""
+    """Count every page of a compile. Reuses/warms PDF cache (faster than N SVGs); SVG fallback if needed."""
+    t0 = time.perf_counter()
     if TYPST_SOCKET:
-        return _remote_compile("pages", main_text, files)
+        n = _remote_compile("pages", main_text, files)
+        _record_perf("pages", total_ms=(time.perf_counter() - t0) * 1000, pages=n or 0, remote=True)
+        return n
+    pdf_key = f"{_content_hash('', main_text, files)}::"
+    cached_pdf = _pdf_cache_get(pdf_key)
+    if cached_pdf is not None:
+        n = _pdf_page_count(cached_pdf)
+        if n is not None:
+            _record_perf("pages", total_ms=(time.perf_counter() - t0) * 1000, cache_hit=True, pages=n)
+            return n
     with _compile_slot():
         typst = shutil.which("typst")
         if not typst:
@@ -556,9 +670,6 @@ def _compile_pdf_pages(main_text: str, files: list[tuple[str, bytes]]) -> int | 
             except OSError as e:
                 log.warning("pdf-pages write failed: %s", e)
                 return None
-            n = _typst_page_files(root, typst, entry)
-            if n is not None:
-                return n
             cmd = [typst, "compile", "--root", ".", *_font_args(), "--format", "pdf", entry, "out.pdf"]
             try:
                 proc = subprocess.run(cmd, cwd=tmp, capture_output=True,
@@ -567,13 +678,19 @@ def _compile_pdf_pages(main_text: str, files: list[tuple[str, bytes]]) -> int | 
             except (subprocess.TimeoutExpired, OSError) as e:
                 log.warning("pdf-pages compile failed: %s", e)
                 return None
-            if proc.returncode != 0:
-                return None
-            try:
-                return _pdf_page_count((root / "out.pdf").read_bytes())
-            except OSError as e:
-                log.warning("pdf-pages read failed: %s", e)
-                return None
+            if proc.returncode == 0:
+                try:
+                    pdf_bytes = (root / "out.pdf").read_bytes()
+                    _pdf_cache_put(pdf_key, pdf_bytes)
+                    n = _pdf_page_count(pdf_bytes)
+                    if n is not None:
+                        _record_perf("pages", total_ms=(time.perf_counter() - t0) * 1000, pages=n, bytes=len(pdf_bytes))
+                        return n
+                except OSError as e:
+                    log.warning("pdf-pages read failed: %s", e)
+            n = _typst_page_files(root, typst, entry)
+            _record_perf("pages", total_ms=(time.perf_counter() - t0) * 1000, pages=n or 0)
+            return n
 
 
 _VIEW_TOTALS_LOCK = _compile_threading.Lock()  # the counts run in worker threads: LRU refresh and eviction must not interleave
@@ -694,16 +811,20 @@ def _write_root(root: Path, main_text: str, files: list[tuple[str, bytes]]) -> s
     """Lay the compile root out on disk; returns the entry path to compile."""
     entry = _entry(files)
     base = root.resolve()
+    made: set[Path] = {base}
 
     def inside(name: str) -> Path:  # a stored path never leaves the compile root ("/x", "../x")
         dest = (root / name).resolve()
         if base not in dest.parents:
             raise HTTPException(400, f"Bad file path: {name}")
-        dest.parent.mkdir(parents=True, exist_ok=True)
+        parent = dest.parent
+        if parent not in made:
+            parent.mkdir(parents=True, exist_ok=True)
+            made.add(parent)
         return dest
 
     for name, data in files:
-        if ".tmp." not in name:
+        if ".tmp." not in name and name != entry:
             inside(name).write_bytes(data)
     inside(entry).write_text(main_text, encoding="utf-8")
     return entry
@@ -832,37 +953,65 @@ def _compile_export_doc(main_text: str, files: list[tuple[str, bytes]], fmt: str
             raise _bad("Export too large (max 100 MB)", 413)
         return payload, EXPORT_MIMES["zip"], False
     if TYPST_SOCKET:
+        t0 = time.perf_counter()
         payload, _, multi = _remote_compile("export", main_text, files, f, None, std, pg, res)
+        timing = _LAST_PERF.entry
+        stages = {k: timing[k] for k in ("cache_hit", "stage_ms", "compile_ms", "post_ms") if k in timing}
+        _record_perf("export", total_ms=(time.perf_counter() - t0) * 1000, format=f, bytes=len(payload), remote=True, **stages)
         return _sized(payload, EXPORT_MIMES["zip" if multi else f], multi)
+    t0 = time.perf_counter()
+    pdf_key = f"{_content_hash('', main_text, files)}:{std}:{pg}" if f == "pdf" else ""
+    if pdf_key and shutil.which("typst"):
+        cached = _pdf_cache_get(pdf_key)
+        if cached is not None:
+            _record_perf("export", total_ms=(time.perf_counter() - t0) * 1000, cache_hit=True,
+                         format="pdf", bytes=len(cached))
+            return _sized(cached, EXPORT_MIMES["pdf"], False)
     with tempfile.TemporaryDirectory(prefix="export-doc-") as tmp:
         root = Path(tmp)
+        ts = time.perf_counter()
         try:
             entry = _write_root(root, main_text, files)
         except OSError as e:
             raise _bad(f"compile failed: {e}", 500) from e
+        stage_ms = (time.perf_counter() - ts) * 1000
         pg_args = ["--pages", pg] if pg else []
         font_args = _font_args()
         if f == "pdf":
             std_args = ["--pdf-standard", std] if std else []
+            tc = time.perf_counter()
             _typst_compile(["compile", "--root", ".", *font_args, "--format", "pdf", *std_args, *pg_args, entry, "out.pdf"], tmp)
+            compile_ms = (time.perf_counter() - tc) * 1000
             try:
                 payload = (root / "out.pdf").read_bytes()
             except OSError as e:
                 raise _bad(f"compile failed: {e}", 500) from e
+            _pdf_cache_put(pdf_key, payload)
+            _record_perf("export", total_ms=(time.perf_counter() - t0) * 1000, stage_ms=stage_ms,
+                         compile_ms=compile_ms, format="pdf", bytes=len(payload))
             return _sized(payload, EXPORT_MIMES["pdf"], False)
         out = root / "__export__"  # own output folder: an uploaded page-1.png is never exported as a page
         try:
             out.mkdir(exist_ok=True)
         except OSError as e:
             raise _bad(f"compile failed: {e}", 500) from e
+        tc = time.perf_counter()
         if f == "svg":
             _typst_compile(["compile", "--root", ".", *font_args, "--format", "svg", *pg_args, entry, "__export__/page-{p}.svg"], tmp)
+            compile_ms = (time.perf_counter() - tc) * 1000
             shots = sorted(out.glob("page-*.svg"), key=_page_no)  # page-10 after page-9
-            return _pages_or_zip(shots, EXPORT_MIMES["svg"])
+            payload, mime, multi = _pages_or_zip(shots, EXPORT_MIMES["svg"])
+            _record_perf("export", total_ms=(time.perf_counter() - t0) * 1000, stage_ms=stage_ms,
+                         compile_ms=compile_ms, format="svg", pages=len(shots), bytes=len(payload))
+            return payload, mime, multi
         _typst_compile(["compile", "--root", ".", *font_args, "--format", "png", "--ppi", str(res or EXPORT_PPI),
                         *pg_args, entry, "__export__/page-{p}.png"], tmp)
+        compile_ms = (time.perf_counter() - tc) * 1000
         shots = sorted(out.glob("page-*.png"), key=_page_no)
-        return _pages_or_zip(shots, EXPORT_MIMES["png"])
+        payload, mime, multi = _pages_or_zip(shots, EXPORT_MIMES["png"])
+        _record_perf("export", total_ms=(time.perf_counter() - t0) * 1000, stage_ms=stage_ms,
+                     compile_ms=compile_ms, format="png", pages=len(shots), bytes=len(payload))
+        return payload, mime, multi
 
 
 def _sized(payload: bytes, mime: str, multi: bool) -> tuple[bytes, str, bool]:
@@ -932,12 +1081,19 @@ def check_source(main_text: str, files: list[tuple[str, bytes]]) -> dict:
 
 
 def _check_source(main_text: str, files: list[tuple[str, bytes]]) -> dict:
+    t0 = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="check-doc-") as tmp:
         root = Path(tmp)
         try:
             entry = _write_root(root, main_text, files)
         except OSError as e:
             raise _bad(f"compile failed: {e}", 500) from e
+        tc = time.perf_counter()
         stderr = _typst_compile(["compile", "--root", ".", *_font_args(), "--format", "pdf", entry, "out.pdf"], tmp)
-        pages = _pdf_page_count((root / "out.pdf").read_bytes())
+        compile_ms = (time.perf_counter() - tc) * 1000
+        pdf_bytes = (root / "out.pdf").read_bytes()
+        _pdf_cache_put(f"{_content_hash('', main_text, files)}::", pdf_bytes)
+        pages = _pdf_page_count(pdf_bytes)
+    _record_perf("check", total_ms=(time.perf_counter() - t0) * 1000, compile_ms=compile_ms,
+                 pages=pages or 0, bytes=len(pdf_bytes))
     return {"pages": pages, "warnings": _parse_typst_diagnostics(stderr, "warning")}

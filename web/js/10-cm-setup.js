@@ -58,3 +58,10 @@ const T_DOC = {
   repeat: '#repeat[-] - repeat (line pattern)',
   numbering: '#set heading(numbering: "1.") - numbering',
 }
+const T_SHOW_SELECTORS = [
+  'heading', 'heading.where(level: 1)', 'heading.where(level: 2)',
+  'figure', 'figure.caption', 'table', 'table.cell', 'link', 'ref',
+  'raw', 'raw.where(block: true)', 'math.equation', 'emph', 'strong',
+  'list', 'enum', 'quote', 'footnote', 'outline', 'outline.entry',
+  'bibliography', 'par', 'text', 'page',
+]

@@ -209,11 +209,13 @@ const POP_EXTRA_TRIGGERS = { tplPop: ['tplBtn'], symPop: ['symBtn'], setPop: ['r
 function closePopsOnOutside(e) {
   if (e.target.closest('#modal,#toast,#menu,#submenu,[role^=menuitem]')) return
   for (const p of Object.keys(POP_BTN)) { // click outside closes (one loop not 5 blocks)
-    const box = $(p), triggers = new Set([...popTriggers(p)])
+    const box = $(p)
+    if (!box || box.style.display === 'none') continue
+    const triggers = new Set(popTriggers(p))
     const primary = $(POP_BTN[p])
     if (primary) triggers.add(primary)
     for (const id of POP_EXTRA_TRIGGERS[p] || []) { const alt = $(id); if (alt) triggers.add(alt) }
-    if (box && box.style.display !== 'none' && ![...triggers].some(t => t.contains(e.target)) && !box.contains(e.target)) {
+    if (![...triggers].some(t => t.contains(e.target)) && !box.contains(e.target)) {
       box.style.display = 'none'
       triggers.forEach(t => t.setAttribute('aria-expanded', 'false'))
     }
@@ -223,8 +225,5 @@ function closePopsOnOutside(e) {
       && ![...pop.querySelectorAll('input,textarea,[data-comment-input]')].some(i => i.value.trim()))
     closePop()
 }
-document.addEventListener('click', e => {
-  if (e.target.closest('#modal,#toast,#menu,#submenu,[role^=menuitem]')) return // dialogs, the undo toast and a row menu opened from a popover own their clicks (a menu row is already detached when this runs)
-  closePopsOnOutside(e)
-})
+document.addEventListener('click', closePopsOnOutside)
 document.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') closePopsOnOutside(e) }, { passive: true })

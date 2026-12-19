@@ -1,6 +1,7 @@
 // --- Project files: one tree per project, every document compiles against it; #image() at cursor ---
 let mediaOpen = false, lastMedia = '', lastFiles = [] // lastFiles: [{path, size, version}] of the open document's project
 let activeFile = '', fileT = 0, bibKeys = [] // '' = the document text (Yjs sync), else the project path of the open file
+const bibMetaMap = new Map() // bib key -> { title, author, year, venue } for rich completion & hover
 let fileLive = null // live room of the open text file tab: { path, project, doc, ydoc, ytext, prov, shadow, synced, dirty } (features/file-live.js)
 let mainThreads = null // the document's comments while a live module tab shows its own: threads = comments of the text in the editor
 let docFolder = '' // the open document compiles as <folder>/__doc__.typ: its relative paths start in its folder
@@ -82,7 +83,6 @@ const tabPath = k => k ? '/' + tabName(k) : docMain() // compiler path of the ta
 const TEXT_EXT = /\.(typ|bib|csv|tsv|json|yaml|yml|toml|xml|txt|csl)$/i
 const fileExt = n => { const b = String(n || '').split('/').pop(), d = b.lastIndexOf('.'); return d > 0 ? b.slice(d + 1).toLowerCase() : '' }
 const fmtSize = bytes => bytes < 1048576 ? t('files.sizeKb', { kb: Math.max(1, Math.round(bytes / 1024)) }) : t('docs.sizeMb', { mb: (bytes / 1048576).toFixed(1) })
-const sizeEncoder = new TextEncoder()
 const tabCanEdit = k => (!k || k.startsWith('@doc/') || TEXT_EXT.test(k)) && !openedTrashed && docRole !== 'reviewer' && (!k || k.startsWith('@doc/') || !docResReadonly)
 const fileStashKey = (d, k) => 'typst-filestash-' + d + '-' + encodeURIComponent(k) // pagehide stash per file tab (keepalive may fail)
 let tabSeq = 0 // switch generation: a slow fetch must not write into a newer tab
@@ -346,7 +346,12 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
   closeFileLive(); fileLive = room
   if (room) text = room.shadow = room.ytext.toString() // peers may have typed since the sync
   activeFile = name; tabDirty = false; setT(text, preserveView)
-  if (liveTab(name)) { tabLive(); if (fileCommentsOk()) enterFileComments() } // the compiler reads the live text from here on
+  if (liveTab(name)) {
+    // Opening a live tab is not an edit: keep the preview input if the room agrees.
+    const cached = fileCache.get(name)
+    if (!cached || new TextDecoder().decode(cached.bytes) !== text) tabLive()
+    if (fileCommentsOk()) enterFileComments()
+  }
   cm.dispatch({ effects: editableComp.reconfigure(editMode(tabCanEdit(name))) })
   $('cNew').style.display = mainThreads !== null ? '' : 'none'
   $('save').textContent = tabCanEdit(name) ? t('docs.saved') : ''
@@ -488,9 +493,11 @@ function bibReadSource(path) { // cached text of a project file matching its lat
   if (typeof fileCache !== 'undefined' && typeof fileCache?.get === 'function') {
     const entry = fileCache.get(path)
     if (!entry) return null
-    if (typeof lastFiles !== 'undefined' && typeof lastFiles?.find === 'function') {
+    const isLiveActive = typeof activeFile === 'string' && activeFile === path && typeof tabDirty !== 'undefined' && tabDirty
+    if (typeof lastFiles !== 'undefined' && Array.isArray(lastFiles)) {
       const meta = lastFiles.find(f => f.path === path)
-      if (meta && meta.version && entry.version !== meta.version) return null
+      if (!meta) return null
+      if (!isLiveActive && meta.version && entry.version !== meta.version) return null
     }
     return cachedText(path)
   }
@@ -599,6 +606,7 @@ $('imgPick').onchange = async () => {
   const swap = pendingReplace, same = uploadHere(); pendingReplace = '' // one-shot: never leaks into the next pick
   try {
     const f = await normalizeUploadImage(picked)
+    if (!same()) { imgIns = false; return }
     if (swap && window.changeSession) { // chip replace swaps the content inside the package
       if (await sessionReplaceFile(swap, f)) { imgIns = false; queueRender(); return }
     }

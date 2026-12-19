@@ -348,18 +348,7 @@ function wireMentions(inp) {
       } else {
         b.textContent = '@' + item.name
       }
-      let touchAt = null
-      b.onpointerdown = e => {
-        if (e.pointerType === 'touch') { touchAt = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() }; return }
-        e.preventDefault(); pick(item)
-      }
-      b.onpointerup = e => {
-        const s = touchAt; touchAt = null
-        if (!s || e.pointerType !== 'touch' || e.pointerId !== s.id) return
-        if (Date.now() - s.t > 500 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8) return
-        e.preventDefault(); pick(item)
-      }
-      b.onpointercancel = () => { touchAt = null }
+      bindPick(b, () => { pick(item) })
       box.appendChild(b)
     })
     inp.parentNode.appendChild(box); mark(0)

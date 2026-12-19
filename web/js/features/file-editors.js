@@ -290,18 +290,7 @@ function paintBib() {
       matches.forEach((value, i) => {
         const option = el('div', null, value)
         option.id = 'bibInlineSuggest-' + i; option.setAttribute('role', 'option')
-        let touchAt = null
-        option.onpointerdown = e => {
-          if (e.pointerType === 'touch') { touchAt = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() }; return }
-          e.preventDefault(); inp.value = value; finish(true)
-        }
-        option.onpointerup = e => {
-          const s = touchAt; touchAt = null
-          if (!s || e.pointerType !== 'touch' || e.pointerId !== s.id) return
-          if (Date.now() - s.t > 500 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8) return
-          e.preventDefault(); inp.value = value; finish(true)
-        }
-        option.onpointercancel = () => { touchAt = null }
+        bindPick(option, () => { inp.value = value; finish(true) })
         option.onpointerenter = e => { if (e.pointerType !== 'touch' && active !== i) { active = i; paintActive() } }
         menu.append(option)
       })
@@ -461,18 +450,7 @@ function paintBib() {
         const option = el('div', 'bibTypeOption')
         option.setAttribute('role', 'option'); option.dataset.type = type; option.title = desc; option.id = 'bibTypeOption-' + i
         option.append(el('span', 'bibTypeName', type === '$custom' ? t('editor.customType') : type))
-        let touchAt = null
-        option.onpointerdown = e => {
-          if (e.pointerType === 'touch') { touchAt = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() }; return }
-          e.preventDefault(); chooseType(type)
-        }
-        option.onpointerup = e => {
-          const s = touchAt; touchAt = null
-          if (!s || e.pointerType !== 'touch' || e.pointerId !== s.id) return
-          if (Date.now() - s.t > 500 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8) return
-          e.preventDefault(); chooseType(type)
-        }
-        option.onpointercancel = () => { touchAt = null }
+        bindPick(option, () => { chooseType(type) })
         option.onpointerenter = e => { if (e.pointerType !== 'touch' && typeActive !== i) { typeActive = i; paintTypeActive() } }
         return option
       }
@@ -522,18 +500,7 @@ function paintBib() {
         sug.replaceChildren()
         sugMatches.forEach((type, i) => {
           const option = typeOption(type, typeTitle(type), i)
-          let touchAt = null
-          option.onpointerdown = e => {
-            if (e.pointerType === 'touch') { touchAt = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() }; return }
-            e.preventDefault(); chooseSuggestion(type)
-          }
-          option.onpointerup = e => {
-            const s = touchAt; touchAt = null
-            if (!s || e.pointerType !== 'touch' || e.pointerId !== s.id) return
-            if (Date.now() - s.t > 500 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8) return
-            e.preventDefault(); chooseSuggestion(type)
-          }
-          option.onpointercancel = () => { touchAt = null }
+          bindPick(option, () => { chooseSuggestion(type) })
           option.onpointerenter = e => { if (e.pointerType !== 'touch' && sugActive !== i) { sugActive = i; paintSugActive() } }
           sug.append(option)
         })

@@ -9,7 +9,7 @@
   :root { --menu-row: 42px; }
   #editWrap { --find-row: 40px; }
 }
-@media (min-width: 1101px) and (max-width: 1280px) {
+@media (pointer: coarse) and (min-width: 1101px) and (max-width: 1280px) {
   .dhLeft { position: static; margin-right: 4px; }
   .dhSide { position: static; margin-left: 2px; }
   #docHead .l1 { max-width: 100%; }
@@ -57,7 +57,7 @@
   aside .doc .mini, aside .fhd .mini { visibility: visible; min-width: 26px; height: 28px; }
   #wsHead .wsName { padding-inline: 2px; }
   #wsHead .fhd.project { gap: 0; }
-  #tabs .tabw button.tx { display: inline-flex; min-width: 24px; min-height: 24px; }
+  #tabs .tabw button.tx { display: inline-flex; min-width: 36px; min-height: 36px; }
 }
 html.touch-input #docCrumb:not(.touch-open):not(:focus-visible) #docInfo { visibility: hidden; opacity: 0; }
 html.touch-input #docCrumb:hover { background: transparent; }

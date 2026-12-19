@@ -105,8 +105,10 @@ def test_ui_presentation_enter_navigate_exit(page):
     register(page, "e2e_ui_present")
     create_doc(page, "UI present doc")
     type_source(page, "= P1\n\n#pagebreak()\n\n= P2")
+    # The initial one-page preview can still be visible while the slides compile.
+    expect(page.locator("#preview .pvPage")).to_have_count(2, timeout=PREVIEW_TIMEOUT)
     expect(page.locator("#preview .pvPage[data-done] canvas").first).to_be_visible(timeout=PREVIEW_TIMEOUT)
-    assert page.evaluate("window.Present.pages()") >= 2
+    assert page.evaluate("window.Present.pages()") == 2
     # cursor follow may have scrolled the preview to page 2 (the cursor sits on "= P2"); the presentation starts at the first visible page
     page.evaluate("() => { const pv = document.getElementById('preview'); pv.scrollTop = 0 }")
     assert page.evaluate("window.Present.enter()") is True

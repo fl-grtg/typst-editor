@@ -1175,7 +1175,8 @@ const pvClickReady = cv => { const pi = pvCanvasList().indexOf(cv); return pi >=
 window.__pvClickReady = pvClickReady // test hook: click once the page can map it, then wait for __pvClicks instead of sleeping
 let pvTouchDown = null, pvTouchSyncedAt = 0
 $('preview').addEventListener('pointerdown', e => {
-  if (e.pointerType !== 'touch' || !e.isPrimary) return
+  if (e.pointerType !== 'touch') return
+  if (!e.isPrimary) { pvTouchDown = null; return }
   pvTouchDown = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() }
 }, { passive: true })
 $('preview').addEventListener('pointerup', e => {
@@ -1232,7 +1233,7 @@ function fitPv() { // fit paper exactly to preview width, centered via margin
   const c = document.querySelector('#preview canvas')
   const avail = $('preview').clientWidth - 32
   if (c && avail > 0) {
-    pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.round(avail / (c.width / 2) * 100)))
+    pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.round(avail / (c.width / (+c.dataset.s || 2)) * 100)))
     applyPv(); saveSet()
   }
 }

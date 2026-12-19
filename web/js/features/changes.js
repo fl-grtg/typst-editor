@@ -84,19 +84,11 @@ async function openChanges({ url, sid, after = 'current', list = [], onClose = n
   const prev = document.activeElement
   const ov = el('div', 'chgOverlay'), card = el('div', 'chgCard')
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', t('changes.title'))
-  let preview = null, closed = false, ovTouch = null
+  let preview = null, closed = false
   const close = () => { if (closed) return; closed = true; window.closeMenu(false); preview?.destroy(); document.removeEventListener('keydown', onKey, true); ov.remove(); prev?.focus?.(); if (onClose) onClose() }
   const onKey = e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); close() } }
   document.addEventListener('keydown', onKey, true)
   ov.onclick = e => { e.stopPropagation(); if (e.target === ov) close() }
-  ov.addEventListener('pointerdown', e => { ovTouch = e.pointerType === 'touch' && e.target === ov ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() } : null })
-  ov.addEventListener('pointerup', e => {
-    const s = ovTouch; ovTouch = null
-    if (!s || e.pointerType !== 'touch' || e.pointerId !== s.id || e.target !== ov) return
-    if (Date.now() - s.t > 500 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8) return
-    e.preventDefault(); e.stopPropagation(); close()
-  })
-  ov.addEventListener('pointercancel', () => { ovTouch = null })
   let watch = null
   try { watch = await api('GET', url.replace(/\/snapshots$/, '/watch')) } catch (e) { /* no baseline: only checkpoints */ }
   const head = el('div', 'chgHead'), sum = el('span', 'chgSum')

@@ -2,6 +2,9 @@
 function diffSpan(old, v) { // common prefix/suffix: fallback when editor and Y drifted apart
   let a = 0; while (a < Math.min(old.length, v.length) && old[a] === v[a]) a++
   let b = 0; while (b < Math.min(old.length - a, v.length - a) && old[old.length - 1 - b] === v[v.length - 1 - b]) b++
+  // Splitting a UTF-16 pair makes Yjs replace its retained half with U+FFFD.
+  if (a && (old.codePointAt(a - 1) > 0xffff || v.codePointAt(a - 1) > 0xffff)) a--
+  if (b && (old.codePointAt(old.length - b - 1) > 0xffff || v.codePointAt(v.length - b - 1) > 0xffff)) b--
   return { a, b }
 }
 const diffMap = (old, v) => { // position mapper for the diff fallback
@@ -27,11 +30,16 @@ function setYText(v, yd = ydoc, yt = ytext) { // replace Y content with minimal 
 }
 function pushLocal(changes, oldLen) {
   if (window.suggestionDraft || window.changeSession) return
-  yPush(ydoc, ytext, shadow, changes, oldLen)
-  shadow = getT()
+  shadow = yPush(ydoc, ytext, shadow, changes, oldLen)
 }
 function yPush(yd, yt, base, changes, oldLen) { // editor changes -> Y text; base: the text editor and Y shared before this edit
-  if (changes && yt.length === oldLen && base.length === oldLen && yt.toString() === base) { // in sync: apply CM changes 1:1
+  const now = getT()
+  if (changes && yt.length === oldLen && base.length === oldLen && yt.toString() === base) {
+    let split = false
+    changes.iterChanges((a, b) => {
+      if (base.codePointAt(a - 1) > 0xffff || base.codePointAt(b - 1) > 0xffff) split = true
+    })
+    if (split) { setYText(now, yd, yt); return now }
     yd.transact(() => {
       let adj = 0 // later changes shift by earlier ones (iterChanges reports old-doc positions)
       changes.iterChanges((fromA, toA, _fb, _tb, ins) => {
@@ -41,11 +49,10 @@ function yPush(yd, yt, base, changes, oldLen) { // editor changes -> Y text; bas
         adj += s.length - del
       })
     }, 'local') // own edits: skip pullRemote via observer (see openDoc)
-    const now = getT()
-    if (yt.length !== now.length || yt.toString() !== now) setYText(now, yd, yt) // the editor started from another text than Y (a session left it behind): the diff repairs it
-    return
+    if (yt.toString() === now) return now
   }
-  setYText(getT(), yd, yt) // drift: diff fallback
+  setYText(now, yd, yt) // drift: diff fallback
+  return now
 }
 function editorTake(v, old, delta) { // a peer's text into the editor: exact delta when editor and Y agree, else a minimal replace
   applying = true

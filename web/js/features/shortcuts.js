@@ -68,7 +68,8 @@ window.canSaveNow = () => !!(window.changeSession || window.suggestionDraft ||
   (!cm.state.readOnly && (tplName || (docId && !openedTrashed && docRole !== 'reviewer'))))
 window.navAvailable = id => {
   if (!scAppOn() || scModalOpen() || document.querySelector('.chgOverlay, dialog[open]')) return false
-  if (id === 'commands' || id === 'files') return true
+  if (id === 'commands' || id === 'files' || id === 'renderPerf') return true
+  if (id === 'docSymbols') return !!docId && !tplName
   const p = projects.find(p => p.id === docProject)
   return !!p && p.role !== 'guest' && !openedTrashed && !window.changeSession && !window.suggestionDraft &&
     (id !== 'rename' || projectEditable(p))
@@ -76,8 +77,11 @@ window.navAvailable = id => {
 const SC_ACTIONS = [
   { id: 'commands', cat: 'nav', label: 'nav.commands', def: 'mod+shift+p', when: () => window.navAvailable('commands'), run: () => commandPalette() },
   { id: 'files', cat: 'nav', label: 'nav.files', def: 'mod+p', when: () => window.navAvailable('files'), run: () => quickFiles() },
+  { id: 'docSymbols', cat: 'nav', label: 'nav.docSymbols', def: 'mod+shift+o', when: () => window.navAvailable('docSymbols'), run: () => projectTools('docSymbols') },
+  { id: 'projectSymbols', cat: 'nav', label: 'nav.projectSymbols', def: 'alt+shift+y', when: () => window.navAvailable('symbols'), run: () => projectTools('symbols') },
   { id: 'replace', cat: 'nav', label: 'nav.replace', def: 'mod+shift+f', when: () => window.navAvailable('replace'), run: () => $('wsSearch').contains(document.activeElement) ? scClick('wsQDetails') : projectTools('replace') },
   { id: 'definition', cat: 'nav', label: 'nav.definition', def: 'alt+f12', when: () => window.navAvailable('definition'), run: () => projectTools('definition') },
+  { id: 'references', cat: 'nav', label: 'nav.references', def: 'alt+shift+f12', when: () => window.navAvailable('references'), run: () => projectTools('references') },
   { id: 'rename', cat: 'nav', label: 'nav.rename', def: 'f2', when: () => window.navAvailable('rename'), run: () => projectTools('rename') },
   { id: 'citations', cat: 'nav', label: 'nav.citations', def: '', when: () => window.navAvailable('citations'), run: () => projectTools('citations') },
   // Navigation: sidebar panels, search and settings
@@ -138,6 +142,7 @@ const SC_ACTIONS = [
   } },
   { id: 'fitPage', cat: 'preview', label: 'shortcuts.fitPage', def: '', when: () => scAppOn() && !scPressed('vEdit'), run: () => scClick('fitPageBtn') },
   { id: 'follow', cat: 'preview', label: 'shortcuts.follow', def: '', when: () => scAppOn() && !scPressed('vEdit') && !scPressed('vRead'), run: () => scClick('followBtn') },
+  { id: 'renderPerf', cat: 'preview', label: 'preview.perfTitle', def: '', when: () => window.navAvailable('renderPerf'), run: () => openRenderPerf() },
 ]
 
 const SC_FIXED = [
