@@ -586,13 +586,28 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
   const hidden = () => { for (const f of st) if (f.hide) return true; return false }
   const inNote = () => { for (const f of st) if (f.fn) return true; return false } // footnote body: printed at the page bottom, not inside the paragraph
   const wordChar = c => !!c && /[\p{L}\p{N}]/u.test(c) // emphasis between two word chars is literal text
-  const mathAhead = from => { // an unclosed $: only a closing $ before the next blank line makes it a formula (a line starting with "=" is math too)
-    for (let k = from; k < lines.length; k++) {
-      const s = lines[k]
-      if (!s.trim()) return false
-      for (let j = 0; j < s.length; j++) { if (s[j] === '\\') { j++; continue } if (s[j] === '$') return true }
+  const mathComments = new Map() // raw offsets to skip when collecting the formula's visible glyphs
+  const mathEnd = from => {
+    let depth = 0, quote = false, start = 0
+    for (let j = from; j < raw.length; j++) {
+      const c = raw[j]
+      if (depth) {
+        if (raw.startsWith('/*', j)) { depth++; j++ }
+        else if (raw.startsWith('*/', j)) { j++; if (!--depth) mathComments.set(start, j + 1) }
+        continue
+      }
+      if (c === '\\') { j++; continue }
+      if (c === '"') { quote = !quote; continue }
+      if (quote) continue
+      if (c === '$') return j
+      if (raw.startsWith('/*', j)) { start = j++; depth = 1 }
+      else if (raw.startsWith('//', j)) {
+        const end = raw.indexOf('\n', j)
+        if (end < 0) return -1
+        mathComments.set(j, end); j = end
+      }
     }
-    return false
+    return -1
   }
   for (let li = 0; li < lines.length; li++) {
     if (li) base += lines[li - 1].length + 1
@@ -611,13 +626,6 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       // Newlines count as whitespace, including when a delimiter occupies its own line.
       const display = /\s/.test(lines[span.line - 1][span.from] ?? '\n') && /\s/.test(line[to - 1] ?? '\n')
       mathSpans.push({ line: span.line, from: span.from, end: li + 1, to, display, equation: st.find(f => f.name === 'equation') })
-    }
-    const mathEnd = from => {
-      for (let j = from; j < n; j++) {
-        if (line[j] === '\\') { j++; continue }
-        if (line[j] === '$') return j
-      }
-      return -1
     }
     const strEnd = from => { // from the opening quote: index of the closing quote (n: unclosed)
       let j = from + 1
@@ -661,9 +669,15 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       word(line.slice(from, end), from)
       return close < 0 ? n : close + r
     }
-    const math = (from, to) => { // math source -> the glyphs the PDF shows; commands and shorthands map to their Unicode symbol
+    const math = (from, to, span) => { // math source -> the glyphs the PDF shows; commands and shorthands map to their Unicode symbol
+      if (span.skip > base) from = Math.max(from, span.skip - base)
       for (let j = from; j < to;) {
         const c = line[j]
+        if (c === '/' && mathComments.has(base + j)) {
+          span.skip = mathComments.get(base + j)
+          j = span.skip - base
+          continue
+        }
         if (c === '\\') { if (j + 1 < to) emit(line[j + 1], j + 1); j += 2; continue } // \$ escape, "\ " line break
         if (c === '"') { const e = Math.min(strEnd(j), to); word(line.slice(j + 1, e), j + 1); j = e + 1; continue } // "text" in math: upright letters
         if (/\p{L}/u.test(c)) {
@@ -690,10 +704,11 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       }
     }
     const openMath = at => { // at the opening $: inline on this line, or a display formula that runs over several lines
-      const close = mathEnd(at + 1), span = { k: 'x', line: li + 1, from: at + 1 }
-      if (close >= 0) { closeMath(span, close); emit(' ', at); math(at + 1, close); emit(' ', close); return close + 1 }
-      if (!mathAhead(li + 1)) return at + 1 // a $ typed alone: the text below stays text
-      emit(' ', at); math(at + 1, n)
+      const end = mathEnd(base + at + 1)
+      if (end < 0) return at + 1 // a $ typed alone: the text below stays text
+      const span = { k: 'x', line: li + 1, from: at + 1, end }
+      emit(' ', at); math(at + 1, Math.min(end - base, n), span)
+      if (end < base + n) { closeMath(span, end - base); emit(' ', end - base); return end - base + 1 }
       st.push(span)
       return n
     }
@@ -742,9 +757,9 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         continue
       }
       if (f.k === 'x') { // display math continued from a line above
-        const close = mathEnd(i), to = close < 0 ? n : close
-        math(i, to)
-        if (close < 0) { i = n; continue }
+        const close = f.end - base
+        math(i, Math.min(close, n), f)
+        if (close >= n) { i = n; continue }
         closeMath(f, close)
         emit(' ', close); st.pop(); i = close + 1; continue
       }

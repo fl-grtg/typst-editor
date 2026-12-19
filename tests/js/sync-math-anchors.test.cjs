@@ -81,6 +81,18 @@ test('an identical display formula elsewhere never owns a line of prose with inl
   }
 })
 
+test('display math keeps its full anchor across blank lines, comments and quoted dollars', () => {
+  for (const source of ['$ x + y\n\n = z $', '$ x+y=z /* fake$ */ $', '$ x+y // fake$\n = z $',
+    '$ x+y /* fake$\n /* inner */ still $ */ = z $', '$ x+y=z "$" $', '$ x+y=z \\$ $']) {
+    const c = formulaCtx(source, () => 1)
+    c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z'])]
+    const [formula] = c.pvSrcMath()
+    assert.ok(formula && !formula.inline, source)
+    assert.doesNotMatch(formula.s, /fake|inner|still/)
+    for (let line = 1; line <= source.split('\n').length; line++) assert.equal(c.pvMathLineHit(line)?.page, 0, source)
+  }
+})
+
 test('an explicit block equation owns its display even with compact math delimiters', () => {
   for (const args of ['block: true, $x + y = z$', '$x + y = z$, block: true',
     'block: (true), $x+y=z$', 'block: /* outer /* inner */ tail */ true, $x+y=z$',
