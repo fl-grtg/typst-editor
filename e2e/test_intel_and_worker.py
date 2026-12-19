@@ -68,6 +68,7 @@ def test_reachable_labels_scoping_and_conservative_rename(page):
             "chapters/ch1.typ": '#include "sub.typ"\n== Chapter One <sec:ch1>\n=== Dup <sec:dup>\n',
             "chapters/sub.typ": "=== Nested Sub <sec:sub>\n",
             "refs.bib": "@book{smith2024, title={Field notes}, author={Smith, Jane}, year={2024}}",
+            "template.typ": '#let template(body) = { body; bibliography("refs.bib") }',
             "unrelated.typ": "= Unrelated <sec:unrelated>\nSee @sec:ch1.\n",
         },
     )
@@ -92,8 +93,9 @@ def test_reachable_labels_scoping_and_conservative_rename(page):
     page.keyboard.press("Escape")
 
     # Rename `<sec:ch1>` updates main + chapters/ch1.typ and NEVER modifies unrelated.typ
-    type_source(page, '#set heading(numbering: "1.")\n#include "chapters/ch1.typ"\nSee @sec:ch1.\n#bibliography("refs.bib")\n')
-    page.locator("#cm .cm-line").nth(2).get_by_text("sec:ch1").click()
+    type_source(page, '#import "template.typ": template\n#show: template\n#set heading(numbering: "1.")\n'
+                '#include "chapters/ch1.typ"\nSee @sec:ch1.\n')
+    page.locator("#cm .cm-line").nth(4).get_by_text("sec:ch1").click()
     page.keyboard.press("F2")
     expect(page.locator(".navHit")).to_have_count(2)
     for invalid in ("new.", "new:", "smith2024"):

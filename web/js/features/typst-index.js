@@ -106,7 +106,7 @@ function typstIndex(sources, cursor = null, pos = 0) {
   const fileNames = new Map(), visited = new Map(), wildcardImporters = new Map()
   const includeEdges = new Map(), revIncludeEdges = new Map()
   const dynamicLabels = new Set()
-  const importedFiles = new Set()
+  const importedFiles = new Set(), imports = new Map()
   let visible = new Map()
   function scan(file) {
     if (visited.has(file)) return visited.get(file)
@@ -161,6 +161,8 @@ function typstIndex(sources, cursor = null, pos = 0) {
             return false
           }
           importedFiles.add(target)
+          if (!imports.has(file)) imports.set(file, new Set())
+          imports.get(file).add(target)
           const members = scan(target), items = n.getChild('ImportItems')
           const key = n.getChild('Ident')
           if (key || (!items && !n.getChild('Star'))) {
@@ -325,7 +327,17 @@ function typstIndex(sources, cursor = null, pos = 0) {
     }
     return names
   }
-  return { symbols, citations, links, labels, labelUses, headings, exportsByFile: visited, reachableFor, labelScope, renameNames, visible }
+  function bibliographySources(files) {
+    // Imported templates can render a bibliography without being rename targets.
+    const sources = new Set(files)
+    for (const file of sources) {
+      for (const target of imports.get(file) || []) {
+        for (const included of forwardIncludes(target)) sources.add(included)
+      }
+    }
+    return sources
+  }
+  return { symbols, citations, links, labels, labelUses, headings, exportsByFile: visited, reachableFor, labelScope, bibliographySources, renameNames, visible }
 }
 
 function typstProjectTypSig() { // exact freshness fingerprint for project .typ files (null when fileCache unavailable -> never cache)

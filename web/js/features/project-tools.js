@@ -145,7 +145,7 @@ async function projectTools(mode, key = null, pos = cm.state.selection.main.head
         for (const hit of index.citations) if (lScope.affectedFiles.has(hit.file)) usedLabels.add(hit.name)
         const paths = new Set()
         let dynamic = false
-        for (const file of lScope.affectedFiles) {
+        for (const file of index.bibliographySources(lScope.affectedFiles)) {
           if (!file.text.includes('bibliography')) continue
           const call = bibCall(file.text)
           if (call === false) dynamic = true
