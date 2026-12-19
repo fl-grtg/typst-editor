@@ -9,7 +9,7 @@ function node(tag, cls, text) { // just enough DOM for structured dialog bodies
 }
 function setup(extra = {}) {
   const c = vm.createContext({ el: node, wsShown: '', lastOwn: [], lastShared: [], docId: 'd', docProject: 'p', openN: 1, openingDoc: false, activeFile: '', docResReadonly: false,
-    flushTab: async () => true, flushTpl: async () => true, loadTpl: async () => {},
+    flushTab: async () => true, flushTpl: async () => true, loadTpl: async () => {}, revealDrawerFile() {},
     loadProjectFiles: async () => true, fileUrl: (path, project = 'p') => '/api/projects/' + project + '/files/' + path, docFolder: '',
     refTo: path => path, sidebar: async () => {}, sidebarFresh: async () => {}, t: x => x, toast: () => {}, tabRemapEntry: () => {}, tabRemapPrefix: () => {}, ...extra })
   vm.runInContext(source, c)
@@ -386,7 +386,7 @@ test('opening a project swaps the full sidebar for its panel, going home brings 
   const c = vm.createContext({ docId: '', docProject: '', activeFile: '', tplName: '', trashEntryId: '', projects: [{ id: 'p' }, { id: 'q' }], mobile: false, searching: false,
     document: { body: { classList: { contains: k => cls.has(k), add: k => cls.add(k), remove: k => cls.delete(k), toggle: (k, on) => on ? cls.add(k) : cls.delete(k) } } },
     $: id => id === 'navToggle' ? { setAttribute: (k, v) => { attrs[k] = v } } : id === 'side' ? side : id === 'reviewSide' ? reviewSide : { replaceChildren() { cleared.push(id) }, setAttribute() {}, value: '' } })
-  c.matchMedia = () => ({ get matches() { return c.mobile } })
+  c.mobileLayout = { get matches() { return c.mobile } }
   c.t = k => k
   c.setTimeout = f => f()
   c.requestAnimationFrame = f => f()
@@ -449,7 +449,7 @@ test('rail view buttons open/switch without collapsing; only toggle collapses an
     effective: () => 'light',
     mobile: false,
   })
-  c.matchMedia = () => ({ get matches() { return c.mobile } })
+  c.window.mobileLayout = { get matches() { return c.mobile } }
   vm.runInContext(railCode + '; globalThis.RAIL = RAIL', c)
   assert.equal('search' in c.RAIL, false)
   c.RAIL.toggle(); assert.deepEqual(calls.pop(), ['click', 'navToggle'])

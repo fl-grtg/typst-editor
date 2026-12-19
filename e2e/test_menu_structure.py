@@ -162,8 +162,11 @@ def test_home_button_returns_to_welcome(page):
     expect(page.locator("#modSide")).to_be_visible()
     page.locator('.sbRail [data-rail="trash"]').click()
     expect(page.locator("#trashSide")).to_be_visible()
-    page.locator('.sbRail [data-rail="ws"]').click()  # no open project: toast only, stays in current panel
-    expect(page.locator("#toast")).to_contain_text("No project open")
+    current = page.locator('.sbRail [data-rail="ws"]')
+    expect(current).to_be_visible()
+    expect(current).to_be_disabled()
+    expect(current).to_have_accessible_description("No project open.")
+    page.keyboard.press("Alt+Shift+o")
     expect(page.locator("#trashSide")).to_be_visible()
     page.locator('.sbRail [data-rail="docs"]').click()
     expect(page.locator("#own")).to_be_visible()

@@ -141,7 +141,8 @@ function askNewDoc(uploadTitle, headTitle, template = 'blank') {
     $('mNo').onclick = () => done(null)
     yes.onclick = () => { done({ title: inp.value, tpl: selT }) }
     inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); yes.onclick() } }
-    setTimeout(() => { if (ov.style.display !== 'none') { inp.focus(); inp.select() } }, 30)
+    if (mobileLayout.matches && !uploadTitle) grp.children[selT]?.focus()
+    else setTimeout(() => { if (ov.style.display !== 'none') { inp.focus(); inp.select() } }, 30)
   })
 }
 function askNewTpl(uploadName, headTitle) { // one dialog: name + folder radio (like askNewDoc, not 3 cascades)

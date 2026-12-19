@@ -15,10 +15,10 @@ def test_review_across_files(page):
     assert api.post(f"/api/docs/{first}/comments", data={"anchor": 1, "path": "lib.typ", "text": "Library"}).ok
     assert api.post(f"/api/docs/{second}/comments", data={"anchor": 2, "text": "Check this", "quote": "Two"}).ok
     page.goto("/")
-    expect(page.locator("#reviewRail")).to_be_enabled()
-    page.click("#reviewRail")
-    expect(page.locator("#toast")).to_contain_text("No project open")
+    expect(page.locator("#reviewRail")).to_be_visible()
+    expect(page.locator("#reviewRail")).to_be_disabled()
     open_project(page, "Review")
+    expect(page.locator("#reviewRail")).to_be_enabled()
     expect(page.locator("#reviewCount")).to_have_text("3")
     page.click("#reviewRail")
     panel = page.locator("#reviewSide")

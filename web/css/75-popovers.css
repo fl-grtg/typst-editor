@@ -614,41 +614,6 @@ body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from t
 #setPop .setHelp:is(:hover, :focus-within) .setHelpCard { display: flex; }
 #setPop .setHelpCard a { align-self: flex-start; color: var(--acc); text-decoration: none; }
 #setPop .setHelpCard a:hover { text-decoration: underline; }
-@media (max-width: 640px) {
-  #setPop { width: calc(100vw - 20px) !important; height: calc(var(--visible-height, 100dvh) - 24px); max-height: none; }
-  #setPop .sTop { padding: 12px 16px; }
-  #setPop .setLayout { grid-template-columns: 132px minmax(0, 1fr); }
-  #setPop .setRail { padding: 12px 8px; }
-  #setPop .setLayout .setRail { padding: 12px 8px; }
-  #setPop .setNavItem { padding: 8px; font-size: 12px; white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
-  #setPop .setContent { padding: 16px 12px 22px; }
-  #setPop .shortcutMain { flex-wrap: wrap; gap: 6px 10px; }
-  #setPop .shortcutLabel { flex: 1 1 100%; }
-  #setPop .shortcutKeys { margin-right: auto; }
-  #setPop .keyRow { grid-template-columns: minmax(0, 1fr) auto auto; }
-  #setPop .keyRow > .keyMain { grid-column: 1 / -1; }
-  #setPop .keyRow > select { grid-column: 1; grid-row: 2; }
-  #setPop .keyRow > .keyHookBtn { grid-column: 2; grid-row: 2; }
-  #setPop .keyRow > .keyRevokeBtn { grid-column: 3; grid-row: 2; }
-  #setPop .gitForm { grid-template-columns: minmax(0, 1fr); }
-  #setPop .gitForm > button { justify-self: end; width: 88px; }
-  #setPop .accountForm { grid-template-columns: minmax(0, 1fr); }
-  #setPop .accountDeleteForm { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 380px) { #setPop .setLayout { grid-template-columns: 112px minmax(0, 1fr); } }
-@media (max-width: 520px) {
-  /* Rows keep their label above the control: the select no longer squeezes the label to zero width */
-  #setPop .setView .settingRow { flex-wrap: wrap; row-gap: 5px; }
-  #setPop .setView .settingRow > label { flex: 1 1 100%; }
-  #setPop .setView .settingRow > select,
-  #setPop .setView .preferenceRow > select { flex: 1 1 100%; width: 100%; max-width: none; margin-left: 0; }
-  #setPop .setView .settingRow > .settingRange { flex: 1 1 100%; min-width: 0; }
-  #setPop .settingRangeRow .settingRange .settingRangeInput { flex: 1 1 auto; width: auto; }
-  #setPop .settingRangeRow { position: relative; }
-  #setPop .settingRangeRow .settingRange .val { position: absolute; top: 0; right: 0; min-width: 0; }
-  #setPop .setView .row input,
-  #setPop .setView .row select { flex: 1 1 100%; width: 100%; max-width: none; }
-}
 @media (prefers-reduced-transparency: reduce) { body.settings-open::before { -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
 #keySecret.keySecretOverlay { position: fixed; inset: 0; height: var(--visible-height, 100dvh); z-index: 310; display: flex; align-items: center; justify-content: center; padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); background: rgba(10, 12, 16, .32); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }

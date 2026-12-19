@@ -2,7 +2,11 @@
 document.body.appendChild($('setPop'))
 $('userMain').onclick = e => {
   e.stopPropagation()
-  if (showPop('setPop')) { apiKeys = null; sessList = null; gitTokenForget = false; window.zoteroResetSettings?.(); renderSettings() }
+  if (showPop('setPop')) {
+    apiKeys = null; sessList = null; gitTokenForget = false; window.zoteroResetSettings?.()
+    $('setPop').classList.remove('setDetail')
+    renderSettings()
+  }
 }
 kb($('userMain'), () => $('userMain').click())
 let apiKeys = null, apiKeysLoading = false, lastKeySecret = '', gitEmailSaved = '', gitSaving = false, gitHasToken = false, gitTokenForget = false
@@ -12,6 +16,56 @@ const SETTINGS_CATS = [
   ['shortcuts', 'settings.navShortcuts'], ['notifications', 'inbox.watchMenu'], ['sessions', 'settings.navSessions'],
   ['integrations', 'settings.navIntegrations'], ['api', 'settings.navApi'], ['storage', 'settings.navStorage']
 ]
+const settingsIcons = {
+  appearance: '<circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/>',
+  editor: '<path d="m2 13 1-3 8-8 3 3-8 8-4 1zM9 4l3 3M9 14h5"/>',
+  shortcuts: '<rect x="1" y="3" width="14" height="10" rx="2"/><path d="M4 6h.1M8 6h.1M12 6h.1M5 10h6"/>',
+  notifications: '<path d="M2 11c2-1 1.5-3 2-6a4 4 0 0 1 8 0c.5 3 0 5 2 6zM6.5 14a2 2 0 0 0 3 0"/>',
+  sessions: '<rect x="1" y="2" width="10" height="9" rx="1.5"/><path d="M6 11v3m-3 0h5"/><rect x="10" y="6" width="5" height="8" rx="1" fill="var(--card)"/>',
+  integrations: '<path d="m6 9 4-4M4 7l-1.5 1.5a3.5 3.5 0 0 0 5 5L9 12M7 4l1.5-1.5a3.5 3.5 0 0 1 5 5L12 9"/>',
+  api: '<path d="M4.5 4.5 1 8l3.5 3.5m7-7L15 8l-3.5 3.5M9.5 2l-3 12"/>',
+  storage: '<path d="M1 9 3 3h10l2 6"/><rect x="1" y="9" width="14" height="5" rx="1.5"/><path d="M4 11.5h.1M7 11.5h.1"/>',
+}
+function settingsOverview(rail, buttons, views, query) {
+  const field = el('label', 'setSearch'), search = el('input')
+  field.innerHTML = svgI('<circle cx="7" cy="7" r="4.8"/><path d="m10.5 10.5 3.5 3.5"/>')
+  search.type = 'search'; search.id = 'setSearch'; search.placeholder = t('shell.find')
+  search.setAttribute('aria-label', t('settings.title') + ': ' + search.placeholder)
+  field.append(search); rail.prepend(field)
+  const empty = el('div', 'setEmpty', t('docs.noHits')); empty.setAttribute('role', 'status')
+  rail.querySelector('nav').append(empty)
+  const entries = SETTINGS_CATS.map(([id, key]) => {
+    const b = buttons[id], label = t(key), name = el('span', 'setName', label)
+    const icon = el('span', 'setIcon'), detail = el('small')
+    icon.setAttribute('aria-hidden', 'true')
+    if (id === 'account') paintAvatar(icon, user, colOf(user))
+    else icon.innerHTML = svgI(settingsIcons[id])
+    b.innerHTML = ICO_NEXT
+    if (['appearance', 'notifications', 'integrations'].includes(id)) b.classList.add('setGroupStart')
+    name.append(detail); b.prepend(icon, name)
+    // Index only visible setting names, never form values or session data.
+    const terms = [...views[id].querySelectorAll('h4, label, .paletteRow > span:first-child, .accountField > span:first-child')]
+      .map(node => node.firstChild?.textContent.trim()).filter(Boolean)
+    return { b, label, terms, detail, id }
+  })
+  const filter = () => {
+    const q = search.value.trim().toLowerCase()
+    for (const { b, label, terms, detail, id } of entries) {
+      const match = label.toLowerCase().includes(q) ? label : terms.find(term => term.toLowerCase().includes(q))
+      b.hidden = !match
+      detail.textContent = match !== label ? match || '' : id === 'account' ? user : ''
+    }
+    empty.hidden = entries.some(item => !item.b.hidden)
+    rail.querySelector('.setOut').hidden = !!q
+    rail.scrollTop = 0
+  }
+  search.value = query; search.oninput = filter; filter()
+  search.onkeydown = e => {
+    if (e.key !== 'Enter' || e.isComposing) return
+    e.preventDefault()
+    entries.find(item => !item.b.hidden)?.b.click()
+  }
+}
 const settingsError = message => toast(message || t('common.requestFailed'), null, null, 5000, 'error')
 const AGENT_PROMPT = `This setup prompt was copied from Typst Editor, a web app for Typst documents. The user may not have read it. Explain in their language what access the API key grants, then set up MCP for them.
 1. Read this skill first and install it if supported: https://raw.githubusercontent.com/fl-grtg/typst-editor/main/skills/typst-editor/SKILL.md
@@ -187,6 +241,7 @@ function showKeyWebhook(k, anchor) {
   const startW = window.innerWidth
   const close = restore => {
     pop.remove()
+    anchor.setAttribute('aria-expanded', 'false')
     document.removeEventListener('pointerdown', onOut, true)
     window.removeEventListener('resize', onResize)
     scroller?.removeEventListener('scroll', onClose)
@@ -231,6 +286,18 @@ function showKeyWebhook(k, anchor) {
   }
   const form = el('div', 'keyHookForm'); form.append(inp, save)
   pop.append(form)
+  anchor.setAttribute('aria-expanded', 'true')
+  if (mobileLayout.matches) {
+    const label = el('label', null, inp.placeholder)
+    label.htmlFor = inp.id = 'keyHookUrl'
+    inp.placeholder = 'https://'
+    inp.enterKeyHint = 'done'
+    form.prepend(label)
+    anchor.closest('.keyRow').append(pop)
+    inp.focus()
+    pop.scrollIntoView({ block: 'nearest' })
+    return
+  }
   document.body.appendChild(pop)
   const r = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight
   const vv = window.visualViewport
@@ -254,6 +321,7 @@ function settingRange(labelKey, id, min, max, def, step, get, unit, set) { // sl
   const paint = () => { // no re-render while dragging: the row updates itself
     const v = Math.round(+get())
     const text = v + unit
+    if (id === 'edSizeSet') row.style.setProperty('--ed', text)
     input.value = v; val.textContent = text; input.setAttribute('aria-valuetext', text)
     input.style.setProperty('--fill', ((v - min) / (max - min) * 100) + '%')
     reset.disabled = v === def
@@ -264,10 +332,22 @@ function settingRange(labelKey, id, min, max, def, step, get, unit, set) { // sl
   return row
 }
 const ICO_HELP = svgI('<circle cx="8" cy="8" r="6.2"/><path d="M6.3 6.3a1.75 1.75 0 1 1 2.5 1.6c-.5.3-.8.6-.8 1.2v.3"/><path d="M8 11.3v.1"/>')
-function settingHelp(id, label, href, linkText, ...texts) { // "?" next to a section title: hover or focus shows the info card
+function settingHelp(id, label, href, linkText, ...texts) {
   const box = el('span', 'setHelp'), btn = icoBtn('setHelpBtn', ICO_HELP), card = el('span', 'setHelpCard'), link = el('a', null, linkText)
   btn.type = 'button'; btn.classList.add('ibtn'); btn.setAttribute('aria-label', label)
-  card.id = id; card.setAttribute('role', 'tooltip'); btn.setAttribute('aria-describedby', card.id)
+  card.id = id
+  if (mobileLayout.matches) {
+    btn.id = id + 'Toggle'
+    btn.setAttribute('aria-controls', id)
+    btn.setAttribute('aria-expanded', 'false')
+    card.hidden = true
+    btn.onclick = () => {
+      card.hidden = !card.hidden
+      btn.setAttribute('aria-expanded', String(!card.hidden))
+    }
+  } else {
+    card.setAttribute('role', 'tooltip'); btn.setAttribute('aria-describedby', card.id)
+  }
   if (href) { link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer' }
   texts.forEach(x => card.appendChild(el('span', null, x))); if (href) card.appendChild(link)
   box.append(btn, card)
@@ -311,6 +391,12 @@ function renderSettings() {
   }
   const fieldValues = new Map([...p.querySelectorAll('[data-setting-field]')].map(input => [input.dataset.settingField, input.value]))
   const prevContent = p.querySelector('.setContent')
+  const prevRail = p.querySelector('.setRail'), prevSearch = $('setSearch')
+  let railScroll = prevRail?.offsetHeight ? prevRail.scrollTop : Number(prevRail?.dataset.scroll || 0)
+  const expandedHelp = [...p.querySelectorAll('.setHelpBtn[aria-expanded="true"]')].map(btn => btn.id)
+  const focused = p.contains(document.activeElement) ? document.activeElement : null
+  const mobile = mobileLayout.matches
+  p.setAttribute('aria-modal', String(mobile))
   const prevCat = p.querySelector('.setView.active')?.dataset.category
   const keepScroll = prevContent && prevCat === settingsCategory ? prevContent.scrollTop : 0 // changes re-render: stay at the same spot
   $('keyHookPop')?._close?.()
@@ -334,15 +420,41 @@ function renderSettings() {
   const put = (id, node) => views[id].appendChild(node)
   const top = el('div', 'sTop')
   const close = icoBtn(null, ICO_X); close.title = t('common.close'); close.setAttribute('aria-label', close.title)
-  close.onclick = e => { e.stopPropagation(); p.style.display = 'none'; document.body.classList.remove('settings-open') }
-  top.append(el('b', null, t('settings.title')), close); p.appendChild(top)
+  close.onclick = e => { e.stopPropagation(); hidePops() }
+  const title = el('b', 'setTitle', t('settings.title'))
+  if (mobile) { title.tabIndex = -1; title.setAttribute('role', 'heading'); title.setAttribute('aria-level', '2') }
+  top.append(title, close); p.appendChild(top)
   const layout = el('div', 'setLayout'), rail = el('aside', 'setRail')
   const nav = el('nav', 'setNav'); nav.setAttribute('aria-label', t('settings.sections'))
   const content = el('div', 'setContent')
   const buttons = {}
+  const back = icoBtn('setBack', ICO_PREV)
+  back.setAttribute('aria-label', t('common.back'))
+  if (mobile) top.prepend(back)
+  const showDetail = (on, focus = true) => {
+    if (on && focus) railScroll = rail.scrollTop
+    rail.dataset.scroll = railScroll
+    p.classList.toggle('setDetail', on)
+    title.textContent = on ? t(categories.find(([id]) => id === settingsCategory)[1]) : t('settings.title')
+    p.setAttribute('aria-label', title.textContent)
+    if (!on) rail.scrollTop = railScroll
+    if (focus) (on || buttons[settingsCategory].hidden ? title : buttons[settingsCategory]).focus({ preventScroll: true })
+  }
+  back.onclick = e => {
+    e.stopPropagation()
+    const pending = window.scHasPendingState?.()
+    if (pending) scResetRecordingState()
+    $('keyHookPop')?._close?.()
+    showDetail(false)
+    if (pending) renderSettings()
+  }
   categories.forEach(([id, key]) => {
     const b = el('button', 'setNavItem', t(key)); b.type = 'button'; b.dataset.category = id
-    b.onclick = e => { e.stopPropagation(); activateSettingsCategory(id) } // re-render may detach this button: outside-click must not hide the panel
+    b.onclick = e => {
+      e.stopPropagation()
+      activateSettingsCategory(id)
+      if (mobile) { showDetail(true); content.scrollTop = 0 }
+    }
     buttons[id] = b; nav.appendChild(b); content.appendChild(views[id])
   })
   const outBtn = el('button', 'setNavItem setOut'); outBtn.type = 'button'
@@ -353,6 +465,7 @@ function renderSettings() {
   put('shortcuts', typeof shortcutSettingsView === 'function' ? shortcutSettingsView() : el('div')) // feature file: never break settings if it is not loaded
   const gr = mkForm('gitForm')
   const ge = keepField(el('input'), 'gitEmail'); ge.type = 'text'; ge.inputMode = 'email'; ge.name = 'git-email'; ge.maxLength = 254; ge.placeholder = t('settings.gitEmailPh')
+  ge.autocapitalize = 'off'; ge.enterKeyHint = 'done'
   const gitField = el('div', 'accountField'), geLb = el('label', null, t('settings.gitEmail'))
   ge.id = geLb.htmlFor = 'gitEmail'; gitField.append(geLb, ge)
   const gitTokField = el('div', 'accountField')
@@ -404,24 +517,49 @@ function renderSettings() {
     settingsCategory = id
     categories.forEach(([key]) => {
       buttons[key].classList.toggle('active', key === id)
-      if (key === id) buttons[key].setAttribute('aria-current', 'page')
+      if (!mobile && key === id) buttons[key].setAttribute('aria-current', 'page')
       else buttons[key].removeAttribute('aria-current')
       views[key].classList.toggle('active', key === id)
     })
   }
   activateSettingsCategory(settingsCategory)
   const fr = settingRange('settings.editorFontSize', 'edSizeSet', ED_MIN, ED_MAX, ED_DEF, ED_STEP, () => edSize, 'px', setEd)
+  if (mobile) {
+    const sample = el('code', 'setSample')
+    sample.setAttribute('aria-hidden', 'true')
+    sample.innerHTML = '<span>#set</span> <span>text</span>(size: <span>12pt</span>)'
+    fr.append(sample)
+  }
   const zr = settingRange('settings.previewZoom', 'pvZoomSet', PV_MIN, PV_MAX, PV_DEF, PV_SLIDER_STEP, () => pvZoom, ' %', setPv)
   const lr = el('div', 'row settingRow preferenceRow'); lr.append(el('label', null, t('settings.language')))
   const ls = el('select'); ls.id = 'langSel'; ls.setAttribute('aria-label', t('settings.language'))
   ;[['de', t('settings.langDe')], ['en', t('settings.langEn')]].forEach(([v, lab]) => { const o = el('option', null, lab); o.value = v; if (v === langCur) o.selected = true; ls.appendChild(o) })
   ls.onchange = () => setLang(ls.value)
   lr.append(ls)
-  const hr = el('div', 'row settingRow preferenceRow'); hr.append(el('label', null, t('settings.theme')))
-  const hs = el('select'); hs.id = 'themeSel'; hs.setAttribute('aria-label', t('settings.theme'))
-  ;[['system', t('settings.themeSystem')], ['light', t('settings.themeLight')], ['dark', t('settings.themeDark')]].forEach(([v, lab]) => { const o = el('option', null, lab); o.value = v; if (v === themeMode()) o.selected = true; hs.appendChild(o) })
-  hs.onchange = () => { setThemeMode(hs.value); renderSettings(); try { const s = $('themeSel'); if (s) s.focus() } catch (e) {} }
-  hr.append(hs)
+  const themes = [['system', t('settings.themeSystem')], ['light', t('settings.themeLight')], ['dark', t('settings.themeDark')]]
+  const hr = mobile ? el('div', 'setThemes') : el('div', 'row settingRow preferenceRow')
+  hr.append(el('label', null, t('settings.theme')))
+  if (mobile) {
+    const group = el('div', 'themeChoices')
+    group.setAttribute('role', 'group'); group.setAttribute('aria-label', t('settings.theme'))
+    for (const [mode, label] of themes) {
+      const button = el('button', 'themeChoice')
+      button.type = 'button'; button.dataset.mode = mode
+      button.setAttribute('aria-pressed', String(mode === themeMode()))
+      button.append(el('span', 'themeExample'), label)
+      button.onclick = () => {
+        setThemeMode(mode)
+        for (const item of group.children) item.setAttribute('aria-pressed', String(item === button))
+      }
+      group.append(button)
+    }
+    hr.append(group)
+  } else {
+    const hs = el('select'); hs.id = 'themeSel'; hs.setAttribute('aria-label', t('settings.theme'))
+    themes.forEach(([v, lab]) => { const o = el('option', null, lab); o.value = v; if (v === themeMode()) o.selected = true; hs.appendChild(o) })
+    hs.onchange = () => { setThemeMode(hs.value); renderSettings(); $('themeSel')?.focus() }
+    hr.append(hs)
+  }
   const palettes = el('div', 'paletteGrid')
   const currentPalette = el('span', 'paletteName')
   palettes.setAttribute('role', 'group'); palettes.setAttribute('aria-label', t('settings.palette'))
@@ -502,6 +640,7 @@ function renderSettings() {
   }).catch(e => { if (storage.isConnected) settingsError(e.message) })
   const nr = accountForm()
   const nn = keepField(el('input'), 'newName'); nn.name = 'profile-label'; nn.autocomplete = 'off'; nn.readOnly = true; nn.onfocus = () => { nn.readOnly = false }; nn.placeholder = t('settings.namePlaceholder'); nn.setAttribute('aria-label', t('settings.newName'))
+  nn.onpointerdown = nn.onfocus
   const npw = allowPwFill(keepField(el('input'), 'nameCurrentPassword')); npw.type = 'password'; npw.name = 'current-password-name-change'; npw.autocomplete = 'current-password'; npw.placeholder = t('settings.currentPasswordPlaceholder'); npw.setAttribute('aria-label', t('settings.confirmWithPassword'))
   const nameField = el('label', 'accountField'); nameField.append(el('span', null, t('settings.newName')), nn)
   const namePasswordField = el('label', 'accountField'); namePasswordField.append(el('span', null, t('settings.confirmWithPassword')), npw)
@@ -516,6 +655,7 @@ function renderSettings() {
     const pr = accountForm()
     const po = allowPwFill(keepField(el('input'), 'passwordCurrentPassword')); po.type = 'password'; po.name = 'current-password-change'; po.autocomplete = 'current-password'; po.placeholder = t('settings.currentPasswordPlaceholder'); po.setAttribute('aria-label', t('settings.confirmCurrentPassword'))
     const pn = keepField(el('input'), 'newPassword'); pn.type = 'password'; pn.name = 'account-next-secret'; pn.autocomplete = 'new-password'; pn.readOnly = true; pn.onfocus = () => { pn.readOnly = false }; pn.placeholder = t('settings.newPw'); pn.setAttribute('aria-label', t('settings.newPw'))
+    pn.onpointerdown = pn.onfocus
     const oldPasswordField = el('label', 'accountField'); oldPasswordField.append(el('span', null, t('settings.confirmCurrentPassword')), po)
     const newPasswordField = el('label', 'accountField'); newPasswordField.append(el('span', null, t('settings.newPw')), pn)
     const pok = el('button', null, t('settings.changePassword')); pok.type = 'button'
@@ -533,12 +673,15 @@ function renderSettings() {
   agCp.title = t('settings.agentCopy'); agCp.setAttribute('aria-label', t('settings.agentCopy'))
   agCp.onclick = () => copyTxt(AGENT_PROMPT)
   const agHelp = settingHelp('agentHelpCard', t('settings.agentAbout'), null, null, t('settings.agentAboutText'))
-  const agHint = el('span', 'agentHint'); agHint.append(t('settings.agentHint'), ' ', agHelp)
+  const agHint = el('span', 'agentHint', t('settings.agentHint'))
+  if (!mobile) agHint.append(' ', agHelp)
   const agRow = el('div', 'row agentRow'); agRow.append(agHint, agCp)
-  put('api', grp(t('settings.agent'), sec(agRow)))
+  const agentSection = sec(agRow)
+  put('api', mobile ? grp(t('settings.agent'), agHelp, agentSection) : grp(t('settings.agent'), agentSection))
   const keySecs = []
   const ksec = (...kids) => sec(...kids)
   const kn = keepField(el('input'), 'keyName'); kn.placeholder = t('settings.keyName'); kn.maxLength = 40; kn.setAttribute('aria-label', t('settings.keyName'))
+  kn.autocapitalize = 'off'; kn.enterKeyHint = 'done'
   const roleOpts = [['reader', t('settings.keyRead')], ['reviewer', t('settings.keyCanReview')], ['editor', t('settings.keyCanEdit')], ['manager', t('settings.keyManage')]]
   const rights = role => ({ role, mode: ['reader', 'reviewer'].includes(role) ? 'propose' : 'direct' })
   const keySel = (opts, val, label) => {
@@ -591,11 +734,26 @@ function renderSettings() {
       })
       .catch(e => settingsError(e.message)).finally(() => { renderSettings(); showKeySecret() })
   }
-  kn.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); cb.click() } }
-  const fields = { name: kn, role: rs, scope: sc, expiry: es }
+  kn.onkeydown = e => {
+    if (e.key !== 'Enter' || e.isComposing) return
+    e.preventDefault()
+    if (mobile) kn.blur()
+    else cb.click()
+  }
   const cr = el('div', 'keyCreateRow')
-  const line = el('div', 'keyLine')
-  t('settings.keyLine1').split(/\{(\w+)\}/).forEach((part, i) => { if (i % 2) line.append(fields[part]); else if (part.trim()) line.append(el('span', null, part.trim())) })
+  const line = el('div', mobile ? 'keyFields' : 'keyLine')
+  if (mobile) {
+    kn.placeholder = ''
+    for (const [field, text] of [[kn, t('settings.keyName')], [sc, t('settings.keyScope')], [rs, t('common.roleAria')], [es, t('settings.expiry')]]) {
+      const label = el('label', null, text)
+      label.htmlFor = field.id = 'set-' + field.dataset.settingField
+      line.append(label, field)
+    }
+    cb.textContent = cb.title
+  } else {
+    const fields = { name: kn, role: rs, scope: sc, expiry: es }
+    t('settings.keyLine1').split(/\{(\w+)\}/).forEach((part, i) => { if (i % 2) line.append(fields[part]); else if (part.trim()) line.append(el('span', null, part.trim())) })
+  }
   cr.append(line, cb)
   const createSec = ksec(cr); createSec.classList.add('keyCreateSec'); keySecs.push(createSec)
   if (apiKeys === null) {
@@ -625,6 +783,7 @@ function renderSettings() {
       }
       const ht = icoBtn('keyHookBtn', ICO_LINK); ht.classList.add('keyIconBtn'); if (k.has_webhook) ht.classList.add('active')
       ht.type = 'button'; ht.disabled = !k.agent_name
+      ht.setAttribute('aria-expanded', 'false')
       ht.title = k.webhook_host ? `${t('settings.hookBtn')}: ${k.webhook_host}` : t('settings.hookBtn')
       ht.setAttribute('aria-label', t(k.has_webhook ? 'settings.hookActive' : 'settings.hookBtn'))
       ht.onclick = e => { e.stopPropagation(); if (!ht.disabled) showKeyWebhook(k, ht) }
@@ -692,26 +851,55 @@ function renderSettings() {
   }
   if (hasPassword) dr.append(deletePasswordField, db); else dr.append(db)
   put('account', grp(t('settings.deleteAccount'), sec(dr)))
+  if (mobile) {
+    // Keep expanded explanations in the flow, outside the heading and its hover target.
+    for (const card of p.querySelectorAll('.setHead .setHelpCard')) card.closest('.setHead').after(card)
+    for (const id of expandedHelp) $(id)?.click()
+    settingsOverview(rail, buttons, views, prevSearch?.value || '')
+    const detail = p.classList.contains('setDetail')
+    showDetail(detail, false)
+    if (focused || !prevContent) {
+      const field = focused?.dataset.settingField
+      const restore = field ? p.querySelector(`[data-setting-field="${field}"]`) : focused?.id && $(focused.id)
+      const category = !detail && buttons[focused?.dataset.category]
+      const target = restore?.offsetWidth ? restore : category || title
+      target.focus({ preventScroll: true })
+    }
+  } else p.setAttribute('aria-label', t('settings.title'))
   content.scrollTop = keepScroll
 }
+mobileLayout.addEventListener('change', () => {
+  if ($('setPop').style.display === 'none') return
+  $('app').inert = mobileLayout.matches
+  $('setPop').classList.toggle('setDetail', mobileLayout.matches)
+  renderSettings()
+})
 window.openSettingsCategory = id => {
   if (!SETTINGS_CATS.some(([cat]) => cat === id)) return
   settingsCategory = id
   // Deferred: the opening click may still bubble to the outside-click closer, which would hide the fresh popover.
   setTimeout(() => {
     if ($('setPop').style.display === 'none') showPop('setPop')
+    $('setPop').classList.toggle('setDetail', mobileLayout.matches)
     renderSettings()
-    try { $('setPop').querySelector('.setNavItem.active')?.focus() } catch (e) {}
+    $('setPop').querySelector(mobileLayout.matches ? '.setTitle' : '.setNavItem.active')?.focus()
   }, 0)
 }
 new MutationObserver(() => {
   const open = $('setPop').style.display !== 'none'
   document.body.classList.toggle('settings-open', open)
+  $('app').inert = open && mobileLayout.matches
   if (!open) {
+    $('keyHookPop')?._close?.()
+    $('userMain').setAttribute('aria-expanded', 'false')
     window.closeMenu?.(false)
     try { scResetRecordingState() } catch (e) {}
     try { scQuery = ''; scQueryIsCombo = false } catch (e) {} // next open starts with the full shortcut list
     $('setPop').replaceChildren() // drop closed password/secret fields from the DOM so browsers never pair them with later inputs
+    if (mobileLayout.matches && document.activeElement === document.body) {
+      const trigger = $('userMain').offsetWidth ? $('userMain') : $('menuMore')
+      trigger.focus({ preventScroll: true })
+    }
     gitTokenForget = false
   }
 }).observe($('setPop'), { attributes: true, attributeFilter: ['style'] })
@@ -741,7 +929,25 @@ function updSplitAria() {
     $('split').setAttribute('aria-valuenow', Math.round(parseFloat($('leftCol').style.width) || 50))
   } catch (e) {}
 }
-function updVsplitAria() { try { $('vsplit').setAttribute('aria-valuenow', Math.round($('leftCol').getBoundingClientRect().height)) } catch (e) {} }
+function verticalLimits() {
+  const space = $('mid').clientHeight - $('vsplit').offsetHeight
+  const min = Math.min(Math.floor(space / 2), 100 + $('tabs').offsetHeight + $('toolBarWrap').offsetHeight)
+  return { min, max: Math.max(min, space - 120) }
+}
+function updVsplitAria() {
+  const split = $('vsplit')
+  if (!split.offsetHeight) return
+  const { min, max } = verticalLimits()
+  split.setAttribute('aria-valuemin', min)
+  split.setAttribute('aria-valuemax', max)
+  split.setAttribute('aria-valuenow', $('leftCol').offsetHeight)
+}
+function resizeVertical(height) {
+  const { min, max } = verticalLimits()
+  $('leftCol').style.flex = 'none'
+  $('leftCol').style.height = Math.max(min, Math.min(max, height)) + 'px'
+  updVsplitAria()
+}
 try { const w = +localStorage.getItem('typst_split'); if (w >= SPLIT_MIN && w <= SPLIT_MAX) $('leftCol').style.width = clampSplit(w) + '%' } catch (e) {}
 function closeSplitOverlays() { // close menus/error tooltips while dragging; #pop stays hidden via CSS so drafts survive
   hidePops()
@@ -806,8 +1012,8 @@ bindDrag($('split'), (ev, start, st) => {
 })
 function setSide(main, ws = true, sub = '') { // main: all projects; sub: rail panel; otherwise open project (ws) or rail only
   if (typeof closePickPop === 'function') closePickPop()
-  const mobile = matchMedia('(max-width:720px)').matches
-  if (mobile && sub) { $('side').dataset.mtab = sub; main = true; sub = '' } // phones: one drawer, the rail's tabs pick its panel
+  const mobile = mobileLayout.matches
+  if (mobile && (sub || (!main && ws))) { $('side').dataset.mtab = sub || 'ws'; main = true; sub = '' }
   const b = document.body.classList
   b.toggle('noside', !main); b.toggle('wsoff', !ws || !!sub)
   b.toggle('reviewon', !main && sub === 'review')
@@ -816,22 +1022,36 @@ function setSide(main, ws = true, sub = '') { // main: all projects; sub: rail p
   updScrim(); paintOwn(); paintShared(lastShared); announceSearch() // syncWs sets aria-pressed/expanded on navToggle
   if (main && mobile) {
     const f = $('side').querySelector('.sbRail [aria-pressed="true"]') // the tab, not a search field: no keyboard popping up
-    if (f) setTimeout(() => { try { f.focus() } catch (e) {} }, 60)
+    f?.focus({ preventScroll: true })
   }
 }
 window.setSide = setSide
 $('navToggle').onclick = () => {
   const b = document.body.classList, shown = !b.contains('noside') || b.contains('wson') || b.contains('reviewon') || b.contains('modon') || b.contains('trashon')
   if (shown) setSide(false, false) // hide whatever panel is there (rail only)
+  else if (mobileLayout.matches) setSide(true)
   else if (lastSideView === 'modules' || lastSideView === 'trash' || (lastSideView === 'review' && b.contains('ws') && !$('reviewSide').hidden)) setSide(false, false, lastSideView)
   else setSide(!(b.contains('ws') && lastSideView !== 'all')) // reopen the last panel (project panel if in a project)
 }
 function updScrim() {
-  const mob = matchMedia('(max-width:720px)').matches
-  $('scrim').style.display = mob && !document.body.classList.contains('noside') ? '' : 'none'
+  const open = mobileLayout.matches && !document.body.classList.contains('noside')
+  $('scrim').style.display = open ? '' : 'none'
+  document.querySelector('main').inert = open
 }
-$('scrim').onclick = () => { document.body.classList.add('noside'); updScrim(); $('navToggle').setAttribute('aria-pressed', 'false'); $('navToggle').setAttribute('aria-expanded', 'false'); $('navToggle').focus() } // drawer closed: focus back to toggle
-function autoCloseDrawer() { if (matchMedia('(max-width:720px)').matches) { document.body.classList.add('noside'); updScrim() } }
+$('drawerClose').onclick = $('scrim').onclick = () => { autoCloseDrawer(); $('navToggle').focus() }
+function autoCloseDrawer() {
+  if (!mobileLayout.matches) return
+  document.body.classList.add('noside')
+  document.body.classList.remove('wson')
+  updScrim()
+  $('navToggle').setAttribute('aria-pressed', 'false')
+  $('navToggle').setAttribute('aria-expanded', 'false')
+}
+function revealDrawerFile() {
+  if (!mobileLayout.matches) return
+  autoCloseDrawer()
+  if (document.body.classList.contains('read')) setView('editor')
+}
 const sideW = () => parseFloat(getComputedStyle($('app')).getPropertyValue('--sideW')) || 300
 function setSideW(w) { // rail + slot: all projects and the project panel share the width
   w = Math.max(SIDE_MIN, Math.min(SIDE_MAX, w))
@@ -888,11 +1108,9 @@ $('wsSplit').addEventListener('keydown', e => {
 bindDrag($('vsplit'), (ev, start, st) => { // mobile and portrait tablet: drag editor height (pointer: mouse + touch)
   if (start) {
     $('vsplit').classList.add('drag')
-    return { y0: ev.clientY, r: $('mid').getBoundingClientRect(), h0: $('leftCol').getBoundingClientRect().height }
+    return { y0: ev.clientY, h0: $('leftCol').getBoundingClientRect().height }
   }
-  $('leftCol').style.flex = 'none'
-  $('leftCol').style.height = Math.max(120, Math.min(st.r.height - 120, st.h0 + ev.clientY - st.y0)) + 'px'
-  updVsplitAria()
+  resizeVertical(st.h0 + ev.clientY - st.y0)
 }, () => {
   $('vsplit').classList.remove('drag')
   movePop()
@@ -915,23 +1133,31 @@ addEventListener('resize', () => { // the px floors follow the window: no wrappe
   if (document.body.classList.contains('read') || document.body.classList.contains('editonly')) return
   $('leftCol').style.width = clampSplit(parseFloat($('leftCol').style.width) || 50) + '%'
   updSplitAria()
+  if ($('vsplit').offsetHeight && $('leftCol').style.height) resizeVertical($('leftCol').offsetHeight)
+  else updVsplitAria()
 })
 kb($('vsplit'), () => { $('leftCol').style.height = ''; $('leftCol').style.flex = ''; updVsplitAria() }) // keyboard: reset height
 $('vsplit').addEventListener('keydown', e => { // arrows: resize editor height
   if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
   e.preventDefault()
-  const r = $('mid').getBoundingClientRect(), h = $('leftCol').getBoundingClientRect().height
-  $('leftCol').style.flex = 'none'
-  $('leftCol').style.height = Math.max(120, Math.min(r.height - 120, h + (e.key === 'ArrowDown' ? 20 : -20))) + 'px'
-  updVsplitAria()
+  resizeVertical($('leftCol').offsetHeight + (e.key === 'ArrowDown' ? 20 : -20))
 })
 const portraitTablet = matchMedia('(min-width:721px) and (max-width:1100px) and (orientation:portrait)')
 portraitTablet.addEventListener('change', () => { $('leftCol').style.height = ''; $('leftCol').style.flex = '' })
 if (window.visualViewport) {
+  let lastHeight = 0
   const fitKeyboard = () => {
     const vv = window.visualViewport
     if (Math.abs(vv.scale - 1) < 0.01) {
-      document.documentElement.style.setProperty('--visible-height', Math.round(vv.height) + 'px')
+      const height = Math.round(vv.height)
+      document.documentElement.style.setProperty('--visible-height', height + 'px')
+      const keyboard = mobileLayout.matches && innerHeight - vv.height > 100
+      document.body.classList.toggle('keyboard', keyboard)
+      if (keyboard && height !== lastHeight && cm.hasFocus) cm.dispatch({ effects: EditorView.scrollIntoView(cm.state.selection.main.head, { yMargin: 24 }) })
+      if (keyboard && height !== lastHeight && document.activeElement?.closest('#setPop .setContent')) {
+        document.activeElement.scrollIntoView({ block: 'nearest' })
+      }
+      lastHeight = height
       if ($('app')?.classList.contains('on') && (window.scrollX || window.scrollY)) window.scrollTo(0, 0)
     }
   }
@@ -942,11 +1168,6 @@ if (window.visualViewport) {
   addEventListener('orientationchange', fitAfterRotate)
   fitKeyboard()
 }
-matchMedia('(max-width:720px)').addEventListener('change', m => { // back on desktop: clear fixed height
-  if (!m.matches) { $('leftCol').style.height = ''; $('leftCol').style.flex = ''; document.body.classList.remove('noside') }
-  else document.body.classList.add('noside')
-  updScrim(); paintOwn(); paintShared(lastShared) // the project panel is desktop only
-})
 function markView(m) {
   for (const [id, on] of [['vEdit', m === 'editor'], ['vSplit', m === 'split'], ['vRead', m === 'read']]) {
     $(id).classList.toggle('on', on)
@@ -958,6 +1179,7 @@ function setView(m) { // 3-way segment: editor | split | read (not 1 read-mode b
   document.body.classList.toggle('editonly', m === 'editor')
   markView(m)
   $('leftCol').style.height = ''; $('leftCol').style.flex = '' // mobile drag height must not survive view switch
+  if (m === 'split') updSplitAria()
   updVsplitAria()
   if (m !== 'editor') scrollApplyPreview() // preview was hidden on open: apply the saved spot now
   if (m !== 'read') scrollApplyEditor() // editor was hidden on open: same for its saved line
@@ -985,8 +1207,10 @@ function applyEd() {
   if (popAnchor != null) movePop()
 }
 function applyPv() {
-  const z = $('zoomV'), label = pvZoom + '%'
-  if (z && z.textContent !== label) z.textContent = label
+  const label = pvZoom + '%'
+  for (const z of [$('zoomV'), $('mobileZoomValue')]) {
+    if (z && z.textContent !== label) z.textContent = label
+  }
   document.querySelectorAll('#preview canvas').forEach(sizeCanvas)
   paintSteps()
 }
@@ -1277,5 +1501,5 @@ applyEd() // apply saved font at once
 applyPv()
 updExports()
 closeView() // boot with no doc: onboarding card, no blobs, no comment button, read-only
-try { if (matchMedia('(max-width:720px)').matches) document.body.classList.add('noside') } catch (e) {} // mobile: sidebar closed
+if (mobileLayout.matches) document.body.classList.add('noside')
 updScrim()

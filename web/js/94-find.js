@@ -3,6 +3,7 @@ let findOpen = false, findHits = [], findI = 0, findCase = false, findRe = false
 let findWithTimer = 0, findWithN = 0
 function openFind() {
   if (!$('app').classList.contains('on')) return
+  if (mobileLayout.matches && document.body.classList.contains('read')) setView('editor')
   findOpen = true; $('find').hidden = false
   if (!$('fToggle').querySelector('.navIcon')) $('fToggle').prepend(navGlyph(navIcons.replace))
   paintFindOptions()

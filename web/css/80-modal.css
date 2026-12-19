@@ -72,23 +72,6 @@
 #mExtra .vsRow.vsWide { grid-template-columns: 2fr 1fr; }
 #mExtra .off { opacity: .45; }
 #mExtra .off :is(input, select) { color: var(--faint); }
-/* Mobile notice: only phones get here (see features/mobile-notice.js) */
-#mobileWarn {
-  position: fixed; inset: 0; z-index: 310; display: flex; align-items: center; justify-content: center;
-  padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
-  background: rgba(10, 12, 16, .32); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
-}
-#mwCard { width: min(420px, 94vw); max-height: 90vh; overflow: auto; padding: 24px; background: var(--card); border-radius: var(--r-xl); box-shadow: var(--sh-modal); }
-#mwCard:focus, #mwCard:focus-visible { outline: none; }
-#mwHead { display: block; margin: 0 0 8px; font-size: 16px; font-weight: 650; line-height: 1.35; letter-spacing: -.01em; }
-#mwBody { margin: 0; color: var(--sub); font-size: 13.5px; line-height: 1.55; }
-#mwActions { display: flex; flex-direction: column; gap: 6px; margin-top: 20px; }
-#mwActions button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--card); color: var(--text); box-shadow: var(--sh-1); font-size: 13px; font-weight: 500; }
-#mwActions button:hover { background: var(--hover); }
-#mwActions #mwProceed { background: var(--ink); color: var(--on-ink); border-color: transparent; box-shadow: none; font-weight: 600; }
-#mwActions #mwProceed:hover { background: var(--ink); filter: opacity(.86); }
-#mwActions #mwNever { background: transparent; border-color: transparent; box-shadow: none; color: var(--sub); font-weight: 500; }
-#mwActions #mwNever:hover { background: var(--hover); color: var(--text); }
 /* Zotero modal, cite picker, settings & sidebar badge */
 .zoteroOverlay {
   position: fixed; inset: 0; height: var(--visible-height, 100dvh); z-index: calc(var(--z-modal) - 5); display: flex; align-items: center; justify-content: center;

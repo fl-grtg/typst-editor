@@ -220,7 +220,7 @@ def test_pins_citations_and_tablet_orientation(page):
 
 
 def test_tablet_touch_opens_commands_and_resizes_split(browser, base_url):
-    with browser.new_context(base_url=base_url, has_touch=True, viewport={"width": 1024, "height": 768}) as ctx:
+    with browser.new_context(base_url=base_url, locale="en-US", has_touch=True, viewport={"width": 1024, "height": 768}) as ctx:
         page = ctx.new_page()
         pid = _open(page, "nav_tablet")
         page.locator("#railAv").tap()

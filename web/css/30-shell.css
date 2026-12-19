@@ -29,7 +29,7 @@ body.wson .sbRail [data-rail="ws"],
 body.reviewon .sbRail [data-rail="review"],
 body.modon .sbRail [data-rail="modules"],
 body.trashon .sbRail [data-rail="trash"] { background: var(--active-bg); color: var(--active-fg); }
-body:not(.ws) .sbRail [data-rail="ws"], body:has(#reviewSide[hidden]) .sbRail [data-rail="review"] { opacity: .4; }
+.sbRail button:disabled { opacity: .45; }
 .sbRail .avBtn { width: 28px; height: 28px; margin-top: 4px; border-radius: 50%; color: #fff !important; font: 700 9.5px/1 var(--ui); letter-spacing: -.02em; }
 .sbRail .avBtn::before { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
 .sbRail .avBtn:is(:hover, [aria-expanded="true"]) { box-shadow: 0 0 0 4px var(--hover); }

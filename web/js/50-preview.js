@@ -295,7 +295,7 @@ function pvRasterScale(w, h) {
   const floor = dpr > 1 ? 2 : 1.5
   return Math.min(Math.max(floor, target), Math.sqrt(PV_RASTER_MAX_PX / Math.max(1, w * h)))
 }
-let pvZoomMode = 'page' // pct | width | page (persisted below; page is the calm default for a fresh browser)
+let pvZoomMode = mobileLayout.matches ? 'width' : 'page' // a whole page is too small in a short phone split
 let typstPm = null // compiler loads async: UI stays clickable while WASM loads
 let typstWarned = false // max 1 warning: no endless retry on blocked CDN
 const typstFonts = [ // self-hosted default text set (see vendor/manifest.json): replaces the bundle's remote default
@@ -1906,6 +1906,7 @@ function updErrBadge() { // error counter in header: touch-friendly, hover not n
 }
 function showErrList() { // click badge: list errors, click row jumps to the exact spot
   if (!errLines.length) return
+  if (mobileLayout.matches && document.body.classList.contains('read')) setView('editor')
   hidePops(); errTipHide() // only one error surface at a time
   const eb = $('eBadge'); if (eb) { eb.setAttribute('aria-expanded', 'true'); if (!eb.getAttribute('aria-controls')) eb.setAttribute('aria-controls', 'pop') }
   const box = $('pop')
@@ -1951,7 +1952,7 @@ function pvModeApply() { // width/page zoom follows layout (render + resize); % 
   const prev = pvZoom
   if (pvZoomMode === 'width') {
     const avail = pv.clientWidth - 32
-    if (avail > 0) pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.round(avail / pvPageSize.width * 100)))
+    if (avail > 0) pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.floor(avail / pvPageSize.width * 100)))
   } else {
     const avail = pv.clientHeight - 92, width = pv.clientWidth - 32 // page fills the space above the zoom pill
     if (avail > 0 && width > 0) pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.floor(Math.min(avail / pvPageSize.height, width / pvPageSize.width) * 100)))

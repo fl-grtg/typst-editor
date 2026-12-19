@@ -8,6 +8,7 @@
   var M = mac ? '\u2318' : 'Ctrl+'
   var openFor = null, idx = -1, openAlign = 'left', menuAction = false, menuHoverAt = 0
   var subFor = null, subIdx = -1, subTimer = null, subHoverAt = 0
+  var sheetStack = []
 
   function click(id) { var b = $(id); if (b) b.click() }
   function shown(id) { var b = $(id); return !!b && b.style.display !== 'none' && !b.disabled && !b.hidden && !b.classList.contains('type-hidden') }
@@ -176,6 +177,74 @@
   }
 
   window.commandMenu = function () { return DEF.all().concat(DEF.insert()) }
+  function phoneTools() {
+    var quick = ['undo', 'redo'].map(function (action) {
+      var button = $(action + 'Btn')
+      return it(action === 'undo' ? t('shortcuts.undo') : t('shortcuts.redo'), function () { button.click() },
+        { icon: button.querySelector('svg').outerHTML, on: !button.disabled })
+    })
+    quick.push(it(t('shell.fmtIns'), null, { submenu: DEF.insert, icon: $('insertMore').querySelector('svg').outerHTML }))
+    var list = [{ quick: quick }, SEP]
+    // Container queries decide what fits, including when the keyboard opens in split view.
+    $('tools').querySelectorAll('[data-fmt]').forEach(function (button) {
+      if (button.offsetWidth) return
+      var label = button.dataset.fmt === 'underline' ? t('menu.underline') : button.getAttribute('aria-label')
+      list.push(it(label, function () { button.click() }, { on: !button.disabled, icon: button.querySelector('svg').outerHTML }))
+    })
+    list.push(SEP, it(t('editor.formatDoc'), function () { click('fmtDoc') }, { on: shown('fmtDoc') }), fontItem())
+    if (shown('cNew')) list.push(it(t('menu.comment'), function () { click('cNew') }))
+    var toggle = $('suggestionToggle')
+    if (!toggle.hidden) list.push(it(t('comments.suggestMode'), function () { toggle.click() }, { checked: pressed(toggle.id), on: !toggle.disabled }))
+    $('tools').querySelectorAll('.package-tools:not([hidden]) button:not([hidden])').forEach(function (button) {
+      list.push(it(button.getAttribute('aria-label'), function () { button.click() }, { on: !button.disabled }))
+    })
+    return list
+  }
+  var SETTINGS_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 5h2m4 0h6M2 11h6m4 0h2"/><circle cx="6" cy="5" r="2"/><circle cx="10" cy="11" r="2"/></svg>'
+  function phoneMenu() {
+    var list = []
+    if (!body.classList.contains('welcome')) {
+      if (shown('shareBtn')) list.push(it(t('menu.share'), function () { click('shareBtn') }, { icon: $('shareBtn').querySelector('svg').outerHTML }))
+      if (shown('histBtn')) list.push(it(t('shell.versionControl'), function () { click('histBtn') }, { icon: $('histBtn').querySelector('svg').outerHTML }))
+      if (shown('dlTyp')) list.push(it(t('menu.export'), null, { submenu: exportItems, icon: $('exportBtn').querySelector('svg').outerHTML }))
+      if (list.length) list = [{ quick: list }, SEP]
+      list.push(it(t('menu.find'), function () { scRun('find') }, { icon: document.querySelector('.qIco').outerHTML }))
+      list.push(it(t('nav.files'), function () { scRun('files') }, { icon: document.querySelector('[data-rail="ws"] svg').outerHTML }), SEP)
+    }
+    list.push(it(t('shell.menuFile'), null, { icon: $('fmtDoc').querySelector('svg').outerHTML, submenu: function () {
+      var items = DEF.file(), tab = document.querySelector('#tabs .tabw.on button.tx')
+      if (tab) items.unshift(it(t('files.tabClose'), function () { tab.click() }))
+      return items
+    } }))
+    if (!body.classList.contains('welcome')) list.push(it(t('shell.menuEdit'), null, { icon: $('renBtn').querySelector('svg').outerHTML, submenu: DEF.edit }))
+    list.push(it(t('shell.menuView'), null, { icon: $('vSplit').querySelector('svg').outerHTML, submenu: DEF.view }), SEP,
+      it(t('shell.railSet'), function () { click('userMain') }, { icon: SETTINGS_ICON }),
+      it(t('shell.menuHelp'), null, { icon: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="6.4"/><path d="M6 6a2 2 0 1 1 3.1 1.7Q8 8.4 8 9.3M8 11.5v.1"/></svg>', submenu: DEF.help }))
+    return list
+  }
+  // A single sheet drills into submenus. Keep the original nodes to preserve
+  // the parent's slider values, scroll offset and focus when going back.
+  function sheetHeader(label) {
+    var row = document.createElement('div')
+    row.className = 'sheetHeader'
+    function action(key, icon, run) {
+      var b = document.createElement('button')
+      b.type = 'button'; b.setAttribute('aria-label', t(key))
+      b.append(icon.cloneNode(true))
+      b.onclick = function (e) { e.stopPropagation(); run() }
+      row.append(b)
+    }
+    if (sheetStack.length) action('common.back', $('mobileChevron').content.firstElementChild, sheetBack)
+    var title = document.createElement('b'); title.textContent = label; row.append(title)
+    action('common.close', $('drawerClose').firstElementChild, function () { close(true) })
+    menu.append(row)
+  }
+  function sheetBack() {
+    var prev = sheetStack.pop()
+    menu.replaceChildren.apply(menu, prev.nodes)
+    menu.scrollTop = prev.scroll
+    focusRow(menu, prev.button)
+  }
   function liveAnchor(f) { // a sidebar repaint may replace the row under an open menu: focus the same row again
     if (f.isConnected) return f
     var row = f.closest && f.closest('[data-package-key],[data-doc-id]'), key = row && row.dataset.packageKey, doc = row && row.dataset.docId
@@ -224,6 +293,9 @@
   function close(refocus) {
     if (!openFor) return
     closeSub(false)
+    sheetStack = []
+    menu.classList.remove('sheet')
+    $('menuShade').hidden = true
     openFor.setAttribute('aria-expanded', 'false')
     var f = openFor
     // Focus first: the row actions become visibility:hidden once menu-open is
@@ -270,6 +342,15 @@
   function openSub(parent, button, d, focus) {
     var list = submenuList(d)
     if (!list || !list.length) { closeSub(false); return }
+    if (menu.classList.contains('sheet')) {
+      sheetStack.push({ nodes: Array.from(menu.children), scroll: menu.scrollTop, button: button })
+      menu.replaceChildren()
+      sheetHeader(d.label)
+      list.forEach(function (item) { paintMenuItem(menu, item) })
+      menu.scrollTop = 0
+      focusItem(0)
+      return
+    }
     closeSub(false)
     submenu.replaceChildren()
     submenu.dataset.name = menu.dataset.name || ''
@@ -356,6 +437,13 @@
     paint(); row.append(label, input, val); panel.appendChild(row)
   }
   function paintMenuItem(panel, d) {
+    if (d.quick) {
+      var quick = document.createElement('div')
+      quick.className = 'quickActions'
+      d.quick.forEach(function (item) { paintMenuItem(quick, item) })
+      panel.appendChild(quick)
+      return
+    }
     if (d.sep) { panel.appendChild(document.createElement('hr')); return }
     if (d.head) { var h = document.createElement('div'); h.className = 'mh'; h.textContent = d.head; panel.appendChild(h); return }
     if (d.slider) { paintMenuRange(panel, d); return }
@@ -405,13 +493,13 @@
         openSub(panel, b, d, !!fine)
       }
       b.addEventListener('pointerenter', function (e) {
-        if (e.pointerType === 'touch') return
+        if (e.pointerType === 'touch' || menu.classList.contains('sheet')) return
         if (subFor !== b) { subHoverAt = Date.now(); openSub(panel, b, d, false) }
       })
     } else {
       if (d.href) b.onclick = function () { setTimeout(function () { close(false) }, 0) } // navigate first, then drop the menu
       else {
-        var stay = !d.close && (d.keepOpen || (d.checked !== undefined && openFor && openFor.closest('#menubar')))
+        var stay = !menu.classList.contains('sheet') && !d.close && (d.keepOpen || (d.checked !== undefined && openFor && openFor.closest('#menubar')))
         b.onclick = function () {
           var br = b.getBoundingClientRect()
           window.__menuPopOrigin = { left: br.right + 3, top: br.top - 4, anchorLeft: br.left, at: Date.now() }
@@ -482,6 +570,13 @@
     }
     var width = MENUBAR[name] ? sharedMenubarWidth() : 0
     menu.replaceChildren()
+    var sheet = window.mobileLayout.matches && ['all', 'insert', 'font', 'sidebar', 'export', 'tools'].includes(name)
+    if (sheet) {
+      menu.classList.add('sheet')
+      $('menuShade').hidden = false
+      var title = name === 'all' && !body.classList.contains('welcome') ? $('title').textContent : ''
+      sheetHeader(title || anchor.getAttribute('aria-label') || t('shell.menuMore'))
+    }
     list.forEach(function (d) { paintMenuItem(menu, d) })
     menu.hidden = false
     menu.dataset.name = name
@@ -493,9 +588,13 @@
     var row = anchor.closest && anchor.closest('aside .doc, aside .fhd, aside h3')
     if (row) row.classList.add('menu-open') // the whole row keeps the hover while its menu is open
     openFor = anchor; openAlign = align; openW = window.innerWidth
+    if (sheet) { menu.scrollTop = 0; focusItem(0) }
   }
+  var PHONE = { all: phoneMenu, export: exportItems, tools: phoneTools }
   function open(anchor, name) {
-    show(anchor, DEF[name] ? DEF[name]() : [], name, name === 'export' ? 'right' : name === 'font' ? 'center' : 'left')
+    var items = (window.mobileLayout.matches && PHONE[name]) || DEF[name]
+    var list = items ? items() : []
+    show(anchor, list, name, name === 'export' ? 'right' : name === 'font' ? 'center' : 'left')
   }
   window.showMenuAt = function (anchor, list, align, opts) { // anchored menu for tabs and other row-level actions
     if (openFor === anchor && (document.documentElement.classList.contains('touch-input') || matchMedia('(pointer:coarse)').matches)) { close(false); return }
@@ -538,6 +637,9 @@
         if (list.length) { e.preventDefault(); show(s, list, 'sidebar', 'left'); focusItem(0) }
       }
       return
+    }
+    if (sheetStack.length && (e.key === 'Escape' || (e.key === 'ArrowLeft' && e.target.tagName !== 'INPUT'))) {
+      e.preventDefault(); e.stopPropagation(); sheetBack(); return
     }
     if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target && e.target.tagName) || '')) { // menu slider: arrows adjust the value, Esc backs out like any submenu row
       if (e.key === 'Escape') {
@@ -612,6 +714,7 @@
   addEventListener('resize', function () {
     var sameW = Math.abs(window.innerWidth - openW) < 4
     if (!openFor) return
+    if (sameW && menu.classList.contains('sheet')) return // closing the keyboard can hide the toolbar that opened it
     if (sameW && openFor.isConnected && openFor.getClientRects().length) {
       place(openFor, openAlign)
       if (subFor && subFor.isConnected && !submenu.hidden) placeSub(subFor)
@@ -677,7 +780,7 @@
       if (!body.classList.contains('ws')) { if (window.toast) window.toast(t('shell.wsNone')); return }
       window.setSide(false, true)
     },
-    docs: function () { if (matchMedia('(max-width:720px)').matches) window.setSide(false, false, 'all'); else section('ownH') },
+    docs: function () { if (window.mobileLayout.matches) window.setSide(false, false, 'all'); else section('ownH') },
     review: function () {
       var side = $('reviewSide')
       if (!side || side.hidden) { if (window.toast) window.toast(t('shell.wsNone')); return }
@@ -695,7 +798,7 @@
       var uname = ((nameNode && nameNode.textContent) || (who && who.textContent) || '').trim() || t('shell.railSet')
       show(av, [
         head(uname), SEP,
-        it(t('shell.railSet'), function () { click('userMain') }, { kbd: scKey('settings'), icon: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 5h2m4 0h6M2 11h6m4 0h2"/><circle cx="6" cy="5" r="2"/><circle cx="10" cy="11" r="2"/></svg>' }),
+        it(t('shell.railSet'), function () { click('userMain') }, { kbd: scKey('settings'), icon: SETTINGS_ICON }),
         it(t('shell.signOut'), function () { click('out') }, { icon: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3m4-9 3 3-3 3m3-3H6"/></svg>' })
       ], 'rail-account', 'left')
       var me = $('meDot')

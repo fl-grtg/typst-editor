@@ -20,6 +20,7 @@ async function sourceJump(project, hit) {
   if (!await switchTab(file.path || '')) return
   if (file.doc_id && !await waitForDocumentText()) return
   if (getT() !== file.text.replace(/\r\n?/g, '\n')) return toast(t('nav.stale'))
+  revealDrawerFile()
   if (/\.[ct]sv$/i.test(activeFile) && !csvRaw) gridSwitch.click()
   if (document.body.classList.contains('read')) setView('split')
   const offset = pos => file.text.slice(0, pos).replace(/\r\n?/g, '\n').length

@@ -83,8 +83,8 @@ function compactSidebarActions(host, keep = 0, decorate = null) {
     const staged = s && host.closest('.project-group')?.dataset.projectId === s.project ? s.files.get(host.dataset.packageKey) : null
     if (staged?.action === 'delete') return [{ label: t('packages.discardFile'), danger: true, run: () => discardSessionFile(staged).catch(e => toast(e.message)) }]
     const items = decorate ? decorate(actions) : actions.map(menuButtonItem)
-    const pid = host.dataset.pinId && host.closest('[data-project-id]')?.dataset.projectId
-    if (!pid || !matchMedia('(max-width:720px)').matches) return items
+    const pid = host.dataset.pinId && (host.closest('[data-project-id]')?.dataset.projectId || (host.parentElement === $('wsHead') && wsShown))
+    if (!pid || !mobileLayout.matches) return items
     const at = items.findIndex(item => item?.danger) // phones hide the pin button: pinning sits above the danger actions
     const cut = at < 0 ? items.length : at
     return [...items.slice(0, cut), pinItem(pid, host.dataset.pinId), ...items.slice(cut)]
@@ -209,6 +209,7 @@ async function openProjectEntryOnce(p, document, name) { // a file opens next to
   if (docId !== document || openingDoc) await openDoc(document)
   if (docId !== document || docProject !== p.id) return
   if (name && activeFile !== name) await switchTab(name)
+  if (docId === document && docProject === p.id && activeFile === name) revealDrawerFile()
 }
 const fileHost = (p, entries = projectEntries(p)) => docProject === p.id && entries.documents.some(d => d.id === docId) ? docId : entries.documents[0]?.id // document a file tab opens next to
 const FOLDER_LEVELS = 2 // folder levels inside a project (a/b/file); deeper legacy paths fold into the last level
@@ -433,7 +434,7 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
     } else {
       const fold = el('button', 'fold'); fold.type = 'button'; fold.title = t('docs.expandCollapse'); fold.setAttribute('aria-label', p.title + ' ' + t('docs.expandCollapse'))
       fold.setAttribute('aria-expanded', String(expanded)); fold.onclick = e => { e.stopPropagation(); toggle() }
-      const open = () => matchMedia('(max-width:720px)').matches ? toggle() : openProject(p) // desktop: the name opens the project, phones keep the tree
+      const open = () => mobileLayout.matches ? toggle() : openProject(p) // desktop: the name opens the project, phones keep the tree
       title.onclick = open; kb(title, open); h.append(fold, title)
     }
     if (!only && !expanded && p.id === docProject) h.classList.add('cur') // folded: highlight the project; expanded: its open doc carries the highlight
@@ -450,7 +451,8 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
       const trash = projectAction(h, ICO_TRASH, t('projects.moveProjectTrash'), () => deleteProject(p))
       trash.dataset.menuDanger = ''; trash.dataset.menuLabel = t('menu.actionTrash'); trash.dataset.menuHint = 'menu.trashHint'
     }
-    compactSidebarActions(h, projectEditable(p) ? 2 : 1, actions => actions.map(button => menuButtonItem(button, 'project')))
+    const keep = (projectEditable(p) ? 1 : 0) + (mobileLayout.matches ? 0 : 1)
+    compactSidebarActions(h, keep, actions => actions.map(button => menuButtonItem(button, 'project')))
     pinButton(h, p.id, p.id, pins)
     projectDropTarget(h, p) // header = project root; only this row lights up, not the whole group
     only ? $('wsHead').replaceChildren(h) : group.appendChild(h) // the panel's header sits above its search
@@ -712,7 +714,7 @@ async function uploadToProject(files) {
 
 function projectMenu(p, folder = '', anchor) { // the + on a project/folder opens the same compact menu style as the sidebar actions
   if (!window.showMenuAt) return
-  window.showMenuAt(anchor, projectCreateItems(p, folder, anchor), 'left')
+  window.showMenuAt(anchor, projectCreateItems(p, folder, anchor), 'left', { name: 'sidebar' })
 }
 function projectCreateItems(p, folder, anchor) {
   const run = fn => () => Promise.resolve().then(fn).catch(e => toast(e.message))
