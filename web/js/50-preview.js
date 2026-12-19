@@ -340,7 +340,7 @@ async function syncMainFonts(main) { // keep main-thread $typst (client PDF/SVG 
   mainFontSig = rf.fontSig
 }
 setTimeout(() => {
-  if (!typstReady() || !window.pdfjsLib) $('cdnLine').style.display = 'block'
+  if (!(typstReady() || pvWorkerOk) || !window.pdfjsLib) $('cdnLine').style.display = 'block'
   else $('cdnLine').style.display = 'none'
 }, 5000)
 function updExports() {
