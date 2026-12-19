@@ -39,9 +39,8 @@ PILL = """() => {
 def test_toolbar_history_buttons_follow_the_undo_stack(page):
     register(page, 'toolbar_history')
     create_doc(page, 'History')
-    expect(page.locator('#fontBtn .aa')).to_have_count(1)  # big A plus small capital A
-    expect(page.locator('#fontBtn .aa .small')).to_have_text('A')
-    expect(page.locator('#fontBtn svg')).to_have_count(0)
+    expect(page.locator('#fontBtn svg')).to_have_count(1)
+    expect(page.locator('#fontBtn .aa')).to_have_count(0)
     expect(page.locator('#undoBtn')).to_be_disabled()
     type_source(page, 'History')
     expect(page.locator('#undoBtn')).to_be_enabled()
