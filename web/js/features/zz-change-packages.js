@@ -345,7 +345,7 @@ async function endChangeSession(discard = false, preserveView = false, mainText 
   clearTimeout(sessionStashTimer)
   packageDraft('delete', sessionStashKey(s)).catch(() => {})
   try { localStorage.removeItem(sessionStashKey(s)) } catch (e) {}
-  filesDirty = true; fileCache.clear(); shadowSig = ''; pvSentSig = ''; pvMapped = false; tabSig = ''
+  filesDirty = true; fileCache.clear(); shadowSig = ''; if (typeof pvResetShadowState === 'function') pvResetShadowState(); tabSig = ''
   const current = docId, key = addedTab ? '' : activeFile
   if (addedTab) activeFile = ''
   if (current) {
@@ -443,7 +443,7 @@ async function acceptSessionSelection(fileId = '', changeId = '', cell = null, f
       if (window.changeSession !== s) return
       s.files.set(sessionKey(old), sessionRuntime({ ...old, action: 'modify', base: current.content, content: current.content, changes: [] }))
     }
-    s.commentRanges.clear(); s.dirty = false; s.previewRevision++; s.original = false; filesDirty = true; fileCache.clear(); pvSentSig = ''; closePop(true)
+    s.commentRanges.clear(); s.dirty = false; s.previewRevision++; s.original = false; filesDirty = true; fileCache.clear(); if (typeof pvResetShadowState === 'function') pvResetShadowState(); closePop(true)
     for (const th of threads) if (th.package_id) { th.a = null; th.b = null }
     invalidateCommentCache()
     if (deletedActive && !deletedCurrent) {

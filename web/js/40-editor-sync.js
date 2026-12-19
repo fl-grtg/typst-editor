@@ -18,6 +18,7 @@ const deltaMap = delta => (p, end) => { // position mapper from a Y delta (start
   return n + (p - o)
 }
 function setYText(v, yd = ydoc, yt = ytext) { // replace Y content with minimal edit (never delete+reinsert everything: keeps peers' work outside the span)
+  if (yPush._k) yPush._k.delete(yt)
   const old = yt.toString(), { a, b } = diffSpan(old, v)
   if (a + b === old.length && a + b === v.length) return
   yd.transact(() => {
@@ -27,25 +28,44 @@ function setYText(v, yd = ydoc, yt = ytext) { // replace Y content with minimal 
 }
 function pushLocal(changes, oldLen) {
   if (window.suggestionDraft || window.changeSession) return
-  yPush(ydoc, ytext, shadow, changes, oldLen)
-  shadow = getT()
+  shadow = yPush(ydoc, ytext, shadow, changes, oldLen)
 }
 function yPush(yd, yt, base, changes, oldLen) { // editor changes -> Y text; base: the text editor and Y shared before this edit
-  if (changes && yt.length === oldLen && base.length === oldLen && yt.toString() === base) { // in sync: apply CM changes 1:1
+  const yKnownText = yPush._k || (yPush._k = new WeakMap()) // Y.Text -> last verified string (invalidated on any external Y mutation; avoids 2x CRDT walks per keystroke)
+  const yObserved = yPush._o || (yPush._o = new WeakSet())
+  if (yt && !yObserved.has(yt) && typeof yt.observe === 'function') {
+    yObserved.add(yt)
+    yt.observe((_ev, tr) => { if (!tr || tr.origin !== 'local') yKnownText.delete(yt) })
+  }
+  const known = yKnownText.get(yt)
+  const inSync = changes && yt.length === oldLen && base.length === oldLen && (known !== undefined ? known === base : yt.toString() === base)
+  if (inSync) { // in sync: apply CM changes 1:1 without serializing the full Y CRDT on every keystroke
+    let expected = '', pos = 0
     yd.transact(() => {
       let adj = 0 // later changes shift by earlier ones (iterChanges reports old-doc positions)
       changes.iterChanges((fromA, toA, _fb, _tb, ins) => {
         const s = ins.toString(), del = toA - fromA
+        expected += base.slice(pos, fromA) + s
+        pos = toA
         if (del) yt.delete(fromA + adj, del)
         if (s) yt.insert(fromA + adj, s)
         adj += s.length - del
       })
     }, 'local') // own edits: skip pullRemote via observer (see openDoc)
+    expected += base.slice(pos)
     const now = getT()
-    if (yt.length !== now.length || yt.toString() !== now) setYText(now, yd, yt) // the editor started from another text than Y (a session left it behind): the diff repairs it
-    return
+    if (expected === now && yt.length === now.length) {
+      yKnownText.set(yt, now)
+      return now
+    }
+    setYText(now, yd, yt) // drift between editor start text and Y: diff repairs it
+    yKnownText.set(yt, now)
+    return now
   }
-  setYText(getT(), yd, yt) // drift: diff fallback
+  const now = getT()
+  setYText(now, yd, yt) // drift: diff fallback
+  yKnownText.set(yt, now)
+  return now
 }
 function editorTake(v, old, delta) { // a peer's text into the editor: exact delta when editor and Y agree, else a minimal replace
   applying = true

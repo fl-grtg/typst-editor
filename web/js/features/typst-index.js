@@ -1,9 +1,111 @@
-// Resolve lexical identifiers against static local imports. Keep the actual source offsets
-// (UTF-16, like CodeMirror); prose, comments, strings and named argument keys aren't uses.
+// Resolve lexical identifiers, labels, headings, doc comments, param lists, and dict keys
+// against static local imports and includes. Keeps UTF-16 source offsets (matching CodeMirror).
+const TYPST_INDEX_MAX = 500000
+const typstTreeCache = new Map() // source text -> Lezer Tree (bounded LRU so unchanged modules aren't re-parsed)
+let typstTreeCacheChars = 0
+
+function typstParseCached(text) {
+  let tree = typstTreeCache.get(text)
+  if (tree) {
+    typstTreeCache.delete(text)
+    typstTreeCache.set(text, tree)
+    return tree
+  }
+  tree = typstParser.parse(text)
+  if (text.length <= 250000) {
+    typstTreeCache.set(text, tree)
+    typstTreeCacheChars += text.length
+    while (typstTreeCache.size > 24 || typstTreeCacheChars > 2000000) {
+      const oldest = typstTreeCache.keys().next().value
+      if (oldest === undefined) break
+      typstTreeCache.delete(oldest)
+      typstTreeCacheChars -= oldest.length
+    }
+  }
+  return tree
+}
+
+function typstDocComment(text, letFrom) { // preceding /// or // comment lines immediately above a #let
+  const ls = text.lastIndexOf('\n', letFrom - 1) + 1
+  if (ls <= 0) return ''
+  const out = []
+  let end = ls - 1
+  for (let steps = 0; steps < 12 && end >= 0; steps++) {
+    const start = text.lastIndexOf('\n', end - 1) + 1
+    const line = text.slice(start, end).trim()
+    if (!line.startsWith('//')) break
+    out.unshift(line.replace(/^\/\/\/?\s?/, ''))
+    end = start - 1
+  }
+  return out.join('\n').trim()
+}
+
+function typstParseParams(paramsNode, text) { // structured parameter list from a Lezer Params node
+  if (!paramsNode) return []
+  const out = []
+  for (let c = paramsNode.firstChild; c; c = c.nextSibling) {
+    if (c.name === 'Ident') {
+      const name = text.slice(c.from, c.to)
+      out.push({ name, named: false, spread: false, defaultVal: '', raw: name })
+    } else if (c.name === 'Named') {
+      const id = c.getChild('Ident')
+      if (!id) continue
+      const name = text.slice(id.from, id.to)
+      const full = text.slice(c.from, c.to)
+      const colon = full.indexOf(':')
+      const defaultVal = colon >= 0 ? full.slice(colon + 1).trim() : ''
+      out.push({ name, named: true, spread: false, defaultVal, raw: full.trim() })
+    } else if (c.name === 'Spread') {
+      const id = c.getChild('Ident')
+      const name = id ? text.slice(id.from, id.to) : 'args'
+      out.push({ name, named: false, spread: true, defaultVal: '', raw: text.slice(c.from, c.to).trim() })
+    } else if (c.name === 'Destructuring') {
+      const raw = text.slice(c.from, c.to).trim()
+      out.push({ name: raw, named: false, spread: false, defaultVal: '', raw })
+    }
+  }
+  return out
+}
+
+function typstDictKeys(letNode, text) { // extract top-level dict keys from `#let cfg = (a: 1, b: 2)`
+  const dict = letNode.getChild('Dict')
+  if (!dict) return null
+  const keys = []
+  for (let c = dict.firstChild; c; c = c.nextSibling) {
+    if (c.name !== 'Named') continue
+    const id = c.getChild('Ident')
+    if (id) keys.push(text.slice(id.from, id.to))
+  }
+  return keys.length ? keys : null
+}
+
+function typstValuePreview(letNode, fn, text) { // compact initializer preview for non-function constants
+  if (fn) return ''
+  const eq = text.indexOf('=', letNode.from)
+  if (eq < 0 || eq >= letNode.to) return ''
+  const rhs = text.slice(eq + 1, Math.min(letNode.to, eq + 120)).replace(/\s+/g, ' ').trim()
+  return rhs.length > 64 ? rhs.slice(0, 61) + '…' : rhs
+}
+
+function typstLabelContext(text, labelFrom) { // surrounding heading or caption/line snippet for a <label>
+  const ls = text.lastIndexOf('\n', labelFrom - 1) + 1
+  const before = text.slice(ls, labelFrom).trim()
+  if (before) return before.slice(0, 72)
+  if (ls > 1) {
+    const prevEnd = ls - 1
+    const prevStart = text.lastIndexOf('\n', prevEnd - 1) + 1
+    const prev = text.slice(prevStart, prevEnd).trim()
+    if (prev) return prev.slice(0, 72)
+  }
+  return ''
+}
+
 function typstIndex(sources, cursor = null, pos = 0) {
   const modules = new Map(sources.filter(s => s.path).map(s => [s.path, s]))
-  const symbols = [], citations = [], links = [], fileNames = new Map(), visited = new Map()
-  const wildcardImporters = new Map()
+  const symbols = [], citations = [], links = [], labels = [], labelUses = [], headings = []
+  const fileNames = new Map(), visited = new Map(), wildcardImporters = new Map()
+  const includeEdges = new Map(), revIncludeEdges = new Map()
+  const dynamicLabels = new Set()
   let visible = new Map()
   function scan(file) {
     if (visited.has(file)) return visited.get(file)
@@ -23,21 +125,40 @@ function typstIndex(sources, cursor = null, pos = 0) {
     }
     const scoped = /^(CodeBlock|ContentBlock|Closure|ForLoop)$/
     const bindings = new Set(), pending = new Map()
-    const tree = file.tree || typstParser.parse(text)
+    const tree = file.tree || typstParseCached(text)
     tree.iterate({
       to: file === cursor ? pos : text.length,
       enter(node) {
         const n = node.node, parent = n.parent, scope = scopes.at(-1)
         if (scoped.test(n.name)) scopes.push(new Map(scope))
         if (file === cursor && n.from <= pos && pos <= n.to) visible = scopes.at(-1)
+        if (n.name === 'Heading') {
+          const raw = word(n)
+          const hm = raw.match(/^(=+)\s+(.+)$/)
+          if (hm) headings.push({ file, from: n.from, to: n.to, level: hm[1].length, title: hm[2].replace(/\s*<[\p{ID_Continue}_:.-]+>\s*$/u, '').trim() })
+        }
+        if (n.name === 'Label' && (parent.name === 'Typst' || parent.name === 'Markup')) {
+          const name = word(n).slice(1, -1)
+          if (name) labels.push({ file, from: n.from, to: n.to, innerFrom: n.from + 1, innerTo: n.to - 1, name, context: typstLabelContext(text, n.from) })
+          return
+        }
+        if (n.name === 'FuncCall' && word(n.firstChild) === 'label') dynamicLabels.add(file)
         if (n.name === 'ModuleImport' || n.name === 'ModuleInclude') {
           const str = n.getChild('Str')
+          if (n.name === 'ModuleInclude' && !str) dynamicLabels.add(file)
           if (!str || word(str).startsWith('"@')) return false
           const path = bibRef(word(str).slice(1, -1), file.folder)
           const target = modules.get(path)
           if (!target || !/\.typ$/i.test(path)) return false
           links.push({ ...span(str), target: { file: target, from: 0, to: 0 } })
-          if (n.name === 'ModuleInclude') return false
+          if (n.name === 'ModuleInclude') {
+            if (!includeEdges.has(file)) includeEdges.set(file, new Set())
+            includeEdges.get(file).add(target)
+            if (!revIncludeEdges.has(target)) revIncludeEdges.set(target, new Set())
+            revIncludeEdges.get(target).add(file)
+            scan(target)
+            return false
+          }
           const members = scan(target), items = n.getChild('ImportItems')
           const key = n.getChild('Ident')
           if (key || (!items && !n.getChild('Star'))) {
@@ -47,8 +168,8 @@ function typstIndex(sources, cursor = null, pos = 0) {
           if (n.getChild('Star')) {
             if (!wildcardImporters.has(target)) wildcardImporters.set(target, [])
             wildcardImporters.get(target).push(file)
-            for (const [key, value] of members) {
-              names.add(key); scope.set(key, value)
+            for (const [k, value] of members) {
+              names.add(k); scope.set(k, value)
             }
           } else if (items) {
             for (let item = items.firstChild; item; item = item.nextSibling) {
@@ -68,15 +189,30 @@ function typstIndex(sources, cursor = null, pos = 0) {
           if (n.getChild('Destructuring')) return
           const fn = n.getChild('Closure'), id = n.getChild('Ident') || fn?.firstChild
           if (id?.name !== 'Ident') return
-          const def = span(id), params = fn?.getChild('Params')
-          const sym = { def, uses: [], signature: params ? word(params) : '' }
+          const def = span(id), paramsNode = fn?.getChild('Params')
+          const sym = {
+            def,
+            uses: [],
+            signature: paramsNode ? word(paramsNode) : '',
+            params: typstParseParams(paramsNode, text),
+            doc: typstDocComment(text, n.from),
+            dictKeys: typstDictKeys(n, text),
+            valuePreview: typstValuePreview(n, fn, text),
+          }
           symbols.push(sym); bindings.add(id.from); use(id, sym)
           // A value initializer can still refer to the old binding. Named functions can recurse.
           if (fn?.from === id.from) scope.set(def.name, sym)
           else pending.set(n.from, sym)
         }
         if (n.name === 'RefMarker' || (n.name === 'Label' && parent.name === 'Args' && word(parent.parent.firstChild) === 'cite')) {
-          citations.push({ ...span(n), name: word(n).slice(1, n.name === 'Label' ? -1 : undefined) })
+          const isLbl = n.name === 'Label'
+          const name = word(n).slice(1, isLbl ? -1 : undefined)
+          const hit = { ...span(n), innerFrom: n.from + 1, innerTo: isLbl ? n.to - 1 : n.to, name }
+          citations.push(hit)
+          if (!isLbl) labelUses.push(hit)
+        } else if (n.name === 'Label') { // Label literals in code include selectors and method arguments such as counter(...).at(<id>).
+          const name = word(n).slice(1, -1)
+          if (name) labelUses.push({ ...span(n), innerFrom: n.from + 1, innerTo: n.to - 1, name })
         }
         if (n.name !== 'Ident') return
         const key = word(n)
@@ -107,6 +243,70 @@ function typstIndex(sources, cursor = null, pos = 0) {
   // Completion needs only the current scope and its imports, never unrelated project files.
   if (cursor) scan(cursor)
   else for (const file of sources) if (file.doc_id || /\.typ$/i.test(file.path)) scan(file)
+
+  const forwardCache = new Map()
+  function forwardIncludes(start) { // transitive static #include closure (cycle-safe)
+    if (forwardCache.has(start)) return forwardCache.get(start)
+    const seen = new Set([start]), q = [start]
+    while (q.length) {
+      const f = q.pop()
+      for (const next of includeEdges.get(f) || []) if (!seen.has(next)) { seen.add(next); q.push(next) }
+    }
+    forwardCache.set(start, seen)
+    return seen
+  }
+  function reachableFor(file) { // compilation unit(s) containing `file`: main doc = own forward closure; included file = root units that include it
+    if (!file) return { units: [], files: new Set() }
+    if (file.doc_id) {
+      const unit = forwardIncludes(file)
+      return { units: [unit], files: unit }
+    }
+    const ancestors = new Set([file]), q = [file]
+    while (q.length) {
+      const f = q.pop()
+      for (const parent of revIncludeEdges.get(f) || []) if (!ancestors.has(parent)) { ancestors.add(parent); q.push(parent) }
+    }
+    const roots = []
+    for (const f of ancestors) {
+      if (f.doc_id || !revIncludeEdges.get(f)?.size) roots.push(f)
+    }
+    const units = (roots.length ? roots : [file]).map(forwardIncludes)
+    const files = new Set()
+    for (const u of units) for (const f of u) files.add(f)
+    return { units, files }
+  }
+  function labelScope(file, name) { // reachable defs/uses for <name> from `file` (conservative under duplicates/multi-root)
+    const { units, files } = reachableFor(file)
+    const defs = labels.filter(l => l.name === name && files.has(l.file))
+    let affectedFiles = files
+    if (defs.length === 1) {
+      // Every compilation unit containing the unique definition (handles shared #include files cleanly, never unrelated docs).
+      affectedFiles = defs[0].file.doc_id ? forwardIncludes(defs[0].file) : reachableFor(defs[0].file).files
+    }
+    const uses = labelUses.filter(u => u.name === name && affectedFiles.has(u.file))
+    let renameSafe = defs.length === 1 && ![...affectedFiles].some(f => dynamicLabels.has(f))
+    if (renameSafe) {
+      const def = defs[0]
+      const touched = new Set([def.file, ...uses.map(u => u.file)])
+      for (const tf of touched) {
+        const tfFiles = reachableFor(tf).files
+        if (labels.some(l => l !== def && l.name === name && tfFiles.has(l.file))) { renameSafe = false; break }
+      }
+    }
+    return { units, files, affectedFiles, defs, uses, ambiguous: defs.length > 1, renameSafe }
+  }
+  const labelsByName = new Map()
+  for (const l of labels) {
+    if (!labelsByName.has(l.name)) labelsByName.set(l.name, [])
+    labelsByName.get(l.name).push(l)
+  }
+  for (const u of labelUses) {
+    const candidates = labelsByName.get(u.name)
+    if (!candidates) continue
+    const { files } = reachableFor(u.file)
+    const defs = candidates.filter(l => files.has(l.file))
+    if (defs.length === 1) links.push({ ...u, target: defs[0], isLabel: true })
+  }
   // A new name can propagate through wildcard imports even where the old one was shadowed.
   function renameNames(sym) {
     const names = new Set(), files = new Set(sym.uses.map(hit => hit.file))
@@ -116,78 +316,177 @@ function typstIndex(sources, cursor = null, pos = 0) {
     }
     return names
   }
-  return { symbols, citations, links, renameNames, visible }
+  return { symbols, citations, links, labels, labelUses, headings, exportsByFile: visited, reachableFor, labelScope, renameNames, visible }
 }
 
-function editorIndex(state, text, pos) {
-  const current = { doc_id: docId, text, tree: CMV.syntaxTree(state), folder: activeFile ? splitEntryPath(activeFile).dir : docFolder }
+function typstProjectTypSig() { // exact freshness fingerprint for project .typ files (null when fileCache unavailable -> never cache)
+  if (typeof fileCache === 'undefined' || typeof pvFileSig !== 'function') return null
+  if (typeof lastFiles === 'undefined' || !lastFiles.length) return ''
+  const parts = []
+  for (const f of lastFiles) {
+    if (!/\.typ$/i.test(f.path)) continue
+    const c = fileCache.get(f.path)
+    parts.push(c ? pvFileSig(f.path, c) : f.path + ':' + (f.version ?? '') + ':missing')
+  }
+  return parts.join('|')
+}
+
+let editorIdxCache = null // { doc, pos, fullDoc, tab, docId, folder, main, filesSig, out }
+function editorIndex(state, text, pos, fullDoc = false) {
+  const isTab = typeof activeFile === 'string' && !!activeFile
+  const mText = isTab && docId ? (typeof mainText === 'function' ? mainText() : (typeof shadow === 'string' ? shadow : '')) : ''
+  const filesSig = typstProjectTypSig()
+  const folder = isTab ? splitEntryPath(activeFile).dir : (typeof docFolder === 'string' ? docFolder : '')
+  if (filesSig !== null && editorIdxCache && editorIdxCache.doc === state.doc && editorIdxCache.pos === (fullDoc ? -1 : pos)
+    && editorIdxCache.tab === (isTab ? activeFile : '') && editorIdxCache.docId === (docId || '')
+    && editorIdxCache.folder === folder && editorIdxCache.main === mText && editorIdxCache.filesSig === filesSig) {
+    return editorIdxCache.out
+  }
+  const current = isTab
+    ? { path: activeFile, text, tree: CMV.syntaxTree(state), folder }
+    : { doc_id: docId, text, tree: CMV.syntaxTree(state), folder }
   const sources = [current]
+  if (isTab && docId) sources.push({ doc_id: docId, text: mText, folder: typeof docFolder === 'string' ? docFolder : '' })
   for (const { path } of lastFiles) {
     if (path === activeFile || !/\.typ$/i.test(path)) continue
     sources.push({ path, folder: splitEntryPath(path).dir })
   }
-  return typstIndex(sources, current, pos)
+  const out = typstIndex(sources, fullDoc ? null : current, fullDoc ? text.length : pos)
+  if (filesSig !== null) editorIdxCache = { doc: state.doc, pos: fullDoc ? -1 : pos, tab: isTab ? activeFile : '', docId: docId || '', folder, main: mText, filesSig, out }
+  return out
 }
 
 function importedOptions(state, pos, prefix, qualifier = '') {
+  if (tplName || state.doc.length > TYPST_INDEX_MAX) return []
+  const hasOtherTyp = (typeof activeFile === 'string' && !!activeFile) || (typeof lastFiles !== 'undefined' && lastFiles.some(f => /\.typ$/i.test(f.path)))
+  if (!qualifier && !hasOtherTyp) return [] // single-file doc with no project .typ modules: skip doc.toString() & indexing
   const text = state.doc.toString()
-  if (!text.includes('import') || tplName) return []
+  const hasImport = text.includes('import')
+  const hasLet = text.includes('let')
+  if (!hasImport && !(qualifier && hasLet)) return []
   const { visible } = editorIndex(state, text, pos)
   const options = []
-  for (const [name, sym] of (qualifier ? visible.get(qualifier)?.members || [] : visible)) {
-    if (!sym?.def?.file.path || !name.toLowerCase().includes(prefix.toLowerCase())) continue
-    options.push({ label: (qualifier ? '' : '#') + name, type: sym.signature ? 'function' : 'variable',
-      detail: [sym.signature, sym.def.file.path].filter(Boolean).join(' · '), boost: 80,
-      ...(sym.signature && { apply: parenApply }) })
+  const q = prefix.toLowerCase()
+  if (qualifier) {
+    const holder = visible.get(qualifier)
+    if (holder?.members) {
+      for (const [name, sym] of holder.members) {
+        if (!sym?.def?.file.path || !name.toLowerCase().includes(q)) continue
+        options.push({
+          label: name, type: sym.signature ? 'function' : 'variable',
+          detail: [sym.signature, sym.def.file.path].filter(Boolean).join(' · '),
+          info: sym.doc || undefined, boost: 80,
+          ...(sym.signature && { apply: parenApply }),
+        })
+      }
+    } else if (holder?.dictKeys) {
+      for (const key of holder.dictKeys) {
+        if (!key.toLowerCase().includes(q)) continue
+        options.push({ label: key, type: 'property', detail: qualifier + '.' + key, boost: 80 })
+      }
+    }
+    return options
+  }
+  for (const [name, sym] of visible) {
+    if (!sym?.def?.file.path || !name.toLowerCase().includes(q)) continue // local #let already comes from vendor (no dupes)
+    options.push({
+      label: '#' + name, type: sym.signature ? 'function' : 'variable',
+      detail: [sym.signature, sym.def.file.path].filter(Boolean).join(' · '),
+      info: sym.doc || undefined, boost: 80,
+      ...(sym.signature && { apply: parenApply }),
+    })
   }
   return options
 }
 
 function symbolHover(state, pos) {
   const { doc } = state
-  if (doc.length > 100000) return null
+  if (doc.length > TYPST_INDEX_MAX) return null
   const node = CMV.syntaxTree(state).resolveInner(pos, -1)
-  if (!['Ident', 'RefMarker', 'Label'].includes(node.name)) return null
-  const index = editorIndex(state, doc.toString(), pos)
-  const at = hit => hit.file.doc_id && hit.from <= pos && pos <= hit.to
+  if (!['Ident', 'RefMarker', 'Label', 'Str'].includes(node.name)) return null
+  const isImportStr = node.name === 'Str' && /^(ModuleImport|ModuleInclude)$/.test(node.parent?.name || '')
+  if (node.name === 'Str' && !isImportStr) return null
+  const text = doc.toString()
+  const needsFull = node.name === 'RefMarker' || node.name === 'Label'
+  const index = editorIndex(state, text, pos, needsFull)
+  const isTab = typeof activeFile === 'string' && !!activeFile
+  const isCurFile = f => isTab ? f.path === activeFile : !!f.doc_id
+  const at = hit => isCurFile(hit.file) && hit.from <= pos && pos <= hit.to
   const citation = index.citations.find(at)
   const link = index.links.find(at)
-  const sym = link && index.symbols.find(s => s.def === link.target)
-  if (!sym && !(citation && bibKeys.includes(citation.name))) return null
-  const hit = citation || link
+  const sym = link && !link.isLabel && index.symbols.find(s => s.def === link.target)
+  const labelUseAt = index.labelUses.find(at)
+  const labelHere = index.labels.find(at)
+  const curFile = (labelHere || labelUseAt || citation || link)?.file
+  const lScope = (labelHere || labelUseAt) && curFile ? index.labelScope(curFile, (labelHere || labelUseAt).name) : null
+  const labelDef = labelHere || (lScope?.defs.length === 1 ? lScope.defs[0] : null)
+  const isBib = !labelDef && !lScope?.defs.length && citation && bibKeys.includes(citation.name)
+  const isFileLink = !sym && !labelDef && isImportStr && link?.target?.file?.path
+  if (!sym && !labelDef && !isBib && !isFileLink) return null
+  const hit = isFileLink ? link : (labelDef ? (labelHere || labelUseAt || link || citation) : (citation || link))
   return { pos: hit.from, end: hit.to, above: true, create() {
     const dom = el('div', 'typ-hover navSymbol')
     const heading = el('div', 'symbolName')
-    heading.append(navGlyph(sym ? navIcons.editor : navIcons.citations),
-      el('code', null, sym ? '#let ' + sym.def.name + sym.signature : '@' + citation.name))
-    dom.append(heading)
     if (sym) {
+      heading.append(navGlyph(navIcons.editor), el('code', null, '#let ' + sym.def.name + sym.signature))
+      dom.append(heading)
       const { file, from } = sym.def
-      dom.append(el('small', null, (file.path || activeFile || docTitle) + ':' + file.text.slice(0, from).split('\n').length))
+      const lineNo = file.text.slice(0, from).split('\n').length
+      const meta = [(file.path || activeFile || docTitle) + ':' + lineNo]
+      if (sym.valuePreview) meta.push('= ' + sym.valuePreview)
+      dom.append(el('small', null, meta.join(' · ')))
+      if (sym.doc) dom.append(el('div', 'symbolDoc', sym.doc))
+    } else if (labelDef) {
+      heading.append(navGlyph(navIcons.definition), el('code', null, '<' + labelDef.name + '>'))
+      dom.append(heading)
+      const lineNo = labelDef.file.text.slice(0, labelDef.from).split('\n').length
+      const useCount = lScope ? lScope.uses.length : 0
+      dom.append(el('small', null, `${labelDef.file.path || activeFile || docTitle}:${lineNo} · ${t('nav.refsCount', { n: useCount })}`))
+      if (labelDef.context) dom.append(el('div', 'symbolDoc', labelDef.context))
+    } else if (isFileLink) {
+      const targetPath = link.target.file.path
+      heading.append(navGlyph(navIcons.document), el('code', null, targetPath))
+      dom.append(heading)
+      const expCount = index.exportsByFile.get(link.target.file)?.size || 0
+      dom.append(el('small', null, t('nav.moduleExports', { n: expCount })))
     } else {
-      for (const { path } of lastFiles) {
-        if (!/\.bib$/i.test(path)) continue
-        const entry = parseBib(bibReadSource(path) || '').find(e => e.key === citation.name)
-        if (!entry) continue
-        const title = bibField(entry, 'title')?.value, year = bibField(entry, 'year')?.value
-        if (year) heading.append(el('small', null, year))
-        heading.title = [title, path].filter(Boolean).join(' · ')
-        break
+      heading.append(navGlyph(navIcons.citations), el('code', null, '@' + citation.name))
+      dom.append(heading)
+      const cached = typeof bibMetaMap !== 'undefined' && bibMetaMap.get(citation.name)
+      let title = cached?.title || '', author = cached?.author || '', year = cached?.year || '', venue = cached?.venue || ''
+      if (!title && !author) {
+        for (const { path } of lastFiles) {
+          if (!/\.bib$/i.test(path)) continue
+          const entry = parseBib(bibReadSource(path) || '').find(e => e.key === citation.name)
+          if (!entry) continue
+          title = bibField(entry, 'title')?.value || ''
+          author = bibField(entry, 'author')?.value || bibField(entry, 'editor')?.value || ''
+          year = bibField(entry, 'year')?.value || ''
+          venue = bibField(entry, 'journal')?.value || bibField(entry, 'booktitle')?.value || ''
+          break
+        }
       }
+      if (year) heading.append(el('small', null, year))
+      if (title) dom.append(el('div', 'symbolDoc', title))
+      const sub = [author, venue].filter(Boolean).join(' · ')
+      if (sub) dom.append(el('small', null, sub))
     }
     const actions = el('div', 'symbolActions')
     const action = (mode, label) => {
       const button = el('button', 'ibtn', label)
-      button.prepend(navGlyph(mode === 'citations' ? navIcons.search : navIcons[mode]))
+      button.prepend(navGlyph(mode === 'citations' || mode === 'references' ? navIcons.search : navIcons[mode] || navIcons.definition))
       button.onmousedown = e => e.preventDefault()
       button.onclick = () => {
         if (cm.state.doc === doc) projectTools(mode, '', pos)
       }
       actions.append(button)
     }
-    action('definition', citation ? t('nav.openEntry') : t('nav.definition'))
-    if (citation) action('citations', t('nav.usage'))
-    else if (window.navAvailable('rename')) action('rename', t('nav.rename'))
+    action('definition', isBib ? t('nav.openEntry') : t('nav.definition'))
+    if (isBib) action('citations', t('nav.usage'))
+    else if (sym || labelDef) {
+      action('references', t('nav.references'))
+      if (window.navAvailable('rename')) action('rename', t('nav.rename'))
+    }
     dom.append(actions)
     return { dom }
   } }

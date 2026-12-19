@@ -45,7 +45,30 @@ async function sourceJump(project, hit) {
   syncFlashT = setTimeout(() => { try { cm.dispatch({ effects: setSyncLine.of(Decoration.none) }) } catch (e) {} }, 850)
 }
 
+function goToDocumentSymbol() { // instant zero-network symbol jump for the open Typst file
+  if (!docId || tplName) return
+  const text = getT()
+  if (text.length > TYPST_INDEX_MAX) return toast(t('nav.missing'))
+  const current = { doc_id: docId, label: activeFile || docTitle, text, tree: CMV.syntaxTree(cm.state), folder: activeFile ? splitEntryPath(activeFile).dir : docFolder }
+  const index = typstIndex([current])
+  const items = []
+  const jumpLocal = from => {
+    const line = cm.state.doc.lineAt(Math.min(from, cm.state.doc.length))
+    const deco = Decoration.set([Decoration.line({ class: 'cm-syncLine' }).range(line.from)])
+    cm.dispatch({ selection: { anchor: from }, effects: [EditorView.scrollIntoView(from, { y: 'center' }), setSyncLine.of(deco)] })
+    cm.focus()
+    clearTimeout(syncFlashT)
+    syncFlashT = setTimeout(() => { try { cm.dispatch({ effects: setSyncLine.of(Decoration.none) }) } catch (e) {} }, 850)
+  }
+  const lineNo = pos => text.slice(0, pos).split('\n').length
+  for (const h of index.headings) items.push({ label: '='.repeat(Math.min(h.level, 4)) + ' ' + h.title, group: t('nav.symHeadings'), icon: navIcons.document, detail: `:${lineNo(h.from)}`, run: () => jumpLocal(h.from) })
+  for (const s of index.symbols) items.push({ label: s.def.name + s.signature, group: s.signature ? t('nav.symFunctions') : t('nav.symVariables'), icon: navIcons.editor, detail: `:${lineNo(s.def.from)}` + (s.doc ? ' · ' + s.doc.split('\n')[0].slice(0, 40) : ''), run: () => jumpLocal(s.def.from) })
+  for (const l of index.labels) items.push({ label: '<' + l.name + '>', group: t('nav.symLabels'), icon: navIcons.definition, detail: `:${lineNo(l.from)}` + (l.context ? ' · ' + l.context.slice(0, 40) : ''), run: () => jumpLocal(l.from) })
+  navPick(t('nav.docSymbols'), items)
+}
+
 async function projectTools(mode, key = null, pos = cm.state.selection.main.head) {
+  if (mode === 'docSymbols') return goToDocumentSymbol()
   const project = docProject, doc = docId, tab = activeFile, sel = cm.state.selection.main
   const url = `/api/projects/${project}/sources`
   try {
@@ -60,6 +83,13 @@ async function projectTools(mode, key = null, pos = cm.state.selection.main.head
     if (current && current.text.replace(/\r\n?/g, '\n') !== getT()) return toast(t('nav.stale'))
     if (mode === 'replace') return replacePreview(project, sources, key ?? getT().slice(sel.from, sel.to))
     const index = typstIndex(sources)
+    if (mode === 'symbols') { // Go to Symbol across entire project
+      const items = []
+      for (const s of index.symbols) items.push({ label: s.def.name + s.signature, group: s.signature ? t('nav.symFunctions') : t('nav.symVariables'), icon: navIcons.editor, detail: sourceLocation(s.def), run: () => sourceJump(project, s.def) })
+      for (const l of index.labels) items.push({ label: '<' + l.name + '>', group: t('nav.symLabels'), icon: navIcons.definition, detail: sourceLocation(l) + (l.context ? ' · ' + l.context.slice(0, 36) : ''), run: () => sourceJump(project, l) })
+      for (const h of index.headings) items.push({ label: '='.repeat(Math.min(h.level, 4)) + ' ' + h.title, group: t('nav.symHeadings'), icon: navIcons.document, detail: sourceLocation(h), run: () => sourceJump(project, h) })
+      return navPick(t('nav.projectSymbols'), items)
+    }
     let cursor = pos
     for (const match of (current?.text || '').matchAll(/\r\n/g)) {
       if (match.index >= cursor) break
@@ -67,11 +97,52 @@ async function projectTools(mode, key = null, pos = cm.state.selection.main.head
     }
     const at = hit => hit.file === current && hit.from <= cursor && cursor <= hit.to
     const link = index.links.find(at)
-    if (mode === 'definition' && link) return await sourceJump(project, link.target)
+    const labelHit = index.labels.find(at) || index.labelUses.find(at)
+    const lScope = labelHit && current ? index.labelScope(current, labelHit.name) : null
+    if (mode === 'definition' && link && !link.isLabel) return await sourceJump(project, link.target)
+    if (mode === 'definition' && lScope && lScope.defs.length) {
+      if (lScope.defs.length === 1) return await sourceJump(project, lScope.defs[0])
+      return navPick(t('nav.definition'), lScope.defs.map(hit => ({
+        label: '<' + hit.name + '>', group: hit.file.label, icon: navIcons.definition,
+        detail: sourceLocation(hit) + (hit.context ? ' · ' + hit.context.slice(0, 36) : ''),
+        run: () => sourceJump(project, hit),
+      })), labelHit.name)
+    }
+    if (mode === 'references') { // Find All References (symbol across imports; label strictly within reachable compilation units)
+      const sym = link && !link.isLabel ? index.symbols.find(s => s.def === link.target) : null
+      if (sym) {
+        const items = sym.uses.map(hit => ({
+          label: hit.file.text.slice(Math.max(0, hit.from - 24), Math.min(hit.file.text.length, hit.to + 40)).replace(/\s+/g, ' ').trim(),
+          group: hit.file.label, icon: hit === sym.def ? navIcons.editor : navIcons.definition,
+          detail: sourceLocation(hit), run: () => sourceJump(project, hit),
+        }))
+        return navPick(t('nav.refsFor', { name: sym.def.name }), items)
+      }
+      if (lScope && lScope.defs.length) {
+        const all = [...lScope.defs, ...lScope.uses]
+        const items = all.map(hit => ({
+          label: hit.file.text.slice(Math.max(0, hit.from - 24), Math.min(hit.file.text.length, hit.to + 40)).replace(/\s+/g, ' ').trim(),
+          group: hit.file.label, icon: lScope.defs.includes(hit) ? navIcons.editor : navIcons.definition,
+          detail: sourceLocation(hit), run: () => sourceJump(project, hit),
+        }))
+        return navPick(t('nav.refsFor', { name: '<' + labelHit.name + '>' }), items)
+      }
+      const cit = index.citations.find(at)
+      if (cit) return projectTools('citations', cit.name, pos)
+      return toast(t('nav.missing'))
+    }
     if (mode === 'rename') {
-      const sym = index.symbols.find(s => s.def === link?.target)
-      if (!sym) return toast(t('nav.missing'))
-      return replacePreview(project, sources, sym.def.name, sym.uses, index.renameNames(sym))
+      const sym = link && !link.isLabel ? index.symbols.find(s => s.def === link.target) : null
+      if (sym) return replacePreview(project, sources, sym.def.name, sym.uses, index.renameNames(sym))
+      if (lScope && lScope.renameSafe) { // Rename unambiguous reachable label + its reachable references only (never unrelated docs)
+        const def = lScope.defs[0]
+        const labelHits = [def, ...lScope.uses]
+          .map(h => ({ file: h.file, from: h.innerFrom, to: h.innerTo, name: h.name }))
+        const usedLabels = new Set(index.labels.filter(l => lScope.affectedFiles.has(l.file)).map(l => l.name))
+        usedLabels.delete(def.name)
+        return replacePreview(project, sources, def.name, labelHits, usedLabels, true)
+      }
+      return toast(t('nav.missing'))
     }
     const entries = []
     for (const file of sources) {
@@ -99,7 +170,7 @@ async function projectTools(mode, key = null, pos = cm.state.selection.main.head
   } catch (e) { toast(e.message) }
 }
 
-function replacePreview(project, sources, initial, uses = null, names = null) {
+function replacePreview(project, sources, initial, uses = null, names = null, isLabel = false) {
   const { dialog, head, list, fade } = navDialog(uses ? t('nav.rename') : t('nav.replace'))
   dialog.classList.add('projectSearch')
   const foot = el('div', 'navFoot')
@@ -139,8 +210,9 @@ function replacePreview(project, sources, initial, uses = null, names = null) {
   }
   const update = () => {
     const name = replacement.value
-    const invalid = uses && (!/^[\p{ID_Start}_][\p{ID_Continue}_-]*$/u.test(name) || names.has(name) || T_KW.includes(name) ||
-      ['_', 'none', 'auto', 'true', 'false'].includes(name))
+    const nameRe = isLabel ? /^[\p{ID_Start}_][\p{ID_Continue}_:.-]*$/u : /^[\p{ID_Start}_][\p{ID_Continue}_-]*$/u
+    const invalid = uses && (!nameRe.test(name) || names.has(name) || (!isLabel && (T_KW.includes(name) ||
+      ['_', 'none', 'auto', 'true', 'false'].includes(name))))
     const selected = hits.filter(h => h.checked).length
     all.hidden = !editing || !!uses || !hits.length
     syncCheck(all, hits)
