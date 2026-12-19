@@ -347,7 +347,9 @@ $('modal').addEventListener('keydown', e => { // minimal focus trap: Tab cycles 
 const svgI = d => `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
 const ICO_DUP = svgI('<rect x="5.5" y="5.5" width="8" height="8" rx="1.8"/><path d="M10.5 3.5v-.2A1.8 1.8 0 0 0 8.7 1.5H3.8a1.8 1.8 0 0 0-1.8 1.8v4.9a1.8 1.8 0 0 0 1.8 1.8h.2"/>')
 const ICO_EDIT = svgI('<path d="M11.5 2.5l2 2L5 13l-2.5.5L3 11z"/>')
-const ICO_X = svgI('<path d="M4 4l8 8M12 4l-8 8"/>')
+const closePath = '<path d="M4 4l8 8M12 4l-8 8"/>'
+const ICO_X = svgI(closePath)
+const ICO_TAB_CLOSE = svgI('<circle cx="8" cy="8" r="10" stroke="none"/>' + closePath)
 const ICO_UNDO = svgI('<path d="M6 3.5L3 6.5l3 3"/><path d="M3.5 6.5h5.8a3.2 3.2 0 0 1 0 6.4H7"/>')
 const ICO_RESET = svgI('<path d="M2.8 6.2a5.4 5.4 0 1 1 .3 4.1"/><path d="M2.8 2.8v3.5h3.5"/>')
 const ICO_PLUS = svgI('<path d="M8 3v10M3 8h10"/>')
