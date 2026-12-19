@@ -587,6 +587,7 @@ async def rename_me(b: NameChange, req: Request, user: str = Depends(deps.me)) -
             con.execute("UPDATE projects SET owner=? WHERE owner=?", (new, user))
             con.execute("UPDATE project_members SET username=? WHERE username=?", (new, user))
             con.execute("UPDATE project_watch SET username=? WHERE username=?", (new, user))
+            con.execute("UPDATE project_pins SET username=? WHERE username=?", (new, user))
             con.execute("UPDATE legacy_project_folders SET owner=? WHERE owner=?", (new, user))
             con.execute("UPDATE notifications SET recipient=? WHERE recipient=?", (new, user))
             con.execute("UPDATE notifications SET actor=? WHERE actor=?", (new, user))

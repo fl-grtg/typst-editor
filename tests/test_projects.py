@@ -22,6 +22,43 @@ def setup_project(c):
     return pid, did
 
 
+def test_personal_pins_follow_moves_without_changing_another_members_pins(c):
+    pid, did = setup_project(c)
+    url = f"/api/projects/{pid}"
+    file = f"file:{pid}:layout.typ"
+
+    def pins():
+        project = next(p for p in c.get("/api/projects").json()["projects"] if p["id"] == pid)
+        return set(project.get("pins", []))
+
+    def change(user, items, pinned=True):
+        return c.post(url + "/pins", json={"user": user, "items": items, "pinned": pinned})
+
+    assert change("alice", [file, did]).status_code == 200
+    register_user(c, "bob")
+    assert change("bob", [file]).status_code == 404
+    login(c, "alice")
+    assert c.post(url + "/members", json={"username": "bob", "role": "reviewer"}).status_code == 200
+    login(c, "bob")
+    assert pins() == set()
+    assert change("alice", [file], False).status_code == 403
+    assert change("bob", [file, pid]).status_code == 200
+    assert change("bob", [file], False).status_code == 200
+    assert pins() == {pid}
+    login(c, "alice")
+    assert pins() == {file, did}
+    version = c.get(url + "/files").json()["files"][0]["version"]
+    assert c.post(url + "/files-move", json={"path": "layout.typ", "target": "a/layout.typ", "version": version}).status_code == 200
+    login(c, "bob")
+    assert change("bob", [f"folder:{pid}:a", f"file:{pid}:a/layout.typ"]).status_code == 200
+    login(c, "alice")
+    assert c.post(url + "/folders/rename", json={"path": "a", "target": "b"}).status_code == 200
+    assert pins() == {did, f"file:{pid}:b/layout.typ"}
+    login(c, "bob")
+    assert c.post("/api/me/name", json={"name": "robert", "password": "pass1234"}).status_code == 200
+    assert pins() == {pid, f"folder:{pid}:b", f"file:{pid}:b/layout.typ"}
+
+
 def test_project_inherits_new_documents_and_revokes(c):
     pid, did = setup_project(c)
     register_user(c, "bob")

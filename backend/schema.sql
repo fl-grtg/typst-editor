@@ -290,6 +290,13 @@ CREATE TABLE IF NOT EXISTS suggestion_packages (
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS project_pins (
+ project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+ username TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
+ item TEXT NOT NULL,
+ PRIMARY KEY(project_id, username, item)
+);
+
 -- project_watch: per user and project, how much reaches the inbox
 -- (mentions < proposals (default) < all). seen_at = when the user last looked at the changes.
 CREATE TABLE IF NOT EXISTS project_watch (

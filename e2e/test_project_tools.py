@@ -2,7 +2,7 @@
 import shutil
 
 import pytest
-from helpers import doc_project, hover_click, put_file, register, wait_doc_sync
+from helpers import doc_project, hover_click, login, open_project, put_file, register, wait_doc_sync
 from playwright.sync_api import expect
 
 
@@ -148,6 +148,26 @@ def test_palette_pointer_and_folder_pin(page):
     expect(page.locator("#wsFiles .folder + .doc")).to_contain_text("zebra.typ")
     page.locator("#wsFiles .folder b").click()
     expect(second).to_have_count(0)
+
+
+def test_file_pins_sync_between_devices(page, browser, base_url):
+    pid = _open(page, "nav_sync")
+    key = f"file:{pid}:lib.typ"
+    page.evaluate("id => localStorage.setItem('typst_pins:nav_sync', JSON.stringify([id]))", key)
+    page.reload()
+    row = page.locator(f'#wsFiles [data-pin-id="{key}"]')
+    expect(row.locator(".pinned")).to_be_visible()
+    assert page.evaluate("localStorage.getItem('typst_pins:nav_sync')") is None
+    with browser.new_context(base_url=base_url, locale="en-US") as device:
+        other = device.new_page()
+        login(other, "nav_sync")
+        open_project(other, "Guide")
+        remote = other.locator(f'#wsFiles [data-pin-id="{key}"]')
+        expect(remote.locator(".pinned")).to_be_visible()
+        hover_click(remote, remote.locator(".pinBtn"))
+        expect(row.locator(".pinBtn")).to_have_attribute("aria-pressed", "false")
+        hover_click(row, row.locator(".pinBtn"))
+        expect(remote.locator(".pinned")).to_be_visible()
 
 
 def test_pins_citations_and_tablet_orientation(page):

@@ -446,7 +446,7 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
       trash.dataset.menuDanger = ''; trash.dataset.menuLabel = t('menu.actionTrash'); trash.dataset.menuHint = 'menu.trashHint'
     }
     compactSidebarActions(h, projectEditable(p) ? 2 : 1, actions => actions.map(button => menuButtonItem(button, 'project')))
-    pinButton(h, p.id, pins)
+    pinButton(h, p.id, p.id, pins)
     projectDropTarget(h, p) // header = project root; only this row lights up, not the whole group
     only ? $('wsHead').replaceChildren(h) : group.appendChild(h) // the panel's header sits above its search
     if (!expanded) return // collapsed: the header alone, folders stay folded
@@ -487,7 +487,7 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
         trash.dataset.menuDanger = ''; trash.dataset.menuKey = 'trash'; trash.dataset.menuLabel = t('menu.actionTrash'); trash.dataset.menuHint = 'menu.trashHint'
       }
       compactSidebarActions(row, 0, actions => entryMenuItems(p, entry, actions))
-      pinButton(row, `file:${p.id}:${name}`, pins)
+      pinButton(row, p.id, `file:${p.id}:${name}`, pins)
       searchHitBadge(row, hitKey)
       group.appendChild(row)
     }
@@ -504,7 +504,7 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
       const trash = row.querySelector('button[data-menu-danger]')
       if (trash) { trash.dataset.menuKey = 'trash'; trash.dataset.menuLabel = t('menu.actionTrash'); trash.dataset.menuHint = 'menu.trashHint' }
       compactSidebarActions(row, 0, actions => entryMenuItems(p, { kind: 'document', doc_id: d.id, name: d.title, folder: d.folder || '' }, actions))
-      pinButton(row, d.id, pins)
+      pinButton(row, p.id, d.id, pins)
       projectDropTarget(row, p, folder, dropVisual(folder)) // dropping on a document targets the folder it lives in
       const entry = { kind: 'document', doc_id: d.id, name: d.title, folder: d.folder || '' }
       projectDrag(row, p, entry); sidebarSelectable(row, p, entry); group.appendChild(row)
@@ -533,7 +533,7 @@ function paintProjects(box, shared, only = '') { // only: the project panel, one
         trash.dataset.menuDanger = ''; trash.dataset.menuKey = 'trash'; trash.dataset.menuLabel = t('menu.actionTrash'); trash.dataset.menuHint = 'menu.trashHint'
       }
       compactSidebarActions(row, 1, actions => folderMenuItems(p, path, actions))
-      pinButton(row, fkey, pins)
+      pinButton(row, p.id, fkey, pins)
       projectDrag(row, p, { kind: 'folder', name: path }) // folders move/copy like entries; the drop target rejects descendants
       sidebarSelectable(row, p, { kind: 'folder', name: path })
       projectDropTarget(row, p, path)
@@ -777,7 +777,6 @@ async function afterFolderRename(p, path, target) {
   const doc = docId, epoch = openN, was = activeFile
   const mapped = was && insideFolder(was, path) ? target + was.slice(path.length) : ''
   tabRemapPrefix(p.id, path, target)
-  movePins(p.id, path, target)
   filesDirty = true
   if (mapped && docId === doc && openN === epoch) await switchTab('', true)
   if (docId === doc && openN === epoch && docProject === p.id) { await loadProjectFiles(true); tabSig = ''; queueRender() }
@@ -885,7 +884,6 @@ async function applyEntryRename(p, name, target, move = false) { // rename or mo
   if (doc !== docId || epoch !== openN) return
   const result = await api('POST', `/api/projects/${p.id}/files-move`, { path: name, target: preview.path, version: preview.version, fix_refs: choice !== 'alt' })
   tabRemapEntry(p.id, 'f:' + name, 'f:' + result.path)
-  movePins(p.id, name, result.path)
   const reopen = docId === doc && openN === epoch && docProject === p.id && activeFile === name
   if (reopen) await switchTab('', true) // the moved text may carry rewritten references: load it fresh under its new path
   if (docId === doc && openN === epoch && docProject === p.id) { filesDirty = true; await loadProjectFiles(true); tabSig = ''; queueRender() }

@@ -287,6 +287,8 @@ def relocate_files(con: sqlite3.Connection, project_id: str, moves: dict[str, st
             lnk = {**saved_links[old], "path": new}
             con.execute(f"INSERT INTO zotero_links({','.join(lnk)}) VALUES ({','.join('?' * len(lnk))})", tuple(lnk.values()))
         con.execute("UPDATE comments SET path=? WHERE path=? AND doc_id IN (SELECT id FROM docs WHERE project_id=?)", (new, old, project_id))
+        con.execute("UPDATE OR REPLACE project_pins SET item=? WHERE project_id=? AND item=?",
+                    (f"file:{project_id}:{new}", project_id, f"file:{project_id}:{old}"))
     for p, text in typ.items():
         if (fixed := relocate_refs(text, posixpath.dirname(p), posixpath.dirname(p), moves, paths)) != text:
             put(con, project_id, p, fixed.encode(), backups)

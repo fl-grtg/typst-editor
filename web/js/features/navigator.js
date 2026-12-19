@@ -1,18 +1,27 @@
 function pinnedIds() {
-  try { return new Set(JSON.parse(localStorage.getItem('typst_pins:' + user) || '[]')) }
-  catch { return new Set() }
+  return new Set(projects.flatMap(p => p.pins || []))
+}
+async function importLocalPins(list) {
+  const who = user, key = 'typst_pins:' + who
+  let old
+  try { old = JSON.parse(localStorage.getItem(key)) } catch { return }
+  if (!Array.isArray(old)) return
+  for (const p of list) {
+    const pending = old.filter(id => typeof id === 'string' && (id === p.id || id.startsWith(`file:${p.id}:`) ||
+      id.startsWith(`folder:${p.id}:`) || p.documents.some(d => d.id === id)))
+    while (pending.length) {
+      const items = pending.splice(0, 1000)
+      try {
+        const saved = await api('POST', `/api/projects/${p.id}/pins`, { user: who, items, pinned: true })
+        p.pins = [...new Set([...(p.pins || []), ...saved.items])]
+        old = old.filter(id => !items.includes(id))
+        if (old.length) localStorage.setItem(key, JSON.stringify(old))
+        else { localStorage.removeItem(key); return }
+      } catch (e) { toast(e.message); return }
+    }
+  }
 }
 const navPinIcon = svgI('<path d="M5 2h6l-1 5 2.5 2v1H3.5V9L6 7zM8 10v4"/>')
-function movePins(project, from, to) {
-  const pins = [...pinnedIds()]
-  lsSet('typst_pins:' + user, JSON.stringify(pins.map(key => {
-    for (const kind of ['file', 'folder']) {
-      const prefix = `${kind}:${project}:`, old = prefix + from
-      if (key === old || key.startsWith(old + '/')) return prefix + to + key.slice(old.length)
-    }
-    return key
-  })))
-}
 function pinPositions(before, selector, key) {
   const positions = new Map()
   if (before?.offsetHeight) {
@@ -66,14 +75,20 @@ function animatePinMove(target, selector, key, id, positions) {
     animation.onfinish = animation.oncancel = () => row.classList.remove('pinMoving', 'pinRaised')
   }
 }
-function pinItem(id, pinned = pinnedIds().has(id)) {
-  return { label: pinned ? t('nav.unpin') : t('nav.pin'), run() {
-    const pins = pinnedIds()
-    if (pins.has(id)) pins.delete(id); else pins.add(id)
-    lsSet('typst_pins:' + user, JSON.stringify([...pins]))
+function pinItem(pid, id, pinned = pinnedIds().has(id)) {
+  return { label: pinned ? t('nav.unpin') : t('nav.pin'), async run() {
+    try {
+      const saved = await api('POST', `/api/projects/${pid}/pins`, { user, items: [id], pinned: !pinned })
+      if (!saved.items.length) return sidebarFresh()
+    } catch (e) { toast(e.message); return }
+    const p = projects.find(x => x.id === pid)
+    if (!p) return
+    const pins = new Set(p.pins)
+    if (pinned) pins.delete(id); else pins.add(id)
+    p.pins = [...pins]
     const esc = CSS.escape(id)
     const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches
-    const project = projects.some(p => p.id === id)
+    const project = pid === id
     const key = project ? 'projectId' : 'pinId'
     const selector = project ? '.project-group' : '[data-pin-id]'
     const target = project ? `#nav .project-group[data-project-id="${esc}"]` : `#side [data-pin-id="${esc}"]`
@@ -88,9 +103,9 @@ function pinItem(id, pinned = pinnedIds().has(id)) {
     animatePinMove(wTarget, wSel, 'projectId', id, wPositions)
   } }
 }
-function pinButton(row, id, pins) {
+function pinButton(row, pid, id, pins) {
   row.dataset.pinId = id
-  const pinned = pins.has(id), item = pinItem(id, pinned)
+  const pinned = pins.has(id), item = pinItem(pid, id, pinned)
   const b = projectAction(row, navPinIcon, item.label, item.run)
   b.classList.add('pinBtn'); b.classList.toggle('pinned', pinned)
   b.setAttribute('aria-pressed', String(pinned))
@@ -292,7 +307,7 @@ function commandPalette() {
     menu(tabMenuItems(activeFile, activeFile || docTitle), activeFile || docTitle)
     if (projectEditable(p)) menu(projectCreateItems(p, '', $('navToggle')), p.title)
     for (const [id, name] of [[p.id, p.title], [docId, docTitle]]) {
-      const item = pinItem(id)
+      const item = pinItem(p.id, id)
       const what = id === p.id ? t('menu.whatProject') : t('menu.whatDocument')
       add(item.label + ' · ' + what + ': ' + name, item.run)
     }

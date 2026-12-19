@@ -29,12 +29,54 @@ def _project_ids(con: sqlite3.Connection, user: str) -> list[str]:
     return [r[0] for r in rows]
 
 
+def _pin_targets(p: dict) -> set[str]:
+    pid = p["id"]
+    items = {pid, *(d["id"] for d in p["documents"])}
+    folders = set(p["folders"])
+    folders.update(d["folder"] for d in p["documents"])
+    for f in p["files"]:
+        items.add(f"file:{pid}:{f['path']}")
+        folders.add(f["path"].rpartition("/")[0])
+    for path in folders:
+        while path:
+            items.add(f"folder:{pid}:{path}")
+            path = path.rpartition("/")[0]
+    return items
+
+
+class PinChange(BaseModel):
+    items: set[str] = Field(min_length=1, max_length=1000)
+    pinned: bool
+    user: str
+
+
+@router.post("/api/projects/{project_id}/pins")
+def change_pins(project_id: str, b: PinChange, req: Request, user: str = Depends(deps.me)) -> dict:
+    deps.limited(req, "sidebar")
+    if b.user != user:  # another tab may have switched the session
+        raise HTTPException(403, "Account changed")
+    with db.tx() as con:
+        targets = _pin_targets(projects.payload(con, project_id, user))
+        items = b.items & targets
+        if b.pinned:
+            con.executemany("INSERT OR IGNORE INTO project_pins VALUES (?,?,?)", [(project_id, user, i) for i in items])
+        else:
+            con.executemany("DELETE FROM project_pins WHERE project_id=? AND username=? AND item=?", [(project_id, user, i) for i in items])
+    notify_sidebar(user)
+    return {"items": sorted(items)}
+
+
 @router.get("/api/projects")
 def list_projects(req: Request, user: str = Depends(deps.me)) -> dict:
     deps.limited(req, "sidebar")
     con = db.connect()
     try:
-        return {"projects": [projects.payload(con, pid, user) for pid in _project_ids(con, user)]}
+        result = [projects.payload(con, pid, user) for pid in _project_ids(con, user)]
+        for p in result:
+            pins = {r[0] for r in con.execute("SELECT item FROM project_pins WHERE project_id=? AND username=?", (p["id"], user))}
+            if pins:
+                p["pins"] = sorted(pins & _pin_targets(p))
+        return {"projects": result}
     finally:
         con.close()
 
