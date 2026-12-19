@@ -79,6 +79,17 @@ test('typing waits for the matching PDF, holds visible lines still and follows a
   c.queueSyncPv() // a new move after the remote edit shares the same throttle window
   timer()
   assert.deepEqual(log, [360, 130, 130])
+  c.queueSyncPvEdit()
+  c.pvTextDone = [true, false]
+  const indexing = c.syncRenderedEdit(c.renderN, new Promise(resolve => { finish = resolve }))
+  c.queueSyncPv()
+  assert.ok(timer, 'an indexed target should not wait for unrelated pages')
+  timer()
+  assert.deepEqual(log, [360, 130, 130, 130])
+  c.pvTextDone[1] = true
+  finish()
+  await indexing
+  assert.equal(log.length, 4) // the pending typing follow was superseded
 })
 
 test('the visible edge stays put, but a line above the viewport follows to the clamped top', () => {

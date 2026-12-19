@@ -80,6 +80,8 @@ test('an unclosed call or formula while typing never swallows the next section',
   const v = ctx.srcViewScan('A $ lone dollar\n\n= Next\n#strong[Text.]\n\n$ x+y=z $')
   assert.deepEqual(Array.from(v.lines, l => l.s), ['A lone dollar', '', 'Next', 'Text.', '', 'x+y=z'])
   assert.deepEqual(Array.from(v.math, m => [m.line, m.end, m.display]), [[6, 6, true]])
+  const multi = ctx.srcViewScan('A $ lone dollar\n\n= Next\n#strong[Text.]\n\n$\nx+y=z\n$')
+  assert.deepEqual(Array.from(multi.math, m => [m.line, m.end, m.display]), [[6, 8, true]])
 })
 
 test('multi-line display math is math: commands and shorthands become their glyphs', () => {

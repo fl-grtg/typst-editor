@@ -1029,6 +1029,7 @@ function cancelSyncEd() {
 }
 function queueSyncPv(at, edge) { // throttle: continuous cursor/scroll movement still updates the preview (no wait-for-idle)
   if (syncSkip || !followAll) return
+  if (syncAfterRender === 'indexing') syncAfterRender = '' // the new PDF is visible; only typing needs the full index
   if (syncAfterRender) { syncAfterRender = 'cursor'; return }
   syncMiss = false
   syncView = Number.isFinite(at) ? at : -1
@@ -1050,13 +1051,19 @@ function queueSyncPvEdit() { // never look up a new cursor offset in the previou
   syncAfterRender = 'edit'
 }
 async function syncRenderedEdit(id, indexing) {
-  if (!syncAfterRender) return
-  await indexing // repeated words can match another page while only the visible pages are indexed
   if (!syncAfterRender || id !== renderN || window.__pvQueued) return
-  const typing = syncAfterRender === 'edit'
+  if (syncAfterRender === 'cursor') {
+    syncAfterRender = ''
+    syncView = -1
+    syncToPv()
+    return
+  }
+  syncAfterRender = 'indexing'
+  await indexing // repeated words can match another page while only the visible pages are indexed
+  if (syncAfterRender !== 'indexing' || id !== renderN || window.__pvQueued) return
   syncAfterRender = ''
   syncView = -1
-  if (!typing || !pvTextDone.includes(false)) syncToPv(false, typing)
+  if (!pvTextDone.includes(false)) syncToPv(false, true)
 }
 const SCROLL_LEAD_MS = 400 // the pane the reader touched last leads; the other one only follows it
 let scrollLead = '', scrollLeadT = 0, linkPvRaf = 0, linkEdRaf = 0

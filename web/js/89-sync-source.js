@@ -715,10 +715,11 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
     const openMath = at => { // at the opening $: inline on this line, or a display formula that runs over several lines
       const end = mathEnd(base + at + 1)
       if (end < 0) return at + 1 // a $ typed alone: the text below stays text
-      // After a section break, prefer a complete equation to pairing its opener with a stray dollar.
+      // A heading can also be an equation row. Only recover a stray opener if pairing it would leave an odd delimiter.
       if (end >= base + n && /\n[ \t\r]*\n[ \t]*=+[ \t]/.test(raw.slice(base + at, end))) {
-        const next = mathEnd(end + 1)
-        if (next > end && !raw.slice(end, next).includes('\n') && !raw.slice(raw.lastIndexOf('\n', end) + 1, end).trim()) return at + 1
+        let odd = false
+        for (let next = mathEnd(end + 1); next >= 0; next = mathEnd(next + 1)) odd = !odd
+        if (odd) return at + 1
       }
       const span = { k: 'x', line: li + 1, from: at + 1, end }
       emit(' ', at); math(at + 1, Math.min(end - base, n), span)
