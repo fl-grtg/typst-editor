@@ -146,3 +146,25 @@ def test_inbox_bell_is_visible_without_the_event_stream(page):
     page.reload()
     page.wait_for_function("window.__booted === true")
     expect(page.locator("#inboxBtn")).to_be_visible()
+
+
+def test_inbox_follows_the_rail_and_phone_header(page):
+    register(page, "inbox_rail")
+    bell, pop = page.locator("#inboxBtn"), page.locator("#inboxPop")
+    expect(page.locator(".sbRail #inboxBtn + #railAv")).to_be_visible()
+    bell.click()
+    expect(pop).to_be_in_viewport(ratio=1)
+    b, p = bell.bounding_box(), pop.bounding_box()
+    assert p["x"] > b["x"] + b["width"]
+    assert p["y"] < b["y"]
+
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(page.locator("header #inboxBtn")).to_be_visible()
+    expect(pop).to_be_in_viewport(ratio=1)
+    b = bell.bounding_box()
+    assert pop.bounding_box()["y"] > b["y"] + b["height"]
+    bell.click()
+    expect(pop).to_be_hidden()
+
+    page.set_viewport_size({"width": 1280, "height": 800})
+    expect(page.locator(".sbRail #inboxBtn")).to_be_visible()
