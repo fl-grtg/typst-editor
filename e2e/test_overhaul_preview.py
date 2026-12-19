@@ -47,12 +47,29 @@ def test_pv2_pending_render_does_not_replace_template_view(page):
     register(page, "e2e_ov2")
     create_doc(page, "OV stale doc")
     type_source(page, "= StaleMain\n\nbefore switch")
-    page.wait_for_function("window.__pvText().includes('StaleMain')", timeout=PREVIEW_TIMEOUT)
+    page.wait_for_function("window.__pvIdle() && window.__pvText().includes('StaleMain')", timeout=PREVIEW_TIMEOUT)
+    # Hold the edited PDF, not the debounce timer: leaveDoc cancels queued renders.
+    page.evaluate("""() => {
+        const send = Worker.prototype.postMessage
+        Worker.prototype.postMessage = function(job, ...args) {
+            if (job.cmd === 'work' && job.main.endsWith('before switch!')) {
+                Worker.prototype.postMessage = send
+                const receive = this.onmessage
+                this.onmessage = event => {
+                    if (event.data.id !== job.id || !event.data.pdf) return receive.call(this, event)
+                    this.onmessage = receive
+                    window.releasePdf = () => receive.call(this, event)
+                }
+            }
+            return send.call(this, job, ...args)
+        }
+    }""")
     page.click("#cm .cm-content")
     page.keyboard.press("ControlOrMeta+End")
-    page.keyboard.type("!")  # queue a doc render, then leave immediately
+    page.keyboard.type("!")
+    page.wait_for_function("typeof window.releasePdf === 'function'", timeout=PREVIEW_TIMEOUT)
     open_private_copy(page, 'ovstale.typ')
-    expect(page.locator("#title")).to_have_text("ovstale.typ")
+    page.evaluate("window.releasePdf()")
     page.wait_for_function("window.__pvIdle()", timeout=PREVIEW_TIMEOUT)
     assert page.locator("#preview canvas").count() == 0
     expect(page.locator("#preview")).to_contain_text(
@@ -97,14 +114,6 @@ def test_pv3_long_doc_virtualized_anchor_and_follow(page):
     page.click("#followBtn")  # follow on: cursor jumps move the preview
     page.click("#cm .cm-content")
     page.keyboard.press("ControlOrMeta+Home")
-    page.wait_for_function(
-        "(el) => el.scrollTop < 1000",
-        arg=page.locator("#preview").element_handle(),
-        timeout=PREVIEW_TIMEOUT,
-    )
+    expect(slots.first).to_be_in_viewport(timeout=PREVIEW_TIMEOUT)
     page.keyboard.press("ControlOrMeta+End")
-    page.wait_for_function(
-        "(el) => el.scrollTop > 1000",
-        arg=page.locator("#preview").element_handle(),
-        timeout=PREVIEW_TIMEOUT,
-    )
+    expect(slots.last).to_be_in_viewport(timeout=PREVIEW_TIMEOUT)
