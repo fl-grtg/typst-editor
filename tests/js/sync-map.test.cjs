@@ -148,12 +148,20 @@ test('typing does not follow a distant neighbour or generated text on the same s
   assert.equal(M.toks[ctx.smFind(M, '', src.indexOf('#'), true).ti].pi, 0)
 })
 
-test('leaving a footnote returns the cursor to its paragraph', () => {
-  const src = 'Top paragraph text#footnote[Footnote explanation text here] '
-  const M = build([[...row(150, 'Top paragraph text'), ...row(740, 'Footnote explanation text here')]], { '': src })
-  const y = pos => ctx.smItem(M, ctx.smFind(M, '', pos).ti).y
-  assert.equal(y(src.indexOf('explanation')), 740)
-  assert.equal(y(src.length), 150)
+test('the cursor stays in a footnote across punctuation and returns to the paragraph after it', () => {
+  const note = 'Footnote explanation, text here'
+  for (const body of [note, `\n  ${note}\n`]) {
+    const src = `Top paragraph text#footnote[${body}] after note`
+    const M = build([[...row(150, 'Top paragraph text after note'), ...row(740, note)]], { '': src })
+    const y = pos => ctx.smItem(M, ctx.smFind(M, '', pos).ti).y
+    assert.equal(y(src.indexOf('explanation')), 740)
+    assert.equal(y(src.indexOf(',') + 1), 740)
+    if (body !== note) assert.equal(y(src.indexOf('  ')), 740)
+    assert.equal(y(src.indexOf(']') + 1), 150)
+  }
+  const src = `Top paragraph text#footnote[${note}] `
+  const M = build([[...row(150, 'Top paragraph text'), ...row(740, note)]], { '': src })
+  assert.equal(ctx.smItem(M, ctx.smFind(M, '', src.length).ti).y, 150)
 })
 
 test('computed values and loop output land on the expression that printed them', () => {

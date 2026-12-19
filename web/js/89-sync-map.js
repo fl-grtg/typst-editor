@@ -573,7 +573,7 @@ function smFind(M, key, pos, typing) { // source position -> {ti, k} on paper: t
     const o = M.own[prev[1]], w = s.words[o.wi]
     const end = srcAfter(s.text, w.map[w.map.length - 1])
     if (typing && o.p !== 1) return null // a copy in a header or outline must not steer typing
-    if (pos <= end || (typing && /^[\s.,;:!?]*$/.test(s.text.slice(end, pos)))) {
+    if (pos <= end || ((typing || w.note) && /^[\s.,;:!?]*$/.test(s.text.slice(end, pos)))) {
       let k = 0
       while (k < w.map.length && w.map[k] < pos) k++
       return { ti: prev[1], k }
@@ -592,10 +592,10 @@ function smFind(M, key, pos, typing) { // source position -> {ti, k} on paper: t
     if (c && (!best || c.at > best.at)) best = { ti: j, at: c.at }
   }
   if (best) return { ti: best.ti, k: 0 }
-  // Outside a footnote, stay in the paragraph even if the last source word belongs to the note.
+  // Stay in a note across punctuation or indentation, but not across its brackets.
   for (; q < arr.length && arr[q][0] <= lineE; q++) {
     const ti = arr[q][1]
-    if (!s.words[M.own[ti].wi].note) return { ti, k: 0 }
+    if (!s.words[M.own[ti].wi].note || (arr[q] === next && /^[\s.,;:!?]*$/.test(s.text.slice(pos, next[0])))) return { ti, k: 0 }
   }
   for (; k >= 0 && arr[k][0] >= lineS; k--) {
     const ti = arr[k][1]
