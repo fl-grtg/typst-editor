@@ -147,12 +147,13 @@ def test_delete_folder_trashes_its_contents_and_document_move(c):
 def test_transfer_cleanup_never_trashes_new_contents_or_empty_markers(c):
     pid, _ = make(c)
     url = f"/api/projects/{pid}/folders"
-    assert c.post(url, json={"path": "empty"}).is_success
-    assert c.delete(url, params={"path": "empty", "empty_only": True}).is_success
-    assert c.get(f"/api/projects/{pid}").json()["folders"] == []
-    assert upload(c, pid, "moved/new.txt").is_success
-    assert c.delete(url, params={"path": "moved", "empty_only": True}).status_code == 409
-    assert paths(c, pid) == ["moved/new.txt"]
+    for path in ("empty/sub", "moved", "unrelated", "notes"):
+        assert c.post(url, json={"path": path}).is_success
+    assert upload(c, pid, "moved/sub/new.txt").is_success
+    assert c.post(f"/api/projects/{pid}/docs", json={"title": "New", "folder": "notes"}).is_success
+    assert c.post(url + "/cleanup", json=["empty", "empty/sub", "moved", "notes"]).is_success
+    assert c.get(f"/api/projects/{pid}").json()["folders"] == ["moved", "notes", "unrelated"]
+    assert paths(c, pid) == ["moved/sub/new.txt"]
     assert not c.get("/api/docs").json()["trash"]
 
 
