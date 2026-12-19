@@ -99,12 +99,13 @@ test('display math keeps its full anchor across blank lines, comments and quoted
 
 test('a display equation does not own adjacent prose on the same source line', () => {
   for (const eq of ['$ x + y = z $', '#math.equation(block: true, $x+y=z$)']) {
-    const src = `Before ${eq} #pagebreak() After`
+    const src = `Before ${eq}After`
     const c = formulaCtx(src, () => 1)
     c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z']), []]
     assert.equal(c.pvMathLineHit(1, src.indexOf(eq))?.page, 0)
     assert.equal(c.pvMathLineHit(1, src.indexOf('x'))?.page, 0)
     assert.equal(c.pvMathLineHit(1, 0), null)
+    assert.equal(c.pvMathLineHit(1, src.indexOf('After') - 1)?.page, 0)
     assert.equal(c.pvMathLineHit(1, src.indexOf('After')), null)
   }
 })

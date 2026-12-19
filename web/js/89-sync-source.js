@@ -364,7 +364,7 @@ function pvMathLineHit(line, col) { // cursor inside a block formula -> its rend
   let best = null
   for (const m of maths) {
     if (m.src.inline || m.src.key !== key || line < m.src.line || line > m.src.end) continue
-    if ((line === m.src.line && col < m.src.from) || (line === m.src.end && col > m.src.to)) continue
+    if ((line === m.src.line && col < m.src.from) || (line === m.src.end && col >= m.src.to)) continue
     const L = m.line
     if (!best) best = { page: m.page, x0: L.x0, x1: L.x1, y0: L.y0, y1: L.y1, h: L.y1 - L.y0, vw: L.vw, vh: L.vh }
     else {
