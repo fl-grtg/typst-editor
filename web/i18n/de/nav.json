@@ -38,5 +38,15 @@
   "page": "Seite {n} von {total}",
   "prev": "Vorherige Seite",
   "next": "Nächste Seite",
-  "absent": "Seite nicht vorhanden"
+  "absent": "Seite nicht vorhanden",
+  "docSymbols": "Zu Symbol im Dokument",
+  "projectSymbols": "Zu Symbol im Projekt",
+  "references": "Alle Referenzen finden",
+  "refsFor": "Referenzen: {name}",
+  "refsCount": "{n} Referenzen",
+  "moduleExports": "{n} exportierte Symbole",
+  "symHeadings": "Überschriften",
+  "symFunctions": "Funktionen",
+  "symVariables": "Variablen",
+  "symLabels": "Labels"
 }

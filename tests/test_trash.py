@@ -307,6 +307,27 @@ def _trash_ids(c):
     return {t["id"] for t in c.get("/api/docs").json()["trash"]}
 
 
+def test_folder_deletions_stay_separate_and_restore_empty_folders(c):
+    register_user(c, "alice")
+    pid, _, chapter, fig = _trashed_folder_project(c)
+    folders = f"/api/projects/{pid}/folders"
+    assert c.post(folders, json={"path": "chap/empty"}).is_success
+    second = c.delete(folders, params={"path": "chap"}).json()["trash_ids"]
+    rows = c.get("/api/docs").json()["trash"]
+    assert [r["updated_at"] for r in rows] == sorted((r["updated_at"] for r in rows), reverse=True)
+    by_id = {r["id"]: r for r in rows}
+    batch = by_id[chapter]["trash_batch"]
+    assert batch and by_id[fig]["trash_batch"] == batch
+    assert all(by_id[i]["trash_root"] == "chap" and by_id[i]["trash_batch"] != batch for i in second)
+    assert not next(r for r in rows if r["title"] == "loose.txt")["trash_batch"]
+    assert c.post("/api/trash/restore", json={"ids": second}).json()["failed"] == []
+    assert "chap/empty" in c.get(f"/api/projects/{pid}").json()["folders"]
+    assert {chapter, fig} <= _trash_ids(c)
+    assert c.post(f"/api/docs/{chapter}/restore").is_success
+    assert c.post(f"/api/docs/{chapter}/trash").is_success
+    assert not next(r for r in c.get("/api/docs").json()["trash"] if r["id"] == chapter)["trash_batch"]
+
+
 def test_delete_selection_removes_a_trashed_folder_and_keeps_the_rest(c):
     register_user(c, "alice")
     pid, keep, chapter, fig = _trashed_folder_project(c)
@@ -337,7 +358,7 @@ def test_delete_selection_of_a_trashed_project_removes_the_project_and_its_files
     assert (folder / "sub" / "live.png").exists()
     group = [t["id"] for t in c.get("/api/docs").json()["trash"] if t["project_id"] == pid]
     assert len(group) == 3
-    r = c.post("/api/trash/delete", json={"ids": group})
+    r = c.post("/api/trash/delete", json={"ids": group, "delete_project": pid})
     assert r.status_code == 200, r.text
     assert set(r.json()["documents"]) == set(docs)
     assert c.get("/api/docs").json()["trash"] == []
@@ -347,6 +368,20 @@ def test_delete_selection_of_a_trashed_project_removes_the_project_and_its_files
         assert con.execute("SELECT 1 FROM trash_entries WHERE project_id=?", (pid,)).fetchone() is None
     quota.invalidate_quota_cache("alice")
     assert quota.user_bytes("alice") == baseline
+
+
+def test_deleting_last_folder_cannot_purge_sibling_files(c):
+    register_user(c, "alice")
+    pid = c.post("/api/projects", json={"title": "Archive"}).json()["id"]
+    doc = c.post(f"/api/projects/{pid}/docs", json={"title": "Intro", "folder": "chap"}).json()["id"]
+    assert put_file(c, pid, "images/fig.png", b"figure").is_success
+    assert c.delete(f"/api/projects/{pid}").json()["trashed"] == 1
+    assert _trash_ids(c) == {doc}  # Even selecting every visible entry is not project consent.
+    assert c.post("/api/trash/delete", json={"ids": [doc]}).status_code == 409
+    assert c.post("/api/trash/delete", json={"ids": [doc], "delete_project": "other"}).status_code == 409
+    assert c.delete(f"/api/docs/{doc}").status_code == 409
+    assert c.post(f"/api/docs/{doc}/restore").is_success
+    assert c.get(f"/api/projects/{pid}/files/images/fig.png").content == b"figure"
 
 
 def test_delete_selection_of_part_of_a_trashed_project_keeps_it_restorable(c):

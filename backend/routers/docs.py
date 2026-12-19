@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 
 from backend import config, db, deps, search, sync
 from backend.constants import FOLDER_MAX, MAX_TXT, TITLE_MAX, UPLOAD_MAX
-from backend.schemas import DocCreate, DocSave, TitleSet, TrashSelection
+from backend.schemas import DocCreate, DocSave, TitleSet, TrashDelete, TrashSelection
 from backend.services import project_files, projects
 from backend.services import quota as quota_svc
 from backend.services.locks import _drop_doc_locks, _named_lock
@@ -35,16 +35,17 @@ def list_docs(req: Request, user: str = Depends(deps.me)) -> dict:
             "LEFT JOIN project_members m ON m.project_id=d.project_id AND m.username=? "
             "WHERE (s.username IS NOT NULL OR m.username IS NOT NULL) AND d.owner<>? AND d.trashed=0 ORDER BY d.updated_at DESC", (user,user,user)).fetchall()
         trash = con.execute(
-            "SELECT d.id, d.title, d.updated_at, d.project_id, d.folder, p.title AS project_title "
+            "SELECT d.id, d.title, d.updated_at, d.project_id, d.folder, d.trash_batch, d.trash_root, p.title AS project_title, p.archived "
             "FROM docs d LEFT JOIN projects p ON p.id=d.project_id "
             "WHERE d.owner=? AND d.trashed=1 ORDER BY d.updated_at DESC", (user,)).fetchall()
         trash_items = con.execute(
-            "SELECT t.id, t.name AS title, t.created_at AS updated_at, t.kind, t.project_id, t.doc_id, t.folder, p.title AS project_title "
+            "SELECT t.id, t.name AS title, t.created_at AS updated_at, t.kind, t.project_id, t.doc_id, t.folder, "
+            "t.trash_batch, t.trash_root, p.title AS project_title, p.archived "
             "FROM trash_entries t LEFT JOIN projects p ON p.id=t.project_id "
             "WHERE t.owner=? ORDER BY t.created_at DESC", (user,)).fetchall()
         return {"own": [dict(r) for r in own],
                 "shared": [dict(r) for r in shared],
-                "trash": [dict(r) for r in trash] + [dict(r) for r in trash_items]}
+                "trash": sorted((dict(r) for r in trash + trash_items), key=lambda x: x["updated_at"], reverse=True)}
     finally:
         con.close()
 
@@ -221,8 +222,7 @@ async def _delete_doc(doc_id: str, req: Request, user: str, trash_only: bool = F
         raise HTTPException(403, "Only editors can delete")  # before touching the room: a refused request disturbs no editor
     audience = doc_users(doc_id)
 
-    def run() -> tuple[sqlite3.Row, bool, str] | None:
-        gone = ""
+    def run() -> tuple[sqlite3.Row, bool] | None:
         # Room locks before the write lock, like the accepts: the trash copy reads the live text.
         with sync.trash_snapshots([doc_id]) as snaps, db.tx() as con:
             row = con.execute("SELECT trashed,project_id,owner FROM docs WHERE id=?", (doc_id,)).fetchone()
@@ -243,27 +243,22 @@ async def _delete_doc(doc_id: str, req: Request, user: str, trash_only: bool = F
             if not trashed:
                 sync.trash_row(con, doc_id, snaps)
             else:
-                # Permanent delete: comments go with the doc (FK cascade); the
-                # project and its files go once no document is left.
                 projects.keep_file_comments(con, doc_id)
                 con.execute("DELETE FROM docs WHERE id=?", (doc_id,))
                 con.execute("DELETE FROM trash_entries WHERE doc_id=?", (doc_id,))
-                if row["project_id"] and con.execute("DELETE FROM projects WHERE id=? AND archived=1 AND NOT EXISTS (SELECT 1 FROM docs WHERE project_id=?)",
-                                                     (row["project_id"], row["project_id"])).rowcount:
-                    gone = row["project_id"]
-        return row, trashed, gone
+                if row["project_id"]:
+                    _finish_archive(con, row["project_id"], confirmed=False)
+        return row, trashed
 
     done = await asyncio.to_thread(run)
     if done is None:
         return {"trashed": True}
-    row, trashed, gone = done
+    row, trashed = done
     await sync.drop(doc_id)
     quota_svc.invalidate_quota_cache(row["owner"])
     _drop_doc_locks(doc_id)
     for recipient in audience:
         notify_sidebar(recipient)
-    if gone:
-        shutil.rmtree(deps.get_files_dir() / gone, ignore_errors=True)
     return {"trashed": not trashed}
 
 
@@ -288,7 +283,7 @@ def _restore_doc(doc_id: str, user: str) -> dict:
                 fld = ""
             if cur["project_id"]:
                 con.execute("UPDATE projects SET archived=0 WHERE id=?", (cur["project_id"],))
-            con.execute("UPDATE docs SET trashed=0,folder=?,updated_at=? WHERE id=?", (fld, db.now_iso(), doc_id))
+            con.execute("UPDATE docs SET trashed=0,trash_batch='',trash_root='',folder=?,updated_at=? WHERE id=?", (fld, db.now_iso(), doc_id))
     except sqlite3.IntegrityError as e:
         raise HTTPException(409, "Name already exists in this folder; rename the existing document before restoring") from e
     sync.reopen(doc_id)
@@ -469,10 +464,10 @@ def restore_trash_entries(b: TrashSelection, req: Request, user: str = Depends(d
 
 
 @router.post("/api/trash/delete")
-async def delete_trash_entries(b: TrashSelection, req: Request, user: str = Depends(deps.me)) -> dict:
+async def delete_trash_entries(b: TrashDelete, req: Request, user: str = Depends(deps.me)) -> dict:
     """Delete a whole folder or project from the trash permanently in one transaction."""
     deps.limited(req, "delete")
-    documents, entries = await _purge_trash(user, b.ids)
+    documents, entries = await _purge_trash(user, b.ids, b.delete_project)
     return {"documents": documents, "entries": entries}
 
 
@@ -483,7 +478,18 @@ async def empty_trash(req: Request, user: str = Depends(deps.me)) -> dict:
     return {"documents": documents}
 
 
-async def _purge_trash(user: str, ids: set[str] | None = None) -> tuple[list[str], list[str]]:
+def _finish_archive(con: sqlite3.Connection, project: str, *, confirmed: bool) -> bool:
+    # The last document is the only way to restore the project's remaining files.
+    if not con.execute("SELECT 1 FROM projects WHERE id=? AND archived=1 AND NOT EXISTS (SELECT 1 FROM docs WHERE project_id=?)",
+                       (project, project)).fetchone():
+        return False
+    if not confirmed:
+        raise HTTPException(409, "Restore the project or delete it from its project row in the trash")
+    con.execute("DELETE FROM projects WHERE id=?", (project,))
+    return True
+
+
+async def _purge_trash(user: str, ids: set[str] | None = None, delete_project: str | None = None) -> tuple[list[str], list[str]]:
     """Delete the user's trashed documents and trash entries permanently: all of them, or those in `ids`."""
     def picked(rows: list[sqlite3.Row]) -> list[sqlite3.Row]:
         return [r for r in rows if ids is None or r["id"] in ids]
@@ -501,8 +507,7 @@ async def _purge_trash(user: str, ids: set[str] | None = None) -> tuple[list[str
             projects.keep_file_comments(con, document)
         con.executemany("DELETE FROM docs WHERE id=?", ((d,) for d in documents))
         gone = [project for project in {d["project_id"] for d in rows if d["project_id"]}
-                if con.execute("DELETE FROM projects WHERE id=? AND archived=1 AND NOT EXISTS (SELECT 1 FROM docs WHERE project_id=?)",
-                               (project, project)).rowcount]
+                if _finish_archive(con, project, confirmed=ids is None or project == delete_project)]
         # A project that went with its last document takes the archived files of other accounts along: nothing can restore them.
         con.executemany("DELETE FROM trash_entries WHERE project_id=?", ((p,) for p in gone))
     quota_svc.invalidate_quota_cache(user)

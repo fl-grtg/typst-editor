@@ -4,7 +4,15 @@
 
 ## How it works
 
-The editor shows the Typst source on one side and the compiled PDF on the other. Changes sync live between everyone in the project, and presence indicators show who is working where. The PDF is compiled in each user's browser with Typst as WebAssembly, so there is no compile service on the server.
+The editor shows the Typst source on one side and the compiled PDF on the other. Changes sync live between everyone in the project, and presence indicators show who is working where. The live preview compiles in each user's browser with Typst as WebAssembly. To see where rendering time goes, open the command palette (Ctrl+Shift+P) and choose **Render performance profiler**. The timings start when rendering begins, not at the keystroke.
+
+### Typst navigation
+
+Use Ctrl+Space for suggestions, including imported functions and their named arguments. Signature help appears inside a call. Escape dismisses the suggestions and signature help.
+
+- Ctrl+Shift+O lists symbols in the current document; Alt+Shift+Y searches the project.
+- Alt+F12 jumps to a definition. Alt+Shift+F12 lists references.
+- F2 previews a rename. Label lookup follows static `#include` paths. Check the proposed edits before applying them: the editor cannot resolve arbitrary generated Typst code.
 
 ## Projects, documents and files
 
@@ -45,7 +53,7 @@ Files, documents and folders in the sidebar can be selected together, also acros
 
 - **Global modules** are your own reusable Typst snippets, available in every project. Save the editor text as a global module and insert it at the cursor in any document.
 - Deleted documents, files and modules go to the trash first and can be restored from there.
-- The trash groups its entries by project (modules in a group of their own) and by folder. A project or folder row restores or permanently deletes everything in it at once. Deleting all of a trashed project also removes the project and its files.
+- Trash shows the most recent deletions first. Individual files, documents and modules have their own rows. A deleted folder or project appears as one expandable row: preview the contents, then restore or permanently delete the whole item. Deleting an archived project permanently removes all its files.
 
 ## Roles
 

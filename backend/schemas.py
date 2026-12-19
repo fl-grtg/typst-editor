@@ -116,6 +116,10 @@ class TrashSelection(BaseModel):
     ids: set[str] = Field(min_length=1, max_length=10000)
 
 
+class TrashDelete(TrashSelection):
+    delete_project: str | None = None
+
+
 class SnapNew(BaseModel):
     label: str = Field(default="", max_length=80)
 

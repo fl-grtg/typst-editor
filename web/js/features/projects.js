@@ -762,9 +762,10 @@ async function deleteFolder(p, path) {
   await sidebar()
   const undo = async () => {
     try {
-      for (const f of (result?.folders || [path])) await api('POST', `/api/projects/${p.id}/folders`, { path: f })
-      for (const did of (result?.documents || [])) await api('POST', `/api/docs/${did}/restore`, {})
-      for (const tid of (result?.trash_ids || [])) await api('POST', `/api/trash/${tid}/restore`, {})
+      const ids = [...result.documents, ...result.trash_ids]
+      if (!ids.length) return
+      const { failed } = await api('POST', '/api/trash/restore', { ids })
+      if (failed.length) toast(t('docs.trashRestoreFailed', { n: failed.length, msg: failed[0].detail }))
       if (docId) { filesDirty = true; await loadProjectFiles(true); queueRender() }
       await sidebar()
     } catch (e) { toast(e.message) }

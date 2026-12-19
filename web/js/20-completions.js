@@ -31,16 +31,26 @@ const T_KW = 'set show let import include context if else for while return break
 const T_SNIP = [
   ['#fig', '#figure(caption: [${cap}])[${body}]'],
   ['#tbl', '#table(columns: (${cols}))[${body}]'],
-  ['#img', '#image("${file}", width: ${w}%)'],
+  ['#two-col', '#grid(columns: (${1fr, 1fr}), gutter: ${1em})[${a}][${b}]'],
+  ['#img', '#image("${file}", width: ${80}%)'],
   ['#math', '$${x}$'],
+  ['#eq', '$ ${expr} $ <eq:${name}>'],
   ['#head', '= ${title}'],
   ['#code', '```${lang}\n${body}\n```'],
+  ['#fn', '#let ${name}(${params}) = {\n  ${body}\n}'],
+  ['#page-setup', '#set page(paper: "${a4}", margin: ${2cm})'],
+  ['#text-setup', '#set text(font: "${Libertinus Serif}", size: ${11pt}, lang: "${en}")'],
+  ['#rule', '#show ${heading}: it => {\n  ${it}\n}'],
+  ['#center', '#align(${center})[${body}]'],
+  ['#cols', '#columns(${2})[${body}]'],
+  ['#toc', '#outline(indent: auto)'],
 ].map(([label, template]) => snippetCompletion(template, { label, type: 'snippet', boost: 45 }))
 // Functions insert with parens (cursor inside): vendor options carry no apply,
 // but unique() keeps object refs, so enhancing the shared arrays affects the vendor source (no wrapper, no dupes)
 const parenApply = (view, completion, from, to) => {
   const ins = completion.label, next = view.state.sliceDoc(to, to + 1)
-  if (next === '(' || next === '[' || next === '{') { // already a call/content: keep the name only
+  const prev = view.state.sliceDoc(Math.max(0, from - 24), from)
+  if (next === '(' || next === '[' || next === '{' || /#show[ \t]+$/.test(prev)) { // already a call/content or #show element selector: keep name only
     view.dispatch({ changes: { from, to, insert: ins }, selection: { anchor: from + ins.length }, userEvent: 'input.complete' })
     return
   }
@@ -99,8 +109,8 @@ function typstComplete(ctx) {
   }
   const labelEnd = () => pos + doc.sliceString(pos, pos + 1024).match(/^[\p{ID_Continue}:.-]*>?/u)[0].length
   const rf = before.match(/#ref\s*\(\s*(<?)([\p{ID_Continue}_:.-]*)$/u)
-  if (rf) { // after #ref(: labels from doc (vendor covers @label, not the #ref( form)
-    const labels = [], out = []
+  if (rf) { // after #ref(: labels from doc + reachable included files (vendor covers @label, not the #ref( form)
+    const labels = [], metaByLabel = new Map(), out = []
     tree.iterate({ enter(n) {
       if (n.name !== 'Label') return
       const parent = n.node.parent
@@ -108,13 +118,29 @@ function typstComplete(ctx) {
       const recovered = parent.name === 'Args' && parent.from < pos && n.from > pos && parent.firstChild?.name === 'Error'
       if (recovered || parent.name === 'Typst' || parent.name === 'Markup') labels.push(doc.sliceString(n.from + 1, n.to - 1))
     } })
-    for (const name of ranked(labels, rf[2])) out.push({ label: '<' + name + '>', type: 'label' })
+    const hasOtherTyp = (typeof activeFile === 'string' && !!activeFile) || (typeof lastFiles !== 'undefined' && lastFiles.some(f => f.path !== activeFile && /\.typ$/i.test(f.path)))
+    if (hasOtherTyp && typeof typstReachableLabels === 'function') {
+      for (const l of typstReachableLabels(ctx.state, doc).values()) {
+        if (l.file) { labels.push(l.name); metaByLabel.set(l.name, l) }
+      }
+    }
+    for (const name of ranked(labels, rf[2])) {
+      const m = metaByLabel.get(name)
+      out.push({ label: '<' + name + '>', type: 'label', ...(m ? { detail: [m.file, m.context.slice(0, 32)].filter(Boolean).join(' · ') } : {}) })
+    }
     return out.length ? { from: pos - rf[2].length - rf[1].length, to: labelEnd(), filter: false, options: out } : null
+  }
+  const bibDetail = k => {
+    if (typeof bibMetaMap === 'undefined') return t('editor.citation')
+    const m = bibMetaMap.get(k)
+    if (!m) return t('editor.citation')
+    const bits = [m.year, m.author ? m.author.split(/,| and /i)[0].trim() : '', m.title ? m.title.slice(0, 42) : ''].filter(Boolean)
+    return bits.length ? bits.join(' · ') : t('editor.citation')
   }
   const ct = before.match(/#cite\w*\(\s*<([^>\s]*)$/) // #cite(<: keys from all .bib (see shadowAll; vendor has no .bib view)
   if (ct) {
     if (!bibKeys.length) return null
-    const out = ranked(bibKeys, ct[1]).map(k => ({ label: k, type: 'citation', detail: t('editor.citation'), apply: k + '>' }))
+    const out = ranked(bibKeys, ct[1]).map(k => ({ label: k, type: 'citation', detail: bibDetail(k), apply: k + '>' }))
     return out.length ? { from: pos - ct[1].length, to: labelEnd(), filter: false, options: out } : null
   }
   const fc = matchFontContext(before, pos)
@@ -166,9 +192,13 @@ function typstComplete(ctx) {
       }
     }
   }
-  if (at && (!blocked || blocked === 'Ref') && bibKeys.length) { // refs and citations share .bib keys; vendor adds the document's <labels>
-    const out = ranked(bibKeys, at[1]).map(k => ({ label: k, type: 'citation', detail: t('editor.citation') }))
-    if (out.length) return { from: pos - at[1].length, filter: false, options: out }
+  if (at && (!blocked || blocked === 'Ref')) { // refs and citations share .bib keys + cross-file labels; vendor adds current-doc <labels>
+    const out = bibKeys.length ? ranked(bibKeys, at[1]).map(k => ({ label: k, type: 'citation', detail: bibDetail(k) })) : []
+    if (typeof typstIntelComplete === 'function') {
+      const extra = typstIntelComplete(ctx, before, blocked)
+      if (extra?.options?.length) out.push(...extra.options)
+    }
+    if (out.length) return { from: pos - at[1].length, filter: false, options: out.slice(0, 60) }
   }
   if (sr && typeof typstBuiltinSignatures !== 'undefined') { // set-rule gaps: vendor hides non-settable flags (paper, gutter, radius...) although valid
     const sig = typstBuiltinSignatures[sr.name]
@@ -209,9 +239,13 @@ function typstComplete(ctx) {
       }
     }
   }
-  if (member && doc.length <= 100000 && (!blocked || blocked === 'Error')) {
+  if (member && doc.length <= 500000 && (!blocked || blocked === 'Error')) {
     const options = importedOptions(ctx.state, pos, member[2], member[1])
     if (options.length) return { from: pos - member[2].length, options }
+  }
+  if (typeof typstIntelComplete === 'function') {
+    const intel = typstIntelComplete(ctx, before, blocked)
+    if (intel) return intel
   }
   if (kwm && (!blocked || blocked === 'Error')) { // keywords + snippets share one range incl. # (templates carry # or are markup)
     const q = kwm[1].toLowerCase()
@@ -219,7 +253,7 @@ function typstComplete(ctx) {
       const path = (k === 'include' || k === 'import') && !/^[ \t"]/.test(doc.sliceString(pos, pos + 1))
       return { label: '#' + k, detail: T_EXAMPLE[k], type: 'keyword', apply: '#' + k + (path ? ' ' : '') }
     })
-    if (window.__booted && doc.length <= 100000) out.unshift(...importedOptions(ctx.state, pos, q))
+    if (window.__booted && doc.length <= 500000) out.unshift(...importedOptions(ctx.state, pos, q))
     const prefix = '#' + q
     for (const s of T_SNIP) if (s.label.startsWith(prefix)) out.push(s)
     if (out.length) {
@@ -345,12 +379,16 @@ function matchFontContext(before, pos) { // innermost unclosed text(... font: <s
 function typstHover(view, pos) {
   if (view.domAtPos(pos).node.parentElement?.closest('.cm-errLine')) return null
   if (urlAt(view.state.doc, pos)) return null // words inside web links: the link preview owns the hover
-  const w = view.state.wordAt(pos)
-  if (!w) return null
   if (!tplName && (!activeFile || /\.typ$/i.test(activeFile)) && window.navAvailable('definition')) {
     const hover = symbolHover(view.state, pos)
     if (hover) return hover
   }
+  if (typeof typstBuiltinHover === 'function') {
+    const bh = typstBuiltinHover(view, pos)
+    if (bh) return bh
+  }
+  const w = view.state.wordAt(pos)
+  if (!w) return null
   const d = T_DOC[view.state.doc.sliceString(w.from, w.to)]
   if (!d) return null
   return { pos: w.from, end: w.to, above: false, create: () => {
@@ -449,7 +487,26 @@ function scheduleErrTip(line = null) {
     const r = anchor.getBoundingClientRect(), bounds = cm.scrollDOM.getBoundingClientRect()
     if (r.bottom < bounds.top || r.top > bounds.bottom) return
     errTipHover = line
-    const tip = errTipEl = el('div', 'typ-hover err', mark.dataset.err)
+    const tip = errTipEl = el('div', 'typ-hover err')
+    tip.append(el('div', 'errTipText', mark.dataset.err))
+    const errLineNo = +(mark.dataset.line || 0)
+    const errRow = errLineNo && typeof errLines !== 'undefined' ? errLines.find(x => x.line === errLineNo) : null
+    if (errRow?.fixes?.length && !cm.state.readOnly) {
+      const bar = el('div', 'errFixes')
+      for (const fix of errRow.fixes) {
+        const b = el('button', 'ibtn', fix.name)
+        b.type = 'button'
+        b.onmousedown = e => e.preventDefault()
+        b.onclick = () => {
+          errTipHide()
+          forEachDiagnostic(cm.state, (d, from, to) => {
+            if (d.actions?.includes(fix)) fix.apply(cm, from, to)
+          })
+        }
+        bar.append(b)
+      }
+      tip.append(bar)
+    }
     tip.onmouseleave = errTipLeave
     document.body.appendChild(tip)
     tip.style.left = Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8)) + 'px'
@@ -623,6 +680,306 @@ function refreshHl() {
 let threads = [], marks = new Set(), markStyle = '', popAnchor = null // null = closed (anchors are 1-based)
 let applying = false // remote sync writes: triggers no push
 const typstSupport = typst_lezer()
+// Incremental Parbreak-chunked wrapper for typst_lezer: reuses untouched top-level sections from CM6 fragments
+// (cuts 100-page keystroke parse from ~100ms to <1ms while keeping O(N) worst-case work on nested/unclosed blocks).
+function installIncrementalTypstParser(parser) {
+  if (!parser || typeof parser.createParse !== 'function') return parser
+  const origCreateParse = parser.createParse.bind(parser)
+  const CHUNK_MIN_DOC = 2000, CHUNK_TARGET = 1200
+  const STMT_KW = /^(?:let|set|show|context|if|else|for|while|import|include|return|break|continue)$/
+  const chunkMeta = new WeakMap() // Tree -> { cuts: [{ from, to, tree }] }
+  let TreeCtor = null, NoneType = null, TopType = null
+  const strInput = s => ({ length: s.length, lineChunks: false, chunk: p => s.slice(p), read: (a, b) => s.slice(a, b) })
+  const rawParse = s => {
+    const t = origCreateParse(strInput(s), [], [{ from: 0, to: s.length }]).advance()
+    if (!TreeCtor && t) { TreeCtor = t.constructor; TopType = t.type; NoneType = t.type.constructor.none }
+    return t
+  }
+  const wrapSub = t => new TreeCtor(NoneType, t.children, t.positions, t.length)
+  const isLineBreak = c => c === 10 || c === 13 || c === 11 || c === 12 || c === 0x85 || c === 0x2028 || c === 0x2029
+  const isMarkupSpace = c => c === 32 || c === 9 || isLineBreak(c)
+  const isIdentStart = (s, i) => {
+    const c = s.charCodeAt(i)
+    return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || (c > 127 && /[\p{ID_Start}_]/u.test(String.fromCodePoint(s.codePointAt(i))))
+  }
+  const isIdentCont = (s, i) => {
+    const c = s.charCodeAt(i)
+    return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 45 || (c > 127 && /[\p{ID_Continue}_-]/u.test(String.fromCodePoint(s.codePointAt(i))))
+  }
+  const isSafeStart = (s, i) => {
+    if (i < 0 || i >= s.length) return false
+    const ch = s[i], nx = s[i + 1]
+    return !isMarkupSpace(s.charCodeAt(i)) && !(ch === '/' && (nx === '/' || nx === '*')) && !(ch === '#' && nx === '!')
+  }
+  // Single-pass top-level Parbreak scanner: tracks nesting that can span blank lines so we never speculatively re-parse growing prefixes.
+  const scanTopLevel = (text, target) => {
+    const cuts = [], stack = [], n = text.length
+    let i = 0, lastCut = 0
+    const top = () => stack.length ? stack[stack.length - 1] : null
+    const popCode = () => { while (top() === '#s' || top() === '#e') stack.pop() }
+    const endExpr = () => { if (top() === '#e' && text[i] !== '(' && text[i] !== '[' && text[i] !== '.') stack.pop() }
+    const scanStr = () => {
+      i++
+      let esc = false
+      while (i < n) {
+        const ch = text[i++]
+        if (ch === '"' && !esc) return true
+        esc = ch === '\\' && !esc
+      }
+      return false
+    }
+    const enterHash = () => {
+      i++
+      if (i < n && isIdentStart(text, i)) {
+        const s = i
+        while (i < n && isIdentCont(text, i)) i += text.codePointAt(i) > 0xffff ? 2 : 1
+        if (STMT_KW.test(text.slice(s, i))) stack.push('#s')
+        else if (text[i] === '(' || text[i] === '[' || text[i] === '.') stack.push('#e')
+      } else if (i < n && '({[$"`'.includes(text[i])) stack.push('#e')
+    }
+    while (i < n) {
+      const ch = text[i], t = top()
+      const mode = !t || t === '[' ? 'markup' : t === '$' ? 'math' : 'code'
+      if (i === 0 && ch === '#' && text[1] === '!') {
+        i += 2
+        while (i < n && !isLineBreak(text.charCodeAt(i))) i++
+        continue
+      }
+      if (ch === '/' && text[i + 1] === '/') {
+        i += 2
+        while (i < n && !isLineBreak(text.charCodeAt(i))) i++
+        continue
+      }
+      if (ch === '/' && text[i + 1] === '*') {
+        let depth = 1, hadNl = false
+        i += 2
+        while (i < n && depth > 0) {
+          if (text[i] === '/' && text[i + 1] === '*') { depth++; i += 2 }
+          else if (text[i] === '*' && text[i + 1] === '/') { depth--; i += 2 }
+          else { if (isLineBreak(text.charCodeAt(i))) hadNl = true; i++ }
+        }
+        if (depth > 0) return { cuts, cleanEnd: false }
+        if (hadNl) popCode()
+        continue
+      }
+      if (ch === '`' && mode !== 'math') {
+        let ticks = 1
+        while (text[i + ticks] === '`') ticks++
+        i += ticks
+        if (ticks !== 2) {
+          const end = text.indexOf('`'.repeat(ticks), i)
+          if (end < 0) return { cuts, cleanEnd: false }
+          i = end + ticks
+        }
+        endExpr()
+        continue
+      }
+      if (mode === 'markup') {
+        if (ch === '\\') {
+          i++
+          if (i < n && !isLineBreak(text.charCodeAt(i))) i += text.codePointAt(i) > 0xffff ? 2 : 1
+          continue
+        }
+        if (ch === 'h' && (text.startsWith('http://', i) || text.startsWith('https://', i))) {
+          i += text[i + 4] === 's' ? 8 : 7
+          const ls = []
+          while (i < n) {
+            const c = text[i]
+            if (/[0-9A-Za-z!#$%&*+,\-./:;=?@_~']/.test(c)) i++
+            else if (c === '[' || c === '(') { ls.push(c); i++ }
+            else if (c === ']' && ls[ls.length - 1] === '[') { ls.pop(); i++ }
+            else if (c === ')' && ls[ls.length - 1] === '(') { ls.pop(); i++ }
+            else break
+          }
+          continue
+        }
+        if (ch === '[') { stack.push('['); i++; continue }
+        if (ch === ']') {
+          i++
+          if (t === '[') { stack.pop(); endExpr() }
+          continue
+        }
+        if (ch === '$') { stack.push('$'); i++; continue }
+        if (ch === '#') { enterHash(); continue }
+        if (!stack.length && isMarkupSpace(text.charCodeAt(i))) {
+          let lbs = 0, lastCode = 0
+          while (i < n && isMarkupSpace(text.charCodeAt(i))) {
+            const c = text.charCodeAt(i)
+            lastCode = c
+            if (isLineBreak(c)) {
+              lbs++
+              if (c === 13 && text.charCodeAt(i + 1) === 10) { lastCode = 10; i += 2; continue }
+            }
+            i++
+          }
+          if (lbs >= 2 && isLineBreak(lastCode) && isSafeStart(text, i) && i - lastCut >= target) {
+            cuts.push(i); lastCut = i
+          }
+          continue
+        }
+        i++
+        continue
+      }
+      if (mode === 'math') {
+        if (ch === '\\') {
+          i++
+          if (i < n && !isLineBreak(text.charCodeAt(i))) i += text.codePointAt(i) > 0xffff ? 2 : 1
+          continue
+        }
+        if (ch === '"') { if (!scanStr()) return { cuts, cleanEnd: false }; continue }
+        if (ch === '$') { stack.pop(); i++; endExpr(); continue }
+        if (ch === '#') { enterHash(); continue }
+        i++
+        continue
+      }
+      if (ch === '"') { if (!scanStr()) return { cuts, cleanEnd: false }; endExpr(); continue }
+      if (ch === '(' || ch === '{' || ch === '[' || ch === '$') { stack.push(ch); i++; continue }
+      if (ch === ')' || ch === '}') {
+        const want = ch === ')' ? '(' : '{'
+        if (top() === '#e') stack.pop()
+        if (top() === want) { stack.pop(); i++; endExpr() }
+        else i++
+        continue
+      }
+      if (ch === ']') {
+        if (t === '#s' || t === '#e') { popCode(); continue }
+        i++
+        continue
+      }
+      if (ch === ';') {
+        if (t === '#s' || t === '#e') stack.pop()
+        i++
+        continue
+      }
+      if (isLineBreak(text.charCodeAt(i))) {
+        if (t === '#s' || t === '#e') { popCode(); continue }
+        i++
+        continue
+      }
+      if (t === '#e') {
+        if (ch === '.' && i + 1 < n && isIdentStart(text, i + 1)) {
+          i++
+          while (i < n && isIdentCont(text, i)) i += text.codePointAt(i) > 0xffff ? 2 : 1
+          endExpr()
+          continue
+        }
+        stack.pop()
+        continue
+      }
+      i++
+    }
+    popCode()
+    return { cuts, cleanEnd: stack.length === 0 }
+  }
+  const isCleanChunk = tree => {
+    const last = tree?.topNode?.lastChild
+    if (!last || last.name !== 'Parbreak' || last.to !== tree.length) return false
+    let ok = true
+    tree.iterate({ enter(n) {
+      if (!ok) return false
+      if (n.name === 'Error') { ok = false; return false }
+      if (n.name === 'Equation') {
+        const lc = n.node.lastChild
+        if (!lc || lc.name !== 'Dollar' || lc.from === n.from) { ok = false; return false }
+      }
+    } })
+    return ok
+  }
+  const combineCuts = (cuts, len) => {
+    const combined = new TreeCtor(TopType, cuts.map(c => c.tree), cuts.map(c => c.from), len)
+    chunkMeta.set(combined, { cuts })
+    return combined
+  }
+  const parseSlice = (text, baseOffset, mustEndClean) => {
+    if (mustEndClean && (!text.length || !isLineBreak(text.charCodeAt(text.length - 1)))) return null
+    const scan = scanTopLevel(text, CHUNK_TARGET)
+    if (mustEndClean && !scan.cleanEnd) return null
+    if (!scan.cuts.length) {
+      const t = rawParse(text)
+      if (mustEndClean && !isCleanChunk(t)) return null
+      return [{ from: baseOffset, to: baseOffset + text.length, tree: wrapSub(t), raw: t }]
+    }
+    const out = []
+    let start = 0
+    for (const end of scan.cuts) {
+      const sub = rawParse(text.slice(start, end))
+      if (!isCleanChunk(sub)) {
+        if (mustEndClean) return null
+        break // never speculatively re-parse growing prefixes: fall through once for the tail
+      }
+      out.push({ from: baseOffset + start, to: baseOffset + end, tree: wrapSub(sub) })
+      start = end
+    }
+    const tail = rawParse(text.slice(start))
+    if (mustEndClean && !isCleanChunk(tail)) return null
+    out.push({ from: baseOffset + start, to: baseOffset + text.length, tree: wrapSub(tail), raw: start === 0 ? tail : null })
+    return out
+  }
+  const finishWithPrefix = (pre, tailText, baseOffset, len) => {
+    const tailCuts = parseSlice(tailText, baseOffset, false)
+    if (!pre.length && tailCuts.length === 1 && tailCuts[0].raw) return tailCuts[0].raw
+    return combineCuts([...pre, ...tailCuts], len)
+  }
+  const tryIncremental = (input, fragments, limit) => {
+    const len = Math.min(limit ?? input.length, input.length)
+    if (len < CHUNK_MIN_DOC) return null
+    const f0 = fragments?.[0], oldTree = f0?.tree
+    const fHead = f0 && f0.from === 0 && f0.offset === 0 ? f0 : null
+    if (fHead && fHead.to >= len && oldTree && oldTree.length === len && oldTree.type.name === 'Typst') return oldTree
+    const meta = oldTree && chunkMeta.get(oldTree)
+    if (!meta || !meta.cuts.length) return finishWithPrefix([], input.read(0, len), 0, len)
+    const lastF = fragments[fragments.length - 1]
+    const fTail = lastF && lastF.to >= len && lastF.tree === oldTree ? lastF : null
+    const prefixLimit = fHead ? fHead.to - 2 : -1
+    const suffixLimit = fTail ? fTail.from + 2 : len + 1
+    const tailOff = fTail ? fTail.offset : 0
+    const pre = [], suf = []
+    for (const c of meta.cuts) {
+      if (c.to <= prefixLimit && c.to < len) pre.push(c)
+      else break
+    }
+    const midFrom = pre.length ? pre[pre.length - 1].to : 0
+    if (fTail) {
+      for (let i = meta.cuts.length - 1; i >= 0; i--) {
+        const c = meta.cuts[i], nf = c.from - tailOff, nt = c.to - tailOff
+        if (nf >= suffixLimit && nf > midFrom && nt <= len) suf.push({ from: nf, to: nt, tree: c.tree })
+        else break
+      }
+      suf.reverse()
+    }
+    const midTo = suf.length ? suf[0].from : len
+    if (!pre.length && !suf.length) return finishWithPrefix([], input.read(0, len), 0, len)
+    if (midFrom > 0 && !isSafeStart(input.read(midFrom, Math.min(len, midFrom + 2)), 0)) return finishWithPrefix([], input.read(0, len), 0, len)
+    if (suf.length && !isSafeStart(input.read(midTo, Math.min(len, midTo + 2)), 0)) return finishWithPrefix(pre, input.read(midFrom, len), midFrom, len)
+    const midCuts = parseSlice(input.read(midFrom, midTo), midFrom, suf.length > 0)
+    if (!midCuts) return finishWithPrefix(pre, input.read(midFrom, len), midFrom, len)
+    return combineCuts([...pre, ...midCuts, ...suf], len)
+  }
+  parser.createParse = (input, fragments, ranges) => {
+    if (!ranges || ranges.length !== 1 || ranges[0].from !== 0 || ranges[0].to !== input.length || input.length < CHUNK_MIN_DOC) {
+      return origCreateParse(input, fragments, ranges)
+    }
+    let done = false, pos = 0, stoppedAt = null
+    return {
+      get parsedPos() { return pos },
+      stopAt(p) { if (stoppedAt != null && stoppedAt < p) throw new RangeError('stoppedAt'); stoppedAt = p },
+      advance() {
+        if (done) return null
+        done = true
+        const limit = stoppedAt != null ? Math.min(stoppedAt, input.length) : input.length
+        const t = tryIncremental(input, fragments, limit)
+        if (t) { pos = limit; return t }
+        const fb = origCreateParse(input, fragments, ranges)
+        if (stoppedAt != null) fb.stopAt(stoppedAt)
+        const out = fb.advance()
+        pos = fb.parsedPos
+        return out
+      },
+    }
+  }
+  return parser
+}
+installIncrementalTypstParser(typstSupport.language.parser)
 // Both vendor labels and bibliography keys filter on the prefix, but replace the entire @reference.
 const replaceReference = CMV.EditorState.transactionFilter.of(tr => {
   if (!tr.isUserEvent('input.complete') || !tr.docChanged) return tr

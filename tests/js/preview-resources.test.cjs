@@ -44,6 +44,28 @@ function fileContext(files, cache = new Map()) {
   return c
 }
 
+test('worker delta and export keys describe the same proposed bytes, including edits and removals', async () => {
+  const source = fs.readFileSync('web/js/50-preview.js', 'utf8')
+  const sessions = fs.readFileSync('web/js/features/zz-change-packages.js', 'utf8')
+  const c = fileContext([])
+  const file = { kind: 'file', path: 'part.typ', action: 'add', content: 'First' }
+  c.window = { changeSession: { files: new Map([['part', file]]), original: false } }
+  c.TextEncoder = TextEncoder
+  vm.runInContext(source.slice(source.indexOf('const pvByteIds'), source.indexOf('const pvJobs')) +
+    sessions.slice(sessions.indexOf('function sessionBytes('), sessions.indexOf('function sessionMainText')) +
+    sessions.slice(sessions.indexOf('const sessionPreviewBytes'), sessions.indexOf('const sessionOriginalUpFile')), c)
+  const a = await c.pvFiles()
+  assert.equal((await c.pvFiles()).sig, a.sig)
+  file.content = 'Other'
+  const b = await c.pvFiles()
+  assert.notEqual(a.sig, b.sig)
+  assert.notEqual(a.fileSigs.get(file.path), b.fileSigs.get(file.path))
+  assert.equal(new TextDecoder().decode(a.inputs[0].bytes), 'First')
+  assert.equal(new TextDecoder().decode(b.inputs[0].bytes), 'Other')
+  file.action = 'delete'
+  assert.equal((await c.pvFiles()).fileSigs.size, 0)
+})
+
 test('every render retains all 51 image inputs and prunes only deleted inputs', async () => {
   const files = Array.from({ length: 51 }, (_, i) => ({ path: `image-${i}.png`, size: 1, version: 'v1' }))
   const c = fileContext(files)

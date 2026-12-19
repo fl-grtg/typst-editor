@@ -37,14 +37,15 @@ function claimedComments() { // painted comment ranges: spell tiles inside them 
     return out
   } catch (e) { return [] }
 }
+const SPELL_SKIP_NODES = new Set(['Equation', 'Math', 'Raw', 'LineComment', 'BlockComment', 'Ident', 'Hash', 'Numeric', 'String', 'Str', 'Label', 'RefMarker', 'Link', 'Escape', 'Set', 'Show', 'Let', 'Import', 'Include', 'As', 'Context', 'If', 'Else', 'For', 'While', 'In', 'Return', 'Break', 'Continue', 'And', 'Or', 'Not', 'Bool', 'None', 'Auto'])
+const SPELL_SKIP_MARK = Decoration.mark({ attributes: { spellcheck: 'false', autocorrect: 'off', writingsuggestions: 'false' } })
 function spellCodeMarks({ state, visibleRanges }) {
-  const marks = [], claimed = claimedComments()
-  const skip = Decoration.mark({ attributes: { spellcheck: 'false', autocorrect: 'off', writingsuggestions: 'false' } })
+  const marks = [], claimed = claimedComments(), hasClaimed = claimed.length > 0
   // Skip tokens, not whole calls: #text[prose] and #let f() = [prose] contain ordinary text.
   for (const range of visibleRanges) CMV.syntaxTree(state).iterate({ ...range, enter(node) {
-    if (/^(Equation|Math|Raw|LineComment|BlockComment|Ident|Hash|Numeric|String|Str|Label|RefMarker|Link|Escape|Set|Show|Let|Import|Include|As|Context|If|Else|For|While|In|Return|Break|Continue|And|Or|Not|Bool|None|Auto)$/.test(node.name)) {
+    if (SPELL_SKIP_NODES.has(node.name)) {
       const from = Math.max(range.from, node.from), to = Math.min(range.to, node.to)
-      if (to > from && !claimed.some(k => from < k.to && to > k.from)) marks.push(skip.range(from, to))
+      if (to > from && (!hasClaimed || !claimed.some(k => from < k.to && to > k.from))) marks.push(SPELL_SKIP_MARK.range(from, to))
       return false
     }
   } })
@@ -53,6 +54,7 @@ function spellCodeMarks({ state, visibleRanges }) {
 const languageComp = new Compartment()
 const wrapComp = new Compartment() // F26: line wrapping (settings, persisted)
 const spellComp = new Compartment() // spelling/grammar content attributes (account setting)
+const intelComp = new Compartment() // language intelligence extensions (occurrence highlighting)
 const CM_REGISTRY_KEYS = new Set(['Mod-/', 'Alt-ArrowUp', 'Alt-ArrowDown', 'Shift-Alt-ArrowUp', 'Shift-Alt-ArrowDown', 'Shift-Mod-k'])
 const cmDefaultKeymap = defaultKeymap.filter(b => !CM_REGISTRY_KEYS.has(b.key) && !CM_REGISTRY_KEYS.has(b.mac)) // the registry owns these: rebinding or clearing must really win
 const cmBaseSetup = [highlightSpecialChars(), cmHistory(), drawSelection(), syntaxHighlighting(defaultHighlightStyle, { fallback: true }), keymap.of([...cmDefaultKeymap, ...historyKeymap])]
@@ -61,7 +63,13 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       { key: 'ArrowUp', run: v => { if (currentCompletions(v.state).length) return moveCompletionSelection(false)(v); return false } },
       { key: 'PageDown', run: moveCompletionSelection(true, 'page') },
       { key: 'PageUp', run: moveCompletionSelection(false, 'page') },
-      { key: 'Escape', run: v => { if (errTipEl) { errTipHide(); return true } return closeCompletion(v) } },
+      { key: 'Escape', run: v => {
+        const hadComp = closeCompletion(v)
+        if (typeof sigHelpHide === 'function' && sigHelpEl) { sigHelpHide(); if (!hadComp) return true }
+        if (hadComp) return true
+        if (errTipEl) { errTipHide(); return true }
+        return false
+      } },
       { key: 'ArrowLeft', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } }, // box closes, cursor moves on
       { key: 'ArrowRight', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } },
       { key: 'Home', run: v => { if (currentCompletions(v.state).length) closeCompletion(v); return false } },
@@ -69,7 +77,7 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       { key: 'Tab', run: () => scEditorTab('tab') },
       { key: 'Shift-Tab', run: () => scEditorTab('shift+tab') }]),
     cmBaseSetup, languageComp.of(projectTypst), Prec.high(syntaxHighlighting(typstTheme)), wrapComp.of(wrapOn ? EditorView.lineWrapping : []), tabComp.of([EditorState.tabSize.of(tabW), indentUnit.of(' '.repeat(tabW))]),
-    autocompletion({ defaultKeymap: false, interactionDelay: 0, maxRenderedOptions: 150 }),
+    autocompletion({ defaultKeymap: false, interactionDelay: 0, activateOnTypingDelay: 15, maxRenderedOptions: 150 }),
     closeBrackets(), bracketMatching(), hoverTooltip(hoverAll),
     EditorView.decorations.of(({ state }) => {
       const errors = state.field(errLineField)
@@ -83,7 +91,7 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       }
       return Decoration.set(quiet, true)
     }),
-    editableComp.of(EditorView.editable.of(true)), spellComp.of([]), hlComp.of(hlField), peerField, findField, errLineField, syncLineField, dropField,
+    editableComp.of(EditorView.editable.of(true)), spellComp.of([]), intelComp.of([]), hlComp.of(hlField), peerField, findField, errLineField, syncLineField, dropField,
     EditorView.scrollMargins.of(view => $('find').hidden ? null : { top: view.documentPadding.top }),
     linter(null, { tooltipFilter: diagnostics => {
       const warnings = diagnostics.filter(d => d.severity === 'warning')
@@ -102,6 +110,7 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       else if (window.__booted && findOpen && u.startState.facet(EditorView.editable) !== u.state.facet(EditorView.editable)) findActions()
       if (u.docChanged) errKey = '' // re-anchor mapped marks even if the next compile reports identical positions
       if (u.docChanged || u.selectionSet || u.focusChanged || CMV.completionStatus(u.startState) !== CMV.completionStatus(u.state)) scheduleErrTip()
+      if (u.docChanged || u.selectionSet || u.focusChanged) { if (typeof sigHelpSchedule === 'function') sigHelpSchedule(u.view) }
       if (u.selectionSet || u.docChanged || u.focusChanged) pushPresence()
       if (u.selectionSet) try { updCNewTip() } catch (e) {}
       if (u.docChanged && !applying) { cmSelT = Date.now(); queueSyncPvEdit() } // typing: wait for render swap (or brief pause) instead of rebuilding smMap every keystroke
@@ -122,6 +131,7 @@ const NO_HIST = [Transaction.addToHistory.of(false), Transaction.remote.of(true)
 cm.scrollDOM.addEventListener('scroll', () => {
   if (popAnchor != null) movePop()
   errTipHide() // error tooltip is error-anchored: never stale after scroll
+  if (typeof sigHelpHide === 'function') sigHelpHide()
 })
 $('cm').addEventListener('mousemove', errTipMove) // full-line error tooltip: any spot on a red line, no aim needed
 $('cm').addEventListener('mouseleave', errTipLeave)
@@ -191,10 +201,18 @@ function pointLink(x, y) { // url under client coords, else null
   const hit = urlAt(cm.state.doc, p)
   return hit && hit.url
 }
-$('cm').addEventListener('click', e => { // Ctrl/Cmd+click on a web link opens it in a new tab
+$('cm').addEventListener('click', e => { // Ctrl/Cmd+click: open web link or jump to Typst definition
   if (!e.ctrlKey && !e.metaKey) return
   const url = pointLink(e.clientX, e.clientY)
-  if (url) window.open(url, '_blank', 'noopener')
+  if (url) { window.open(url, '_blank', 'noopener'); return }
+  const p = cm.posAtCoords({ x: e.clientX, y: e.clientY })
+  if (p != null && window.navAvailable?.('definition') && (!activeFile || /\.typ$/i.test(activeFile))) {
+    const node = CMV.syntaxTree(cm.state).resolveInner(p, -1)
+    if (['Ident', 'RefMarker', 'Label', 'Str'].includes(node.name)) {
+      e.preventDefault()
+      projectTools('definition', '', p)
+    }
+  }
 })
 let linkMouse = null, linkTip = null, linkShown = null, linkTimer = 0 // cursor-anchored link preview
 function hideLinkTip() { clearTimeout(linkTimer); linkTimer = 0; linkShown = null; if (linkTip) { linkTip.remove(); linkTip = null } }
@@ -264,7 +282,7 @@ function onEdit(mapPos, changes, oldLen) {
   gutter()
   if (tplName) { queueTplSave(); return } // template: save directly, no sync/render
   if (docRole === 'reviewer' || !ytext) return
-  paintOutline()
+  if (typeof queuePaintOutline === 'function') queuePaintOutline(); else paintOutline()
   if (activeFile && liveTab(activeFile)) { // live module file: its own room carries the text
     fileLocal(changes, oldLen); tabLive()
     if (mainThreads !== null && mapPos) { mapThreads(mapPos, true, oldLen, changes && (fn => changes.iterChangedRanges(fn))); reanchor(); if (threads.length) refreshHl() }
@@ -302,6 +320,7 @@ function commentReplacement(changes, from, to) {
   return replacement
 }
 function mapThreads(mapPos, paint = true, fromLen, changes) {
+  if (!threads.length) return
   const t = (activeFile && mainThreads === null) || window.suggestionDraft || window.changeSession ? shadow : getT()
   const len = fromLen ?? t.length
   for (const th of threads) {

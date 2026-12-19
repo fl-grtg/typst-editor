@@ -205,6 +205,10 @@ async def delete_folder(project_id: str, path: str, req: Request, user: str = De
                         if _within(r[0], folder):
                             folders.append(r[0])
                             con.execute("DELETE FROM project_folders WHERE project_id=? AND path=?", (project_id, r[0]))
+                            trash_ids.append(trash.archive(con, owner, "folder", r[0], b"", project_id=project_id))
+                    batch = db.new_id("batch_")
+                    con.executemany("UPDATE docs SET trash_batch=?,trash_root=? WHERE id=?", ((batch, folder, d) for d in docs))
+                    con.executemany("UPDATE trash_entries SET trash_batch=?,trash_root=? WHERE id=?", ((batch, folder, i) for i in trash_ids))
             except Exception:
                 project_files.undo(backups)
                 raise

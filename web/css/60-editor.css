@@ -339,5 +339,19 @@ aside .doc .package-accept-action { visibility: visible; }
 .editorDrop.upload svg { color: var(--acc); width: 20px; height: 20px; flex: none; }
 .editorDrop.upload .edMeta { white-space: normal; overflow-wrap: anywhere; }
 #cmWrap .cm-dropGlow { animation: dropGlow 1.2s ease-out; }
+#cmWrap .cm-symHit { background: color-mix(in srgb, var(--acc) 16%, transparent); border-radius: 2px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 28%, transparent); }
+.typ-sigHelp { position: fixed; z-index: 510; max-width: min(520px, calc(100vw - 16px)); padding: 6px 10px; background: var(--card); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: var(--sh-pop); font: 12px/1.45 var(--ui); color: var(--text); pointer-events: none; }
+.typ-sigHelp .sigHead { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.typ-sigHelp .sigFn { color: var(--tok-func); font-weight: 600; }
+.typ-sigHelp .sigParam { color: var(--sub); }
+.typ-sigHelp .sigParam.active { color: var(--text); font-weight: 600; background: var(--acc-soft); padding: 1px 4px; border-radius: 3px; }
+.typ-sigHelp .sigMore { color: var(--sub); }
+.typ-sigHelp .sigDetail { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); color: var(--sub); font-size: 11.5px; }
+.typ-builtinHover .bhSig code { font-family: var(--mono); font-size: 12px; color: var(--tok-func); }
+.typ-builtinHover .bhDoc { margin-top: 4px; color: var(--sub); font-size: 12px; line-height: 1.45; }
+.navSymbol .symbolDoc { margin-top: 4px; color: var(--sub); font-size: 12px; line-height: 1.4; white-space: pre-wrap; max-width: 340px; }
+.errFixes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.errFixes .ibtn { font-size: 11.5px; padding: 3px 8px; min-height: 24px; border: 1px solid var(--line-2); background: var(--panel); border-radius: var(--r-xs); }
+.errFixes .ibtn:hover { background: var(--acc-soft); border-color: var(--acc); color: var(--acc); }
 @keyframes dropIn { from { opacity: 0; } }
 @keyframes dropGlow { from { background: var(--acc-soft); } to { background: transparent; } }

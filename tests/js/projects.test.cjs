@@ -494,7 +494,7 @@ test('project pick options give own and shared projects distinct icons', () => {
 
 test('outline chevrons collapse subsections without jumping and stay out of search hits', () => {
   const src = readFileSync('web/js/70-comments-popovers.js', 'utf8')
-  const code = src.slice(src.indexOf('const olShut ='), src.indexOf('function wc()'))
+  const code = src.slice(src.indexOf('const olShut ='), src.indexOf('function wcFromDoc'))
   const node = (tag, cls = '', text = '') => ({
     tag, className: cls, textContent: text, children: [], attrs: {},
     setAttribute(k, v) { this.attrs[k] = v },
@@ -674,53 +674,41 @@ function trashContext(extra = {}) { // paintTrash with just enough DOM: rows kee
   return { c, nodes, writes }
 }
 const TRASH = [
-  { id: 'd1', title: 'Intro', project_id: 'p', project_title: 'Thesis', folder: 'chap' },
-  { id: 'tr_1', title: 'chap/img/fig.png', kind: 'file', project_id: 'p', project_title: 'Thesis', folder: '' },
+  { id: 'd1', title: 'Intro', project_id: 'p', project_title: 'Thesis', folder: 'chap', trash_batch: 'batch_1', trash_root: 'chap' },
+  { id: 'tr_1', title: 'chap/img/fig.png', kind: 'file', project_id: 'p', project_title: 'Thesis', folder: '', trash_batch: 'batch_1', trash_root: 'chap' },
   { id: 'tr_2', title: 'notes.txt', kind: 'file', project_id: 'p', project_title: 'Thesis', folder: '' },
   { id: 'tr_3', title: 'mod.typ', kind: 'personal', project_id: '', folder: '' },
-  { id: 'd2', title: 'Old', project_id: 'q', project_title: 'Letters', folder: '' },
+  { id: 'd2', title: 'Old', project_id: 'q', project_title: 'Letters', folder: '', archived: 1 },
   { id: 'd3', title: 'Loose', project_id: '', folder: '' },
 ]
 
-test('trash groups entries by project and modules, keeps project-less documents loose and nests folders', () => {
+test('trash keeps deletion order and never combines two deletions of the same folder', () => {
   const { c } = trashContext()
-  const { groups, loose } = c.trashGroups(TRASH)
-  assert.deepEqual(plain(groups.map(g => [g.key, g.title, g.items.map(x => x.id)])),
-    [['p:p', 'Thesis', ['d1', 'tr_1', 'tr_2']], ['modules', 'docs.secFiles', ['tr_3']], ['p:q', 'Letters', ['d2']]])
-  assert.deepEqual(plain(loose.map(x => x.id)), ['d3'])
-  assert.deepEqual(plain(c.trashPlace(TRASH[1])), ['chap/img', 'fig.png'])
-  assert.deepEqual(plain(c.trashPlace(TRASH[0])), ['chap', 'Intro'])
-  assert.deepEqual(plain(c.trashFolders(groups[0].items)), ['chap', 'chap/img'])
-  const within = vm.runInContext('trashWithin', c) // a const stays off the context object
-  assert.equal(within('chap/img', 'chap'), true)
-  assert.equal(within('chapter', 'chap'), false)
+  const rows = c.trashGroups([...TRASH, { ...TRASH[0], id: 'older', trash_batch: 'batch_2' }])
+  assert.deepEqual(plain(rows.map(r => r.items ? [r.title, ...r.items.map(x => x.id)] : r.id)),
+    [['chap', 'd1', 'tr_1'], 'tr_2', 'tr_3', ['Letters', 'd2'], 'd3', ['chap', 'older']])
 })
 
-test('a folded trash group shows one header with its count; opened, its folders nest their entries', () => {
+test('a deleted folder expands to relative paths without separate destructive actions', () => {
   const { c, nodes } = trashContext()
   c.paintTrash(TRASH)
   const box = nodes.get('trash')
-  assert.deepEqual(box.children.map(n => n.cls), ['trashGroup', 'trashGroup', 'trashGroup', 'doc'])
+  assert.deepEqual(box.children.map(n => n.cls), ['trashGroup', 'doc', 'doc', 'trashGroup', 'doc'])
   const head = box.children[0].children[0]
   assert.equal(box.children[0].children.length, 1)
-  assert.deepEqual(head.children.map(n => n.text), ['', 'Thesis', 'undo', 'trash']) // no entry count
-  c.shut.add('trash-open:p:p')
+  assert.deepEqual(head.children.map(n => n.text), ['', 'chap/', 'undo', 'trash'])
+  c.shut.add('trash-open:batch_1')
   c.paintTrash(TRASH)
   const rows = nodes.get('trash').children[0].children.slice(1)
-  assert.deepEqual(rows.map(r => [r.cls, r.style['--lv'], r.children[0].text, r.children[1]?.text]), [
-    ['fhd folder', 0, 'chap', 'undo'], ['fhd folder', 1, 'img', 'undo'], ['doc sub', 2, 'fig.png', 'undo'], ['doc sub', 1, 'Intro', 'undo'], ['doc sub', 0, 'notes.txt', 'undo']])
-  c.shut.add('trash-shut:p:p:chap')
-  c.paintTrash(TRASH)
-  assert.deepEqual(nodes.get('trash').children[0].children.slice(1).map(r => r.children[0].text), ['chap', 'notes.txt'])
+  assert.deepEqual(rows.map(r => r.children.map(n => n.text)), [['Intro'], ['img/fig.png']])
 })
 
 test('deleting a trash folder sends one request with every entry below it and closes its open peek', async () => {
   let closed = 0, question = ''
   const { c, nodes, writes } = trashContext({ closeView: () => closed++, ask: async q => { question = q; return true } })
   vm.runInContext("trashEntryId = 'tr_1'", c)
-  c.shut.add('trash-open:p:p')
   c.paintTrash(TRASH)
-  const folder = nodes.get('trash').children[0].children[1]
+  const folder = nodes.get('trash').children[0].children[0]
   const kill = folder.children.find(n => n.text === 'trash')
   kill.onclick({ stopPropagation() {} })
   await settle()
@@ -733,7 +721,7 @@ test('a declined group delete writes nothing; restoring a group reports what fai
   const toasts = []
   let opened = ''
   const { c, nodes, writes } = trashContext({ ask: async () => false, toast: m => toasts.push(m), openDoc: id => { opened = id },
-    api: async (method, url, body) => { writes.push([method, url, body]); return { restored: ['d1', 'tr_2'], failed: [{ id: 'tr_1', status: 409, detail: 'Name already exists' }] } } })
+    api: async (method, url, body) => { writes.push([method, url, body]); return { restored: ['d1'], failed: [{ id: 'tr_1', status: 409, detail: 'Name already exists' }] } } })
   vm.runInContext("trashEntryId = 'd1'", c)
   c.paintTrash(TRASH)
   const head = nodes.get('trash').children[0].children[0]
@@ -742,7 +730,7 @@ test('a declined group delete writes nothing; restoring a group reports what fai
   assert.deepEqual(plain(writes), [])
   head.children.find(n => n.text === 'undo').onclick({ stopPropagation() {} })
   await settle()
-  assert.deepEqual(plain(writes), [['POST', '/api/trash/restore', { ids: ['d1', 'tr_1', 'tr_2'] }]])
+  assert.deepEqual(plain(writes), [['POST', '/api/trash/restore', { ids: ['d1', 'tr_1'] }]])
   assert.equal(opened, 'd1')
   assert.deepEqual(toasts, ['docs.trashRestoreFailed{"n":1,"msg":"Name already exists"}'])
 })
