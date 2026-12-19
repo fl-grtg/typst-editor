@@ -382,10 +382,10 @@ test('expanding a project chevron unfolds it in place without opening a document
 test('opening a project swaps the full sidebar for its panel, going home brings it back', () => {
   const docs = readFileSync('web/js/60-docs.js', 'utf8')
   const fn = docs.slice(docs.indexOf('let wsShown ='), docs.indexOf('function paintOwn()'))
-  const cls = new Set(), attrs = {}, cleared = []
+  const cls = new Set(), attrs = {}, cleared = [], side = { dataset: { mtab: 'all' } }, reviewSide = { hidden: false }
   const c = vm.createContext({ docId: '', docProject: '', activeFile: '', tplName: '', trashEntryId: '', projects: [{ id: 'p' }, { id: 'q' }], mobile: false, searching: false,
     document: { body: { classList: { contains: k => cls.has(k), add: k => cls.add(k), remove: k => cls.delete(k), toggle: (k, on) => on ? cls.add(k) : cls.delete(k) } } },
-    $: id => id === 'navToggle' ? { setAttribute: (k, v) => { attrs[k] = v } } : { replaceChildren() { cleared.push(id) }, setAttribute() {}, value: '' } })
+    $: id => id === 'navToggle' ? { setAttribute: (k, v) => { attrs[k] = v } } : id === 'side' ? side : id === 'reviewSide' ? reviewSide : { replaceChildren() { cleared.push(id) }, setAttribute() {}, value: '' } })
   c.matchMedia = () => ({ get matches() { return c.mobile } })
   c.t = k => k
   c.setTimeout = f => f()
@@ -418,6 +418,8 @@ test('opening a project swaps the full sidebar for its panel, going home brings 
   c.trashEntryId = ''; open('', ''); assert.equal(cls.has('ws'), false); assert.equal(cls.has('trashon'), true) // home unloads it, the trash panel stays
   cls.delete('trashon')
   cls.delete('noside'); cls.delete('wsoff'); open('d1', 'p'); c.mobile = true; c.sync(); assert.equal(cls.has('noside'), true) // phones: no panel and the drawer stays shut
+  cls.delete('noside'); side.dataset.mtab = 'modules'; c.sync(); assert.equal(vm.runInContext('lastSideView', c), 'modules') // phones: the open drawer's tab is the view
+  side.dataset.mtab = 'review'; reviewSide.hidden = true; c.sync(); assert.equal(side.dataset.mtab, 'all') // no project comments to show: back to all projects
 })
 
 test('the full list keeps projects folded until opened; the panel project is never unfolded there', () => {
@@ -445,12 +447,15 @@ test('rail view buttons open/switch without collapsing; only toggle collapses an
     setTimeout: f => f(),
     setTheme: m => calls.push(['theme', m]),
     effective: () => 'light',
+    mobile: false,
   })
+  c.matchMedia = () => ({ get matches() { return c.mobile } })
   vm.runInContext(railCode + '; globalThis.RAIL = RAIL', c)
   assert.equal('search' in c.RAIL, false)
   c.RAIL.toggle(); assert.deepEqual(calls.pop(), ['click', 'navToggle'])
   c.RAIL.ws(); assert.deepEqual(calls.pop(), ['setSide', false, true, undefined])
   c.RAIL.docs(); assert.deepEqual(calls.pop(), ['section', 'ownH'])
+  c.mobile = true; c.RAIL.docs(); assert.deepEqual(calls.pop(), ['setSide', false, false, 'all']); c.mobile = false // phones: a drawer tab, not a scroll
   c.RAIL.modules(); assert.deepEqual(calls.pop(), ['setSide', false, false, 'modules'])
   c.RAIL.trash(); assert.deepEqual(calls.pop(), ['setSide', false, false, 'trash'])
   c.RAIL.home(); assert.deepEqual(calls.pop(), ['home'])
