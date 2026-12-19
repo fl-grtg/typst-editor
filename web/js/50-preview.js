@@ -216,7 +216,8 @@ async function loadServerFonts() { // catalog on boot/login: powers autocomplete
 function selectServerFontCatalog(main) {
   if (!serverFonts.length) return []
   const totalBytes = serverFonts.reduce((s, f) => s + (f.size || 0), 0)
-  if (serverFonts.length <= SERVER_FONT_EAGER_FILES && totalBytes <= SERVER_FONT_EAGER_BYTES) return serverFonts
+  const eagerOk = typeof matchMedia !== 'function' || !matchMedia('(pointer:coarse)').matches
+  if (eagerOk && serverFonts.length <= SERVER_FONT_EAGER_FILES && totalBytes <= SERVER_FONT_EAGER_BYTES) return serverFonts
   const refs = new Set()
   const scan = txt => {
     for (const m of String(txt || '').matchAll(/"([^"\n]{1,120})"/g)) refs.add(m[1].trim().toLowerCase())
@@ -257,7 +258,7 @@ function pvHash(b) { // FNV-1a over bytes: cheap change detector for text files 
 }
 const pvFileSig = (n, c) => n + ':' + c.version + ':' + c.bytes.length + (c.bytes.length <= PV_HASH_MAX ? ':' + pvHash(c.bytes) : '')
 const pvJobs = new Map() // worker round-trips by job id
-const PV_RASTER_MAX_PX = 12e6, PV_RESCALE_MS = 100 // 12 MP backing cap per page + zoom/DPR re-raster debounce
+const PV_RASTER_MAX_PX = 12e6, PV_RASTER_BUDGET_PX = 24e6, PV_RESCALE_MS = 100 // 12 MP per-page cap + 24 MP total backing budget + zoom/DPR re-raster debounce
 let pvScale = 2, pvPageSize = null, pvSlots = [], pvObs = null, pvRescaleT = 0 // virtual list: one slot per page, only visible ones rasterized
 function pvRasterScale(w, h) {
   const target = (pvZoom / 100) * (window.devicePixelRatio || 1)
@@ -318,17 +319,19 @@ function updExports() {
 const updExportsT = setInterval(() => { updExports(); if (typstReady() || pvWorkerOk) clearInterval(updExportsT) }, 2000)
 function pvEnsureWorker() { // compile worker (Blob URL: no shell/backend change needed, CSP allows worker-src blob:)
   if (pvWorker || pvWorkerFail) return pvWorker
-  let w = null
+  let w = null, blobUrl = ''
   try {
-    w = new Worker(URL.createObjectURL(new Blob([PV_WORKER_SRC], { type: 'text/javascript' })), { type: 'module' })
-  } catch (e) { pvWorkerFail = true; return null } // no Worker (exotic browser): main-thread fallback below
+    blobUrl = URL.createObjectURL(new Blob([PV_WORKER_SRC], { type: 'text/javascript' }))
+    w = new Worker(blobUrl, { type: 'module' })
+  } catch (e) { if (blobUrl) URL.revokeObjectURL(blobUrl); pvWorkerFail = true; return null } // no Worker (exotic browser): main-thread fallback below
+  const dropWorker = () => { try { w.terminate() } catch (_) {} if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = '' } }
   pvWorker = w
   w.onmessage = e => {
     const m = e.data || {}
     if (m.kind === 'ready') {
       if (m.fail) { // bundle/WASM blocked (adblock): give up on the worker, fallback compiles on the main thread
         pvWorkerFail = true
-        try { w.terminate() } catch (_) {}
+        dropWorker()
         pvWorker = null; pvMapped = false
         for (const [, j] of pvJobs) j.bad(Object.assign(new Error(m.fail), { diags: m.diags }))
         pvJobs.clear()
@@ -346,14 +349,14 @@ function pvEnsureWorker() { // compile worker (Blob URL: no shell/backend change
   w.onerror = () => { // worker died: pending jobs fail into the error path; the first crashes get a fresh worker, repeated ones fall back to the main thread
     pvEnsureWorker.crashes = (pvEnsureWorker.crashes || 0) + 1
     if (pvEnsureWorker.crashes >= 3) pvWorkerFail = true
-    try { w.terminate() } catch (_) {}
+    dropWorker()
     pvWorker = null; pvWorkerOk = false; pvMapped = false; pvSentFontSig = '|'
     for (const [, j] of pvJobs) j.bad(new Error(t('preview.compileFailed')))
     pvJobs.clear()
     if (docId) render()
   }
   try { w.postMessage({ cmd: 'init', bundle: location.origin + PV_WORKER_URL, compiler: location.origin + PV_WORKER_WASM, fonts: typstFonts.map(f => location.origin + f) }) } // blob workers resolve no relative/absolute paths: fully qualified or it 404s in the worker
-  catch (e) { pvWorkerFail = true; try { w.terminate() } catch (_) {} pvWorker = null; return null }
+  catch (e) { pvWorkerFail = true; dropWorker(); pvWorker = null; return null }
   return pvWorker
 }
 let pvTail = Promise.resolve() // compile queue: one worker round-trip at a time (parallel resetShadow/compile races corrupt the shadow)
@@ -694,11 +697,29 @@ function pvEvict(slot) { // free backing of far pages (slot keeps layout, text a
 function pvSweep() {
   if (window.Present?.isOn()) return // evict rasterized slots far outside the viewport
   if (!pvSlots.length) return
-  const pv = $('preview'), pr = pv.getBoundingClientRect(), pad = 2 * pr.height
+  const pv = $('preview'), pr = pv.getBoundingClientRect(), pad = 2 * pr.height, mid = (pr.top + pr.bottom) / 2
+  const kept = []
+  let totalPx = 0
   for (const s of pvSlots) {
-    if (!s.dataset.done || s.dataset.busy) continue
+    if (s.dataset.busy) {
+      const wPt = +s.dataset.w || 612, hPt = wPt * (+s.dataset.r || 1.414), sc = pvRasterScale(wPt, hPt)
+      totalPx += Math.round(wPt * sc) * Math.round(hPt * sc)
+      continue
+    }
+    if (!s.dataset.done) continue
     const r = s.getBoundingClientRect()
-    if (r.bottom < pr.top - pad || r.top > pr.bottom + pad) pvEvict(s)
+    if (r.bottom < pr.top - pad || r.top > pr.bottom + pad) { pvEvict(s); continue }
+    const c = s.firstChild, px = c ? c.width * c.height : 0
+    totalPx += px
+    const vis = r.bottom > pr.top && r.top < pr.bottom
+    kept.push({ s, px, vis, dist: Math.abs((r.top + r.bottom) / 2 - mid) })
+  }
+  if (totalPx > PV_RASTER_BUDGET_PX) {
+    kept.sort((a, b) => Number(a.vis) - Number(b.vis) || b.dist - a.dist)
+    for (const k of kept) {
+      if (totalPx <= PV_RASTER_BUDGET_PX || k.vis) break
+      pvEvict(k.s); totalPx -= k.px
+    }
   }
 }
 function pvWatch(doc, id, myDoc, myTplName) { // draw on scroll into view (+2 viewports buffer), sweep the rest
@@ -994,7 +1015,23 @@ function smoothFollow(el, y, omega) { // cursor/scroll follow: new targets keep 
 function pvScrollStop() { try { smoothStop($('preview')) } catch (e) {} } // any deliberate scroll wins over a jump still in flight
 function pvScrollTo(pv, y) { smoothScroll(pv, y) }
 const pvBox0 = $('preview') // guarded: unit tests slice this file with a bare $ stub
-if (pvBox0 && pvBox0.addEventListener) pvBox0.addEventListener('wheel', pvScrollStop, { passive: true }) // user scroll wins over a jump animation
+if (pvBox0 && pvBox0.addEventListener) {
+  pvBox0.addEventListener('wheel', e => {
+    pvScrollStop()
+    if (e.ctrlKey && typeof setPv === 'function') {
+      e.preventDefault()
+      const factor = Math.exp(-e.deltaY * 0.008)
+      setPv(pvZoom * factor)
+    }
+  }, { passive: false }) // non-passive: trackpad pinch zoom scales preview instead of the whole UI
+  let pvGestBase = 0
+  pvBox0.addEventListener('gesturestart', e => { e.preventDefault(); pvGestBase = typeof pvZoom === 'number' ? pvZoom : 1 }, { passive: false })
+  pvBox0.addEventListener('gesturechange', e => {
+    e.preventDefault()
+    if (pvGestBase && typeof setPv === 'function' && Number.isFinite(e.scale)) setPv(pvGestBase * e.scale)
+  }, { passive: false })
+  pvBox0.addEventListener('gestureend', e => { e.preventDefault(); pvGestBase = 0 }, { passive: false })
+}
 function pvGotoTarget(target) { // internal jump: destination page, refined by its top coordinate
   if (!target) return
   const pv = $('preview'), s = pvSlots[target.page]
@@ -1305,9 +1342,10 @@ async function renderDirect(id, preview) { // fallback: no worker (exotic browse
     const pages = [], texts = [], imgs = [] // double buffer: old pages stay visible until all new ones are ready (no flicker/scroll jump)
     pvImgNeed = pvHasImages() ? 1 : 0
     for (let p = 1; p <= doc.numPages; p++) {
-      const page = await doc.getPage(p), v = page.getViewport({ scale: 2 }), c = document.createElement('canvas')
-      if (p === 1) pvPageSize = page.getViewport({ scale: 1 }) // width/page zoom works in the fallback too
-      c.width = v.width; c.height = v.height // backing = viewport (scale 2), never touch
+      const page = await doc.getPage(p), v1 = page.getViewport({ scale: 1 })
+      const sc = Math.min(2, pvRasterScale(v1.width, v1.height)), v = page.getViewport({ scale: sc }), c = document.createElement('canvas')
+      if (p === 1) pvPageSize = v1 // width/page zoom works in the fallback too
+      c.width = v.width; c.height = v.height
       c.setAttribute('role', 'img'); c.setAttribute('aria-label', t('preview.pageLabel', { n: p }))
       await page.render({ canvasContext: c.getContext('2d'), viewport: v }).promise
       sizeCanvas(c) // CSS width only, not canvas.width

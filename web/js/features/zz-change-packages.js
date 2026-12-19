@@ -507,8 +507,21 @@ class PackageDeletion extends WidgetType {
     if (this.commented) node.classList.add('cm-hl-mix')
     node.contentEditable = 'false'; node.dataset.packageChange = this.index
     node.tabIndex = 0; node.setAttribute('role', 'button'); node.setAttribute('aria-label', t('comments.suggestMode'))
-    node.onmousedown = e => { e.preventDefault(); e.stopPropagation(); openSessionChange(this.index) }
-    node.onclick = e => e.stopPropagation() // mousedown already opened it: the editor's click handler must not reopen
+    let openedAt = 0, touchAt = null
+    const open = e => { e.preventDefault(); e.stopPropagation(); if (Date.now() - openedAt < 250) return; openedAt = Date.now(); openSessionChange(this.index) }
+    node.onpointerdown = e => {
+      if (e.pointerType === 'touch') { touchAt = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() }; return }
+      open(e)
+    }
+    node.onpointerup = e => {
+      const s = touchAt; touchAt = null
+      if (!s || e.pointerType !== 'touch' || e.pointerId !== s.id) return
+      if (Date.now() - s.t > 500 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8) return
+      open(e)
+    }
+    node.onpointercancel = () => { touchAt = null }
+    node.onmousedown = open
+    node.onclick = e => e.stopPropagation() // pointerdown/mousedown already opened it: the editor's click handler must not reopen
     node.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openSessionChange(this.index) } }
     return node
   }

@@ -7,7 +7,7 @@
   border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--sh-pop);
 }
 #watchBox, #searchFilters {
-  max-height: calc(100dvh - 16px); max-width: calc(100vw - 16px); overflow: auto;
+  max-height: calc(var(--visible-height, 100dvh) - 16px); max-width: calc(100vw - 16px); overflow: auto; overscroll-behavior: contain;
 }
 :is(#menu, #submenu) :is(button, a), #watchBox .wItem, #searchFilters .sfItem, #reviewMenu .reviewOption {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--menu-row);
@@ -17,7 +17,7 @@
 :is(#watchBox .wItem, #searchFilters .sfItem, #reviewMenu .reviewOption):is(:hover, :focus-visible) { background: var(--hover); }
 :is(#watchBox .wItem, #searchFilters .sfItem, #reviewMenu .reviewOption):focus-visible { outline-offset: -2px; }
 #menu, #submenu {
-  width: max-content; max-width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 24px); overflow: auto;
+  width: max-content; max-width: min(340px, calc(100vw - 16px)); max-height: calc(var(--visible-height, 100dvh) - 24px); overflow: auto; overscroll-behavior: contain; -webkit-user-select: none; user-select: none;
 }
 /* Menubar menus share the width of their longest sibling (measured in ui-layer.js); submenus size to their content. */
 #menu button:hover:not(:disabled), #menu button:focus-visible, #menu button.sub-open, #menu a:hover, #menu a:focus-visible, #submenu button:hover:not(:disabled), #submenu button:focus-visible, #submenu button.sub-open, #submenu a:hover, #submenu a:focus-visible { background: var(--hover); color: var(--text); outline: none; }

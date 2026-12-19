@@ -3,7 +3,7 @@
    ========================================================================== */
 #sharePop, #tplPop, #histPop, #symPop, #exportPop, #commentsPop {
   position: absolute; top: calc(100% + 6px); left: 8px; z-index: var(--z-pop);
-  width: 340px; max-width: calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)); max-height: 80vh; overflow: auto;
+  width: 340px; max-width: calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)); max-height: min(80vh, calc(var(--visible-height, 100dvh) - 64px)); overflow: auto; overscroll-behavior: contain;
   padding: 14px; font-size: 13px; line-height: 1.5;
   background: var(--card); border-radius: var(--r-lg); box-shadow: var(--sh-pop); color: var(--text);
 }
@@ -16,7 +16,7 @@
 #exportPop .expAct button { width: 100%; min-height: 30px; padding: 5px 12px; font-size: 12.5px; font-weight: 600; border: 0; border-radius: var(--r-sm); background: var(--ink); color: var(--on-ink); box-shadow: none; }
 #exportPop .expAct button:hover:not(:disabled) { filter: opacity(.86); }
 #pickPop {
-  width: max-content; min-width: 176px; max-width: min(276px, calc(100vw - 16px)); max-height: min(60vh, 380px);
+  width: max-content; min-width: 176px; max-width: min(276px, calc(100vw - 16px)); max-height: min(60vh, 380px, calc(var(--visible-height, 100dvh) - 24px));
   display: flex; flex-direction: column; overflow: hidden;
 }
 #pickPop:focus { outline: none; }
@@ -102,7 +102,7 @@
 #sharePop #shares select { flex: none; width: auto; min-height: 28px; font-size: 12.5px; }
 #sharePop #shares button, #sharePop #readList button, #sharePop #invList button { background: none; border: 0; border-radius: var(--r-xs); padding: 0 6px; color: var(--sub); min-height: 26px; box-shadow: none; }
 #sharePop #shares button:hover, #sharePop #readList button:hover, #sharePop #invList button:hover { background: var(--hover); color: var(--text); }
-#sharePop .readLinkUrl { display: block; min-width: 0; min-height: 32px; padding: 5px 10px; background: var(--hover); border-radius: var(--r-sm); font: 11.5px/22px var(--mono); color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: all; cursor: pointer; }
+#sharePop .readLinkUrl { display: block; min-width: 0; min-height: 32px; padding: 5px 10px; background: var(--hover); border-radius: var(--r-sm); font: 11.5px/22px var(--mono); color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -webkit-user-select: all; user-select: all; cursor: pointer; }
 #readView { display: flex; flex-direction: column; min-height: 100vh; background: var(--bg); color: var(--text); }
 #readView[hidden] { display: none; }
 #readView .readHead { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
@@ -219,7 +219,7 @@
 .mentionChip .mentionIco svg { display: inline-block; width: 1.05em; height: 1.05em; vertical-align: -0.22em; }
 
 /* Comments */
-#pop { position: absolute; left: 56px; z-index: var(--z-pop); width: 336px; max-width: min(calc(100vw - 32px), calc(100% - 16px)); max-height: 80vh; overflow: auto; background: var(--card); border: 1px solid var(--line-2); border-radius: var(--r-lg); box-shadow: var(--sh-pop); font-size: 13px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+#pop { position: absolute; left: 56px; z-index: var(--z-pop); width: 336px; max-width: min(calc(100vw - 32px), calc(100% - 16px)); max-height: min(80vh, calc(var(--visible-height, 100dvh) - 32px)); overflow: auto; overscroll-behavior: contain; background: var(--card); border: 1px solid var(--line-2); border-radius: var(--r-lg); box-shadow: var(--sh-pop); font-size: 13px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 #pop::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
 #pop::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 6px; }
 #pop .bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 6px 14px; background: var(--card); border-bottom: 1px solid var(--line); font-size: 11.5px; font-weight: 600; color: var(--sub); }
@@ -227,7 +227,7 @@
 #pop .barActs { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 #pop .popNav { display: inline-flex; align-items: center; padding: 0; overflow: hidden; border-radius: var(--r-sm); background: var(--hover); }
 #pop .popNav .ib { border-radius: 0; width: 24px; height: 24px; min-width: 24px; min-height: 24px; }
-#pop .popStep { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--sub); padding: 0 5px; user-select: none; }
+#pop .popStep { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--sub); padding: 0 5px; -webkit-user-select: none; user-select: none; }
 #pop .bar .ib { border-radius: var(--r-xs); width: 24px; height: 24px; min-width: 24px; min-height: 24px; padding: 0; color: var(--faint); }
 #cBadge.done { opacity: .72; }
 #commentsPop { width: 356px; padding: 10px; font-size: 12.5px; }
@@ -363,7 +363,7 @@
 #pop .sugDiff { margin-top: 8px; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; font: 12px/1.5 var(--mono); }
 #pop .sugDiff.is-decided { opacity: .72; }
 #pop .sugDel, #pop .sugAdd { position: relative; padding: 5px 10px 5px 22px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 130px; overflow: auto; }
-#pop .sugDel::before, #pop .sugAdd::before { position: absolute; left: 8px; top: 5px; font-weight: 700; user-select: none; }
+#pop .sugDel::before, #pop .sugAdd::before { position: absolute; left: 8px; top: 5px; font-weight: 700; -webkit-user-select: none; user-select: none; }
 #pop .sugDel { background: var(--danger-soft); color: var(--sub); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 70%, transparent); border-bottom: 1px solid var(--line); }
 #pop .sugDel::before { content: '−'; color: var(--danger); }
 #pop .sugDel:last-child { border-bottom: 0; }
@@ -376,7 +376,7 @@
 #pop .sugAccept { min-height: 27px; padding: 4px 11px; border: 1px solid transparent; border-radius: var(--r-sm); background: var(--ink); color: var(--on-ink); font-size: 12px; font-weight: 600; box-shadow: none; }
 #pop .sugAccept:not(:disabled):hover { filter: opacity(.86); }
 #pop .sugAccept:disabled { opacity: .4; cursor: default; }
-#pop.errs { position: fixed !important; top: var(--eTop, 60px) !important; left: var(--eLeft, 12px) !important; right: auto !important; width: 380px; max-height: min(60vh, 420px); padding: 0; }
+#pop.errs { position: fixed !important; top: var(--eTop, 60px) !important; left: var(--eLeft, 12px) !important; right: auto !important; width: 380px; max-height: min(60vh, 420px, calc(var(--visible-height, 100dvh) - 72px)); padding: 0; }
 #pop .eh { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 14px; font-size: 13px; }
 #pop .eh .ib { background: none; width: 28px; height: 28px; padding: 0; color: var(--sub); }
 #pop .eh .ib:hover { background: var(--hover); color: var(--text); }
@@ -396,10 +396,10 @@ body.settings-open::before {
 body.settings-open #modal { z-index: 302; }
 body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from the panel (API key pills) */
 #setPop {
-  position: fixed; z-index: 301; left: 50% !important; right: auto !important; top: 50% !important;
+  position: fixed; z-index: 301; left: 50% !important; right: auto !important; top: calc(var(--visible-height, 100dvh) / 2) !important;
   transform: translate(-50%, -50%); width: min(960px, calc(100vw - 32px)) !important;
-  height: min(640px, calc(100dvh - 40px)); max-height: calc(100dvh - 40px);
-  overflow: hidden; padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg);
+  height: min(640px, calc(var(--visible-height, 100dvh) - 40px)); max-height: calc(var(--visible-height, 100dvh) - 40px);
+  overflow: hidden; overscroll-behavior: contain; padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg);
   background: var(--card); box-shadow: var(--sh-modal); display: flex; flex-direction: column;
   color: var(--text); font-size: 13px; line-height: 1.5;
 }
@@ -412,7 +412,7 @@ body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from t
 #setPop .setLayout .setRail {
   width: auto !important; min-width: 0; position: static; left: auto; top: auto; bottom: auto; z-index: auto;
   padding: 16px 10px; border-right: 1px solid var(--line); border-radius: 0; box-shadow: none; transition: none;
-  background: var(--panel); pointer-events: auto; overflow-y: auto;
+  background: var(--panel); pointer-events: auto; overflow-y: auto; overscroll-behavior: contain;
 }
 #setPop .setNav { display: flex; flex-direction: column; gap: 2px; }
 #setPop .paletteRow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; }
@@ -436,7 +436,7 @@ body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from t
 #setPop .setOut { display: flex; align-items: center; margin-top: auto; gap: 8px; line-height: 1; color: var(--sub); }
 #setPop .setOut svg { flex: none; display: block; transform: translateY(1px); }
 #setPop .setOut:hover { background: var(--danger-soft); color: var(--danger); }
-#setPop .setContent { position: relative; min-width: 0; overflow: auto; padding: 16px 22px 22px; background: var(--card); }
+#setPop .setContent { position: relative; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 22px 22px; background: var(--card); }
 #setPop .setView { display: none; max-width: 760px; }
 #setPop .setView.active { display: block; }
 #setPop .setView h4 { margin: 0; padding: 10px 0 4px; font-size: 11.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); }
@@ -615,7 +615,7 @@ body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from t
 #setPop .setHelpCard a { align-self: flex-start; color: var(--acc); text-decoration: none; }
 #setPop .setHelpCard a:hover { text-decoration: underline; }
 @media (max-width: 640px) {
-  #setPop { width: calc(100vw - 20px) !important; height: calc(100dvh - 24px); max-height: none; }
+  #setPop { width: calc(100vw - 20px) !important; height: calc(var(--visible-height, 100dvh) - 24px); max-height: none; }
   #setPop .sTop { padding: 12px 16px; }
   #setPop .setLayout { grid-template-columns: 132px minmax(0, 1fr); }
   #setPop .setRail { padding: 12px 8px; }
@@ -651,7 +651,7 @@ body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from t
 }
 @media (prefers-reduced-transparency: reduce) { body.settings-open::before { -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
-#keySecret.keySecretOverlay { position: fixed; inset: 0; z-index: 310; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(10, 12, 16, .32); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+#keySecret.keySecretOverlay { position: fixed; inset: 0; height: var(--visible-height, 100dvh); z-index: 310; display: flex; align-items: center; justify-content: center; padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); background: rgba(10, 12, 16, .32); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 #keySecret .keySecretCard { width: min(420px, 94vw); padding: 22px; background: var(--card); border-radius: var(--r-xl); box-shadow: var(--sh-modal); }
 #keySecret .keySecretTop { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 #keySecret .keySecretTop b { font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
@@ -695,8 +695,8 @@ body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from t
 
 /* Change screen: blurred overlay, GitHub-style unified diff */
 .chgOverlay {
-  position: fixed; inset: 0; z-index: var(--z-modal); display: flex; align-items: center; justify-content: center;
-  padding: calc(16px + env(safe-area-inset-top)) 16px 16px; background: rgba(10, 12, 16, .32);
+  position: fixed; inset: 0; height: var(--visible-height, 100dvh); z-index: var(--z-modal); display: flex; align-items: center; justify-content: center;
+  padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); background: rgba(10, 12, 16, .32);
   -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
 }
 .chgCard { display: flex; flex-direction: column; width: min(1180px, 100%); height: min(780px, 100%); background: var(--card); border-radius: var(--r-xl); box-shadow: var(--sh-modal); overflow: hidden; }
@@ -734,8 +734,8 @@ body:has(.chgOverlay) #menu { z-index: calc(var(--z-modal) + 1); }
 .chgCode[hidden] { display: none; }
 .chgNote { padding: 14px 16px; color: var(--sub); font: 12.5px var(--sans, inherit); }
 .chgLine { display: flex; min-width: max-content; white-space: pre; }
-.chgLine .no { flex: none; width: 48px; padding-right: 10px; text-align: right; color: var(--sub); opacity: .8; user-select: none; background: color-mix(in srgb, var(--hover) 70%, transparent); }
-.chgLine .sg { flex: none; width: 20px; text-align: center; user-select: none; }
+.chgLine .no { flex: none; width: 48px; padding-right: 10px; text-align: right; color: var(--sub); opacity: .8; -webkit-user-select: none; user-select: none; background: color-mix(in srgb, var(--hover) 70%, transparent); }
+.chgLine .sg { flex: none; width: 20px; text-align: center; -webkit-user-select: none; user-select: none; }
 .chgLine .tx { padding-right: 16px; }
 .chgLine mark { background: none; color: inherit; border-radius: 3px; }
 .chgLine.add { background: rgba(46, 160, 67, .13); } .chgLine.add .no { background: rgba(46, 160, 67, .25); } .chgLine.add mark { background: rgba(46, 160, 67, .38); }
@@ -751,7 +751,7 @@ body:has(.chgOverlay) #menu { z-index: calc(var(--z-modal) + 1); }
 }
 
 /* Inbox: bell with count, list popover under it */
-#inboxPop { position: absolute; top: calc(100% + 6px); right: 8px; z-index: var(--z-pop); width: 360px; max-width: calc(100vw - 24px); max-height: 80vh; overflow: auto; padding: 8px; font-size: 12.5px; background: var(--card); border-radius: var(--r-lg); box-shadow: var(--sh-pop); color: var(--text); }
+#inboxPop { position: absolute; top: calc(100% + 6px); right: 8px; z-index: var(--z-pop); width: 360px; max-width: calc(100vw - 24px); max-height: min(80vh, calc(var(--visible-height, 100dvh) - 64px)); overflow: auto; overscroll-behavior: contain; padding: 8px; font-size: 12.5px; background: var(--card); border-radius: var(--r-lg); box-shadow: var(--sh-pop); color: var(--text); }
 #inboxPop .sTop button { min-height: 26px; padding: 2px 10px; font-size: 12px; }
 #inboxPop .histEmpty { padding: 8px; font-size: 12.5px; color: var(--sub); }
 .inDay { padding: 8px 8px 2px; font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--sub); }

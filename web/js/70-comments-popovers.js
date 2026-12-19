@@ -232,7 +232,9 @@ function askPick(head, opts) { // choice cards in modal (index|-1), opts: [title
     row.style.display = 'none' // Cancel lives in the header row in pick mode
     $('mYes').style.display = 'none' // no OK in pick mode: cards decide
     const box = document.createElement('div')
+    let closed = false
     const done = v => {
+      if (closed) return; closed = true
       ov.style.display = 'none'; modalInert(false); card.insertBefore($('mHead'), top); top.remove()
       row.style.display = ''; $('mYes').style.display = ''; box.remove(); askRes = null; if (prev && document.contains(prev) && prev.classList && prev.classList.contains('mini')) prev.blur(); else if (prev && document.contains(prev)) prev?.focus?.(); res(v)
     }
@@ -302,7 +304,7 @@ function pickPop(head, opts, anchor = null, o = {}) { // compact menu-style anch
       topY = r.bottom + 6 + h <= innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - h - 6)
     }
     pop.style.left = left + 'px'; pop.style.top = topY + 'px'
-    const onDown = e => { if (!pop.contains(e.target)) done(-1, !e.target.closest?.('#menu, #submenu')) }
+    const onDown = e => { if (!pop.contains(e.target)) done(-1, !e.target.closest?.('#menu, #submenu, #railAv')) }
     const onKey = e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(-1); return }
       const btns = [...list.querySelectorAll('button')]
@@ -317,7 +319,7 @@ function pickPop(head, opts, anchor = null, o = {}) { // compact menu-style anch
     const done = (v, dropMenu = false) => {
       if (closed) return; closed = true
       pickPopClose = null
-      document.removeEventListener('mousedown', onDown, true)
+      document.removeEventListener('pointerdown', onDown, true)
       document.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', onBlur)
       document.removeEventListener('visibilitychange', onVis)
@@ -327,14 +329,23 @@ function pickPop(head, opts, anchor = null, o = {}) { // compact menu-style anch
       res(v)
     }
     pickPopClose = done
-    document.addEventListener('mousedown', onDown, true)
+    document.addEventListener('pointerdown', onDown, true)
     document.addEventListener('keydown', onKey, true)
     window.addEventListener('blur', onBlur)
     document.addEventListener('visibilitychange', onVis)
     setTimeout(() => pop.focus({ preventScroll: true }), 10)
   })
 }
+let modalTouch = null
 $('modal').onclick = e => { if (e.target === $('modal')) $('mNo').click() } // click outside = cancel
+$('modal').addEventListener('pointerdown', e => { modalTouch = e.pointerType === 'touch' && e.target === $('modal') ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() } : null })
+$('modal').addEventListener('pointerup', e => {
+  const s = modalTouch; modalTouch = null
+  if (!s || e.pointerType !== 'touch' || e.pointerId !== s.id || e.target !== $('modal')) return
+  if (Date.now() - s.t > 500 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8) return
+  e.preventDefault(); $('mNo').click()
+})
+$('modal').addEventListener('pointercancel', () => { modalTouch = null })
 $('modal').addEventListener('keydown', e => { // minimal focus trap: Tab cycles in card
   if (e.key !== 'Tab') return
   const f = [...$('mCard').querySelectorAll('button,input,select,textarea,[contenteditable="true"],[tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && x.getClientRects().length) // visible only: hidden mYes/mInp excluded
@@ -541,7 +552,7 @@ function anchorPop(p, btn, align = 'left') { // popover under its trigger: getBo
     const raw = align === 'right' ? r.right - pr.left - w : typeof align === 'number' ? r.left - pr.left + align : r.left - pr.left
     const left = Math.max(8, Math.min(raw, pr.width - w - 8))
     p.style.left = left + 'px'
-    if (p.id !== 'setPop') p.style.maxHeight = '70vh' // settings never scrolls: card grows with content
+    if (p.id !== 'setPop') p.style.maxHeight = 'min(70vh, calc(var(--visible-height, 100dvh) - 64px))' // settings never scrolls: card grows with content
   } catch (e) {}
 }
 function connectedNode(node) { // a repaint (e.g. a thread marked done) swaps the mark nodes: find the one standing for the same thread or change

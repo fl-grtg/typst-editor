@@ -426,7 +426,7 @@ if (readTok) {
       $('inboxBtn').click()
     } else if (!docId && !openingDoc && !tplName && !hadJoin && !joined && bootDoc?.user === user && [...lastOwn, ...lastShared].some(x => x.id === bootDoc.id)) openDoc(bootDoc.id, { keepMenu: true })
   }).catch(e => { console.warn('session restore failed', e); loadAuthConfig(hadOidcErr, hadInvite, undefined, tokenInvalid).then(() => { if (tokenInvalid) $('err').textContent = t('login.linkInvalid') }) })
-  try { (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(() => ensureTypst().catch(() => {})) } catch (e) {} // warm compiler when idle: UI paints first
+  try { (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(() => { if (typeof matchMedia !== 'function' || matchMedia('(pointer:fine)').matches) ensureTypst().catch(() => {}) }) } catch (e) {} // warm compiler when idle on desktop: iPad avoids duplicate 42 MB bundle + WASM alongside the worker
 }
 window.__booted = true // module alive: login guard in classic script stands down
 document.getElementById('booterr')?.remove() // module running: remove boot error box

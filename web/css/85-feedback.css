@@ -9,6 +9,7 @@
   align-items: center; gap: 8px;
 }
 #toast span { min-width: 0; }
+body:not(.editonly):not(.file-view) #toast { bottom: calc(68px + env(safe-area-inset-bottom)); }
 #toast.error { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
 #toast button { margin-left: 4px; flex: none; white-space: nowrap; background: color-mix(in srgb, currentColor 13%, transparent); color: inherit; border: 0; border-radius: var(--r-xs); box-shadow: none; min-height: 24px; padding: 2px 9px; font-size: 12px; font-weight: 500; }
 #toast button:hover { background: color-mix(in srgb, currentColor 22%, transparent); }

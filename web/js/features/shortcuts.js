@@ -918,23 +918,27 @@ function openHelp(anchor) {
   ov.style.display = 'block'
   const ref = (anchor && anchor.getClientRects?.().length ? anchor : null) || [...document.querySelectorAll('#menubar [data-menu="help"]')].find(x => x.getClientRects().length)
   const w = card.offsetWidth || 260, h = card.offsetHeight || 190
-  let left = innerWidth - w - 12, top = 52
+  const vv = window.visualViewport
+  const vw = vv ? Math.min(innerWidth, vv.width) : innerWidth
+  const vh = vv ? Math.min(innerHeight, vv.height) : innerHeight
+  const ox = vv ? vv.offsetLeft : 0, oy = vv ? vv.offsetTop : 0
+  let left = ox + vw - w - 12, top = oy + 52
   if (ref) {
     const r = ref.getBoundingClientRect()
-    left = Math.max(8, Math.min(r.left, innerWidth - w - 8))
-    top = r.bottom + 6 + h <= innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - h - 6)
+    left = Math.max(ox + 8, Math.min(r.left, ox + vw - w - 8))
+    top = r.bottom + 6 + h <= oy + vh - 8 ? r.bottom + 6 : Math.max(oy + 8, r.top - h - 6)
   }
   ov.style.left = left + 'px'; ov.style.top = top + 'px'
-  if (scHelpOutside) document.removeEventListener('mousedown', scHelpOutside, true)
+  if (scHelpOutside) document.removeEventListener('pointerdown', scHelpOutside, true)
   scHelpOutside = e => { if (!ov.contains(e.target)) closeHelp(false) }
-  document.addEventListener('mousedown', scHelpOutside, true)
+  document.addEventListener('pointerdown', scHelpOutside, true)
   setTimeout(() => { if (ov.style.display !== 'none') { try { list.querySelector('a,button')?.focus() } catch (e) {} } }, 20)
 }
 function closeHelp(focus = true) {
   const ov = $('helpOverlay')
   if (!ov || ov.style.display === 'none') return
   ov.style.display = 'none'
-  if (scHelpOutside) { document.removeEventListener('mousedown', scHelpOutside, true); scHelpOutside = null }
+  if (scHelpOutside) { document.removeEventListener('pointerdown', scHelpOutside, true); scHelpOutside = null }
   if (focus && scHelpPrev && document.contains(scHelpPrev)) { try { scHelpPrev.focus() } catch (e) {} }
   scHelpPrev = null
 }

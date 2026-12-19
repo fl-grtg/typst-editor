@@ -47,6 +47,7 @@
 #cmWrap.cardOpen .cm-tooltip-hover { display: none !important; } /* an open inline card wins: never two floating cards at once */
 #cmWrap:has(.cm-tooltip-autocomplete) .cm-tooltip-hover { display: none; }
 body:has(#cmWrap .cm-tooltip-hover) > .typ-hover.err { display: none; }
+body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) { -webkit-user-select: none; user-select: none; }
 body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(#pop, .mbox, .cm-tooltip-hover, .typ-hover) { display: none !important; }
 #cmWrap .cm-tooltip-autocomplete { border-radius: var(--r-xs); box-shadow: 0 3px 12px #0002; }
 #cmWrap .cm-tooltip-autocomplete > ul {
@@ -163,15 +164,16 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(#pop, .m
 .csvEditor { flex: 1; min-width: 0; overflow: auto; background: var(--editor); }
 .csvSpace { position: relative; }
 .csvEditor table { position: absolute; border-collapse: collapse; table-layout: fixed; }
-.csvEditor td, .csvEditor th { border: 1px solid var(--line-2); padding: 0; min-width: 140px; width: 140px; height: 30px; }
+.csvEditor td, .csvEditor th { border: 1px solid var(--line-2); padding: 0; min-width: 140px; width: 140px; height: 30px; touch-action: manipulation; }
 .csvEditor th { background: var(--panel); color: var(--sub); font-weight: 500; }
 .csvEditor th.csvRowHead { min-width: 42px; width: 42px; }
-.csvEditor input[type=text] { display: block; width: 140px; height: 29px; min-height: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 4px 8px; }
+.csvEditor input[type=text] { display: block; width: 140px; height: 29px; min-height: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 4px 8px; touch-action: manipulation; }
+.csvEditor td.csv-selected input[readonly] { touch-action: none; }
 .csvEditor input:focus { outline: 2px solid var(--acc); outline-offset: -2px; }
 .bibInlineAdd { position: relative; width: 100%; margin-top: 6px; }
 .bibInlineAdd input { width: 100%; min-height: 30px; padding: 4px 10px; font-size: 12.5px; border-radius: var(--r-sm); }
 .bibSuggest { position: absolute; z-index: var(--z-menu); top: calc(100% + 4px); left: 0; right: 0; max-height: 232px; overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); box-shadow: var(--sh-pop); }
-.bibSuggest [role=option] { overflow: hidden; padding: 5px 8px; border-radius: var(--r-xs); color: var(--text); font: 12px var(--mono); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.bibSuggest [role=option] { overflow: hidden; padding: 5px 8px; border-radius: var(--r-xs); color: var(--text); font: 12px var(--mono); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .bibSuggest [role=option]:hover, .bibSuggest [role=option].on { background: var(--hover); }
 .bibSuggest [role=option].on { color: var(--text); }
 #tools .bibInlineAdd { display: inline-flex; width: auto; margin: 0 0 0 6px; }
@@ -220,7 +222,7 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(#pop, .m
 .bibCustomType[hidden] { display: none; }
 .bibTypeMenu { left: auto; right: 0; width: max-content; min-width: 100%; max-width: min(260px, calc(100vw - 24px)); max-height: 320px; }
 .bibTypeSuggest { max-height: 232px; }
-.bibTypeOption { overflow: hidden; padding: 5px 8px; border-radius: var(--r-xs); color: var(--text); font: 12px var(--mono); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.bibTypeOption { overflow: hidden; padding: 5px 8px; border-radius: var(--r-xs); color: var(--text); font: 12px var(--mono); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .bibTypeOption:hover, .bibTypeOption.on { background: var(--hover); }
 .bibTypeName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bibTypeOption[data-type="$custom"] { margin-top: 3px; border-top: 1px solid var(--line); border-radius: 0 0 var(--r-xs) var(--r-xs); padding-top: 7px; }

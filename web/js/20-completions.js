@@ -452,18 +452,28 @@ function scheduleErrTip(line = null) {
     const tip = errTipEl = el('div', 'typ-hover err', mark.dataset.err)
     tip.onmouseleave = errTipLeave
     document.body.appendChild(tip)
-    tip.style.left = Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8)) + 'px'
+    const vv = window.visualViewport
+    const vw = vv ? Math.min(innerWidth, vv.width) : innerWidth
+    const vh = vv ? Math.min(innerHeight, vv.height) : innerHeight
+    const ox = vv ? vv.offsetLeft : 0, oy = vv ? vv.offsetTop : 0
+    tip.style.left = Math.max(ox + 8, Math.min(r.left, ox + vw - tip.offsetWidth - 8)) + 'px'
     const below = r.bottom + 6
-    tip.style.top = Math.max(8, below + tip.offsetHeight < innerHeight - 8 ? below : r.top - tip.offsetHeight - 6) + 'px'
+    tip.style.top = Math.max(oy + 8, below + tip.offsetHeight < oy + vh - 8 ? below : r.top - tip.offsetHeight - 6) + 'px'
   }, line ? 300 : 1200)
 }
+let lastPointerType = 'mouse'
+document.addEventListener('pointerdown', e => {
+  lastPointerType = e.pointerType || 'mouse'
+  if (e.pointerType === 'touch' && errTipEl && !errTipEl.contains(e.target)) errTipHide()
+}, { capture: true, passive: true })
+document.addEventListener('pointermove', e => { if (e.pointerType) lastPointerType = e.pointerType }, { capture: true, passive: true })
 function errTipMove(ev) {
   const line = ev.target.closest('.cm-errLine')
   if (!line) { errTipLeave(); return }
   if (line !== errTipHover) scheduleErrTip(line)
   else { clearTimeout(errTipLeaveTimer); errTipLeaveTimer = null }
 }
-const hoverAll = (v, p) => CMV.completionStatus(v.state) || $('pop').style.display !== 'none' ? null : commentHover(v, p) || typstHover(v, p)
+const hoverAll = (v, p) => (typeof lastPointerType !== 'undefined' && lastPointerType === 'touch') || CMV.completionStatus(v.state) || $('pop').style.display !== 'none' ? null : commentHover(v, p) || typstHover(v, p)
 const editableComp = new Compartment(), hlComp = new Compartment()
 const tabComp = new Compartment() // F25: tab width (settings, persisted)
 const setHl = StateEffect.define() // mark comment ranges, follow edits via mapping

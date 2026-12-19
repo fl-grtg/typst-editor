@@ -218,7 +218,16 @@ function openZoteroModal(title, contentEl, opts = {}) {
   }
   addEventListener('keydown', onKey, true)
   closeBtn.onclick = close
+  let ovTouch = null
   overlay.onclick = e => { if (e.target === overlay) close() }
+  overlay.addEventListener('pointerdown', e => { ovTouch = e.pointerType === 'touch' && e.target === overlay ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() } : null })
+  overlay.addEventListener('pointerup', e => {
+    const s = ovTouch; ovTouch = null
+    if (!s || e.pointerType !== 'touch' || e.pointerId !== s.id || e.target !== overlay) return
+    if (Date.now() - s.t > 500 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8) return
+    e.preventDefault(); close()
+  })
+  overlay.addEventListener('pointercancel', () => { ovTouch = null })
   return { overlay, card, close }
 }
 
