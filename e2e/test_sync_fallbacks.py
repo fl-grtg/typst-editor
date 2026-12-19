@@ -191,14 +191,12 @@ def test_a_word_split_by_hyphenation_maps_to_the_whole_source_word(page):
 
 def test_cursor_on_a_formula_far_below_shows_its_page(page):
     _setup(page, 'e2e_sync_late_math', 'Late formula doc', FORMULA_LATE)
-    page.wait_for_timeout(3000)  # every page indexed, most of them never drawn
-    pages = page.locator('#preview .pvPage').count()
-    assert pages >= 24, pages
+    expect(page.locator('#preview .pvPage').nth(23)).to_be_attached(timeout=PREVIEW_TIMEOUT)
+    page.wait_for_function("window.__pvText().includes('159 closes')", timeout=PREVIEW_TIMEOUT)
 
     page.click('#cm .cm-content')
     page.keyboard.press('ControlOrMeta+Home')
     page.keyboard.press('ArrowDown')  # line 2: the display formula
-    page.wait_for_timeout(1500)
+    page.wait_for_function(PAGE_IN_VIEW, arg=21)
     line, _ = _pos(page)
     assert line == 2, line
-    assert page.evaluate(PAGE_IN_VIEW, 21), 'cursor on the formula did not show the formula page'

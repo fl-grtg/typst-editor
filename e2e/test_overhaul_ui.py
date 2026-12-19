@@ -13,7 +13,6 @@ test_ui_tabs_roving_focus_and_mobile: desktop roving tabindex + arrows/Enter,
     labels not clipped, and a usable tab bar on a small viewport.
 """
 import re
-import time
 
 from helpers import create_doc, put_file, register, type_source
 from playwright.sync_api import expect
@@ -21,9 +20,9 @@ from playwright.sync_api import expect
 PREVIEW_TIMEOUT = 60_000
 
 
-def _new_file_tab(page, name):
+def _new_file_tab(page, name, content=""):
     pid = next(d['project_id'] for d in page.request.get('/api/docs').json()['own'] if d['title'].startswith('UI '))
-    response = put_file(page.request, pid, name + '.typ', '')
+    response = put_file(page.request, pid, name + '.typ', content)
     assert response.ok, response.text()
     page.locator('aside .doc.sub .t').filter(has_text=name + '.typ').click()  # tabs only list what was opened
     tab = page.locator('#tabs button.tab').filter(has_text=name + '.typ')
@@ -72,33 +71,31 @@ def test_ui_save_failure_blocks_switch_and_keeps_dirty(page):
 
 
 def test_ui_rapid_tab_switch_keeps_newest(page):
+    page.route_web_socket("**/ws/file/**", lambda ws: ws.close(code=4403))  # exercise the REST read, not a live room
     register(page, "e2e_ui_tabrace")
     create_doc(page, "UI tabrace doc")
-    _new_file_tab(page, "afile")
-    type_source(page, "AAA one")
-    _wait_saved(page)
-    _new_file_tab(page, "bfile")
-    type_source(page, "BBB two")
-    _wait_saved(page)
+    _new_file_tab(page, "afile", "AAA one")
+    _new_file_tab(page, "bfile", "BBB two")
     page.locator("#tabs button.tab").first.click()
     expect(page.locator("#tabs button.tab").first).to_have_attribute("aria-selected", "true")
 
-    def _slow(route):
-        if route.request.method == "GET" and "afile.typ" in route.request.url:
-            time.sleep(0.8)  # first fetch resolves after the second one
-        route.continue_()
-
-    page.route("**/api/projects/**/files/**", _slow)
-    try:
-        page.locator("#tabs button.tab", has_text="afile.typ").click()
-        page.locator("#tabs button.tab", has_text="bfile.typ").click()
-        expect(page.locator("#cm .cm-content")).to_contain_text("BBB two", timeout=10_000)
-        expect(page.locator("#tabs button.tab", has_text="bfile.typ")).to_have_attribute("aria-selected", "true")
-        page.wait_for_timeout(1_200)  # late first response must not clobber
-        expect(page.locator("#cm .cm-content")).to_contain_text("BBB two")
-        expect(page.locator("#cm .cm-content")).not_to_contain_text("AAA one")
-    finally:
-        page.unroute("**/api/projects/**/files/**", _slow)
+    # Hold the first response until B is visible, then await the actual switch handler.
+    page.wait_for_function("window.__pvIdle()")
+    pending = []
+    page.route("**/files/afile.typ", lambda route: pending.append(route), times=1)
+    a = page.locator("#tabs button.tab", has_text="afile.typ")
+    b = page.locator("#tabs button.tab", has_text="bfile.typ")
+    with page.expect_request("**/files/afile.typ"):
+        a.evaluate("el => { window.firstSwitch = el.onclick() }")
+    b.click()
+    expect(page.locator("#cm .cm-content")).to_contain_text("BBB two")
+    with page.expect_response("**/files/afile.typ") as late:
+        pending[0].continue_()
+    assert late.value.ok and late.value.text() == "AAA one"
+    assert page.evaluate("window.firstSwitch") is False
+    expect(b).to_have_attribute("aria-selected", "true")
+    expect(page.locator("#cm .cm-content")).to_contain_text("BBB two")
+    expect(page.locator("#cm .cm-content")).not_to_contain_text("AAA one")
 
 
 def test_ui_presentation_enter_navigate_exit(page):

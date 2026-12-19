@@ -22,18 +22,13 @@ def test_1_register_and_login(page):
     login(page, "e2e_alice")
 
 
-def test_2_create_doc_and_type(page):
+def test_2_create_doc_type_and_preview(page):
     register(page, "e2e_bob")
     create_doc(page, "Smoke doc")
     type_source(page, "= Hello\n\nWorld")
     expect(page.locator("#cm .cm-content")).to_contain_text("World")
-
-
-def test_3_preview_renders(page):
-    register(page, "e2e_carol")
-    create_doc(page, "Preview doc")
-    type_source(page, "= Preview\n\nSome text")
     expect(page.locator("#preview canvas").first).to_be_visible(timeout=PREVIEW_TIMEOUT)
+    page.wait_for_function("window.__pvText().includes('World')", timeout=PREVIEW_TIMEOUT)
 
 
 def test_4_two_browsers_see_same_edit(browser, base_url, ctx, page):

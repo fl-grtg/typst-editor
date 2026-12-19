@@ -4,7 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 # Lower this when you remove a fixed sleep. Never raise it: wait for a condition instead.
-MAX_FIXED_SLEEPS = 61
+MAX_FIXED_SLEEPS = 43
 
 
 def _lines(paths):

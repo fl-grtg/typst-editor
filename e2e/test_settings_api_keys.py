@@ -8,7 +8,8 @@ def _open_api_settings(page):
     pop = open_settings(page)
     pop.locator('.setNavItem[data-category="api"]').click()
     expect(pop.locator(".keyCreateRow")).to_be_visible()
-    page.wait_for_timeout(600)  # key/session fetches re-render the settings view once
+    expect(pop.locator(".sessRow").first).to_be_attached()
+    expect(pop.get_by_text("No keys yet.", exact=True)).to_be_visible()
     return pop
 
 

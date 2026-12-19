@@ -61,22 +61,7 @@ def _ready(page, headings: int) -> None:
     expect(page.locator("#preview .pvPage")).to_have_count(headings)
 
 
-def _canvas_box(page, n: int):
-    """Box of a drawn page canvas; a follow-up render may swap the canvas right after it was visible."""
-    loc = page.locator(f'#preview .pvPage[data-page="{n}"][data-done] canvas')
-    for _ in range(40):
-        try:
-            expect(loc).to_be_visible(timeout=PREVIEW_TIMEOUT)
-            box = loc.bounding_box(timeout=2_000)
-        except Exception:  # detached between the check and the read: read the new canvas
-            box = None
-        if box:
-            return box
-        page.wait_for_timeout(150)
-    return None
-
-
-def _reader_top(page) -> None:
+def _reader_top(page):
     # A real reader input stops a running follow/jump even when that glide
     # writes the same spot. Then park the view exactly on the page top.
     pv = page.locator("#preview")
@@ -85,6 +70,9 @@ def _reader_top(page) -> None:
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.mouse.wheel(0, -4000)
     page.evaluate("() => { document.getElementById('preview').scrollTop = 0 }")
+    canvas = still(page, n=1)
+    assert page.evaluate(PAGE_ONE_AT_TOP), "a late sync moved the preview away from the document top"
+    return canvas
 
 
 PAGE_ONE_AT_TOP = """() => {
@@ -93,10 +81,6 @@ PAGE_ONE_AT_TOP = """() => {
   const d = cv.getBoundingClientRect().top - pv.getBoundingClientRect().top
   return d >= -2 && d < 40
 }"""
-
-
-def _assert_pv_top(page) -> None:
-    assert page.evaluate(PAGE_ONE_AT_TOP), "a late sync moved the preview away from the document top"
 
 
 def test_click_preview_lands_in_the_clicked_section(page):
@@ -122,8 +106,7 @@ def test_click_columns_stay_on_the_letters_of_a_justified_line(page):
             "gespeicherten Ergebnis der letzten Runde. ") * 3
     type_source(page, "#set par(justify: true)\n\n= Alpha\n\n" + para.strip() + "\n")
     _ready(page, 1)
-    box = _canvas_box(page, 1)
-    assert box
+    box = still(page, n=1)
     maxfx = min(0.95, (page.viewport_size["width"] - box["x"] - 4) / box["width"])  # clicks must stay on screen
     assert maxfx > 0.5, "the page is mostly outside the test viewport"
     cols = []
@@ -259,11 +242,7 @@ Alpha body.
 Beta body.
 """)
     _ready(page, 2)
-    _reader_top(page)  # page top in view
-    page.wait_for_timeout(700)
-    _assert_pv_top(page)
-    box = _canvas_box(page, 1)
-    assert box
+    box = _reader_top(page)
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + 6)  # top margin above the generated contents
     page.wait_for_function("() => /^Line 1,/.test(document.getElementById('pos').textContent)", timeout=PREVIEW_TIMEOUT)
 
@@ -281,11 +260,7 @@ Chapter body.
 """)
     expect(page.locator("#preview .pvPage")).to_have_count(2, timeout=PREVIEW_TIMEOUT)
     expect(page.locator("#ol .pg")).to_have_count(1, timeout=PREVIEW_TIMEOUT)
-    _reader_top(page)
-    page.wait_for_timeout(900)
-    _assert_pv_top(page)
-    box = _canvas_box(page, 1)
-    assert box
+    box = _reader_top(page)
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + 6)  # page margin above the generated contents
     page.wait_for_function("() => /^Line 1,/.test(document.getElementById('pos').textContent)", timeout=PREVIEW_TIMEOUT)
 
@@ -306,11 +281,7 @@ Alpha body.
 Beta body.
 """)
     _ready(page, 2)
-    _reader_top(page)
-    page.wait_for_timeout(700)
-    _assert_pv_top(page)
-    box = _canvas_box(page, 1)
-    assert box
+    box = _reader_top(page)
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + 6)
     page.wait_for_function("() => /^Line 1,/.test(document.getElementById('pos').textContent)", timeout=PREVIEW_TIMEOUT)
 
@@ -340,7 +311,10 @@ def test_a_running_header_never_drags_the_editor_to_page_one(page):
     _ready(page, 3)
     page.click("#cm .cm-content")
     page.keyboard.press("ControlOrMeta+Home")  # editor view starts at the document top
-    page.wait_for_timeout(700)
+    page.wait_for_function(PAGE_IN_VIEW, arg=1)
+    still(page)
+    # Hand control to the reader before placing the reading point at the exact header.
+    page.locator("#preview").dispatch_event("wheel", {"deltaY": 1})
     page.evaluate("""() => {
       const pv = document.getElementById('preview')
       const p = pv.querySelector('.pvPage[data-page="3"]')
@@ -369,4 +343,3 @@ def test_scrolling_up_after_a_page_bottom_click_keeps_the_editor_view(page):
     after = page.locator("#cm .cm-scroller").evaluate("el => el.scrollTop")
     assert abs(after - before) < 250, f"one wheel tick moved the editor view too far: {before} -> {after}"
     assert 52 <= _line(page) <= 58, "the wheel tick must keep the table caption line"
-

@@ -1,7 +1,14 @@
 """Proposal mode keeps discussions at changes and can decide live suggestions."""
 from playwright.sync_api import expect
 
-from e2e.helpers import create_doc, put_source, register
+from e2e.helpers import register, register_api
+
+
+def _seed_doc(page, user, title, content):
+    register_api(page, user)
+    doc = page.request.post('/api/docs/create', data={'title': title, 'content': content})
+    assert doc.ok, doc.text()
+    return doc.json()['id']
 
 
 def _wait_for_content(page, did, content):
@@ -13,17 +20,12 @@ def _wait_for_content(page, did, content):
 
 
 def test_proposal_comments_stay_at_changes_and_live_suggestions_can_be_decided(page):
-    register(page, 'proposal_comments')
-    create_doc(page, 'Proposal comments')
-    put_source(page, 'one old text\nsecond line')
-    document = next(d for d in page.request.get('/api/docs').json()['own'] if d['title'] == 'Proposal comments')
-    did = document['id']
-    _wait_for_content(page, did, 'one old text\nsecond line')
+    did = _seed_doc(page, 'proposal_comments', 'Proposal comments', 'one old text\nsecond line')
     url = f'/api/docs/{did}/comments'
     assert page.request.post(url, data={'anchor': 1, 'quote': 'old', 'anchor_quote': 'old', 'text': 'Live note'}).ok
     assert page.request.post(f'/api/docs/{did}/suggestions/batch', data={'changes': [{'old_string': 'second line', 'new_string': 'second row'}]}).ok
-    page.reload()
-    page.locator(':is(#own, #wsFiles) .doc .t').filter(has_text='Proposal comments').click()
+    page.goto('/')
+    page.locator('#nav .fhd.project b', has_text='Proposal comments').click()
     expect(page.locator('#wsTxt')).to_have_text('Live')
     expect(page.locator('[data-comment-id]')).to_have_text('old')
     page.locator('#suggestionToggle').click()
@@ -58,14 +60,10 @@ def test_proposal_comments_stay_at_changes_and_live_suggestions_can_be_decided(p
 
 
 def test_a_proposal_can_only_resolve_a_comment(page):
-    register(page, 'proposal_resolve')
-    create_doc(page, 'Proposal resolve')
-    put_source(page, 'one old text')
-    did = next(d for d in page.request.get('/api/docs').json()['own'] if d['title'] == 'Proposal resolve')['id']
-    _wait_for_content(page, did, 'one old text')
+    did = _seed_doc(page, 'proposal_resolve', 'Proposal resolve', 'one old text')
     assert page.request.post(f'/api/docs/{did}/comments', data={'anchor': 1, 'quote': 'old', 'anchor_quote': 'old', 'text': 'Live note'}).ok
-    page.reload()
-    page.locator(':is(#own, #wsFiles) .doc .t').filter(has_text='Proposal resolve').click()
+    page.goto('/')
+    page.locator('#nav .fhd.project b', has_text='Proposal resolve').click()
     expect(page.locator('[data-comment-id]')).to_have_text('old')
     page.locator('#suggestionToggle').click()
     expect(page.locator('#suggestionToggle')).to_have_attribute('aria-pressed', 'true')  # input before the session stands goes live or is dropped
@@ -83,14 +81,10 @@ def test_a_proposal_can_only_resolve_a_comment(page):
 
 
 def test_a_reply_alone_is_sent_as_a_discussion_and_closed_as_done(page):
-    register(page, 'proposal_talk')
-    create_doc(page, 'Proposal talk')
-    put_source(page, 'one old text')
-    did = next(d for d in page.request.get('/api/docs').json()['own'] if d['title'] == 'Proposal talk')['id']
-    _wait_for_content(page, did, 'one old text')
+    did = _seed_doc(page, 'proposal_talk', 'Proposal talk', 'one old text')
     assert page.request.post(f'/api/docs/{did}/comments', data={'anchor': 1, 'quote': 'old', 'anchor_quote': 'old', 'text': 'Live note'}).ok
-    page.reload()
-    page.locator(':is(#own, #wsFiles) .doc .t').filter(has_text='Proposal talk').click()
+    page.goto('/')
+    page.locator('#nav .fhd.project b', has_text='Proposal talk').click()
     expect(page.locator('[data-comment-id]')).to_have_text('old')
     page.locator('#suggestionToggle').click()
     expect(page.locator('#suggestionToggle')).to_have_attribute('aria-pressed', 'true')  # input before the session stands goes live or is dropped
@@ -114,14 +108,11 @@ def test_a_reply_alone_is_sent_as_a_discussion_and_closed_as_done(page):
 
 
 def test_a_card_stays_put_while_its_thread_changes_in_a_proposal(page):
-    register(page, 'proposal_card_stays')
-    create_doc(page, 'Card stays')
-    put_source(page, 'first line\nsecond line with text')
-    did = next(d for d in page.request.get('/api/docs').json()['own'] if d['title'] == 'Card stays')['id']
-    _wait_for_content(page, did, 'first line\nsecond line with text')
+    did = _seed_doc(page, 'proposal_card_stays', 'Card stays', 'first line\nsecond line with text')
     note = page.request.post(f'/api/docs/{did}/comments', data={'anchor': 2, 'quote': 'text', 'anchor_quote': 'text', 'text': 'Note'}).json()['id']
-    page.reload()
-    page.locator(':is(#own, #wsFiles) .doc .t').filter(has_text='Card stays').click()
+    page.goto('/')
+    page.locator('#nav .fhd.project b', has_text='Card stays').click()
+    expect(page.locator(f'[data-comment-id="{note}"]')).to_be_visible()
     page.locator('#suggestionToggle').click()
     expect(page.locator('#suggestionToggle')).to_have_attribute('aria-pressed', 'true')  # input before the session stands goes live or is dropped
     page.locator(f'[data-comment-id="{note}"]').click()
@@ -144,7 +135,7 @@ def test_an_open_review_turns_read_only_when_it_is_accepted_elsewhere(browser, b
     ctxs = [browser.new_context(base_url=base_url, locale='en-US') for _ in range(2)]
     try:
         owner, author = (c.new_page() for c in ctxs)
-        register(owner, 'review_owner')
+        register(owner, 'proposal_review_own')
         register(author, 'review_author')
         did = owner.request.post('/api/docs/create', data={'title': 'Accepted elsewhere', 'content': 'one line'}).json()['id']
         project = owner.request.get(f'/api/docs/{did}').json()['project_id']

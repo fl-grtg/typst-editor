@@ -1,4 +1,5 @@
 """Version settings, the Git mirror of project versions and the account's Git email."""
+import os
 import shutil
 import subprocess
 
@@ -101,7 +102,8 @@ def test_version_settings_are_for_the_owner_and_hide_the_token(c, monkeypatch):
     with db.tx() as con:
         stored = con.execute("SELECT token FROM project_versioning WHERE project_id=?", (pid,)).fetchone()[0]
     assert stored and "secret-token" not in stored and project_git.unseal(stored) == "secret-token"  # encrypted at rest
-    assert (project_git.repo_dir(pid).parent.parent / ".secret_key").stat().st_mode & 0o077 == 0
+    if os.name == "posix":  # Windows st_mode does not represent file ACLs
+        assert (project_git.repo_dir(pid).parent.parent / ".secret_key").stat().st_mode & 0o077 == 0
     kept = c.put(f"/api/projects/{pid}/versioning", json=_settings(remote="https://example.org/repo.git")).json()
     assert kept["has_token"] and not kept["push"]  # no token in the body keeps the stored one
     assert c.put(f"/api/projects/{pid}/versioning", json=_settings(remote="https://example.org/other.git")).json()["has_token"]
