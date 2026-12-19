@@ -641,8 +641,12 @@ async function render() {
   try { ready = await renderNow(id) } finally {
     window.__pvRenders--
     if (id === renderN && !window.__pvQueued) {
-      if (!ready) syncAfterRender = '' // a failed compile must not block later cursor moves
-      else syncRenderedEdit(id, pvIndexing)
+      if (ready) syncRenderedEdit(id, pvIndexing)
+      else {
+        const cursor = syncAfterRender === 'cursor'
+        syncAfterRender = ''
+        if (cursor) queueSyncPv() // only deliberate navigation may use the last good PDF
+      }
     }
   }
 }

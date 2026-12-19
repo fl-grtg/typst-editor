@@ -208,6 +208,12 @@ test('failed and skipped compiles release cursor navigation without following th
     assert.equal(followed.length, 0)
     c.queueSyncPv()
     assert.equal(followed.pop(), 1)
+    vm.runInContext("syncAfterRender = 'edit'", c)
+    const pending = render()
+    c.queueSyncPv() // a deliberate caret move while compilation is pending
+    assert.equal(followed.length, 0)
+    await pending
+    assert.equal(followed.pop(), 1)
   }
 })
 

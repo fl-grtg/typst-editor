@@ -261,7 +261,7 @@ test('preview keeps compiling the document beside text and binary file tabs, but
   const preview = readFileSync('web/js/50-preview.js', 'utf8')
   const fn = preview.slice(preview.indexOf('async function render()'), preview.indexOf('async function renderDirect'))
   let started = 0
-  const c = setup({ window: {}, tplName: '', activeFile: 'lib/module.typ', renderN: 0, $: () => ({}), pvBar: () => { started++; throw new Error('stop') } })
+  const c = setup({ window: {}, tplName: '', activeFile: 'lib/module.typ', renderN: 0, syncAfterRender: '', $: () => ({}), pvBar: () => { started++; throw new Error('stop') } })
   vm.runInContext(fn, c)
   await assert.rejects(c.render(), /stop/)
   c.activeFile = 'image.png'
