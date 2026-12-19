@@ -284,8 +284,19 @@ test('image view renders a typed blob, ignores stale loads and releases its URL'
 
 test('confirmation dialog, toast and row menu clicks do not close the history popover', () => {
   const src = read('88-share-offline.js')
-  const handler = src.slice(src.indexOf("document.addEventListener('click'"), src.indexOf("document.addEventListener('click'" ) + 160)
-  assert.ok(handler.includes("if (e.target.closest('#modal,#toast,#menu,#submenu,[role^=menuitem]')) return"))
+  const events = {}, box = { style: { display: '' }, contains: () => false }
+  const c = vm.createContext({ document: { addEventListener: (name, fn) => { events[name] = fn } },
+    POP_BTN: { histPop: 'histBtn' }, popTriggers: () => [], $: id => id === 'histPop' ? box : null })
+  vm.runInContext(src.slice(src.indexOf('const POP_EXTRA_TRIGGERS')), c)
+  for (const event of ['click', 'pointerdown']) {
+    for (const id of ['#modal', '#toast', '#menu', '#submenu', '[role^=menuitem]']) {
+      events[event]({ pointerType: 'touch', target: { closest: selector => selector.split(',').includes(id) } })
+      assert.equal(box.style.display, '')
+    }
+    events[event]({ pointerType: 'touch', target: { closest: () => null } })
+    assert.equal(box.style.display, 'none')
+    box.style.display = ''
+  }
 })
 
 test('word mapping follows reflowed lines and inline markup', () => {

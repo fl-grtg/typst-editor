@@ -161,6 +161,23 @@ const el = (tag, cls, text) => {
   }
   return d
 }
+// Keep focus in the editor. Touch scrolling must not pick the item under the finger.
+function bindPick(node, pick) {
+  let start = null
+  node.onpointerdown = e => {
+    start = null
+    if (!e.isPrimary || e.button !== 0) return
+    e.preventDefault()
+    if (e.pointerType === 'touch') start = e
+    else pick(e)
+  }
+  node.onpointerup = e => {
+    if (!start || start.pointerId !== e.pointerId) return
+    const down = start; start = null
+    if (e.timeStamp - down.timeStamp <= 500 && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) <= 8) pick(e)
+  }
+  node.onpointercancel = () => { start = null }
+}
 function kb(row, fn) { // rows via keyboard: Tab in, Enter/Space opens (minis via :focus-within)
   if (!row.hasAttribute('role')) row.setAttribute('role', 'button') // folders/rows: role even if caller forgot
   row.tabIndex = 0
@@ -232,7 +249,9 @@ function askPick(head, opts) { // choice cards in modal (index|-1), opts: [title
     row.style.display = 'none' // Cancel lives in the header row in pick mode
     $('mYes').style.display = 'none' // no OK in pick mode: cards decide
     const box = document.createElement('div')
+    let closed = false
     const done = v => {
+      if (closed) return; closed = true
       ov.style.display = 'none'; modalInert(false); card.insertBefore($('mHead'), top); top.remove()
       row.style.display = ''; $('mYes').style.display = ''; box.remove(); askRes = null; if (prev && document.contains(prev) && prev.classList && prev.classList.contains('mini')) prev.blur(); else if (prev && document.contains(prev)) prev?.focus?.(); res(v)
     }
@@ -302,7 +321,7 @@ function pickPop(head, opts, anchor = null, o = {}) { // compact menu-style anch
       topY = r.bottom + 6 + h <= innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - h - 6)
     }
     pop.style.left = left + 'px'; pop.style.top = topY + 'px'
-    const onDown = e => { if (!pop.contains(e.target)) done(-1, !e.target.closest?.('#menu, #submenu')) }
+    const onDown = e => { if (!pop.contains(e.target)) done(-1, !e.target.closest?.('#menu, #submenu, #railAv')) }
     const onKey = e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(-1); return }
       const btns = [...list.querySelectorAll('button')]
@@ -317,7 +336,7 @@ function pickPop(head, opts, anchor = null, o = {}) { // compact menu-style anch
     const done = (v, dropMenu = false) => {
       if (closed) return; closed = true
       pickPopClose = null
-      document.removeEventListener('mousedown', onDown, true)
+      document.removeEventListener('pointerdown', onDown, true)
       document.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', onBlur)
       document.removeEventListener('visibilitychange', onVis)
@@ -327,7 +346,7 @@ function pickPop(head, opts, anchor = null, o = {}) { // compact menu-style anch
       res(v)
     }
     pickPopClose = done
-    document.addEventListener('mousedown', onDown, true)
+    document.addEventListener('pointerdown', onDown, true)
     document.addEventListener('keydown', onKey, true)
     window.addEventListener('blur', onBlur)
     document.addEventListener('visibilitychange', onVis)
@@ -594,7 +613,7 @@ function anchorPop(p, btn, align = 'left') { // popover under its trigger: getBo
     const raw = align === 'right' ? r.right - pr.left - w : typeof align === 'number' ? r.left - pr.left + align : r.left - pr.left
     const left = Math.max(8, Math.min(raw, pr.width - w - 8))
     p.style.left = left + 'px'
-    if (p.id !== 'setPop') p.style.maxHeight = '70vh' // settings never scrolls: card grows with content
+    if (p.id !== 'setPop') p.style.maxHeight = 'min(70vh, calc(var(--visible-height, 100dvh) - 64px))' // settings never scrolls: card grows with content
   } catch (e) {}
 }
 function connectedNode(node) { // a repaint (e.g. a thread marked done) swaps the mark nodes: find the one standing for the same thread or change

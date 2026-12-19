@@ -306,8 +306,9 @@ function projectSwitch(cur, anchor) { // the panel's project switcher: search on
   const ref = anchor.closest('.wsName') || anchor
   const rc = ref.getBoundingClientRect()
   const w = pop.offsetWidth, h = pop.offsetHeight
+  const vh = window.visualViewport ? Math.min(innerHeight, window.visualViewport.height) : innerHeight
   pop.style.left = Math.max(8, Math.min(rc.left, innerWidth - w - 8)) + 'px'
-  pop.style.top = (rc.bottom + 6 + h <= innerHeight - 8 ? rc.bottom + 6 : Math.max(8, rc.top - h - 6)) + 'px'
+  pop.style.top = (rc.bottom + 6 + h <= vh - 8 ? rc.bottom + 6 : Math.max(8, rc.top - h - 6)) + 'px'
   const vis = () => rows.filter(row => !row.b.hidden)
   let active = null
   const setAct = row => {

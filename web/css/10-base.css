@@ -1,8 +1,10 @@
 /* ==========================================================================
    Base
    ========================================================================== */
-*, *::before, *::after { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
+*, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; margin: 0; overscroll-behavior: none; }
+body:has(#app.on) { overflow: hidden; }
+button, a, summary, [role="button"], label { touch-action: manipulation; }
 body {
   display: flow-root;
   font: 13px/1.5 var(--ui);

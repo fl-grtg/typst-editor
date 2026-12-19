@@ -3,7 +3,7 @@ let renderN = 0, shownN = 0, pvMetaGen = 0, renderT = 0, oldPdf = null, pvTexts 
 let pvLinks = [], pvOutline = [], pvOutlineGen = -1 // PDF layer: link boxes per page (viewport units) + outline with resolved pages + render generation it belongs to
 let pvImgs = [], pvImgNeed = 0 // image boxes per page (operator list), only filled when the document actually draws images
 let cmpWait = 0, lastInfra = false // compiler missing / last render infra error (watchdog heals)
-const typstReady = () => !!window.$typst?.resetShadow // true once lazy bundle arrived (exports only; preview compiles in the worker below)
+const typstReady = () => !!typstMod // The bundle sets window.$typst before fonts and local WASM URLs are configured.
 const PV_WORKER_URL = '/vendor/typst-all-in-one-0.8.0-rc3-89646b6f5523.js' // pinned, self-hosted (see vendor/); bundles Typst 0.15.1 (= CLI 0.15.1), RC chosen deliberately for compiler parity
 const PV_WORKER_WASM = '/vendor/typst-compiler-0.8.0-rc3-85a071522388.wasm' // worker compiles only: no renderer WASM needed (pdf.js draws)
 // measured 10.10.: no `new Worker` anywhere in web/ — compile + full raster ran on the main thread, typing stalled on big docs
@@ -245,7 +245,8 @@ async function loadServerFonts() { // catalog on boot/login: powers autocomplete
 function selectServerFontCatalog(main) {
   if (!serverFonts.length) return []
   const totalBytes = serverFonts.reduce((s, f) => s + (f.size || 0), 0)
-  if (serverFonts.length <= SERVER_FONT_EAGER_FILES && totalBytes <= SERVER_FONT_EAGER_BYTES) return serverFonts
+  const eagerOk = typeof matchMedia !== 'function' || !matchMedia('(pointer:coarse)').matches
+  if (eagerOk && serverFonts.length <= SERVER_FONT_EAGER_FILES && totalBytes <= SERVER_FONT_EAGER_BYTES) return serverFonts
   const refs = new Set()
   const scan = txt => {
     for (const m of String(txt || '').matchAll(/"([^"\n]{1,120})"/g)) refs.add(m[1].trim().toLowerCase())
@@ -286,7 +287,7 @@ function pvFileSig(n, c) {
   return JSON.stringify([n, c.version, pvByteIds.get(c.bytes)])
 }
 const pvJobs = new Map() // worker round-trips by job id
-const PV_RASTER_MAX_PX = 12e6, PV_RESCALE_MS = 100 // 12 MP backing cap per page + zoom/DPR re-raster debounce
+const PV_RASTER_MAX_PX = 12e6, PV_RASTER_BUDGET_PX = 24e6, PV_RESCALE_MS = 100 // 12 MP per page, trim distant pages above 24 MP
 let pvScale = 2, pvPageSize = null, pvSlots = [], pvObs = null, pvRescaleT = 0 // virtual list: one slot per page, only visible ones rasterized
 function pvRasterScale(w, h) {
   const dpr = window.devicePixelRatio || 1
@@ -312,12 +313,12 @@ function ensureTypst() {
   typstPm = import(PV_WORKER_URL).then(async m => { // pinned, self-hosted (see vendor/); bundles Typst 0.15.1 (= CLI 0.15.1), RC chosen deliberately for compiler parity
     const raw = await Promise.all(typstFonts.map(u => fetch(u).then(r => r.ok ? r.arrayBuffer() : null).then(b => b ? new Uint8Array(b) : null).catch(() => null)))
     mainBaseFonts = raw.filter(Boolean)
-    typstMod = m
-    if (!window.$typst) window.$typst = m.$typst || m.default || m // ESM bundle sets no global: adopt it
+    if (!window.$typst) window.$typst = m.$typst || m.default || m
     // bundle default points to missing WASM (404): pin explicitly (see docs example)
     const fontLoader = (m.preloadRemoteFonts || m.loadFonts)(mainBaseFonts, { assets: false }) // local fonts, no remote fetch
     window.$typst.setCompilerInitOptions({ getModule: () => '/vendor/typst-compiler-0.8.0-rc3-85a071522388.wasm', beforeBuild: [fontLoader] })
     window.$typst.setRendererInitOptions({ getModule: () => '/vendor/typst-renderer-0.8.0-rc3-b6947e0293db.wasm', beforeBuild: [fontLoader] })
+    typstMod = m
   }).catch(e => {
     typstPm = null // allow retry: watchdog retries instead of stalling
     if (!typstWarned) { typstWarned = true; console.warn('Compiler still loading - network/adblock issue.', e) }
@@ -339,7 +340,7 @@ async function syncMainFonts(main) { // keep main-thread $typst (client PDF/SVG 
   mainFontSig = rf.fontSig
 }
 setTimeout(() => {
-  if (!typstReady() || !window.pdfjsLib) $('cdnLine').style.display = 'block'
+  if (!(typstReady() || pvWorkerOk) || !window.pdfjsLib) $('cdnLine').style.display = 'block'
   else $('cdnLine').style.display = 'none'
 }, 5000)
 function updExports() {
@@ -357,17 +358,20 @@ function pvEnsurePdfWorker() {
 function pvEnsureWorker() { // compile worker (Blob URL: no shell/backend change needed, CSP allows worker-src blob:)
   pvEnsurePdfWorker() // warm PDF.js worker in parallel with Typst WASM boot
   if (pvWorker || pvWorkerFail) return pvWorker
-  let w = null
+  let w = null, blobUrl = ''
   try {
-    w = new Worker(URL.createObjectURL(new Blob([PV_WORKER_SRC], { type: 'text/javascript' })), { type: 'module' })
-  } catch (e) { pvWorkerFail = true; return null } // no Worker (exotic browser): main-thread fallback below
+    blobUrl = URL.createObjectURL(new Blob([PV_WORKER_SRC], { type: 'text/javascript' }))
+    w = new Worker(blobUrl, { type: 'module' })
+  } catch (e) { if (blobUrl) URL.revokeObjectURL(blobUrl); pvWorkerFail = true; return null } // no Worker (exotic browser): main-thread fallback below
+  const dropWorker = () => { try { w.terminate() } catch (_) {} if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = '' } }
   pvWorker = w
   w.onmessage = e => {
     const m = e.data || {}
     if (m.kind === 'ready') {
+      URL.revokeObjectURL(blobUrl); blobUrl = ''
       if (m.fail) { // bundle/WASM blocked (adblock): give up on the worker, fallback compiles on the main thread
         pvWorkerFail = true
-        try { w.terminate() } catch (_) {}
+        dropWorker()
         pvWorker = null; pvResetShadowState()
         for (const [, j] of pvJobs) j.bad(Object.assign(new Error(m.fail), { diags: m.diags }))
         pvJobs.clear()
@@ -385,14 +389,14 @@ function pvEnsureWorker() { // compile worker (Blob URL: no shell/backend change
   w.onerror = () => { // worker died: pending jobs fail into the error path; the first crashes get a fresh worker, repeated ones fall back to the main thread
     pvEnsureWorker.crashes = (pvEnsureWorker.crashes || 0) + 1
     if (pvEnsureWorker.crashes >= 3) pvWorkerFail = true
-    try { w.terminate() } catch (_) {}
+    dropWorker()
     pvWorker = null; pvWorkerOk = false; pvResetShadowState(); pvSentFontSig = '|'
     for (const [, j] of pvJobs) j.bad(new Error(t('preview.compileFailed')))
     pvJobs.clear()
     if (docId) render()
   }
   try { w.postMessage({ cmd: 'init', bundle: location.origin + PV_WORKER_URL, compiler: location.origin + PV_WORKER_WASM, fonts: typstFonts.map(f => location.origin + f) }) } // blob workers resolve no relative/absolute paths: fully qualified or it 404s in the worker
-  catch (e) { pvWorkerFail = true; try { w.terminate() } catch (_) {} pvWorker = null; return null }
+  catch (e) { pvWorkerFail = true; dropWorker(); pvWorker = null; return null }
   return pvWorker
 }
 let pvTail = Promise.resolve() // compile queue: one worker round-trip at a time (parallel resetShadow/compile races corrupt the shadow)
@@ -882,12 +886,14 @@ function pvSweep() { // batched single-layout eviction: never interleaves layout
     if (!pv) return
     const done = []
     for (const s of pvSlots) if (s.dataset.done && !s.dataset.busy) done.push(s)
-    if (done.length <= 6) return // small working set: no eviction needed
+    const overBudget = done.reduce((sum, s) => sum + s.firstChild.width * s.firstChild.height, 0) > PV_RASTER_BUDGET_PX
+    if (!overBudget && done.length <= 6) return
     const pr = pv.getBoundingClientRect(), pad = 1.5 * pr.height
     const evict = []
     for (const s of done) {
       const r = s.getBoundingClientRect()
-      if (r.bottom < pr.top - pad || r.top > pr.bottom + pad) evict.push(s)
+      // Evicting a near slot would immediately queue it again in pvPumpDraw.
+      if (!pvNear.has(s) && (overBudget || r.bottom < pr.top - pad || r.top > pr.bottom + pad)) evict.push(s)
     }
     for (const s of evict) pvEvict(s)
   })
@@ -1228,7 +1234,23 @@ function smoothFollow(el, y, omega) { // cursor/scroll follow: new targets keep 
 function pvScrollStop() { try { smoothStop($('preview')) } catch (e) {} } // any deliberate scroll wins over a jump still in flight
 function pvScrollTo(pv, y) { smoothScroll(pv, y) }
 const pvBox0 = $('preview') // guarded: unit tests slice this file with a bare $ stub
-if (pvBox0 && pvBox0.addEventListener) pvBox0.addEventListener('wheel', pvScrollStop, { passive: true }) // user scroll wins over a jump animation
+if (pvBox0 && pvBox0.addEventListener) {
+  pvBox0.addEventListener('wheel', e => {
+    pvScrollStop()
+    if (e.ctrlKey && typeof setPv === 'function') {
+      e.preventDefault()
+      const factor = Math.exp(-e.deltaY * 0.008)
+      setPv(pvZoom * factor)
+    }
+  }, { passive: false }) // non-passive: trackpad pinch zoom scales preview instead of the whole UI
+  let pvGestBase = 0
+  pvBox0.addEventListener('gesturestart', e => { e.preventDefault(); pvGestBase = typeof pvZoom === 'number' ? pvZoom : 1 }, { passive: false })
+  pvBox0.addEventListener('gesturechange', e => {
+    e.preventDefault()
+    if (pvGestBase && typeof setPv === 'function' && Number.isFinite(e.scale)) setPv(pvGestBase * e.scale)
+  }, { passive: false })
+  pvBox0.addEventListener('gestureend', e => { e.preventDefault(); pvGestBase = 0 }, { passive: false })
+}
 function pvGotoTarget(target) { // internal jump: destination page, refined by its top coordinate
   if (!target) return
   const pv = $('preview'), s = pvSlots[target.page]
@@ -1606,9 +1628,10 @@ async function renderDirect(id, preview) { // fallback: no worker (exotic browse
     const pages = [], texts = [], imgs = [] // double buffer: old pages stay visible until all new ones are ready (no flicker/scroll jump)
     pvImgNeed = pvHasImages() ? 1 : 0
     for (let p = 1; p <= doc.numPages; p++) {
-      const page = await doc.getPage(p), v = page.getViewport({ scale: 2 }), c = document.createElement('canvas')
-      if (p === 1) pvPageSize = page.getViewport({ scale: 1 }) // width/page zoom works in the fallback too
-      c.width = v.width; c.height = v.height // backing = viewport (scale 2), never touch
+      const page = await doc.getPage(p), v1 = page.getViewport({ scale: 1 })
+      const sc = Math.min(2, pvRasterScale(v1.width, v1.height)), v = page.getViewport({ scale: sc }), c = document.createElement('canvas')
+      if (p === 1) pvPageSize = v1 // width/page zoom works in the fallback too
+      c.width = v.width; c.height = v.height; c.dataset.s = sc
       c.setAttribute('role', 'img'); c.setAttribute('aria-label', t('preview.pageLabel', { n: p }))
       await page.render({ canvasContext: c.getContext('2d'), viewport: v }).promise
       sizeCanvas(c) // CSS width only, not canvas.width

@@ -6,8 +6,8 @@
   var menu = $('menu'), submenu = $('submenu'), body = document.body
   var mac = /Mac|iPhone|iPad/.test(navigator.platform || '')
   var M = mac ? '\u2318' : 'Ctrl+'
-  var openFor = null, idx = -1, openAlign = 'left', menuAction = false
-  var subFor = null, subIdx = -1, subTimer = null
+  var openFor = null, idx = -1, openAlign = 'left', menuAction = false, menuHoverAt = 0
+  var subFor = null, subIdx = -1, subTimer = null, subHoverAt = 0
 
   function click(id) { var b = $(id); if (b) b.click() }
   function shown(id) { var b = $(id); return !!b && b.style.display !== 'none' && !b.disabled && !b.hidden && !b.classList.contains('type-hidden') }
@@ -254,6 +254,19 @@
     if (!d.submenu) return []
     try { return typeof d.submenu === 'function' ? d.submenu() : d.submenu } catch (e) { return [] }
   }
+  function placeSub(button) {
+    submenu.style.maxHeight = ''
+    var r = button.getBoundingClientRect()
+    var w = submenu.offsetWidth, h2 = submenu.offsetHeight
+    var left = r.right + 3
+    if (left + w > window.innerWidth - 8) left = r.left - w - 3
+    left = Math.max(8, Math.min(left, window.innerWidth - w - 8))
+    var vh = window.visualViewport ? Math.min(window.innerHeight, window.visualViewport.height) : window.innerHeight
+    var top = r.top - 4
+    if (top + h2 > vh - 8) top = Math.max(8, vh - h2 - 8)
+    submenu.style.left = left + 'px'; submenu.style.top = top + 'px'
+    submenu.style.maxHeight = Math.max(120, vh - top - 8) + 'px'
+  }
   function openSub(parent, button, d, focus) {
     var list = submenuList(d)
     if (!list || !list.length) { closeSub(false); return }
@@ -265,14 +278,7 @@
     submenu.style.width = 'max-content'
     var natural = submenu.getBoundingClientRect().width
     submenu.style.width = Math.ceil(natural + 10) + 'px' // each submenu gets 10px past its longest row
-    var r = button.getBoundingClientRect()
-    var w = submenu.offsetWidth, h2 = submenu.offsetHeight
-    var left = r.right + 3
-    if (left + w > window.innerWidth - 8) left = r.left - w - 3
-    left = Math.max(8, Math.min(left, window.innerWidth - w - 8))
-    var top = r.top - 4
-    if (top + h2 > window.innerHeight - 8) top = Math.max(8, window.innerHeight - h2 - 8)
-    submenu.style.left = left + 'px'; submenu.style.top = top + 'px'
+    placeSub(button)
     button.setAttribute('aria-expanded', 'true')
     button.classList.add('sub-open')
     subFor = button
@@ -389,10 +395,18 @@
       b.setAttribute('aria-haspopup', 'menu')
       b.setAttribute('aria-expanded', 'false')
       var a = document.createElement('span'); a.className = 'arrow'; a.innerHTML = ARROW_ICON; a.setAttribute('aria-hidden', 'true'); b.appendChild(a)
-      b.onclick = function (e) { e.preventDefault(); e.stopPropagation(); openSub(panel, b, d, true) }
+      b.onclick = function (e) {
+        e.preventDefault(); e.stopPropagation()
+        if (subFor === b) {
+          if (document.documentElement.classList.contains('touch-input') || Date.now() - subHoverAt > 400) closeSub(true)
+          return
+        }
+        var fine = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches
+        openSub(panel, b, d, !!fine)
+      }
       b.addEventListener('pointerenter', function (e) {
-        if (e.pointerType !== 'mouse') return
-        if (subFor !== b) openSub(panel, b, d, false)
+        if (e.pointerType === 'touch') return
+        if (subFor !== b) { subHoverAt = Date.now(); openSub(panel, b, d, false) }
       })
     } else {
       if (d.href) b.onclick = function () { setTimeout(function () { close(false) }, 0) } // navigate first, then drop the menu
@@ -407,15 +421,15 @@
         }
       }
       b.addEventListener('pointerenter', function (e) { // hover another row: collapse the old submenu right away instead of leaving it over the list for 400 ms
-        if (panel === menu && e.pointerType === 'mouse' && subFor && !document.getElementById('pickPop')) closeSub(false)
+        if (panel === menu && e.pointerType !== 'touch' && subFor && !document.getElementById('pickPop')) closeSub(false)
       })
     }
     b._menuItem = d
     panel.appendChild(b)
   }
   ;[menu, submenu].forEach(function (panel) { // grace period when the pointer crosses the gap between the panels
-    panel.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') cancelSubClose() })
-    panel.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse' && subFor && !document.getElementById('pickPop')) scheduleSubClose() })
+    panel.addEventListener('pointerenter', function (e) { if (e.pointerType !== 'touch') cancelSubClose() })
+    panel.addEventListener('pointerleave', function (e) { if (e.pointerType !== 'touch' && subFor && !document.getElementById('pickPop')) scheduleSubClose() })
   })
   var MENUBAR = { file: 1, edit: 1, view: 1, help: 1 }
   function sharedMenubarWidth() { // all four menus take the natural width of the longest one
@@ -442,15 +456,19 @@
     return max ? Math.ceil(max) + 10 : 0 // longest entry of the four plus a little air
   }
   function place(anchor, align, rect) {
+    menu.style.maxHeight = ''
     var r = rect || anchor.getBoundingClientRect(), w = menu.offsetWidth, h2 = menu.offsetHeight
+    var vh = window.visualViewport ? Math.min(window.innerHeight, window.visualViewport.height) : window.innerHeight
     var left = align === 'right' ? r.right - w : align === 'center' ? r.left + r.width / 2 - w / 2 : r.left
     left = Math.max(8, Math.min(left, window.innerWidth - w - 8))
     var top = r.bottom + 6
-    if (top + h2 > window.innerHeight - 8) { // rows near the bottom dock: open upwards when there is room
+    if (top + h2 > vh - 8) { // rows near the bottom dock: open upwards when there is more room above
       var above = r.top - h2 - 6
-      top = above >= 8 ? above : Math.max(8, window.innerHeight - h2 - 8)
+      if (above >= 8) top = above
+      else if (r.top > vh - r.bottom) top = 8
     }
     menu.style.left = left + 'px'; menu.style.top = top + 'px'
+    menu.style.maxHeight = Math.max(120, vh - top - 8) + 'px'
   }
   function show(anchor, list, name, align, opts) {
     var r = anchor.getBoundingClientRect() // before closing a parent popover: its child would otherwise measure 0x0
@@ -474,12 +492,13 @@
     anchor.setAttribute('aria-expanded', 'true')
     var row = anchor.closest && anchor.closest('aside .doc, aside .fhd, aside h3')
     if (row) row.classList.add('menu-open') // the whole row keeps the hover while its menu is open
-    openFor = anchor; openAlign = align
+    openFor = anchor; openAlign = align; openW = window.innerWidth
   }
   function open(anchor, name) {
     show(anchor, DEF[name] ? DEF[name]() : [], name, name === 'export' ? 'right' : name === 'font' ? 'center' : 'left')
   }
   window.showMenuAt = function (anchor, list, align, opts) { // anchored menu for tabs and other row-level actions
+    if (openFor === anchor && (document.documentElement.classList.contains('touch-input') || matchMedia('(pointer:coarse)').matches)) { close(false); return }
     show(anchor, list, opts?.name || 'anchored', align || 'left', opts)
     focusItem(opts && opts.focusChecked ? Math.max(0, list.findIndex(function (d) { return d.checked })) : 0)
   }
@@ -499,7 +518,8 @@
     var a = e.target.closest && e.target.closest('[data-menu]')
     if (a) {
       e.preventDefault()
-      if (openFor === a) close(false); else open(a, a.dataset.menu)
+      if (openFor === a) { if (Date.now() - menuHoverAt > 400) close(false) }
+      else open(a, a.dataset.menu)
       return
     }
     if (openFor && !menu.contains(e.target) && !submenu.contains(e.target) && !e.target.closest('#pickPop')) close(false)
@@ -507,7 +527,7 @@
   // hover-switch between top-level menus while one is open (desktop menubar behaviour)
   document.querySelectorAll('#menubar [data-menu]').forEach(function (b) {
     b.addEventListener('pointerenter', function (e) {
-      if (e.pointerType === 'mouse' && openFor && openFor !== b && openFor.closest('#menubar')) open(b, b.dataset.menu)
+      if (e.pointerType !== 'touch' && openFor && openFor !== b && openFor.closest('#menubar')) { menuHoverAt = Date.now(); open(b, b.dataset.menu) }
     })
   })
   document.addEventListener('keydown', function (e) {
@@ -560,7 +580,44 @@
       }
     }
   }, true)
-  addEventListener('resize', function () { close(false) })
+  document.addEventListener('pointerdown', function (e) {
+    if (e.pointerType === 'touch') document.documentElement.classList.add('touch-input')
+    else if (e.pointerType !== 'touch') document.documentElement.classList.remove('touch-input')
+    var dc = $('docCrumb')
+    if (dc && dc.classList.contains('touch-open') && (e.pointerType !== 'touch' || !dc.contains(e.target))) dc.classList.remove('touch-open')
+    if (e.pointerType === 'touch') {
+      var ae = document.activeElement
+      if (ae && ae !== document.body && ae !== document.documentElement && !ae.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) {
+        var host = ae.closest && ae.closest('#docCrumb, .setHelp, #tabs .tabw, aside .doc, aside .fhd')
+        if (host && !host.contains(e.target)) {
+          try { ae.blur() } catch (err) {}
+        }
+      }
+    }
+    if (openFor && e.pointerType === 'touch' && !menu.contains(e.target) && !submenu.contains(e.target) && !openFor.contains(e.target) && !e.target.closest('#pickPop, [data-menu], [data-side-menu], #railAv')) close(false)
+  }, { capture: true, passive: true })
+  var dcEl = $('docCrumb')
+  if (dcEl) dcEl.addEventListener('pointerdown', function (e) {
+    if (e.pointerType !== 'touch' || e.target.closest('#docInfo') || e.target.closest('#crumb.restore') || dcEl.classList.contains('renaming')) return
+    e.preventDefault()
+    var openNow = dcEl.classList.toggle('touch-open')
+    if (!openNow && dcEl.contains(document.activeElement)) {
+      try { document.activeElement.blur() } catch (err) {}
+    }
+  })
+  document.addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'touch' && document.documentElement.classList.contains('touch-input')) document.documentElement.classList.remove('touch-input')
+  }, { capture: true, passive: true })
+  var openW = window.innerWidth
+  addEventListener('resize', function () {
+    var sameW = Math.abs(window.innerWidth - openW) < 4
+    if (!openFor) return
+    if (sameW && openFor.isConnected && openFor.getClientRects().length) {
+      place(openFor, openAlign)
+      if (subFor && subFor.isConnected && !submenu.hidden) placeSub(subFor)
+    }
+    else close(false)
+  })
   addEventListener('blur', function () { close(false) })
   // Track the moving anchor during the slide, including instant reduced-motion toggles.
   new ResizeObserver(function () {
@@ -634,15 +691,20 @@
       var av = $('railAv')
       if (e) e.stopPropagation()
       if (openFor === av) { close(false); return }
-      var nameNode = $('who').firstChild
+      var who = $('who'), nameNode = who && who.firstChild
+      var uname = ((nameNode && nameNode.textContent) || (who && who.textContent) || '').trim() || t('shell.railSet')
       show(av, [
-        head(nameNode.textContent.trim()), SEP,
+        head(uname), SEP,
         it(t('shell.railSet'), function () { click('userMain') }, { kbd: scKey('settings'), icon: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 5h2m4 0h6M2 11h6m4 0h2"/><circle cx="6" cy="5" r="2"/><circle cx="10" cy="11" r="2"/></svg>' }),
         it(t('shell.signOut'), function () { click('out') }, { icon: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3m4-9 3 3-3 3m3-3H6"/></svg>' })
       ], 'rail-account', 'left')
-      var avatar = $('meDot').cloneNode(true)
-      avatar.removeAttribute('id'); avatar.removeAttribute('title')
-      menu.querySelector('.mh').prepend(avatar)
+      var me = $('meDot')
+      if (me) {
+        var avatar = me.cloneNode(true)
+        avatar.removeAttribute('id'); avatar.removeAttribute('title')
+        var mh = menu.querySelector('.mh')
+        if (mh) mh.prepend(avatar)
+      }
       place(av, 'left')
       focusItem(0)
     }

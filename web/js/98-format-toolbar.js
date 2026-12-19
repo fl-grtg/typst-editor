@@ -53,12 +53,14 @@ function fmtApply(kind) {
   cm.focus()
 }
 document.querySelectorAll('[data-fmt]').forEach(b => {
-  b.addEventListener('mousedown', e => e.preventDefault()) // keep the editor selection while clicking
+  b.addEventListener('pointerdown', e => e.preventDefault()) // keep the editor selection on touch and mouse
+  b.addEventListener('mousedown', e => e.preventDefault())
   b.onclick = () => fmtApply(b.dataset.fmt)
 })
 for (const [id, command] of [['undoBtn', undo], ['redoBtn', redo]]) {
   const b = $(id)
-  b.addEventListener('mousedown', e => e.preventDefault()) // keep the editor selection while clicking
+  b.addEventListener('pointerdown', e => e.preventDefault())
+  b.addEventListener('mousedown', e => e.preventDefault())
   b.onclick = () => { command(cm); cm.focus() }
 }
 const fmtBtns = [...document.querySelectorAll('[data-fmt]')]

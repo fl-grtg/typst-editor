@@ -574,11 +574,39 @@ async function upText(f) { // text file next to the document
 }
 $('imgBtn').onclick = () => { imgIns = true; $('imgPick').click() }
 $('imgPick').addEventListener('cancel', () => { pendingReplace = '' }) // picker dismissed: the one-shot swap must not leak into the next upload
+async function normalizeUploadImage(f) { // iPadOS picker can return HEIC/HEIF which Safari decodes but Typst cannot
+  if (!/^image\/hei[cf]$/i.test(f.type || '') && !/\.hei[cf]$/i.test(f.name || '')) return f
+  try {
+    let src, w, h, close = () => {}
+    if (typeof createImageBitmap === 'function') {
+      try { src = await createImageBitmap(f, { imageOrientation: 'from-image' }) } catch (_) { src = await createImageBitmap(f) }
+      w = src.width; h = src.height; close = () => src.close?.()
+    } else {
+      const url = URL.createObjectURL(f)
+      try {
+        src = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url })
+        w = src.naturalWidth; h = src.naturalHeight
+      } finally { URL.revokeObjectURL(url) }
+    }
+    try {
+      const maxSide = 4096, scale = Math.min(1, maxSide / Math.max(w || 1, h || 1))
+      const cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale))
+      const c = document.createElement('canvas'); c.width = cw; c.height = ch
+      c.getContext('2d').drawImage(src, 0, 0, cw, ch)
+      const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92))
+      if (!blob) return f
+      const base = (f.name || 'photo').replace(/\.hei[cf]$/i, '')
+      return new File([blob], base + '.jpg', { type: 'image/jpeg' })
+    } finally { close() }
+  } catch (e) { return f }
+}
 $('imgPick').onchange = async () => {
-  const f = $('imgPick').files[0]; $('imgPick').value = ''
-  if (!f || !docId) return
+  const picked = $('imgPick').files[0]; $('imgPick').value = ''
+  if (!picked || !docId) return
   const swap = pendingReplace, same = uploadHere(); pendingReplace = '' // one-shot: never leaks into the next pick
   try {
+    const f = await normalizeUploadImage(picked)
+    if (!same()) { imgIns = false; return }
     if (swap && window.changeSession) { // chip replace swaps the content inside the package
       if (await sessionReplaceFile(swap, f)) { imgIns = false; queueRender(); return }
     }

@@ -125,6 +125,7 @@ function makeMentionCtx() {
     queueMicrotask,
     setTimeout,
   })
+  vm.runInContext(commentsSrc.slice(commentsSrc.indexOf('function bindPick('), commentsSrc.indexOf('function kb(')), c)
   vm.runInContext(commentsSrc.slice(commentsSrc.indexOf('function agentLabel'), commentsSrc.indexOf('function commentProposal')), c)
   vm.runInContext(insertSrc.slice(insertSrc.indexOf('// --- @-mentions:')), c)
   const setData = (m, a) => { c._m = m; c._a = a; vm.runInContext('members = _m; mentionAgents = _a', c) }

@@ -84,8 +84,8 @@ async function openChanges({ url, sid, after = 'current', list = [], onClose = n
   const prev = document.activeElement
   const ov = el('div', 'chgOverlay'), card = el('div', 'chgCard')
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', t('changes.title'))
-  let preview = null
-  const close = () => { window.closeMenu(false); preview?.destroy(); document.removeEventListener('keydown', onKey, true); ov.remove(); prev?.focus?.(); if (onClose) onClose() }
+  let preview = null, closed = false
+  const close = () => { if (closed) return; closed = true; window.closeMenu(false); preview?.destroy(); document.removeEventListener('keydown', onKey, true); ov.remove(); prev?.focus?.(); if (onClose) onClose() }
   const onKey = e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); close() } }
   document.addEventListener('keydown', onKey, true)
   ov.onclick = e => { e.stopPropagation(); if (e.target === ov) close() }

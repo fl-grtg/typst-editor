@@ -3,7 +3,7 @@
    ========================================================================== */
 #preview { flex: 1; min-width: 0; overflow: auto; padding: 16px 16px 72px; background: var(--pv); position: relative; }
 #preview:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
-#preview canvas { display: block; width: 100%; height: auto; margin: 0 auto 16px; background: var(--page); border-radius: 2px; box-shadow: 0 0 0 1px rgba(15, 17, 22, .07), 0 1px 3px rgba(15, 17, 22, .10), 0 12px 32px rgba(15, 17, 22, .10); }
+#preview canvas { display: block; width: 100%; height: auto; margin: 0 auto 16px; background: var(--page); border-radius: 2px; box-shadow: 0 0 0 1px rgba(15, 17, 22, .07), 0 1px 3px rgba(15, 17, 22, .10), 0 12px 32px rgba(15, 17, 22, .10); cursor: pointer; }
 body.read #preview { padding-top: 24px; }
 #preview .empty { max-width: 420px; margin: 12vh auto 0; text-align: center; color: var(--sub); font-size: 13.5px; line-height: 1.55; }
 #preview .empty button { display: block; margin: 14px auto 0; }
@@ -40,7 +40,7 @@ body.present .pvLinks { display: none; }
 body.present aside, body.present #sideSplit, body.present header,
 body.present #leftCol, body.present #split, body.present #vsplit,
 body.present #pvTools, body.present #cdnLine { display: none !important; }
-body.present #rightCol { display: flex !important; position: fixed; inset: 0; z-index: var(--z-modal); background: #fff; }
+body.present #rightCol { display: flex !important; position: fixed; inset: 0; height: var(--visible-height, 100dvh); z-index: var(--z-modal); background: #fff; }
 body.present #preview { padding: 0; background: #fff; }
 body.present #preview .pvPage { flex: none; max-width: none; margin: 0; }
 body.present #preview canvas { width: 100% !important; height: 100% !important; margin: 0; object-fit: contain; }

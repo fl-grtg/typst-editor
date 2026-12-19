@@ -290,8 +290,8 @@ function paintBib() {
       matches.forEach((value, i) => {
         const option = el('div', null, value)
         option.id = 'bibInlineSuggest-' + i; option.setAttribute('role', 'option')
-        option.onmousedown = e => { e.preventDefault(); inp.value = value; finish(true) }
-        option.onmousemove = () => { if (active !== i) { active = i; paintActive() } }
+        bindPick(option, () => { inp.value = value; finish(true) })
+        option.onpointerenter = e => { if (e.pointerType !== 'touch' && active !== i) { active = i; paintActive() } }
         menu.append(option)
       })
       inp.setAttribute('aria-expanded', 'true')
@@ -450,8 +450,8 @@ function paintBib() {
         const option = el('div', 'bibTypeOption')
         option.setAttribute('role', 'option'); option.dataset.type = type; option.title = desc; option.id = 'bibTypeOption-' + i
         option.append(el('span', 'bibTypeName', type === '$custom' ? t('editor.customType') : type))
-        option.onmousedown = e => { e.preventDefault(); chooseType(type) }
-        option.onmousemove = () => { if (typeActive !== i) { typeActive = i; paintTypeActive() } }
+        bindPick(option, () => { chooseType(type) })
+        option.onpointerenter = e => { if (e.pointerType !== 'touch' && typeActive !== i) { typeActive = i; paintTypeActive() } }
         return option
       }
       const openTypeMenu = () => {
@@ -500,8 +500,8 @@ function paintBib() {
         sug.replaceChildren()
         sugMatches.forEach((type, i) => {
           const option = typeOption(type, typeTitle(type), i)
-          option.onmousedown = e => { e.preventDefault(); chooseSuggestion(type) }
-          option.onmousemove = () => { if (sugActive !== i) { sugActive = i; paintSugActive() } }
+          bindPick(option, () => { chooseSuggestion(type) })
+          option.onpointerenter = e => { if (e.pointerType !== 'touch' && sugActive !== i) { sugActive = i; paintSugActive() } }
           sug.append(option)
         })
         paintSugActive()
