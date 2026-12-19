@@ -234,7 +234,7 @@ function pvSrcMath() { // block formulas with their visible glyphs and a source 
         }
       }
       const display = f.equation ? f.equation.display : f.display
-      if (s) out.push({ key: src.key || '', line: f.line, end: f.end, s, own, order: ord(f.line), inline: !display })
+      if (s) out.push({ key: src.key || '', line: f.line, end: f.end, from: f.from - 1, to: f.to + 1, s, own, order: ord(f.line), inline: !display })
     }
   }
   pvSrcMathMemo = { sig, out: out.sort((a, b) => a.order - b.order) }
@@ -356,13 +356,14 @@ function pvMathAt(pi, x, y, sx, sy) { // click inside a display formula (overlap
   }
   return best
 }
-function pvMathLineHit(line) { // cursor inside a block formula -> its rendered box (all lines of it)
+function pvMathLineHit(line, col) { // cursor inside a block formula -> its rendered box (all lines of it)
   if (!pvTexts.some(p => p && p.some(it => it.fam && /math/i.test(it.fam)))) return null
   const key = activeFile || '', maths = pvMathMatch()
   if (!maths.length) return null
   let best = null
   for (const m of maths) {
     if (m.src.inline || m.src.key !== key || line < m.src.line || line > m.src.end) continue
+    if ((line === m.src.line && col < m.src.from) || (line === m.src.end && col > m.src.to)) continue
     const L = m.line
     if (!best) best = { page: m.page, x0: L.x0, x1: L.x1, y0: L.y0, y1: L.y1, h: L.y1 - L.y0, vw: L.vw, vh: L.vh }
     else {
@@ -1256,18 +1257,19 @@ function syncToPv(force, typing) { // force: explicit navigation (outline/find),
   if (!pv.scrollHeight || document.body.classList.contains('editonly')) return
   if (edge && !fileTab) { syncView = -1; syncMiss = false; smoothFollow(pv, edge < 0 ? 0 : pv.scrollHeight - pv.clientHeight); return } // the first or last line of the document is on screen: so is the first or last page
   const at = syncView >= 0 ? syncView : cm.state.selection.main.head
-  const line = cm.state.doc.lineAt(Math.max(0, Math.min(cm.state.doc.length, at))).number
+  const { number: line, from } = cm.state.doc.lineAt(Math.max(0, Math.min(cm.state.doc.length, at)))
+  // A partial index can match the wrong copy of repeated text, even on a successful hit.
+  syncMiss = !typing && syncView < 0 && pvTextDone.includes(false) && { doc: cm.state.doc, at, index: pvTextDone }
   syncView = -1
   const sec = pvSecAtLine(line)
   let hit = smHitAt(at, typing)
-  const obj = typing && hit ? null : pvImgLineHit(line) || pvMathLineHit(line)
+  const obj = typing && hit ? null : pvImgLineHit(line) || pvMathLineHit(line, at - from)
   if (obj && (!sec || (obj.page >= sec.page && obj.page <= sec.endPage))) {
-    syncMiss = false; pvScrollBox(obj, force, typing); return
+    pvScrollBox(obj, force, typing); return
   }
   if (hit && sec && (hit.pi < sec.page || hit.pi > sec.endPage)) hit = null // never let an #outline() entry or header on another page hijack this section
   if (typing && (!hit || (sec && sec.line === line && hit.pi !== sec.page))) return
   if (sec && sec.line === line && (!hit || hit.pi !== sec.page)) { // heading line: PDF outline owns its exact page and Y even before text indexing finishes
-    syncMiss = !pvTextDone[sec.page]
     syncEdOff = 0; syncEdX = -1
     pvGotoTarget({ page: sec.page, top: sec.top != null ? sec.top : null })
     return
@@ -1280,20 +1282,18 @@ function syncToPv(force, typing) { // force: explicit navigation (outline/find),
       const win0 = sec ? Math.max(0, sec.page) : 0, win1 = sec ? Math.min(pvTexts.length - 1, sec.endPage) : pvTexts.length - 1
       let pending = false // a render is still indexing its pages: no proportional jump now, the retry in pvTextAll follows with real text
       for (let k = win0; k <= win1; k++) if (!pvTextDone[k]) { pending = true; break }
-      if (force && sec && pending) { syncMiss = true; syncEdOff = 0; syncEdX = -1; pvGotoTarget({ page: sec.page, top: sec.top != null ? sec.top : null }); return }
+      if (force && sec && pending) { syncEdOff = 0; syncEdX = -1; pvGotoTarget({ page: sec.page, top: sec.top != null ? sec.top : null }); return }
       const near = pvGuessBetween(syncNearPair(lines, line))
       const guess = near || (pending ? null : (fileTab && !sec ? null : pvGuessLine(line, sec))) // a file line has no ratio on the main document
-      if (guess) { syncMiss = false; pvScrollBox(guess, force); return }
-      if (pending) { syncMiss = true; return }
+      if (guess) { pvScrollBox(guess, force); return }
+      if (pending) return
     }
   }
   if (!hit) { // no matching words: still show the section page, but never yank the preview out of it
-    syncMiss = true // a render still in flight gets one retry (see pvTextAll)
     const at = pvViewPage(pv)
     if (sec && at >= 0 && (at < sec.page || at > sec.endPage)) pvGotoTarget({ page: sec.page, top: null })
     return
   }
-  syncMiss = false
   const cv = pvCanvasList()[hit.pi]
   if (!cv) return
   const pr = pv.getBoundingClientRect(), cr = cv.getBoundingClientRect()

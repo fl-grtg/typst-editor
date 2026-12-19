@@ -97,6 +97,15 @@ test('display math keeps its full anchor across blank lines, comments and quoted
   }
 })
 
+test('a display equation does not own adjacent prose on the same source line', () => {
+  const src = 'Before $ x + y = z $ #pagebreak() After'
+  const c = formulaCtx(src, () => 1)
+  c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z']), []]
+  assert.equal(c.pvMathLineHit(1, src.indexOf('x'))?.page, 0)
+  assert.equal(c.pvMathLineHit(1, src.indexOf('Before')), null)
+  assert.equal(c.pvMathLineHit(1, src.indexOf('After')), null)
+})
+
 test('an explicit block equation owns its display even with compact math delimiters', () => {
   for (const args of ['block: true, $x + y = z$', '$x + y = z$, block: true',
     'block: (true), $x+y=z$', 'block: /* outer /* inner */ tail */ true, $x+y=z$',

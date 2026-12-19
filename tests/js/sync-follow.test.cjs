@@ -90,6 +90,20 @@ test('typing waits for the matching PDF, holds visible lines still and follows a
   finish()
   await indexing
   assert.equal(log.length, 4) // the pending typing follow was superseded
+  c.pvTextDone[1] = false
+  c.queueSyncPvEdit()
+  c.queueSyncPv()
+  vm.runInContext(slice(preview, 'async function pvTextAll', 'function pvAnchorRead'), c)
+  Object.assign(c, { shownN: c.renderN, pvMetaGen: c.renderN, pvTexts: [[], []], syncEdMiss: false,
+    pvStale: () => false, pvScale: 2, pvPageMeta: async () => ({ items: [] }), pvLinks: [], pvImgs: [], pvSlots: [], pvPaintLinks() {} })
+  const indexingPage = c.pvTextAll({}, c.renderN, 'd', '')
+  const replay = c.syncRenderedEdit(c.renderN, indexingPage)
+  assert.equal(log.length, 5)
+  assert.equal(log.at(-1), 130)
+  y = 560 // the second occurrence becomes available on the newly indexed page
+  await Promise.all([replay, indexingPage])
+  timer()
+  assert.equal(log.at(-1), 360)
 })
 
 test('the visible edge stays put, but a line above the viewport follows to the clamped top', () => {

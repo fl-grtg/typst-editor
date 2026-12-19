@@ -1524,7 +1524,11 @@ async function pvTextAll(doc, id, myDoc, myTplName, startPage) { // every page g
   const ms = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0
   window.__pvPerf?.patch(id, { bgTextMs: ms })
   if (id !== shownN || id !== pvMetaGen) return
-  if (syncMiss) queueSyncPv()
+  if (syncMiss) {
+    const { doc: source, at, index } = syncMiss
+    syncMiss = false
+    if (index === pvTextDone && !window.__pvQueued && source === cm.state.doc && at === cm.state.selection.main.head) queueSyncPv()
+  }
   if (syncEdMiss) { syncEdMiss = false; queueSyncEd() } // one retry now that the text index is complete
 }
 function pvAnchorRead(pv) { // first visible slot + offset (scrollTop alone drifts when heights change)
