@@ -394,14 +394,14 @@ function scFocusSearch() {
   } catch (e) {}
 }
 const SC_TIPS = [
-  ['.sbRail>[data-rail="toggle"],#navToggle', 'toggleSidebar'],
+  ['#navToggle', 'toggleSidebar'],
   ['.sbRail>[data-rail="ws"]', 'currentProject'],
   ['.sbRail>[data-rail="review"]', 'projectComments'],
   ['.sbRail>[data-rail="docs"]', 'allProjects'],
   ['.sbRail>[data-rail="modules"]', 'modules'],
   ['.sbRail>[data-rail="trash"]', 'trash'],
   ['[data-rail="theme"]', 'toggleTheme'],
-  ['.sbRail>[data-rail="home"]', 'home'],
+  ['.sbRail>[data-rail="home"],.sbRail>[data-rail="logo"]', 'home'],
   ['#vEdit', 'viewEditor'],
   ['#vSplit', 'viewSplit'],
   ['#vRead', 'viewPreview'],
