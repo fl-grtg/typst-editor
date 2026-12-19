@@ -70,6 +70,58 @@ test('a formula cell in a grid keeps its own source line and letter', async () =
   assert.deepEqual(c.calls.at(-1), [5, SOURCE.split('\n')[4].indexOf('1')])
 })
 
+test('an identical display formula elsewhere never owns a line of prose with inline math', () => {
+  for (const body of ['The result $x + y = z$ holds.', 'The result $ x + y = z$ holds.', '$ x+y=z$', '$x+y=z $',
+    '$\n x+y=z$', '$x+y=z\n$', '#math.equation(block: true and false, $x+y=z$)']) {
+    const c = formulaCtx('#let eq = $ x + y = z $\n= Page One\n#eq\n#pagebreak()\n= Page Two\n' + body, () => 6)
+    c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z']), []]
+    assert.ok(c.pvSrcMath().some(f => f.line === 6 && f.inline), body)
+    assert.equal(c.pvMathLineHit(6), null, body)
+    assert.equal(c.pvMathLineHit(7), null, body)
+  }
+})
+
+test('display math keeps its full anchor across blank lines, comments and quoted dollars', () => {
+  for (const source of ['$ x + y\n\n = z $', '$ x+y=z /* fake$ */ $', '$ x+y // fake$\n = z $',
+    '$ x + y\n\n = z\n$ $a$', '$ x + y\n\n = z\n$\nMore prose with $a$.',
+    '$ x + #hide(`$`) y = z $', '$ x + #hide(```fake$```) y = z $',
+    '$ x+y /* fake$\n /* inner */ still $ */ = z $', '$ x+y=z "$" $', '$ x+y=z \\$ $']) {
+    const c = formulaCtx(source, () => 1)
+    c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z'])]
+    const [formula] = c.pvSrcMath()
+    assert.ok(formula && !formula.inline, source)
+    assert.doesNotMatch(formula.s, /fake|inner|still/)
+    const end = source.includes('= z\n$') ? 4 : source.split('\n').length
+    assert.equal(formula.end, end, source)
+    for (let line = 1; line <= end; line++) assert.equal(c.pvMathLineHit(line)?.page, 0, source)
+  }
+})
+
+test('a display equation does not own adjacent prose on the same source line', () => {
+  for (const eq of ['$ x + y = z $', '#math.equation(block: true, $x+y=z$)']) {
+    const src = `Before ${eq}After`
+    const c = formulaCtx(src, () => 1)
+    c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z']), []]
+    assert.equal(c.pvMathLineHit(1, src.indexOf(eq))?.page, 0)
+    assert.equal(c.pvMathLineHit(1, src.indexOf('x'))?.page, 0)
+    assert.equal(c.pvMathLineHit(1, 0), null)
+    assert.equal(c.pvMathLineHit(1, src.indexOf('After') - 1)?.page, 0)
+    assert.equal(c.pvMathLineHit(1, src.indexOf('After')), null)
+  }
+})
+
+test('an explicit block equation owns its display even with compact math delimiters', () => {
+  for (const args of ['block: true, $x + y = z$', '$x + y = z$, block: true',
+    'block: (true), $x+y=z$', 'block: /* outer /* inner */ tail */ true, $x+y=z$',
+    'block: /* note */ true, $x + y = z$', 'block: // note\n true, $x + y = z$', '$x + y = z$, block:\n true']) {
+    const line = args.slice(0, args.indexOf('$')).split('\n').length
+    const c = formulaCtx(`#math.equation(${args})`, () => line)
+    c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z'])]
+    assert.equal(c.pvMathLineHit(1, 0)?.page, 0, args)
+    assert.equal(c.pvMathLineHit(line, 0)?.page, 0, args)
+  }
+})
+
 test('a displayed formula with no matching source line never hijacks a click', () => {
   const source = '= Math\n\n$ a = b $\n'
   const c = formulaCtx(source, () => 3)

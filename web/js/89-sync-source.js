@@ -221,32 +221,21 @@ function pvSrcMath() { // block formulas with their visible glyphs and a source 
     if (!src || !src.text) continue
     const view = srcViewOf(src.text), base = src.key ? (pvFileAnchor(src.key, main) || mainN + (++loose) * 1e5) : 0
     const ord = line => src.key ? base + line / (view.lines.length + 1) : line // a file line is a fraction of its include line: units stay main-file lines
-    const blocks = srcObjs(src.text).formulas
-    for (const f of blocks) {
+    for (const f of view.math) {
       let s = ''
       const own = []
-      for (let li = f.line - 1; li < f.end && li < view.lines.length; li++) { // source lines are dense: never scan the whole file per formula
+      for (let li = f.line - 1; li < f.end; li++) {
         const L = view.lines[li]
         for (const seg of L.note ? [L, L.note] : [L]) for (let i = 0; i < seg.s.length; i++) { // a formula inside a footnote lives in the note segment
+          const at = seg.map[i]
+          if ((L.line === f.line && at < f.from) || (L.line === f.end && at >= f.to)) continue
           const ch = pvMathNorm(seg.s[i])
-          for (const c of ch) { s += c; own.push({ line: L.line, at: seg.map[i] }) }
+          for (const c of ch) { s += c; own.push({ line: L.line, at }) }
         }
       }
-      if (s) out.push({ key: src.key || '', line: f.line, end: f.end, s, own, order: ord(f.line) })
-    }
-    for (const sp of view.math || []) { // inline formulas (grid/table cells, #math.equation): their own glyphs only
-      if (blocks.some(f => sp.line >= f.line && sp.line <= f.end)) continue // a block formula already owns the line
-      const L = view.lines[sp.line - 1]
-      if (!L) continue
-      let s = ''
-      const own = []
-      for (const seg of L.note ? [L, L.note] : [L]) for (let i = 0; i < seg.s.length; i++) {
-        const at = seg.map[i]
-        if (at == null || at < sp.from || at >= sp.to) continue
-        const ch = pvMathNorm(seg.s[i])
-        for (const c of ch) { s += c; own.push({ line: sp.line, at }) }
-      }
-      if (s) out.push({ key: src.key || '', line: sp.line, end: sp.line, s, own, order: ord(sp.line) })
+      const display = f.equation ? f.equation.display : f.display
+      const bounds = f.equation?.bounds?.end ? f.equation.bounds : { line: f.line, end: f.end, from: f.from - 1, to: f.to + 1 }
+      if (s) out.push({ key: src.key || '', ...bounds, s, own, order: ord(f.line), inline: !display })
     }
   }
   pvSrcMathMemo = { sig, out: out.sort((a, b) => a.order - b.order) }
@@ -368,13 +357,14 @@ function pvMathAt(pi, x, y, sx, sy) { // click inside a display formula (overlap
   }
   return best
 }
-function pvMathLineHit(line) { // cursor inside a block formula -> its rendered box (all lines of it)
+function pvMathLineHit(line, col) { // cursor inside a block formula -> its rendered box (all lines of it)
   if (!pvTexts.some(p => p && p.some(it => it.fam && /math/i.test(it.fam)))) return null
   const key = activeFile || '', maths = pvMathMatch()
   if (!maths.length) return null
   let best = null
   for (const m of maths) {
-    if (m.src.key !== key || line < m.src.line || line > m.src.end) continue
+    if (m.src.inline || m.src.key !== key || line < m.src.line || line > m.src.end) continue
+    if ((line === m.src.line && col < m.src.from) || (line === m.src.end && col >= m.src.to)) continue
     const L = m.line
     if (!best) best = { page: m.page, x0: L.x0, x1: L.x1, y0: L.y0, y1: L.y1, h: L.y1 - L.y0, vw: L.vw, vh: L.vh }
     else {
@@ -401,18 +391,28 @@ async function pvJumpMath(hit) { // clicked formula glyph -> the same line and l
   if (!at) return false // no matching glyph: text anchoring owns the click
   return pvJumpSrc({ ...hit.src, line: at.line }, at.at)
 }
-function pvScrollBox(b, force) { // cursor on an image/formula line -> center its rendered box
+function pvScrollBox(b, force, typing) { // cursor on an image/formula line -> center its rendered box
   const cv = pvCanvasList()[b.page], pv = $('preview')
   if (!cv) return false
   const pr = pv.getBoundingClientRect(), cr = cv.getBoundingClientRect()
   const sy = cr.height / (b.vh || cv.height || 1)
   const want = pv.scrollTop + (cr.top - pr.top) + ((b.y0 + b.y1) / 2) * sy - pv.clientHeight / 2
+  pvFollowTarget(pv, want, force, typing)
+  return true
+}
+function pvFollowTarget(pv, want, force, typing) {
+  if (typing && Math.abs(want - pv.scrollTop) <= pv.clientHeight / 3) return // keep the middle two thirds still across line wraps
+  const target = smoothTarget(pv, want)
+  if (target == null) return
+  const distance = Math.abs(target - pv.scrollTop)
+  if (distance <= SYNC_PX) {
+    if (!typing) smoothStop(pv) // a corrected navigation target supersedes the old glide
+    return
+  }
   syncEdOff = 0
   syncEdX = -1
-  const dy = want - pv.scrollTop
-  if (force && Math.abs(dy) > 300) smoothScroll(pv, want)
-  else if (Math.abs(dy) > SYNC_PX) smoothFollow(pv, want)
-  return true
+  if (force && distance > 300) smoothScroll(pv, target)
+  else smoothFollow(pv, target)
 }
 function pvCaptionCut(s) { // Typst adds "Figure 1: " / "Table 1: " in front of a caption that the source does not have
   const m = String(s || '').match(/^(?:figure|table|listing|algorithm|equation|diagram|chart|abbildung|tabelle|diagramm|gleichung|liste|figura|tabla|tabela|tabella|tableau|ecuación|équation|equazione|equação|figuur|tabel|vergelijking|figur|tabell|ekvation|ligning|rysunek|równanie|obrázek|tabulka|rovnice|kuva|taulukko|şekil|tablo|рисунок|таблица|уравнение|σχήμα|πίνακας|図|表|图|式|그림|표)\s*(?:\d+|[A-Z]|[IVXLC]+)(?:[.\-–]\d+)*\s*[:.：—–-]\s*/iu)
@@ -584,22 +584,47 @@ function srcViewOf(text) { // visible source text with a raw offset per characte
   return view
 }
 function srcViewScan(raw) { // one pass over the whole text: a mode stack carries calls, code blocks, [content] and math across lines
-  const lines = raw.split('\n'), out = [], mathSpans = []
+  const lines = raw.split('\n'), out = [], mathSpans = [], notes = []
   const st = [{ k: 'm' }] // m: markup (c: inside [..]), e: code after # (cl: open brackets, kw: statement), x: display math
-  let block = 0, fence = 0
+  let block = 0, fence = 0, base = 0
   const top = () => st[st.length - 1]
   const hidden = () => { for (const f of st) if (f.hide) return true; return false }
   const inNote = () => { for (const f of st) if (f.fn) return true; return false } // footnote body: printed at the page bottom, not inside the paragraph
   const wordChar = c => !!c && /[\p{L}\p{N}]/u.test(c) // emphasis between two word chars is literal text
-  const mathAhead = from => { // an unclosed $: only a closing $ before the next blank line makes it a formula (a line starting with "=" is math too)
-    for (let k = from; k < lines.length; k++) {
-      const s = lines[k]
-      if (!s.trim()) return false
-      for (let j = 0; j < s.length; j++) { if (s[j] === '\\') { j++; continue } if (s[j] === '$') return true }
+  const mathComments = new Map() // raw offsets to skip when collecting the formula's visible glyphs
+  const mathEnd = from => {
+    let depth = 0, quote = false, start = 0
+    for (let j = from; j < raw.length; j++) {
+      const c = raw[j]
+      if (depth) {
+        if (raw.startsWith('/*', j)) { depth++; j++ }
+        else if (raw.startsWith('*/', j)) { j++; if (!--depth) mathComments.set(start, j + 1) }
+        continue
+      }
+      if (c === '\\') { j++; continue }
+      if (c === '"') { quote = !quote; continue }
+      if (quote) continue
+      if (c === '`') {
+        let width = 1
+        while (raw[j + width] === '`') width++
+        if (width === 2) { j++; continue } // empty raw text
+        const end = raw.indexOf('`'.repeat(width), j + width)
+        if (end < 0) return -1
+        j = end + width - 1
+        continue
+      }
+      if (c === '$') return j
+      if (raw.startsWith('/*', j)) { start = j++; depth = 1 }
+      else if (raw.startsWith('//', j)) {
+        const end = raw.indexOf('\n', j)
+        if (end < 0) return -1
+        mathComments.set(j, end); j = end
+      }
     }
-    return false
+    return -1
   }
   for (let li = 0; li < lines.length; li++) {
+    if (li) base += lines[li - 1].length + 1
     const line = lines[li], n = line.length, body = { s: '', map: [] }, note = { s: '', map: [] }
     const emit = (ch, at) => {
       if (!ch || ch === '\n' || hidden()) return
@@ -610,13 +635,11 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
     }
     const word = (w, at) => { if (hidden()) return; const o = inNote() ? note : body; for (let k = 0; k < w.length; k++) { o.s += w[k]; o.map.push(at + k) } }
     const literalMark = k => wordChar(line[k - 1]) && wordChar(line[k + 1])
-    const mathSpan = (from, to) => { if (to > from && !hidden()) mathSpans.push({ line: li + 1, from, to }) } // formula body in raw line offsets
-    const mathEnd = from => {
-      for (let j = from; j < n; j++) {
-        if (line[j] === '\\') { j++; continue }
-        if (line[j] === '$') return j
-      }
-      return -1
+    const closeMath = (span, to) => {
+      if (hidden()) return
+      // Newlines count as whitespace, including when a delimiter occupies its own line.
+      const display = /\s/.test(lines[span.line - 1][span.from] ?? '\n') && /\s/.test(line[to - 1] ?? '\n')
+      mathSpans.push({ line: span.line, from: span.from, end: li + 1, to, display, equation: st.find(f => f.name === 'equation') })
     }
     const strEnd = from => { // from the opening quote: index of the closing quote (n: unclosed)
       let j = from + 1
@@ -660,9 +683,15 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       word(line.slice(from, end), from)
       return close < 0 ? n : close + r
     }
-    const math = (from, to) => { // math source -> the glyphs the PDF shows; commands and shorthands map to their Unicode symbol
+    const math = (from, to, span) => { // math source -> the glyphs the PDF shows; commands and shorthands map to their Unicode symbol
+      if (span.skip > base) from = Math.max(from, span.skip - base)
       for (let j = from; j < to;) {
         const c = line[j]
+        if (c === '/' && mathComments.has(base + j)) {
+          span.skip = mathComments.get(base + j)
+          j = span.skip - base
+          continue
+        }
         if (c === '\\') { if (j + 1 < to) emit(line[j + 1], j + 1); j += 2; continue } // \$ escape, "\ " line break
         if (c === '"') { const e = Math.min(strEnd(j), to); word(line.slice(j + 1, e), j + 1); j = e + 1; continue } // "text" in math: upright letters
         if (/\p{L}/u.test(c)) {
@@ -689,11 +718,18 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       }
     }
     const openMath = at => { // at the opening $: inline on this line, or a display formula that runs over several lines
-      const close = mathEnd(at + 1)
-      if (close >= 0) { mathSpan(at + 1, close); emit(' ', at); math(at + 1, close); emit(' ', close); return close + 1 }
-      if (!mathAhead(li + 1)) return at + 1 // a $ typed alone: the text below stays text
-      mathSpan(at + 1, n); emit(' ', at); math(at + 1, n)
-      st.push({ k: 'x' })
+      const end = mathEnd(base + at + 1)
+      if (end < 0) return at + 1 // a $ typed alone: the text below stays text
+      // A heading can also be an equation row. Only recover a stray opener if pairing it would leave an odd delimiter.
+      if (end >= base + n && /\n[ \t\r]*\n[ \t]*=+[ \t]/.test(raw.slice(base + at, end))) {
+        let odd = false
+        for (let next = mathEnd(end + 1); next >= 0; next = mathEnd(next + 1)) odd = !odd
+        if (odd) return at + 1
+      }
+      const span = { k: 'x', line: li + 1, from: at + 1, end }
+      emit(' ', at); math(at + 1, Math.min(end - base, n), span)
+      if (end < base + n) { closeMath(span, end - base); emit(' ', end - base); return end - base + 1 }
+      st.push(span)
       return n
     }
     const hash = at => { // # in markup: an expression or statement starts here
@@ -708,6 +744,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         }
       }
       const f = { k: 'e', cl: [], kw: SRC_KW.has(name), hide: SRC_HIDE.has(name), fn: name === 'footnote', name, url: null }
+      if (line.startsWith('#math.equation(', at)) f.bounds = { line: li + 1, from: line.slice(0, at).trim() ? at : 0 }
       if (f.fn) emit(' ', at) // the marker is a gap in the paragraph: a click on it or its back-link lands on the call
       st.push(f)
       if (name) return j + name.length
@@ -741,9 +778,10 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         continue
       }
       if (f.k === 'x') { // display math continued from a line above
-        const close = mathEnd(i), to = close < 0 ? n : close
-        mathSpan(i, to); math(i, to)
-        if (close < 0) { i = n; continue }
+        const close = f.end - base
+        math(i, Math.min(close, n), f)
+        if (close >= n) { i = n; continue }
+        closeMath(f, close)
         emit(' ', close); st.pop(); i = close + 1; continue
       }
       if (f.k === 'e') {
@@ -754,6 +792,10 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         }
         if ((c === ']' || c === ')' || c === '}') && !f.cl.length && st.length > 1) { st.pop(); continue } // a closer for the enclosing content block or call, not for this statement
         if (!f.cl.length && !f.kw) { // between the parts of one expression: name, .field, (args), [content]
+          if (f.fn && (c === '[' || c === '(')) {
+            f.note = { from: base + i + 1, to: raw.length }
+            notes.push(f.note)
+          }
           if (c === '(') { f.cl.push(')'); i++; continue }
           if (c === '[') { st.push({ k: 'm', c: true, d: 0, inl: SRC_INLINE.has(f.name) }); if (!SRC_INLINE.has(f.name)) emit(' ', i); i++; continue }
           if (c === '.' && /[\p{L}_]/u.test(c2 || '')) { const m = line.slice(i + 1).match(/^[\p{L}_][\p{L}\p{N}_-]*/u); f.name = m[0]; i += 1 + m[0].length; continue }
@@ -771,10 +813,21 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         if (c === '/' && c2 === '*') { block = 1; i += 2; continue }
         if (c === '`') { i = rawInline(i); continue }
         if (c === '[') { st.push({ k: 'm', c: true, d: 0, inl: SRC_INLINE.has(f.name) }); if (!SRC_INLINE.has(f.name)) emit(' ', i); i++; continue }
+        if (f.name === 'equation' && f.cl.length === 1) {
+          // The scanner already skips nested comments and tracks parentheses across lines.
+          if (c === 'b' && /^block\b/.test(line.slice(i))) f.blockAt = base + i
+          if ((c === ',' || c === ')') && f.blockAt != null) {
+            const arg = srcMask(raw.slice(f.blockAt, base + i))
+            f.display = /^block\s*:\s*(?:\(\s*)*true(?:\s*\))*\s*$/.test(arg)
+            f.blockAt = null
+          }
+        }
         if (c === '$') { i = openMath(i); continue }
         if (c === '(' || c === '{') { f.cl.push(c === '(' ? ')' : '}'); i++; continue }
         if (c === ')' || c === '}') {
           if (f.cl.length) f.cl.pop()
+          if (!f.cl.length && f.note) f.note.to = base + i
+          if (!f.cl.length && f.bounds) { f.bounds.end = li + 1; f.bounds.to = i + 1 }
           i++
           if (!f.cl.length && f.url) {
             if (line[i] !== '[' && f.url.li === li) { const u = line.slice(f.url.from, f.url.to), cut = (u.match(/^(?:mailto|tel):/) || [''])[0].length; emit(' ', f.url.from); word(u.slice(cut), f.url.from + cut); emit(' ', i) } // a link whose address sits on another line has no honest offset here
@@ -813,7 +866,12 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         i++
         if (f.c) {
           if (f.d) f.d--
-          else { st.pop(); const up = top(); if (up.k === 'e' && up.kw && !up.cl.length && SRC_BLOCKS.has(up.name)) up.after = true } // the content block ends: back to its call
+          else {
+            st.pop()
+            const up = top()
+            if (up.note && !up.cl.length) up.note.to = base + i - 1
+            if (up.k === 'e' && up.kw && !up.cl.length && SRC_BLOCKS.has(up.name)) up.after = true
+          }
         }
         continue
       }
@@ -826,13 +884,13 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
     if (note.s.trim()) L.note = trim(note) // srcViewNorm places it after the paragraph, where the PDF has it too
     out.push(L)
   }
-  return { lines: out, math: mathSpans }
+  return { lines: out, math: mathSpans, notes }
 }
-function srcObjs(text) { // source constructs in document order: images, block formulas, tables
+function srcObjs(text) { // source constructs in document order: images and tables
   const raw = String(text), hit = srcObjCache.get(raw)
   if (hit) return hit
   const src = raw, lines = src.split('\n'), mask = srcMask(src).split('\n')
-  const images = [], formulas = [], tables = []
+  const images = [], tables = []
   for (let i = 0; i < lines.length; i++) {
     const m = mask[i] || ''
     if (!/^\s*#let\s+[\w-]+\s*\(/.test(m)) for (const im of m.matchAll(/(?:^|[^\w.])image(?:\.decode)?\s*\(/g)) { // every call on the line, not just the first; a "#let fig(p) = image(p)" definition draws nothing where it stands
@@ -844,13 +902,8 @@ function srcObjs(text) { // source constructs in document order: images, block f
       images.push({ line: i + 1, col: at })
     }
     if (/(?:^|[^\w])table\s*\(/.test(m)) tables.push({ line: i + 1 })
-    if (!/^\s*(?:[-+]\s+)?\$(?:\s|$)/.test(m)) continue // a display formula: "$ x $", also as a list item; "$x$ is …" is inline math in a paragraph
-    let end = i, closed = (m.match(/(?<!\\)\$/g) || []).length % 2 === 0
-    while (!closed && ++end < lines.length) closed = ((mask[end] || '').match(/(?<!\\)\$/g) || []).length % 2 === 1
-    formulas.push({ line: i + 1, end: end + 1 })
-    i = end
   }
-  const res = { images, formulas, tables }
+  const res = { images, tables }
   srcObjCache.set(raw, res)
   if (srcObjCache.size > 8) srcObjCache.delete(srcObjCache.keys().next().value)
   return res
@@ -1200,7 +1253,7 @@ function pvGuessLine(line, sec) { // no text anchor at all: proportional inside 
   const span = p1 - p0 + 1, within = span > 1 ? (p0 + f * span - page) : f
   return { page, x0: 0, x1: 0, y0: within * h, y1: within * h, h: 1, vw: slot ? +slot.dataset.w || h : h, vh: h }
 }
-function syncToPv(force) { // force: explicit navigation (outline/find), works even with follow off
+function syncToPv(force, typing) { // force: explicit navigation (outline/find), works even with follow off
   const edge = force ? 0 : syncEdge // read once: a stale end from an earlier editor scroll never steers a later sync
   syncEdge = 0
   const fileTab = !!activeFile && !window.changeSession && /\.typ$/i.test(activeFile) // an included chapter is on the page too: its text and its own headings (also in the PDF outline) anchor it
@@ -1209,50 +1262,49 @@ function syncToPv(force) { // force: explicit navigation (outline/find), works e
   const pv = $('preview')
   if (!pv.scrollHeight || document.body.classList.contains('editonly')) return
   if (edge && !fileTab) { syncView = -1; syncMiss = false; smoothFollow(pv, edge < 0 ? 0 : pv.scrollHeight - pv.clientHeight); return } // the first or last line of the document is on screen: so is the first or last page
-  const lines = getT().split('\n'), at = syncView >= 0 ? syncView : cm.state.selection.main.head
-  const line = cm.state.doc.lineAt(Math.max(0, Math.min(cm.state.doc.length, at))).number
+  const at = syncView >= 0 ? syncView : cm.state.selection.main.head
+  const { number: line, from } = cm.state.doc.lineAt(Math.max(0, Math.min(cm.state.doc.length, at)))
+  // A partial index can match the wrong copy of repeated text, even on a successful hit.
+  syncMiss = !typing && syncView < 0 && pvTextDone.includes(false) && { doc: cm.state.doc, at, index: pvTextDone, force }
   syncView = -1
   const sec = pvSecAtLine(line)
-  const obj = pvImgLineHit(line) || pvMathLineHit(line) // image/formula line: its own box beats any nearby text
-  if (obj) { syncMiss = false; pvScrollBox(obj, force); return }
-  let hit = smHitAt(at) // the word under the cursor, or the first word its construct printed
+  let hit = smHitAt(at, typing)
+  const obj = typing && hit ? null : pvImgLineHit(line) || pvMathLineHit(line, at - from)
+  if (obj && (!sec || (obj.page >= sec.page && obj.page <= sec.endPage))) {
+    pvScrollBox(obj, force, typing); return
+  }
   if (hit && sec && (hit.pi < sec.page || hit.pi > sec.endPage)) hit = null // never let an #outline() entry or header on another page hijack this section
+  if (typing && (!hit || (sec && sec.line === line && hit.pi !== sec.page))) return
   if (sec && sec.line === line && (!hit || hit.pi !== sec.page)) { // heading line: PDF outline owns its exact page and Y even before text indexing finishes
-    syncMiss = !pvTextDone[sec.page]
     syncEdOff = 0; syncEdX = -1
     pvGotoTarget({ page: sec.page, top: sec.top != null ? sec.top : null })
     return
   }
   if (!hit) {
+    const lines = getT().split('\n')
     hit = pvFigureHint(lines, line)
     if (hit && sec && (hit.pi < sec.page || hit.pi > sec.endPage)) hit = null
     if (!hit) { // blank/command line: the spot between its neighbours, else a proportional estimate
       const win0 = sec ? Math.max(0, sec.page) : 0, win1 = sec ? Math.min(pvTexts.length - 1, sec.endPage) : pvTexts.length - 1
       let pending = false // a render is still indexing its pages: no proportional jump now, the retry in pvTextAll follows with real text
       for (let k = win0; k <= win1; k++) if (!pvTextDone[k]) { pending = true; break }
-      if (force && sec && pending) { syncMiss = true; syncEdOff = 0; syncEdX = -1; pvGotoTarget({ page: sec.page, top: sec.top != null ? sec.top : null }); return }
+      if (force && sec && pending) { syncEdOff = 0; syncEdX = -1; pvGotoTarget({ page: sec.page, top: sec.top != null ? sec.top : null }); return }
       const near = pvGuessBetween(syncNearPair(lines, line))
       const guess = near || (pending ? null : (fileTab && !sec ? null : pvGuessLine(line, sec))) // a file line has no ratio on the main document
-      if (guess) { syncMiss = false; pvScrollBox(guess, force); return }
-      if (pending) { syncMiss = true; return }
+      if (guess) { pvScrollBox(guess, force); return }
+      if (pending) return
     }
   }
   if (!hit) { // no matching words: still show the section page, but never yank the preview out of it
-    syncMiss = true // a render still in flight gets one retry (see pvTextAll)
     const at = pvViewPage(pv)
     if (sec && at >= 0 && (at < sec.page || at > sec.endPage)) pvGotoTarget({ page: sec.page, top: null })
     return
   }
-  syncMiss = false
   const cv = pvCanvasList()[hit.pi]
   if (!cv) return
   const pr = pv.getBoundingClientRect(), cr = cv.getBoundingClientRect()
   const want = pv.scrollTop + cr.top - pr.top + hit.it.y * cr.height / (hit.it.vh || cv.height || 1) - pv.clientHeight / 2
-  syncEdOff = 0 // the preview centers the cursor target: the reading point is the center again
-  syncEdX = -1
-  const dy = want - pv.scrollTop
-  if (force && Math.abs(dy) > 300) smoothScroll(pv, want) // explicit navigation jump gets the fixed in-out glide
-  else if (Math.abs(dy) > SYNC_PX) smoothFollow(pv, want) // continuous cursor moves keep velocity without ever restarting
+  pvFollowTarget(pv, want, force, typing)
 }
 async function pvSyncDest(dest) { // internal PDF link: the editor cursor follows the same destination
   if (!syncOn || !docId || tplName || !dest) return // a link click is a click: the eye does not gate it

@@ -113,8 +113,8 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       if (u.docChanged || u.selectionSet || u.focusChanged) { if (typeof sigHelpSchedule === 'function') sigHelpSchedule(u.view) }
       if (u.selectionSet || u.docChanged || u.focusChanged) pushPresence()
       if (u.selectionSet) try { updCNewTip() } catch (e) {}
-      if (u.docChanged && !applying) { cmSelT = Date.now(); queueSyncPvEdit() } // typing: wait for render swap (or brief pause) instead of rebuilding smMap every keystroke
-      else if (u.selectionSet && !u.docChanged) { cmSelT = Date.now(); queueSyncPv() } // cursor move: follow into preview immediately
+      if (u.docChanged && !applying) { cmSelT = Date.now(); queueSyncPvEdit() } // typing: wait for the matching preview
+      else if (u.selectionSet && !u.docChanged) { cmSelT = Date.now(); queueSyncPv() }
       if (u.selectionSet || u.docChanged) try { updPos() } catch (e) {} // F24 status: Ln/Col/words follow cursor
     })]
 const cm = new EditorView({ parent: $('cm'), extensions: cmExtensions })
@@ -262,6 +262,7 @@ addEventListener('blur', () => { hideLinkTip(); cm.contentDOM.style.cursor = '' 
 const getT = () => cm.state.doc.toString()
 const editMode = on => [EditorView.editable.of(on), EditorState.readOnly.of(!on)]
 const setT = (v, preserveView = false) => { // a new text buffer also needs a fresh undo stack
+  if (typeof cancelSyncPv === 'function') cancelSyncPv() // the old tab could still receive input while the new one loaded
   const mode = cm.state.facet(EditorView.editable)
   let selection, scroll
   if (preserveView) {

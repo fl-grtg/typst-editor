@@ -139,6 +139,42 @@ test('cursor follow: a word finds its letter on paper, a construct line its firs
   assert.equal(ctx.smFind(M, '', src.indexOf('\n\n') + 1), null) // a blank line prints nothing
 })
 
+test('typing does not follow a distant neighbour or generated text on the same source line', () => {
+  const src = 'Start here. #lorem(3) Later words'
+  const M = build([row(100, 'Start here.'), row(100, 'Lorem ipsum dolor.', 'Later words')], { '': src })
+  const at = src.indexOf('lorem') + 2
+  assert.equal(ctx.smFind(M, '', at, true), null)
+  assert.equal(M.toks[ctx.smFind(M, '', at).ti].pi, 1)
+  assert.equal(M.toks[ctx.smFind(M, '', src.indexOf('#'), true).ti].pi, 0)
+})
+
+test('the cursor stays in a footnote across punctuation and returns to the paragraph after it', () => {
+  const note = 'Footnote explanation, text here'
+  for (const body of [note, `\n  ${note}\n`, `\n  \u2026 ${note}\n`, `(${note})`, `\uff08${note}\uff09`]) {
+    const src = `Top paragraph text#footnote[${body}] after note`
+    const M = build([[...row(150, 'Top paragraph text after note'), ...row(740, note)]], { '': src })
+    const y = pos => ctx.smItem(M, ctx.smFind(M, '', pos).ti).y
+    assert.equal(y(src.indexOf('explanation')), 740)
+    assert.equal(y(src.indexOf(',') + 1), 740)
+    assert.equal(y(body.startsWith('\n') ? src.indexOf('  ') : src.indexOf('[') + 1), 740)
+    assert.equal(y(src.indexOf(']')), 740)
+    assert.equal(y(src.indexOf('[')), 150)
+    assert.equal(y(src.indexOf(']') + 1), 150)
+  }
+  const src = `Top paragraph text#footnote[${note}] `
+  const M = build([[...row(150, 'Top paragraph text'), ...row(740, note)]], { '': src })
+  assert.equal(ctx.smItem(M, ctx.smFind(M, '', src.length).ti).y, 150)
+})
+
+test('a formatting call and its closing bracket stay in the surrounding footnote', () => {
+  const src = 'Top paragraph text#footnote[#emph[Footnote explanation] continued] after note'
+  const M = build([[...row(150, 'Top paragraph text after note'), ...row(740, 'Footnote explanation continued')]], { '': src })
+  const y = pos => ctx.smItem(M, ctx.smFind(M, '', pos).ti).y
+  assert.equal(y(src.indexOf('#emph')), 740)
+  assert.equal(y(src.indexOf(']') + 1), 740)
+  assert.equal(y(src.lastIndexOf(']') + 1), 150)
+})
+
 test('computed values and loop output land on the expression that printed them', () => {
   const src = 'Text first.\n#let x = 5\nThe value is #x and #(x + 1) computed.\n#for p in ("Ada", "Grace") [Person #p listed. ]\n'
   const M = build([[...row(100, 'Text first.'), ...row(130, 'The value is', '5', 'and', '6', 'computed.'), ...row(160, 'Person Ada listed. Person Grace listed.')]], { '': src })

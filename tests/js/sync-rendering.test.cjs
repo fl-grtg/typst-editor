@@ -151,7 +151,7 @@ function renderContext() {
     pvScale: 2, pvZoom: 100, pvHasImages: () => false,
     pvCssW: w => w, pvBlank() {}, pvModeApply() {}, pvDraw: async () => {},
     pvAnchorRead: () => ({ page: -1 }), pvAnchorBack() {}, scrollApplyPreview() {},
-    pvWatch() {}, pvTextAll() {}, pvLoadOutline: async () => {},
+    pvWatch() {}, pvTextAll() {}, pvLoadOutline: async () => {}, syncRenderedEdit() {},
     publishDiagnostics(diags) { c.__errors += diags.filter(d => d.severity === 'error').length },
   })
   c.__errors = 0
@@ -174,6 +174,8 @@ function renderContext() {
 
 test('a finished render is shown although a newer one is already queued', async () => {
   const env = renderContext()
+  const followed = []
+  env.c.syncRenderedEdit = () => followed.push(env.c.shownN)
   const one = env.render()
   await env.queued(1)
   const two = env.render()
@@ -183,12 +185,66 @@ test('a finished render is shown although a newer one is already queued', async 
   assert.equal(env.c.oldPdf, env.docs.pdf1)
   assert.equal(env.previewEl.children.length, 1)
   assert.equal(env.docs.pdf1.destroyed, false) // what is on screen stays alive
+  assert.deepEqual(followed, []) // the current cursor does not belong to this intermediate PDF
   env.resolve(2, 'pdf2')
   await env.wait(() => env.c.shownN === 2)
   assert.equal(env.c.oldPdf, env.docs.pdf2)
   assert.equal(env.docs.pdf1.destroyed, true) // released only at the swap
   assert.equal(env.c.__errors, 0)
   await Promise.all([one, two])
+  assert.deepEqual(followed, [2])
+})
+
+test('failed and skipped compiles release cursor navigation without following the failed edit', async () => {
+  const { c, render, previewEl } = renderContext()
+  previewEl.querySelector = () => ({})
+  const followed = []
+  Object.assign(c, { cm: { state: { doc: {} } }, SYNC_MS: 40, setTimeout: fn => fn(), syncToPv: () => followed.push(1) })
+  vm.runInContext(settings.slice(settings.indexOf('let syncOn ='), settings.indexOf('const SCROLL_LEAD_MS')), c)
+  for (const compile of [async () => { throw Object.assign(new Error('unclosed bracket'), { diags: [] }) }, async () => ({ skip: true })]) {
+    c.pvCall = compile
+    vm.runInContext("syncAfterRender = 'edit'", c)
+    await render()
+    assert.equal(followed.length, 0)
+    c.queueSyncPv()
+    assert.equal(followed.pop(), 1)
+    vm.runInContext("syncAfterRender = 'edit'", c)
+    const pending = render()
+    c.queueSyncPv() // a deliberate caret move while compilation is pending
+    assert.equal(followed.length, 0)
+    await pending
+    assert.equal(followed.pop(), 1)
+  }
+})
+
+test('a cache hit waits for both the text and outline of the PDF still on screen', async () => {
+  const env = renderContext()
+  const followed = []
+  let finish, outline
+  Object.assign(env.c, {
+    pvPageMeta: () => new Promise(resolve => { finish = resolve }), pvPaintLinks() {},
+    pvLoadOutline: () => new Promise(resolve => { outline = resolve }),
+    syncAfterRender: '', syncMiss: false, syncEdMiss: false,
+    syncToPv: (_, typing) => followed.push(typing),
+  })
+  vm.runInContext(preview.slice(preview.indexOf('async function pvTextAll'), preview.indexOf('function pvAnchorRead'))
+    + settings.slice(settings.indexOf('async function syncRenderedEdit'), settings.indexOf('const SCROLL_LEAD_MS')), env.c)
+  const one = env.render()
+  await env.queued(1)
+  env.resolve(1, 'pdf1')
+  await one
+  env.previewEl.querySelector = () => env.previewEl.children[0]
+  env.c.pvCall = async () => ({ cacheHit: true, diags: [] })
+  env.c.syncAfterRender = 'edit'
+  await env.render()
+  assert.equal(env.c.shownN, 1)
+  assert.deepEqual(followed, [])
+  finish({ items: [], links: [], imgs: [] })
+  await env.wait(() => env.c.pvTextDone[0])
+  assert.deepEqual(followed, [])
+  outline()
+  await env.wait(() => followed.length)
+  assert.deepEqual(followed, [true])
 })
 
 test('a render that lost the screen releases its pdf, the shown one stays', async () => {
@@ -244,7 +300,7 @@ test('block formulas read only their own source lines, never the whole file', ()
   } })
   const c = vm.createContext({
     pvMainText: () => 'main\n', pvSrcList: () => [{ key: '', text: 'src' }], pvFileAnchor: () => 0,
-    srcViewOf: () => ({ lines: guarded }), srcObjs: () => ({ formulas: [{ line: 2, end: 3 }] }),
+    srcViewOf: () => ({ lines: guarded, math: [{ line: 2, from: 10, end: 3, to: 22, display: true }] }),
     pvMathNorm: s => s,
   })
   vm.runInContext(src, c)

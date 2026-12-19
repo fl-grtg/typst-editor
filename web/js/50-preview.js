@@ -595,6 +595,7 @@ async function shadowAll(main) { // project files as shadow, the document at doc
   return current()
 }
 const pvStale = (id, myDoc, myTplName) => id < shownN || myDoc !== docId || myTplName !== tplName // a newer result is on screen: drop older work
+let pvIndexing // the displayed PDF keeps its text index, including when the next compile hits the cache
 let pvClockId = 0
 function pvClock(main, inputs) {
   const dynamic = /today|@preview\//
@@ -635,13 +636,25 @@ function pvMetaClaim(id) { // the shared page state can only be taken by a resul
 }
 async function render() {
   window.__pvQueued = false; window.__pvRenders = (window.__pvRenders || 0) + 1
-  try { return await renderNow() } finally { window.__pvRenders-- }
+  const id = ++renderN
+  let ready = false
+  try { ready = await renderNow(id) } finally {
+    window.__pvRenders--
+    if (id === renderN && !window.__pvQueued) {
+      if (ready) syncRenderedEdit(id, pvIndexing)
+      else {
+        const cursor = syncAfterRender === 'cursor'
+        syncAfterRender = ''
+        if (cursor) queueSyncPv() // only deliberate navigation may use the last good PDF
+      }
+    }
+  }
 }
-async function renderNow() {
-  const id = ++renderN, preview = $('preview'), myDoc = docId, myTplName = tplName, myEpoch = openN
+async function renderNow(id) {
+  const preview = $('preview'), myDoc = docId, myTplName = tplName, myEpoch = openN
   if (!myDoc || myTplName) return
   pvBar() // zoom pill extras once (needs consts from later files)
-  if (pvWorkerFail || !pvEnsureWorker()) { await renderDirect(id, preview); return } // no worker: main-thread compile
+  if (pvWorkerFail || !pvEnsureWorker()) return renderDirect(id, preview) // no worker: main-thread compile
   if (!window.pdfjsLib) { $('cdnLine').style.display = 'block'; lastInfra = true; setTimeout(() => { if (docId) render() }, 3000); return } // lib blocked: retry later
   if (!pvWorkerOk) { noteCompiler(preview); lastInfra = true; return } // worker boots: ready-handler re-renders
   cmpWait = 0; typstT0 = 0; $('cdnLine').style.display = 'none'
@@ -686,7 +699,7 @@ async function renderNow() {
         workerCompileMs: 0, workerDiagMs: 0,
         pdfLoadMs: 0, layoutMs: 0, preDrawMs: 0, swapMs: 0, diagMs, totalMs: pNow() - tStart,
       })
-      return
+      return true
     }
     const tPdf = pNow()
     const pw = typeof pvEnsurePdfWorker === 'function' ? pvEnsurePdfWorker() : null
@@ -762,9 +775,7 @@ async function renderNow() {
     const swapMs = pNow() - tSwap
     pvWatch(doc, id, myDoc, myTplName) // visible pages (+ buffer) rasterize, far ones evict
     if (needsReconcile) pvReconcileSizes(doc, id, myDoc, myTplName, sizes)
-    pvTextAll(doc, id, myDoc, myTplName, first) // text index for every page: sync works past the visible window
-    pvLoadOutline(doc, id).catch(() => {}) // badges keep the last outline until the new one is ready
-    if (typeof syncAfterRender !== 'undefined' && syncAfterRender) { syncAfterRender = false; if (typeof queueSyncPv === 'function') queueSyncPv() }
+    pvIndexing = Promise.all([pvTextAll(doc, id, myDoc, myTplName, first), pvLoadOutline(doc, id).catch(() => {})])
     const tDiag = pNow()
     const isLatest = id === renderN && !window.__pvQueued
     if (isLatest) { publishDiagnostics(wDiags); lastInfra = false }
@@ -778,6 +789,7 @@ async function renderNow() {
       workerCompileMs: wp.compileMs || 0, workerDiagMs: wp.diagMs || 0,
       pdfLoadMs, layoutMs, preDrawMs, swapMs, diagMs, totalMs: pNow() - tStart,
     })
+    return true
   } catch (e) {
     if (doc && doc !== oldPdf) { try { doc.destroy() } catch (e2) {} } // failed before the swap: never leave an unshown document alive
     if (!doc && typeof pvPdfWorker !== 'undefined' && pvPdfWorker && pvPdfWorker.destroyed) pvPdfWorker = null
@@ -1338,7 +1350,15 @@ function srcMask(t) { // document with raw blocks, URLs and comments blanked (ne
       if (m) { cut(i, i + m[0].length, ' '.repeat(m[0].length)); continue }
     } else if (c === 47) { // /
       const d = s.charCodeAt(i + 1)
-      if (d === 42) { const e = s.indexOf('*/', i + 2), end = e < 0 ? n : e + 2; cut(i, end, blank(i, end)); continue }
+      if (d === 42) {
+        let end = i + 2, depth = 1
+        while (end < n && depth) {
+          if (s.startsWith('/*', end)) { depth++; end += 2 }
+          else if (s.startsWith('*/', end)) { depth--; end += 2 }
+          else end++
+        }
+        cut(i, end, blank(i, end)); continue
+      }
       if (d === 47) { const e = s.indexOf('\n', i), end = e < 0 ? n : e; cut(i, end, ' '.repeat(end - i)); continue } // only lowercase http(s) is a URL, every other // is a comment
     }
     i++
@@ -1503,7 +1523,15 @@ async function pvTextAll(doc, id, myDoc, myTplName, startPage) { // every page g
   } catch (e) {}
   const ms = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0
   window.__pvPerf?.patch(id, { bgTextMs: ms })
-  if (syncMiss) queueSyncPv() // a sync that ran before the new page text was indexed: retry once it is
+  if (id !== shownN || id !== pvMetaGen) return
+  if (syncMiss) {
+    const { doc: source, at, index, force } = syncMiss
+    syncMiss = false
+    if (index === pvTextDone && !window.__pvQueued && source === cm.state.doc && at === cm.state.selection.main.head) {
+      if (force) syncToPv(true)
+      else queueSyncPv()
+    }
+  }
   if (syncEdMiss) { syncEdMiss = false; queueSyncEd() } // one retry now that the text index is complete
 }
 function pvAnchorRead(pv) { // first visible slot + offset (scrollTop alone drifts when heights change)
@@ -1658,11 +1686,11 @@ async function renderDirect(id, preview) { // fallback: no worker (exotic browse
     preview.scrollTop = st
     pvSelfWrite(preview)
     if (settled) scrollApplyPreview() // fallback render of a reopened doc: back to its saved page + offset
-    pvLoadOutline(doc, id).catch(() => {}) // badges keep the last outline until the new one is ready
-    if (typeof syncAfterRender !== 'undefined' && syncAfterRender) { syncAfterRender = false; if (typeof queueSyncPv === 'function') queueSyncPv() }
+    pvIndexing = pvLoadOutline(doc, id).catch(() => {})
     if (id !== renderN || window.__pvQueued) return
     publishDiagnostics(cmp.diagnostics)
     lastInfra = false
+    return true
   } catch (e) {
     if (doc && doc !== oldPdf) { try { doc.destroy() } catch (e2) {} } // failed before the swap: never leave an unshown document alive
     if (!pvStale(id, myDoc, myTplName) && id >= pvMetaGen) { // error: keep last render, red lines, never wrong empty text
@@ -1920,6 +1948,7 @@ function pvModeApply() { // width/page zoom follows layout (render + resize); % 
   if (pvZoomMode === 'pct' || !pvPageSize) { pvModePaint(); return }
   const pv = $('preview')
   if (!pv) return
+  const prev = pvZoom
   if (pvZoomMode === 'width') {
     const avail = pv.clientWidth - 32
     if (avail > 0) pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.round(avail / pvPageSize.width * 100)))
@@ -1927,7 +1956,8 @@ function pvModeApply() { // width/page zoom follows layout (render + resize); % 
     const avail = pv.clientHeight - 92, width = pv.clientWidth - 32 // page fills the space above the zoom pill
     if (avail > 0 && width > 0) pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.floor(Math.min(avail / pvPageSize.height, width / pvPageSize.width) * 100)))
   }
-  applyPv(); saveSet(); pvModePaint()
+  if (pvZoom !== prev) { applyPv(); saveSet() }
+  pvModePaint()
 }
 function pvQueueRescale() {
   clearTimeout(pvRescaleT)

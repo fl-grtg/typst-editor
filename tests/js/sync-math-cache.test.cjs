@@ -12,8 +12,11 @@ test('a repeated cursor move reuses the source formula list, an edit rebuilds it
     pvSrcList: () => [{ key: '', text: state.srcText }],
     pvMainText: () => state.srcText,
     pvFileAnchor: () => 0,
-    srcViewOf: text => ({ lines: [{ line: 1, s: '', map: [] }, { line: 2, s: text.includes('z') ? 'x+z' : 'x+y', map: [0, 1, 2] }], math: [] }),
-    srcObjs: () => { state.scans++; return { formulas: [{ line: 2, end: 2 }] } },
+    srcViewOf: text => {
+      state.scans++
+      const lines = [{ line: 1, s: '', map: [] }, { line: 2, s: text.includes('z') ? 'x+z' : 'x+y', map: [2, 4, 6] }]
+      return { lines, math: [{ line: 2, from: 1, end: 2, to: 8, display: true }] }
+    },
     pvMathNorm: s => s,
   })
   vm.runInContext(srcMath, c)

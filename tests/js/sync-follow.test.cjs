@@ -14,6 +14,117 @@ const slice = (src, a, b) => {
 const posOfLine = (t, ln) => { let p = 0; for (let i = 1; i < ln; i++) p = t.indexOf('\n', p) + 1; return p }
 const item = (s, x0, y, w, h = 22) => ({ s, x0, y, w, h, vw: 1190, vh: 1684, rot: false })
 
+test('typing waits for the matching PDF, holds visible lines still and follows at the edge', async () => {
+  const log = [], rect = () => ({ top: 0, height: 1000 })
+  const pv = { scrollTop: 100, scrollHeight: 1500, clientHeight: 600, getBoundingClientRect: rect }
+  let timer, y = 330
+  const c = vm.createContext({
+    setTimeout: fn => (timer = () => { timer = null; fn() }), clearTimeout: () => { timer = null },
+    SYNC_MS: 40, SYNC_PX: 8, linkPvRaf: 0, linkEdRaf: 0, syncEdT: 0, renderN: 1,
+    docId: 'd', activeFile: '', tplName: '', scrollRestore: null,
+    scrollAnims: new Map([[pv, { follow: true }]]), smoothStop: el => c.scrollAnims.delete(el),
+    window: {}, document: { body: { classList: { contains: () => false } } },
+    cm: { state: { selection: { main: { head: 3 } }, doc: { length: 3, lineAt: () => ({ number: 1 }) } } },
+    $: () => pv, pvCanvasList: () => [{ getBoundingClientRect: rect }],
+    pvSecAtLine: () => null, pvImgLineHit: () => null, pvMathLineHit: () => null, pvTextDone: [true],
+    smHitAt: () => y == null ? null : { pi: 0, it: { y, vh: 1000 } },
+    smoothFollow: (_, top) => log.push(top),
+  })
+  vm.runInContext(slice(settings, 'let syncOn =', 'const SCROLL_LEAD_MS')
+    + slice(preview, 'function smoothTarget', 'function smoothStop')
+    + slice(syncSource, 'function pvScrollBox', 'function pvCaptionCut')
+    + slice(syncSource, 'function syncToPv', 'async function pvSyncDest'), c)
+  c.queueSyncPv()
+  c.queueSyncPvEdit()
+  assert.equal(timer, null) // a pending cursor move cannot run against the old PDF
+  assert.equal(c.scrollAnims.has(pv), false)
+  await c.syncRenderedEdit(1)
+  assert.deepEqual(log, [])
+  c.queueSyncPvEdit()
+  y = null
+  await c.syncRenderedEdit(1) // no proportional guess for missing text
+  y = 560
+  c.queueSyncPvEdit()
+  let finish
+  const old = c.syncRenderedEdit(1, new Promise(resolve => { finish = resolve }))
+  c.renderN++
+  c.queueSyncPvEdit()
+  finish()
+  await old
+  assert.deepEqual(log, [])
+  await c.syncRenderedEdit(2)
+  assert.deepEqual(log, [360])
+  c.queueSyncPvEdit()
+  const cancelled = c.syncRenderedEdit(2)
+  c.cancelSyncPv() // reader took over
+  await cancelled
+  assert.deepEqual(log, [360])
+  y = 330
+  c.queueSyncPvEdit()
+  c.cm.state.selection.main.head = 2
+  c.queueSyncPv()
+  assert.equal(timer, null) // arrow key after typing still needs the new PDF
+  c.window.__pvQueued = true
+  await c.syncRenderedEdit(2)
+  assert.deepEqual(log, [360])
+  c.window.__pvQueued = false
+  await c.syncRenderedEdit(++c.renderN)
+  assert.deepEqual(log, [360, 130]) // deliberate cursor move centers even inside the quiet zone
+  c.queueSyncPv()
+  c.cm.state.doc = { ...c.cm.state.doc } // remote edit, same length
+  timer()
+  assert.deepEqual(log, [360, 130])
+  c.queueSyncPv()
+  c.cm.state.doc = { ...c.cm.state.doc }
+  c.queueSyncPv() // a new move after the remote edit shares the same throttle window
+  timer()
+  assert.deepEqual(log, [360, 130, 130])
+  c.queueSyncPvEdit()
+  c.pvTextDone = [true, false]
+  const indexing = c.syncRenderedEdit(c.renderN, new Promise(resolve => { finish = resolve }))
+  c.queueSyncPv()
+  assert.ok(timer, 'an indexed target should not wait for unrelated pages')
+  timer()
+  assert.deepEqual(log, [360, 130, 130, 130])
+  c.pvTextDone[1] = true
+  finish()
+  await indexing
+  assert.equal(log.length, 4) // the pending typing follow was superseded
+  c.pvTextDone[1] = false
+  c.queueSyncPvEdit()
+  c.queueSyncPv()
+  vm.runInContext(slice(preview, 'async function pvTextAll', 'function pvAnchorRead'), c)
+  Object.assign(c, { shownN: c.renderN, pvMetaGen: c.renderN, pvTexts: [[], []], syncEdMiss: false,
+    pvStale: () => false, pvScale: 2, pvPageMeta: async () => ({ items: [] }), pvLinks: [], pvImgs: [], pvSlots: [], pvPaintLinks() {} })
+  const indexingPage = c.pvTextAll({}, c.renderN, 'd', '')
+  const replay = c.syncRenderedEdit(c.renderN, indexingPage)
+  assert.equal(log.length, 5)
+  assert.equal(log.at(-1), 130)
+  y = 560 // the second occurrence becomes available on the newly indexed page
+  await Promise.all([replay, indexingPage])
+  timer()
+  assert.equal(log.at(-1), 360)
+  vm.runInContext('followAll = false', c)
+  c.pvTextDone[1] = false
+  c.syncToPv(true) // comment jump, even with automatic follow off
+  y = 330
+  await c.pvTextAll({}, c.renderN, 'd', '')
+  assert.equal(log.at(-1), 130)
+})
+
+test('the visible edge stays put, but a line above the viewport follows to the clamped top', () => {
+  const log = [], pv = { scrollTop: 0, scrollHeight: 1500, clientHeight: 600 }
+  const c = vm.createContext({ SYNC_PX: 8, syncEdOff: 35, syncEdX: 0.4, smoothFollow: (_, top) => log.push(top) })
+  vm.runInContext(slice(preview, 'function smoothTarget', 'function smoothStop')
+    + slice(syncSource, 'function pvFollowTarget', 'function pvCaptionCut'), c)
+  c.pvFollowTarget(pv, -350, false, true)
+  assert.deepEqual(log, [])
+  assert.equal(c.syncEdOff, 35)
+  pv.scrollTop = 200
+  c.pvFollowTarget(pv, -350, false, true)
+  assert.deepEqual(log, [0])
+})
+
 function edCtx({ text, items, owned, active = '', secAt = {} }) {
   const log = []
   const c = vm.createContext({ posOfLine, text, items, owned, log, secAt, Math })
