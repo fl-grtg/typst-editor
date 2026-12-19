@@ -47,6 +47,27 @@ def test_sidebar_tree_and_tabs_only_list_opened_files(page):
     expect(page.locator("#tabs .tadd")).to_have_count(0)
 
 
+def test_close_tabs_without_moving_the_pointer(page):
+    _setup(page, "close_in_place")
+    for name in ("Main", "style.typ", "other.typ"):
+        page.locator("aside .doc.sub", has_text=name).first.click()
+        expect(page.locator("#tabs .on .tn")).to_contain_text(name)
+
+    # Scroll the active tab out of view; closing a neighbor must not reveal it.
+    page.locator("#tabs").evaluate("bar => { bar.style.maxWidth = '150px'; bar.scrollLeft = 0 }")
+    first = page.locator("#tabs .tabw").first
+    first.locator(".tn").hover()
+    expect(first.locator(".tx")).to_have_css("opacity", "1")
+    first.locator(".ti").hover(force=True)
+    for remaining, next_name in ((2, "style.typ"), (1, "other.typ"), (0, "")):
+        page.mouse.down()
+        page.mouse.up()
+        expect(page.locator("#tabs .tabw:visible")).to_have_count(remaining)
+        if remaining:
+            expect(first.locator(".tn")).to_have_text(next_name)
+    expect(page.locator("#welcome")).to_be_visible()
+
+
 def test_unimported_module_shares_error_marks_and_counts(page):
     _setup(page, "module_errors")
     page.locator("aside .doc.sub", has_text="Main").first.click()

@@ -166,7 +166,8 @@ function tabItems() {
 async function closeTab(k) { // closing only hides the tab; the file stays in the project
   const a = tabAbs(k), items = tabItems()
   if (!openTabs.includes(a)) return
-  if (k === activeFile) {
+  const closingActive = k === activeFile
+  if (closingActive) {
     const i = items.indexOf(k), next = items[i - 1] ?? items[i + 1]
     if (next === undefined) { // last tab: back to the empty view
       if (!await flushTab()) return
@@ -174,7 +175,7 @@ async function closeTab(k) { // closing only hides the tab; the file stays in th
     }
     if (!await switchTab(next)) return
   }
-  openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; paintTabs(); paintErr()
+  openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; paintTabs(closingActive); paintErr()
 }
 async function closeOtherTabs(k) {
   if (k !== activeFile && !await switchTab(k)) return
@@ -225,7 +226,7 @@ function scrollTabIntoView(button) { // keep the active tab fully visible withou
 }
 function queueTabs() { clearTimeout(tabT); tabT = setTimeout(paintTabs, 350) } // cheap: repaints only when the set or state changed
 const tabReq = key => fileUrl(key) + (tabVersions.has(key) ? '?version=' + encodeURIComponent(tabVersions.get(key)) : '') // PUT target of a file tab: the known version guards the overwrite
-function paintTabs() {
+function paintTabs(revealActive = true) {
   updateFileView() // the document text + text files + used templates as tabs, preview stays main
   const bar = $('tabs')
   if (!docId || tplName || openedTrashed) { bar.style.display = 'none'; tabSig = ''; return }
@@ -241,6 +242,7 @@ function paintTabs() {
   const fk = bar.contains(document.activeElement) && document.activeElement.dataset ? (document.activeElement.dataset.k ?? null) : null // repaint drops focus: give it back below
   bar.style.display = ''
   bar.setAttribute('role', 'tablist'); bar.setAttribute('aria-label', t('files.tabsAria'))
+  const scrollLeft = bar.scrollLeft
   bar.replaceChildren()
   for (const k of items) {
     const entry = projectTabEntry(k), main = !entry.name
@@ -263,8 +265,8 @@ function paintTabs() {
     b.onclick = () => switchTab(k)
     b.ondblclick = tabRun(() => { if (canEdit) { const p = projects.find(p => p.id === docProject); if (main) return renameProjectDocument({ id: entry.document, title }); if (p) return renameProjectEntry(p, entry.name); toast(t('projects.contextGone')) } })
     w.appendChild(b)
-    b.onauxclick = e => { if (e.button === 1) { e.preventDefault(); closeTab(k) } }
-    b.oncontextmenu = e => { e.preventDefault(); tabMenu(k, nm, b) }
+    w.onauxclick = e => { if (e.button === 1) { e.preventDefault(); closeTab(k) } }
+    w.oncontextmenu = e => { e.preventDefault(); tabMenu(k, nm, b) }
     const x = icoBtn('tx', deleted ? ICO_UNDO : ICO_TAB_CLOSE)
     x.title = deleted ? t('packages.discardFile') : t('files.tabCloseName', { name: nm }); x.setAttribute('aria-label', x.title); x.tabIndex = -1
     x.onclick = async e => { e.stopPropagation(); try { if (deleted) await discardSessionFile(staged); else await closeTab(k) } catch (error) { toast(error.message) } }
@@ -273,7 +275,8 @@ function paintTabs() {
   }
   bar.appendChild(el('span', 'tsp'))
   paintSuggestionControls()
-  scrollTabIntoView(bar.querySelector('button.tab[aria-selected="true"]'))
+  if (revealActive) scrollTabIntoView(bar.querySelector('button.tab[aria-selected="true"]'))
+  else bar.scrollLeft = scrollLeft
   if (fk !== null) for (const b of bar.querySelectorAll('button.tab')) if (b.dataset.k === fk) { b.focus(); break } // focus was inside: same tab keeps it
 }
 function focusTab(k) { // after keyboard/proxy switches: selection and focus move together

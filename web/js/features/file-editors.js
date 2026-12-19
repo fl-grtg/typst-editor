@@ -246,7 +246,7 @@ function paintBib() {
   const source = getT(), editable = cm.state.facet(EditorView.editable)
   const proposal = window.changeSession?.files.get(sessionKey(sessionCurrent())) || null, original = !!window.changeSession?.original
   if (source === bibSource && editable === bibEditable && proposal === bibProposal && original === bibOriginal) return
-  const listScroll = bibPanel.querySelector('.bibList')?.scrollTop || 0
+  const listScroll = bibPanel.querySelector('.bibEntries')?.scrollTop || 0
   bibSource = source; bibEditable = editable; bibProposal = proposal; bibOriginal = original; bibPanel.replaceChildren()
   const entries = parseBib(source)
   loadBibUsage()
@@ -369,7 +369,7 @@ function paintBib() {
     }
     const title = bibField(entry, 'title')?.value || entry.type
     b.append(el('span', 'bibEntryKey', entry.key || '@' + entry.type), usage, el('span', 'bibEntryTitle', title), type)
-    if (!b.title) b.title = title
+    if (!b.title) b.title = `${entry.key}\n${title}`
     b.onclick = () => { bibSelected = i; bibSource = null; paintBib() }; entryList.append(b)
   })
   const paintFilter = () => {
@@ -379,7 +379,9 @@ function paintBib() {
   }
   search.oninput = () => { bibQuery = search.value; paintFilter() }
   paintFilter()
-  body.append(list, form); bibPanel.append(body); list.scrollTop = listScroll
+  entryList.onscroll = () => searchWrap.style.setProperty('--fade', Math.min(1, entryList.scrollTop / 32))
+  body.append(list, form); bibPanel.append(body); entryList.scrollTop = listScroll
+  entryList.onscroll()
   const formInner = el('div', 'bibFormInner'); form.append(formInner)
   const entry = entries[bibSelected]
   if (!entry) { const empty = el('div', 'bibEmpty'); empty.append(el('p', null, t('editor.emptyEntries'))); formInner.append(empty); return }
@@ -588,7 +590,7 @@ function paintBib() {
         usage.textContent = count + '×'; usage.title = t('editor.citationCount', { count }); usage.classList.toggle('zero', !count)
         const title = bibField(current, 'title')?.value || current.type
         button.querySelector('.bibEntryTitle').textContent = title
-        if (!button.classList.contains('bibEntryPending')) button.title = title
+        if (!button.classList.contains('bibEntryPending')) button.title = `${current.key}\n${title}`
       }
     }
     input.onchange = () => {
