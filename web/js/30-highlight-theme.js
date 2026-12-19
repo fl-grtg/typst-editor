@@ -113,7 +113,7 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       if (u.docChanged || u.selectionSet || u.focusChanged) { if (typeof sigHelpSchedule === 'function') sigHelpSchedule(u.view) }
       if (u.selectionSet || u.docChanged || u.focusChanged) pushPresence()
       if (u.selectionSet) try { updCNewTip() } catch (e) {}
-      if (u.docChanged && !applying) { cmSelT = Date.now(); queueSyncPvEdit() } // typing: wait for render swap (or brief pause) instead of rebuilding smMap every keystroke
+      if (u.docChanged && !applying) { cmSelT = Date.now(); queueSyncPvEdit() } // typing: wait for the matching preview
       else if (u.selectionSet && !u.docChanged) { cmSelT = Date.now(); queueSyncPv() } // cursor move: follow into preview immediately
       if (u.selectionSet || u.docChanged) try { updPos() } catch (e) {} // F24 status: Ln/Col/words follow cursor
     })]

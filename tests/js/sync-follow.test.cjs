@@ -14,6 +14,54 @@ const slice = (src, a, b) => {
 const posOfLine = (t, ln) => { let p = 0; for (let i = 1; i < ln; i++) p = t.indexOf('\n', p) + 1; return p }
 const item = (s, x0, y, w, h = 22) => ({ s, x0, y, w, h, vw: 1190, vh: 1684, rot: false })
 
+test('typing waits for the matching PDF, holds visible lines still and follows at the edge', async () => {
+  const log = [], rect = () => ({ top: 0, height: 1000 })
+  const pv = { scrollTop: 100, scrollHeight: 1500, clientHeight: 600, getBoundingClientRect: rect }
+  let timer, y = 330
+  const c = vm.createContext({
+    setTimeout: fn => (timer = () => { timer = null; fn() }), clearTimeout: () => { timer = null },
+    SYNC_MS: 40, SYNC_PX: 8, linkPvRaf: 0, linkEdRaf: 0, syncEdT: 0, renderN: 1,
+    docId: 'd', activeFile: '', tplName: '', scrollRestore: null, smoothStop() {},
+    window: {}, document: { body: { classList: { contains: () => false } } },
+    cm: { state: { selection: { main: { head: 3 } }, doc: { length: 3, lineAt: () => ({ number: 1 }) } } },
+    $: () => pv, pvCanvasList: () => [{ getBoundingClientRect: rect }],
+    pvSecAtLine: () => null, pvImgLineHit: () => null, pvMathLineHit: () => null, pvTextDone: [true],
+    smHitAt: () => y == null ? null : { pi: 0, it: { y, vh: 1000 } },
+    smoothFollow: (_, top) => log.push(top),
+  })
+  vm.runInContext(slice(settings, 'let syncOn =', 'const SCROLL_LEAD_MS')
+    + slice(syncSource, 'function pvScrollBox', 'function pvCaptionCut')
+    + slice(syncSource, 'function syncToPv', 'async function pvSyncDest'), c)
+  c.queueSyncPv()
+  c.queueSyncPvEdit()
+  assert.equal(timer, null) // a pending cursor move cannot run against the old PDF
+  await c.syncRenderedEdit(1)
+  assert.deepEqual(log, [])
+  c.queueSyncPvEdit()
+  y = null
+  await c.syncRenderedEdit(1) // no proportional guess for missing text
+  y = 560
+  c.queueSyncPvEdit()
+  let finish
+  const old = c.syncRenderedEdit(1, new Promise(resolve => { finish = resolve }))
+  c.renderN++
+  c.queueSyncPvEdit()
+  finish()
+  await old
+  assert.deepEqual(log, [])
+  await c.syncRenderedEdit(2)
+  assert.deepEqual(log, [360])
+  c.queueSyncPvEdit()
+  const cancelled = c.syncRenderedEdit(2)
+  c.cancelSyncPv() // reader took over
+  await cancelled
+  assert.deepEqual(log, [360])
+  y = 330
+  c.queueSyncPv()
+  timer()
+  assert.deepEqual(log, [360, 130]) // explicit cursor motion still centers
+})
+
 function edCtx({ text, items, owned, active = '', secAt = {} }) {
   const log = []
   const c = vm.createContext({ posOfLine, text, items, owned, log, secAt, Math })

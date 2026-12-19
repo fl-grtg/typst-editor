@@ -54,6 +54,41 @@ VIS_PAGE = """() => {
 }"""
 
 
+def test_typing_keeps_the_reading_position_until_the_text_leaves_view(page):
+    register(page, "e2e_sync_typing")
+    create_doc(page, "Typing in the middle")
+    put_source(page, "First page\n#pagebreak()\n#v(8cm)\nMiddle paragraph\n\n#pagebreak()\nLast page")
+    still(page, n=1)
+    page.locator("#cm .cm-line", has_text="Middle paragraph").click()
+    page.keyboard.press("End")
+    page.wait_for_function("() => document.querySelector('#preview').scrollTop > 100")
+    still(page, n=2)
+    # A reader left the active line slightly off center. Record every scroll, not just the final position.
+    page.eval_on_selector("#preview", "pv => pv.scrollTop -= 75")
+    still(page)
+    page.eval_on_selector("#preview", """pv => {
+      window.positions = [pv.scrollTop]
+      pv.addEventListener('scroll', () => window.positions.push(pv.scrollTop))
+    }""")
+    page.keyboard.type(" and more text")
+    page.wait_for_function("() => window.__pvText().includes('more text')", timeout=PREVIEW_TIMEOUT)
+    still(page)
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")
+    still(page)
+    page.keyboard.type("Another paragraph")
+    page.wait_for_function("() => window.__pvText().includes('Another')", timeout=PREVIEW_TIMEOUT)
+    still(page)
+    positions = page.evaluate("window.positions")
+    assert max(positions) - min(positions) <= 1, positions
+
+    page.keyboard.insert_text(" #pagebreak() Furtheraway")
+    page.wait_for_function("() => window.__pvText().includes('Furtheraway')", timeout=PREVIEW_TIMEOUT)
+    page.wait_for_function("() => document.querySelector('#preview').scrollTop > window.positions[0] + 100")
+    still(page, n=3)
+    assert page.evaluate(VIS_PAGE) == 3
+
+
 def test_outline_clicks_never_land_on_the_page_one_toc_and_scroll_stays_monotonic(page):
     register(page, "e2e_scroll_outline")
     create_doc(page, "Outline wrapped doc")

@@ -174,6 +174,8 @@ function renderContext() {
 
 test('a finished render is shown although a newer one is already queued', async () => {
   const env = renderContext()
+  const followed = []
+  env.c.syncRenderedEdit = () => followed.push(env.c.shownN)
   const one = env.render()
   await env.queued(1)
   const two = env.render()
@@ -183,12 +185,31 @@ test('a finished render is shown although a newer one is already queued', async 
   assert.equal(env.c.oldPdf, env.docs.pdf1)
   assert.equal(env.previewEl.children.length, 1)
   assert.equal(env.docs.pdf1.destroyed, false) // what is on screen stays alive
+  assert.deepEqual(followed, []) // the current cursor does not belong to this intermediate PDF
   env.resolve(2, 'pdf2')
   await env.wait(() => env.c.shownN === 2)
   assert.equal(env.c.oldPdf, env.docs.pdf2)
   assert.equal(env.docs.pdf1.destroyed, true) // released only at the swap
   assert.equal(env.c.__errors, 0)
   await Promise.all([one, two])
+  assert.deepEqual(followed, [2])
+})
+
+test('a cache hit follows the new edit using the index of the PDF still on screen', async () => {
+  const env = renderContext()
+  const indexing = Promise.resolve()
+  env.c.pvTextAll = () => indexing
+  const one = env.render()
+  await env.queued(1)
+  env.resolve(1, 'pdf1')
+  await one
+  env.previewEl.querySelector = () => env.previewEl.children[0]
+  env.c.pvCall = async () => ({ cacheHit: true, diags: [] })
+  const followed = []
+  env.c.syncRenderedEdit = (id, index) => followed.push([id, index])
+  await env.render()
+  assert.equal(env.c.shownN, 1)
+  assert.deepEqual(followed, [[2, indexing]])
 })
 
 test('a render that lost the screen releases its pdf, the shown one stays', async () => {

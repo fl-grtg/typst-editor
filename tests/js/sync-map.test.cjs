@@ -139,6 +139,15 @@ test('cursor follow: a word finds its letter on paper, a construct line its firs
   assert.equal(ctx.smFind(M, '', src.indexOf('\n\n') + 1), null) // a blank line prints nothing
 })
 
+test('typing does not follow a distant neighbour or generated text on the same source line', () => {
+  const src = 'Start here. #lorem(3) Later words'
+  const M = build([row(100, 'Start here.'), row(100, 'Lorem ipsum dolor.', 'Later words')], { '': src })
+  const at = src.indexOf('lorem') + 2
+  assert.equal(ctx.smFind(M, '', at, true), null)
+  assert.equal(M.toks[ctx.smFind(M, '', at).ti].pi, 1)
+  assert.equal(M.toks[ctx.smFind(M, '', src.indexOf('#'), true).ti].pi, 0)
+})
+
 test('computed values and loop output land on the expression that printed them', () => {
   const src = 'Text first.\n#let x = 5\nThe value is #x and #(x + 1) computed.\n#for p in ("Ada", "Grace") [Person #p listed. ]\n'
   const M = build([[...row(100, 'Text first.'), ...row(130, 'The value is', '5', 'and', '6', 'computed.'), ...row(160, 'Person Ada listed. Person Grace listed.')]], { '': src })

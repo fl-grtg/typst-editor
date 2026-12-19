@@ -401,18 +401,22 @@ async function pvJumpMath(hit) { // clicked formula glyph -> the same line and l
   if (!at) return false // no matching glyph: text anchoring owns the click
   return pvJumpSrc({ ...hit.src, line: at.line }, at.at)
 }
-function pvScrollBox(b, force) { // cursor on an image/formula line -> center its rendered box
+function pvScrollBox(b, force, typing) { // cursor on an image/formula line -> center its rendered box
   const cv = pvCanvasList()[b.page], pv = $('preview')
   if (!cv) return false
   const pr = pv.getBoundingClientRect(), cr = cv.getBoundingClientRect()
   const sy = cr.height / (b.vh || cv.height || 1)
   const want = pv.scrollTop + (cr.top - pr.top) + ((b.y0 + b.y1) / 2) * sy - pv.clientHeight / 2
+  pvFollowTarget(pv, want, force, typing)
+  return true
+}
+function pvFollowTarget(pv, want, force, typing) {
+  const distance = Math.abs(want - pv.scrollTop)
+  if (typing && distance <= pv.clientHeight / 3) return // keep the middle two thirds still across line wraps
   syncEdOff = 0
   syncEdX = -1
-  const dy = want - pv.scrollTop
-  if (force && Math.abs(dy) > 300) smoothScroll(pv, want)
-  else if (Math.abs(dy) > SYNC_PX) smoothFollow(pv, want)
-  return true
+  if (force && distance > 300) smoothScroll(pv, want)
+  else if (distance > SYNC_PX) smoothFollow(pv, want)
 }
 function pvCaptionCut(s) { // Typst adds "Figure 1: " / "Table 1: " in front of a caption that the source does not have
   const m = String(s || '').match(/^(?:figure|table|listing|algorithm|equation|diagram|chart|abbildung|tabelle|diagramm|gleichung|liste|figura|tabla|tabela|tabella|tableau|ecuación|équation|equazione|equação|figuur|tabel|vergelijking|figur|tabell|ekvation|ligning|rysunek|równanie|obrázek|tabulka|rovnice|kuva|taulukko|şekil|tablo|рисунок|таблица|уравнение|σχήμα|πίνακας|図|表|图|式|그림|표)\s*(?:\d+|[A-Z]|[IVXLC]+)(?:[.\-–]\d+)*\s*[:.：—–-]\s*/iu)
@@ -1200,7 +1204,7 @@ function pvGuessLine(line, sec) { // no text anchor at all: proportional inside 
   const span = p1 - p0 + 1, within = span > 1 ? (p0 + f * span - page) : f
   return { page, x0: 0, x1: 0, y0: within * h, y1: within * h, h: 1, vw: slot ? +slot.dataset.w || h : h, vh: h }
 }
-function syncToPv(force) { // force: explicit navigation (outline/find), works even with follow off
+function syncToPv(force, typing) { // force: explicit navigation (outline/find), works even with follow off
   const edge = force ? 0 : syncEdge // read once: a stale end from an earlier editor scroll never steers a later sync
   syncEdge = 0
   const fileTab = !!activeFile && !window.changeSession && /\.typ$/i.test(activeFile) // an included chapter is on the page too: its text and its own headings (also in the PDF outline) anchor it
@@ -1209,14 +1213,15 @@ function syncToPv(force) { // force: explicit navigation (outline/find), works e
   const pv = $('preview')
   if (!pv.scrollHeight || document.body.classList.contains('editonly')) return
   if (edge && !fileTab) { syncView = -1; syncMiss = false; smoothFollow(pv, edge < 0 ? 0 : pv.scrollHeight - pv.clientHeight); return } // the first or last line of the document is on screen: so is the first or last page
-  const lines = getT().split('\n'), at = syncView >= 0 ? syncView : cm.state.selection.main.head
+  const at = syncView >= 0 ? syncView : cm.state.selection.main.head
   const line = cm.state.doc.lineAt(Math.max(0, Math.min(cm.state.doc.length, at))).number
   syncView = -1
   const sec = pvSecAtLine(line)
-  const obj = pvImgLineHit(line) || pvMathLineHit(line) // image/formula line: its own box beats any nearby text
-  if (obj) { syncMiss = false; pvScrollBox(obj, force); return }
-  let hit = smHitAt(at) // the word under the cursor, or the first word its construct printed
+  let hit = smHitAt(at, typing)
+  const obj = typing && hit ? null : pvImgLineHit(line) || pvMathLineHit(line)
+  if (obj) { syncMiss = false; pvScrollBox(obj, force, typing); return }
   if (hit && sec && (hit.pi < sec.page || hit.pi > sec.endPage)) hit = null // never let an #outline() entry or header on another page hijack this section
+  if (typing && (!hit || (sec && sec.line === line && hit.pi !== sec.page))) return
   if (sec && sec.line === line && (!hit || hit.pi !== sec.page)) { // heading line: PDF outline owns its exact page and Y even before text indexing finishes
     syncMiss = !pvTextDone[sec.page]
     syncEdOff = 0; syncEdX = -1
@@ -1224,6 +1229,7 @@ function syncToPv(force) { // force: explicit navigation (outline/find), works e
     return
   }
   if (!hit) {
+    const lines = getT().split('\n')
     hit = pvFigureHint(lines, line)
     if (hit && sec && (hit.pi < sec.page || hit.pi > sec.endPage)) hit = null
     if (!hit) { // blank/command line: the spot between its neighbours, else a proportional estimate
@@ -1248,11 +1254,7 @@ function syncToPv(force) { // force: explicit navigation (outline/find), works e
   if (!cv) return
   const pr = pv.getBoundingClientRect(), cr = cv.getBoundingClientRect()
   const want = pv.scrollTop + cr.top - pr.top + hit.it.y * cr.height / (hit.it.vh || cv.height || 1) - pv.clientHeight / 2
-  syncEdOff = 0 // the preview centers the cursor target: the reading point is the center again
-  syncEdX = -1
-  const dy = want - pv.scrollTop
-  if (force && Math.abs(dy) > 300) smoothScroll(pv, want) // explicit navigation jump gets the fixed in-out glide
-  else if (Math.abs(dy) > SYNC_PX) smoothFollow(pv, want) // continuous cursor moves keep velocity without ever restarting
+  pvFollowTarget(pv, want, force, typing)
 }
 async function pvSyncDest(dest) { // internal PDF link: the editor cursor follows the same destination
   if (!syncOn || !docId || tplName || !dest) return // a link click is a click: the eye does not gate it

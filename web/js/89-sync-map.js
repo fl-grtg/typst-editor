@@ -558,7 +558,7 @@ function smTokenAt(M, pi, ii, col) { // item + clicked offset -> {ti, k}; an ite
   })
   return best
 }
-function smFind(M, key, pos) { // source position -> {ti, k} on paper: the word at pos, the output of the construct at pos, else the word nearby on its line
+function smFind(M, key, pos, typing) { // source position -> {ti, k} on paper: the word at pos, the output of the construct at pos, else the word nearby on its line
   const si = M.srcs.findIndex(s => s.key === (key || ''))
   if (si < 0) return null
   const s = M.srcs[si], arr = M.byPos[si]
@@ -571,12 +571,15 @@ function smFind(M, key, pos) { // source position -> {ti, k} on paper: the word 
   const prev = k >= 0 ? arr[k] : null, next = q < arr.length ? arr[q] : null
   if (prev) {
     const o = M.own[prev[1]], w = s.words[o.wi]
-    if (pos <= srcAfter(s.text, w.map[w.map.length - 1])) {
+    const end = srcAfter(s.text, w.map[w.map.length - 1])
+    if (typing && o.p !== 1) return null // a copy in a header or outline must not steer typing
+    if (pos <= end || (typing && /^[\s.,;:!?]*$/.test(s.text.slice(end, pos)))) {
       let k = 0
       while (k < w.map.length && w.map[k] < pos) k++
       return { ti: prev[1], k }
     }
   }
+  if (typing) return null // a command or the next word on a wrapped source line can print pages away
   const lineS = smLineStart(s.text, pos), lineE = smLineEnd(s.text, pos)
   const A = prev ? prev[1] : -1, B = next ? next[1] : M.toks.length
   let best = null // the cursor inside a construct: the first word it printed (innermost construct wins)
@@ -690,8 +693,8 @@ async function smClick(pi, items, x, y, sx, sy, cssW, cssH, cv) { // preview cli
   const M = smMap(), tk = smTokenAt(M, pi, hit.ii, hit.col), res = tk ? smResolve(M, tk.ti, tk.k) : null
   return res ? smGo(res) : false
 }
-function smHitAt(pos) { // cursor in the open tab -> {pi, it, items} of its word on paper (null: nothing printed for it)
-  const M = smMap(), f = smFind(M, activeFile || '', pos)
+function smHitAt(pos, typing) { // cursor in the open tab -> {pi, it, items} of its word on paper (null: nothing printed for it)
+  const M = smMap(), f = smFind(M, activeFile || '', pos, typing)
   if (!f) return null
   const t = M.toks[f.ti], it = M.pages[t.pi][t.li[Math.min(f.k, t.li.length - 1)]]
   return { pi: t.pi, it, items: [it] }

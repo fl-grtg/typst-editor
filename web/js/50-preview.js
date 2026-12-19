@@ -591,6 +591,7 @@ async function shadowAll(main) { // project files as shadow, the document at doc
   return current()
 }
 const pvStale = (id, myDoc, myTplName) => id < shownN || myDoc !== docId || myTplName !== tplName // a newer result is on screen: drop older work
+let pvIndexing // the displayed PDF keeps its text index, including when the next compile hits the cache
 let pvClockId = 0
 function pvClock(main, inputs) {
   const dynamic = /today|@preview\//
@@ -671,6 +672,7 @@ async function renderNow() {
     if (m.cacheHit && oldPdf && pvMetaGen === shownN && myDoc === pvShownDoc && renderKey === pvShownKey && preview.querySelector('.pvPage[data-done]')) {
       const tDiag = pNow()
       const isLatest = id === renderN && !window.__pvQueued
+      if (isLatest && typeof syncRenderedEdit === 'function') syncRenderedEdit(id, pvIndexing)
       if (isLatest) { publishDiagnostics(wDiags); lastInfra = false }
       const diagMs = isLatest ? pNow() - tDiag : 0
       const wp = m.perf || {}
@@ -758,11 +760,11 @@ async function renderNow() {
     const swapMs = pNow() - tSwap
     pvWatch(doc, id, myDoc, myTplName) // visible pages (+ buffer) rasterize, far ones evict
     if (needsReconcile) pvReconcileSizes(doc, id, myDoc, myTplName, sizes)
-    pvTextAll(doc, id, myDoc, myTplName, first) // text index for every page: sync works past the visible window
+    pvIndexing = pvTextAll(doc, id, myDoc, myTplName, first)
     pvLoadOutline(doc, id).catch(() => {}) // badges keep the last outline until the new one is ready
-    if (typeof syncAfterRender !== 'undefined' && syncAfterRender) { syncAfterRender = false; if (typeof queueSyncPv === 'function') queueSyncPv() }
     const tDiag = pNow()
     const isLatest = id === renderN && !window.__pvQueued
+    if (isLatest && typeof syncRenderedEdit === 'function') syncRenderedEdit(id, pvIndexing)
     if (isLatest) { publishDiagnostics(wDiags); lastInfra = false }
     const diagMs = isLatest ? pNow() - tDiag : 0
     const wp = m.perf || {}
@@ -1481,7 +1483,8 @@ async function pvTextAll(doc, id, myDoc, myTplName, startPage) { // every page g
   } catch (e) {}
   const ms = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0
   window.__pvPerf?.patch(id, { bgTextMs: ms })
-  if (syncMiss) queueSyncPv() // a sync that ran before the new page text was indexed: retry once it is
+  if (id !== shownN || id !== pvMetaGen) return
+  if (syncMiss) queueSyncPv()
   if (syncEdMiss) { syncEdMiss = false; queueSyncEd() } // one retry now that the text index is complete
 }
 function pvAnchorRead(pv) { // first visible slot + offset (scrollTop alone drifts when heights change)
@@ -1636,8 +1639,8 @@ async function renderDirect(id, preview) { // fallback: no worker (exotic browse
     pvSelfWrite(preview)
     if (settled) scrollApplyPreview() // fallback render of a reopened doc: back to its saved page + offset
     pvLoadOutline(doc, id).catch(() => {}) // badges keep the last outline until the new one is ready
-    if (typeof syncAfterRender !== 'undefined' && syncAfterRender) { syncAfterRender = false; if (typeof queueSyncPv === 'function') queueSyncPv() }
     if (id !== renderN || window.__pvQueued) return
+    if (typeof syncRenderedEdit === 'function') syncRenderedEdit(id)
     publishDiagnostics(cmp.diagnostics)
     lastInfra = false
   } catch (e) {
