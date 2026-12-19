@@ -347,7 +347,9 @@ $('modal').addEventListener('keydown', e => { // minimal focus trap: Tab cycles 
 const svgI = d => `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
 const ICO_DUP = svgI('<rect x="5.5" y="5.5" width="8" height="8" rx="1.8"/><path d="M10.5 3.5v-.2A1.8 1.8 0 0 0 8.7 1.5H3.8a1.8 1.8 0 0 0-1.8 1.8v4.9a1.8 1.8 0 0 0 1.8 1.8h.2"/>')
 const ICO_EDIT = svgI('<path d="M11.5 2.5l2 2L5 13l-2.5.5L3 11z"/>')
-const ICO_X = svgI('<path d="M4 4l8 8M12 4l-8 8"/>')
+const closePath = '<path d="M4 4l8 8M12 4l-8 8"/>'
+const ICO_X = svgI(closePath)
+const ICO_TAB_CLOSE = svgI('<circle cx="8" cy="8" r="10" stroke="none"/>' + closePath)
 const ICO_UNDO = svgI('<path d="M6 3.5L3 6.5l3 3"/><path d="M3.5 6.5h5.8a3.2 3.2 0 0 1 0 6.4H7"/>')
 const ICO_RESET = svgI('<path d="M2.8 6.2a5.4 5.4 0 1 1 .3 4.1"/><path d="M2.8 2.8v3.5h3.5"/>')
 const ICO_PLUS = svgI('<path d="M8 3v10M3 8h10"/>')
@@ -358,21 +360,30 @@ const ICO_NEXT = svgI('<path d="M6 3.5L10.5 8 6 12.5"/>')
 const icoBtn = (cls, svg) => { const b = el('button', cls); b.innerHTML = svg; return b }
 const ICO_TRASH = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11"/><path d="M6.5 4V2.5h3V4"/><path d="M4 4l.7 9.5h6.6L12 4"/><path d="M6.5 6.8v3.7M9.5 6.8v3.7"/></svg>'
 const olShut = new Set() // collapsed outline headings in the active file
-let olShutAt = ''
+let olShutAt = '', olLastSig = '', olPaintT = 0
+function queuePaintOutline() {
+  clearTimeout(olPaintT)
+  const big = typeof cm !== 'undefined' && cm?.state?.doc?.length > 2000
+  if (!big) { paintOutline(); return }
+  olPaintT = setTimeout(paintOutline, 180)
+}
 function paintOutline() { // collect = lines, click jumps to line; page badge from the PDF outline
   const box = $('ol')
   if (!box) return
-  box.replaceChildren()
   const searching = searchOn()
-  if (searching && !searchFilters.outline) return // area filtered out
+  if (searching && !searchFilters.outline) { olLastSig = ''; box.replaceChildren(); return } // area filtered out
   if (!docId || tplName) { // modules have no source outline: still explain an empty search result
+    olLastSig = ''
+    box.replaceChildren()
     if (searching) box.appendChild(el('div', 'empty', t('docs.noHits')))
     return
   }
   const at = docId + '/' + (activeFile || '')
-  if (at !== olShutAt) { olShut.clear(); olShutAt = at }
+  if (at !== olShutAt) { olShut.clear(); olShutAt = at; olLastSig = '' }
   const hs = srcHeadings(getT()), seen = new Map() // raw blocks/comments never contribute headings
+  const rows = []
   let olAt = 0, cut = Infinity
+  const sigParts = [at, searching ? '1' : '0', [...olShut].sort().join(',')]
   for (let i = 0; i < hs.length; i++) {
     const h = hs[i], line = h.line
     const text = syncShow(h.title) || h.title.trim() // labels stay in the source, never in the sidebar
@@ -389,6 +400,16 @@ function paintOutline() { // collect = lines, click jumps to line; page badge fr
     const hasKids = !searching && i + 1 < hs.length && hs[i + 1].level > h.level
     const shut = hasKids && olShut.has(key)
     if (shut) cut = h.level
+    const page = hit >= 0 ? pvOutline[hit].page + 1 : 0
+    sigParts.push(`${line}:${h.level}:${hasKids ? 1 : 0}:${shut ? 1 : 0}:${page}:${text}`)
+    rows.push({ h, line, text, key, hasKids, shut, page })
+  }
+  const sig = sigParts.join('\u0001')
+  if (sig === olLastSig && box.hasChildNodes()) return // headings unchanged: skip full DOM rebuild on every keystroke
+  olLastSig = sig
+  box.replaceChildren()
+  const frag = document.createDocumentFragment ? document.createDocumentFragment() : box
+  for (const { h, line, text, key, hasKids, shut, page } of rows) {
     const d = document.createElement('div')
     d.className = 'doc ol-l' + Math.min(h.level, 3)
     d.setAttribute('role', 'button')
@@ -397,13 +418,12 @@ function paintOutline() { // collect = lines, click jumps to line; page badge fr
       b.type = 'button'
       b.setAttribute('aria-expanded', String(!shut))
       b.setAttribute('aria-label', t('docs.expandCollapse'))
-      b.onclick = e => { e.stopPropagation(); if (olShut.has(key)) olShut.delete(key); else olShut.add(key); paintOutline() }
+      b.onclick = e => { e.stopPropagation(); if (olShut.has(key)) olShut.delete(key); else olShut.add(key); olLastSig = ''; paintOutline() }
       d.appendChild(b)
     }
     d.appendChild(searchTextEl('t', text.slice(0, 60)))
     d.title = t('docs.olLineTitle', { n: line })
-    if (hit >= 0) { // real page from the last render: proves the heading made it onto paper
-      const page = pvOutline[hit].page + 1
+    if (page) { // real page from the last render: proves the heading made it onto paper
       d.appendChild(el('span', 'pg', String(page)))
       d.title += ' · ' + t('docs.olPage', { n: page })
     }
@@ -411,37 +431,70 @@ function paintOutline() { // collect = lines, click jumps to line; page badge fr
     const goL = () => cmJump(posOfLine(getT(), line), false, true) // smooth jump; preview follows even with follow off
     d.onclick = goL
     kb(d, goL)
-    box.appendChild(d)
+    frag.appendChild(d)
   }
+  if (frag !== box) box.appendChild(frag)
   if (!box.hasChildNodes()) box.appendChild(el('div', 'empty', searching ? t('docs.noHits') : t('docs.olEmpty')))
   const split = $('wsSplit')
   if (split && !$('wsSide').style.getPropertyValue('--wsf')) split.setAttribute('aria-valuenow', box.querySelector('.empty') ? 75 : 50)
 }
-function wc() { // word count for #words display: bare number, the card row labels it
-  const txt = getT().trim()
-  if (!txt) return ''
-  return String(txt.split(/\s+/).length)
+function wcFromDoc(doc) { // zero-allocation word count directly over CM doc chunks (no toString / split array)
+  let count = 0, inWord = false
+  const iter = doc.iter()
+  while (!iter.next().done) {
+    const s = iter.value
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i)
+      const ws = c === 32 || (c >= 9 && c <= 13) || (c >= 160 && /\s/.test(s[i]))
+      if (ws) inWord = false
+      else if (!inWord) { inWord = true; count++ }
+    }
+  }
+  return count ? String(count) : ''
 }
-let posStatsKey = '', posStatsDoc = null // avoid re-encoding/re-parsing whole doc on pure cursor movement
+function utf8BytesDoc(doc) { // zero-allocation UTF-8 byte count directly over CM doc chunks
+  let bytes = 0
+  const iter = doc.iter()
+  while (!iter.next().done) {
+    const s = iter.value
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i)
+      if (c < 0x80) bytes += 1
+      else if (c < 0x800) bytes += 2
+      else if (s.codePointAt(i) > 0xffff) { bytes += 4; i++ }
+      else bytes += 3
+    }
+  }
+  return bytes
+}
+let posStatsKey = '', posStatsDoc = null, posStatsT = 0 // avoid re-encoding/re-parsing whole doc on pure cursor movement
+function paintPosStats(doc, nm, ext, csv, bib, code, textish, rendered) {
+  posStatsKey = `${nm}|${rendered}`; posStatsDoc = doc
+  const w = $('words'); if (w) w.textContent = ext === 'typ' || ext === 'txt' ? wcFromDoc(doc) : ''
+  const ls = $('lines'); if (ls) ls.textContent = code && !rendered ? String(doc.lines) : ''
+  const src = csv || bib ? doc.toString() : ''
+  const rs = $('rows'); if (rs) rs.textContent = csv ? (!src ? '0' : String(typeof parseCsv === 'function' ? parseCsv(src, ext === 'tsv' ? '\t' : ',').length : src.split('\n').filter(l => l.trim()).length)) : ''
+  const en = $('entries'); if (en) en.textContent = bib ? String((src.match(/^\s*@(?!comment|string|preamble)\w+\s*[{(]/gim) || []).length) : ''
+  const fs = $('fsize'); if (fs && textish) fs.textContent = fmtSize(utf8BytesDoc(doc)) // live byte count without allocating encoded buffer
+}
 function updPos() { // cursor line/column into the hover card (no aria-live: no SR spam per keystroke)
   const p = $('pos')
   if (!p) return
+  const doc = cm.state.doc
   let ln = 1, col = 1
-  try { const l = cm.state.doc.lineAt(cm.state.selection.main.head); ln = l.number; col = cm.state.selection.main.head - l.from + 1 } catch (e) {}
+  try { const l = doc.lineAt(cm.state.selection.main.head); ln = l.number; col = cm.state.selection.main.head - l.from + 1 } catch (e) {}
   const nm = activeFile || tplName || 'x.typ' // the main document behaves like .typ
   const ext = fileExt(nm), csv = ext === 'csv' || ext === 'tsv', bib = ext === 'bib'
   const code = /^(typ|txt|bib|json|yaml|yml|toml|xml|csl)$/.test(ext), textish = code || csv
   const rendered = !!$('cmWrap')?.hidden // structured/table/rendered view: the hidden source has no meaningful cursor or line count
   p.textContent = textish && !rendered ? t('docs.posLine', { ln, col }) : ''
   const key = `${nm}|${rendered}`
-  if (key === posStatsKey && cm.state.doc === posStatsDoc) return
-  posStatsKey = key; posStatsDoc = cm.state.doc
-  const src = textish ? cm.state.doc.toString() : ''
-  const w = $('words'); if (w) w.textContent = ext === 'typ' || ext === 'txt' ? wc() : ''
-  const ls = $('lines'); if (ls) ls.textContent = code && !rendered ? String(cm.state.doc.lines) : ''
-  const rs = $('rows'); if (rs) rs.textContent = csv ? (!src ? '0' : String(typeof parseCsv === 'function' ? parseCsv(src, ext === 'tsv' ? '\t' : ',').length : src.split('\n').filter(l => l.trim()).length)) : ''
-  const en = $('entries'); if (en) en.textContent = bib ? String((src.match(/^\s*@(?!comment|string|preamble)\w+\s*[{(]/gim) || []).length) : ''
-  const fs = $('fsize'); if (fs && textish) fs.textContent = fmtSize(sizeEncoder.encode(src).length) // live byte count of the editor text; binary sizes come from paintFileInfo
+  if (key === posStatsKey && doc === posStatsDoc) return
+  clearTimeout(posStatsT)
+  if (doc.length <= 2000) { paintPosStats(doc, nm, ext, csv, bib, code, textish, rendered); return }
+  posStatsT = setTimeout(() => { // medium/large docs: keep keystrokes instant, update word/byte counts during brief pause
+    if (cm.state.doc === doc) paintPosStats(doc, nm, ext, csv, bib, code, textish, rendered)
+  }, 150)
 }
 const lineOf = pos => getT().slice(0, pos).split('\n').length
 function gutter() { // refresh markers: CM paints numbers itself (wrap-safe), only new marks need refresh
@@ -1104,8 +1157,8 @@ $('cBadge').onclick = e => {
 }
 $('eBadge').onclick = showErrList
 function reanchor() { // keep live ranges on edits; suggestions track exact unique match; deleted quotes never resurrect onto unrelated text
+  if (!threads.length || !docId || !ytext || (activeFile && mainThreads === null) || window.suggestionDraft || window.changeSession) return // file tab: anchors belong to main
   const t = getT()
-  if (!docId || !ytext || (activeFile && mainThreads === null) || window.suggestionDraft || window.changeSession) return // file tab: anchors belong to main
   let moved = !!initRanges() // capture whether first sync just derived ranges so highlights always paint after reload
   for (const th of threads) {
     const before = th.a + '|' + th.b

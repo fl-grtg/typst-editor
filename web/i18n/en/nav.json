@@ -38,5 +38,15 @@
   "page": "Page {n} of {total}",
   "prev": "Previous page",
   "next": "Next page",
-  "absent": "Page not present"
+  "absent": "Page not present",
+  "docSymbols": "Go to symbol in document",
+  "projectSymbols": "Go to symbol in project",
+  "references": "Find all references",
+  "refsFor": "References: {name}",
+  "refsCount": "{n} references",
+  "moduleExports": "{n} exported symbols",
+  "symHeadings": "Headings",
+  "symFunctions": "Functions",
+  "symVariables": "Variables",
+  "symLabels": "Labels"
 }

@@ -39,28 +39,40 @@ function smMathItems(items) { // display formulas and their numbers: formulas ma
   }
   return out
 }
+const smPageTokCache = new WeakMap() // page items array -> { links, toks }: avoids O(N^2) re-tokenization during progressive pvTextAll
+function smPdfPageTokens(items, pi, pageLinks) {
+  if (!items || !items.length) return []
+  const cached = smPageTokCache.get(items)
+  if (cached && cached.links === pageLinks && cached.pi === pi) return cached.toks
+  const out = []
+  let tail = -1 // item whose last word ended the token list: a touching run continues that word
+  const math = smMathItems(items)
+  for (let ii = 0; ii < items.length; ii++) {
+    const it = items[ii]
+    if (math.has(it)) { tail = -1; continue }
+    const { s, map } = syncNormMap(String(it.s || ''))
+    const ws = smWords(s)
+    const link = ws.length && smInLink(pageLinks, it)
+    for (let k = 0; k < ws.length; k++) {
+      const m = ws[k], li = [], lo = []
+      for (let j = 0; j < m.w.length; j++) { li.push(ii); lo.push(map[m.i + j]) }
+      const prev = out[out.length - 1]
+      const glue = k === 0 && m.i === 0 && tail >= 0 && prev && smGlue(items[tail], it) && !/^\d+$/.test(prev.w) && !/^\d+$/.test(m.w) // a footnote number touching its text stays apart
+      if (glue) { prev.w += m.w; prev.li.push(...li); prev.lo.push(...lo); prev.link = prev.link || link }
+      else out.push({ w: m.w, pi, li, lo, link })
+    }
+    const last = ws[ws.length - 1]
+    tail = last && last.i + last.w.length === s.length ? ii : -1
+  }
+  smPageTokCache.set(items, { links: pageLinks, pi, toks: out })
+  return out
+}
 function smPdfTokens(pages, links) { // words on paper in content order; every letter keeps its item and offset
   const out = []
-  pages.forEach((items, pi) => {
-    let tail = -1 // item whose last word ended the token list: a touching run continues that word
-    const math = smMathItems(items)
-    ;(items || []).forEach((it, ii) => {
-      if (math.has(it)) { tail = -1; return }
-      const { s, map } = syncNormMap(String(it.s || ''))
-      const ws = smWords(s)
-      const link = ws.length && smInLink(links && links[pi], it)
-      ws.forEach((m, k) => {
-        const li = [], lo = []
-        for (let j = 0; j < m.w.length; j++) { li.push(ii); lo.push(map[m.i + j]) }
-        const prev = out[out.length - 1]
-        const glue = k === 0 && m.i === 0 && tail >= 0 && prev && smGlue(items[tail], it) && !/^\d+$/.test(prev.w) && !/^\d+$/.test(m.w) // a footnote number touching its text stays apart
-        if (glue) { prev.w += m.w; prev.li.push(...li); prev.lo.push(...lo); prev.link = prev.link || link }
-        else out.push({ w: m.w, pi, li, lo, link })
-      })
-      const last = ws[ws.length - 1]
-      tail = last && last.i + last.w.length === s.length ? ii : -1
-    })
-  })
+  for (let pi = 0; pi < pages.length; pi++) {
+    const pt = smPdfPageTokens(pages[pi], pi, links && links[pi])
+    for (let k = 0; k < pt.length; k++) out.push(pt[k])
+  }
   return out
 }
 function smJoin(base, pages, vocab) { // a word hyphenated at a line end is one source word ("Arbeitsunfä" + "higkeit"); new tokens, the cached list stays as it is
@@ -284,7 +296,10 @@ function smMap() { // memo: rebuilt only when the paper or a source text changed
   const list = pvSrcList(), memo = smMemo
   if (smSamePaper(memo)
     && memo.list.length === list.length && list.every((s, i) => s.key === memo.list[i].key && s.text === memo.list[i].text)) return memo.M
+  const t0 = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()
   const M = smBuild(pvTexts, pvLinks, list)
+  const ms = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0
+  if (typeof window !== 'undefined' && window.__pvPerf && typeof shownN === 'number') window.__pvPerf.patch(shownN, { syncMapMs: ms })
   smMemo = { pages: pvTexts.slice(), list, M }
   return M
 }

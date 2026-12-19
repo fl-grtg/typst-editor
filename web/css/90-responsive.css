@@ -39,6 +39,7 @@
   aside .doc .mini, aside .fhd .mini { visibility: visible; min-width: 26px; height: 28px; }
   #wsHead .wsName { padding-inline: 2px; }
   #wsHead .fhd.project { gap: 0; }
+  #tabs .tabw button.tx { display: inline-flex; min-width: 36px; min-height: 36px; }
   input, textarea, select { font-size: 16px; }
 }
 @media (max-width: 720px) {

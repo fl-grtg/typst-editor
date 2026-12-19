@@ -4,7 +4,15 @@
 
 ## How it works
 
-The editor shows the Typst source on one side and the compiled PDF on the other. Changes sync live between everyone in the project, and presence indicators show who is working where. The PDF is compiled in each user's browser with Typst as WebAssembly, so there is no compile service on the server.
+The editor shows the Typst source on one side and the compiled PDF on the other. Changes sync live between everyone in the project, and presence indicators show who is working where. The live preview compiles in each user's browser with Typst as WebAssembly. To see where rendering time goes, open the command palette (Ctrl+Shift+P) and choose **Render performance profiler**. The timings start when rendering begins, not at the keystroke.
+
+### Typst navigation
+
+Use Ctrl+Space for suggestions, including imported functions and their named arguments. Signature help appears inside a call. Escape dismisses the suggestions and signature help.
+
+- Ctrl+Shift+O lists symbols in the current document; Alt+Shift+Y searches the project.
+- Alt+F12 jumps to a definition. Alt+Shift+F12 lists references.
+- F2 previews a rename. Label lookup follows static `#include` paths. Check the proposed edits before applying them: the editor cannot resolve arbitrary generated Typst code.
 
 ## Projects, documents and files
 

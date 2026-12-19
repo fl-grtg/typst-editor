@@ -141,3 +141,18 @@ aside .pinBtn.pinned svg { fill: var(--acc-soft); }
   .pdfPair { grid-template-columns: 1fr; }
   .pdfPager button { min-width: 40px; min-height: 40px; }
 }
+.perfDialog { max-width: 540px; }
+.perfBody { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+.perfCards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.perfCard { padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); display: flex; flex-direction: column; gap: 2px; }
+.perfCard small { font-size: 11px; color: var(--sub); }
+.perfCard strong { font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.perfBar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--panel); border: 1px solid var(--line); }
+.perfSeg { display: block; height: 100%; }
+.perfTable { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.perfRow { display: grid; grid-template-columns: 10px 1fr auto auto; align-items: center; gap: 10px; padding: 3px 4px; border-radius: var(--r-xs); }
+.perfRow:hover { background: var(--hover); }
+.perfDot { width: 8px; height: 8px; border-radius: 50%; }
+.perfRow code { font-family: var(--mono); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.perfRow small { font-family: var(--mono); font-size: 11px; color: var(--sub); min-width: 60px; text-align: right; font-variant-numeric: tabular-nums; }
+.perfActions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line); }

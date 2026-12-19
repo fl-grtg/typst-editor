@@ -494,7 +494,7 @@ test('project pick options give own and shared projects distinct icons', () => {
 
 test('outline chevrons collapse subsections without jumping and stay out of search hits', () => {
   const src = readFileSync('web/js/70-comments-popovers.js', 'utf8')
-  const code = src.slice(src.indexOf('const olShut ='), src.indexOf('function wc()'))
+  const code = src.slice(src.indexOf('const olShut ='), src.indexOf('function wcFromDoc'))
   const node = (tag, cls = '', text = '') => ({
     tag, className: cls, textContent: text, children: [], attrs: {},
     setAttribute(k, v) { this.attrs[k] = v },
