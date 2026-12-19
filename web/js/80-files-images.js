@@ -346,7 +346,12 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
   closeFileLive(); fileLive = room
   if (room) text = room.shadow = room.ytext.toString() // peers may have typed since the sync
   activeFile = name; tabDirty = false; setT(text, preserveView)
-  if (liveTab(name)) { tabLive(); if (fileCommentsOk()) enterFileComments() } // the compiler reads the live text from here on
+  if (liveTab(name)) {
+    // Opening a live tab is not an edit: keep the preview input if the room agrees.
+    const cached = fileCache.get(name)
+    if (!cached || new TextDecoder().decode(cached.bytes) !== text) tabLive()
+    if (fileCommentsOk()) enterFileComments()
+  }
   cm.dispatch({ effects: editableComp.reconfigure(editMode(tabCanEdit(name))) })
   $('cNew').style.display = mainThreads !== null ? '' : 'none'
   $('save').textContent = tabCanEdit(name) ? t('docs.saved') : ''

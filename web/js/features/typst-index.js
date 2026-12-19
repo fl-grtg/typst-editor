@@ -106,6 +106,7 @@ function typstIndex(sources, cursor = null, pos = 0) {
   const fileNames = new Map(), visited = new Map(), wildcardImporters = new Map()
   const includeEdges = new Map(), revIncludeEdges = new Map()
   const dynamicLabels = new Set()
+  const importedFiles = new Set()
   let visible = new Map()
   function scan(file) {
     if (visited.has(file)) return visited.get(file)
@@ -159,6 +160,7 @@ function typstIndex(sources, cursor = null, pos = 0) {
             scan(target)
             return false
           }
+          importedFiles.add(target)
           const members = scan(target), items = n.getChild('ImportItems')
           const key = n.getChild('Ident')
           if (key || (!items && !n.getChild('Star'))) {
@@ -288,6 +290,11 @@ function typstIndex(sources, cursor = null, pos = 0) {
     if (renameSafe) {
       const def = defs[0]
       const touched = new Set([def.file, ...uses.map(u => u.file)])
+      // Imported content may be rendered in a different document, or not at all.
+      for (const module of importedFiles) {
+        const contents = forwardIncludes(module)
+        if ([...touched].some(f => contents.has(f))) { renameSafe = false; break }
+      }
       for (const tf of touched) {
         const scope = reachableFor(tf)
         // The same @key can be a bibliography citation in another document.

@@ -303,9 +303,10 @@ def _font_args() -> list[str]:
 
 def _content_hash(doc_id: str, main_text: str, files: list[tuple[str, bytes]]) -> str:
     h = hashlib.sha256()
-    # datetime.today() uses local midnight, or UTC plus an explicit hour offset.
-    now = time.time()
-    h.update(f"{int(now // 3600)}:{time.strftime('%Y-%m-%d', time.localtime(now))}:".encode())
+    # today() accepts arbitrary duration offsets; package sources are outside this manifest.
+    if ("today" in main_text or "@preview/" in main_text
+            or any(b"today" in data or b"@preview/" in data for name, data in files if name.endswith(".typ"))):
+        h.update(str(time.time_ns()).encode())
     h.update(_typst_tag().encode("utf-8"))
     h.update(b"\0")
     h.update(fonts_svc.fingerprint().encode("utf-8"))

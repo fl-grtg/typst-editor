@@ -278,20 +278,13 @@ async function collectRenderFonts(main) { // active server fonts (fetched + cach
   return { serverFonts: sFonts, projectFonts: pFonts, fontSig }
 }
 let pvTextDone = [] // per-page text index state: raster fills it early, pvTextAll fills the rest
-const PV_HASH_MAX = 262144 // hash files up to 256KB: live same-length edits change the sig, big binaries use mtime+length only
-const pvHashCache = new WeakMap() // Uint8Array -> cached FNV-1a hash (avoids re-hashing unchanged files every keystroke)
-function pvHash(b) { // FNV-1a over bytes: cheap change detector for text files (no crypto needed)
-  if (b && typeof b === 'object') {
-    const hit = pvHashCache.get(b)
-    if (hit !== undefined) return hit
-  }
-  let h = 2166136261
-  for (let i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 16777619) }
-  const out = (h >>> 0).toString(36)
-  if (b && typeof b === 'object') pvHashCache.set(b, out)
-  return out
+// fileCache replaces byte arrays on edits. Identity detects even same-size unsaved changes.
+const pvByteIds = new WeakMap()
+let pvNextByteId = 0
+function pvFileSig(n, c) {
+  if (!pvByteIds.has(c.bytes)) pvByteIds.set(c.bytes, ++pvNextByteId)
+  return JSON.stringify([n, c.version, pvByteIds.get(c.bytes)])
 }
-const pvFileSig = (n, c) => n + ':' + c.version + ':' + c.bytes.length + (c.bytes.length <= PV_HASH_MAX ? ':' + pvHash(c.bytes) : '')
 const pvJobs = new Map() // worker round-trips by job id
 const PV_RASTER_MAX_PX = 12e6, PV_RESCALE_MS = 100 // 12 MP backing cap per page + zoom/DPR re-raster debounce
 let pvScale = 2, pvPageSize = null, pvSlots = [], pvObs = null, pvRescaleT = 0 // virtual list: one slot per page, only visible ones rasterized
@@ -537,10 +530,14 @@ async function pvFilesOnce() { // file list + bytes + bib keys (no compiler mapp
   }))
   if (myDoc !== docId || epoch !== openN) return null // switched or reopened mid-fetch: the cache may be half filled, never compile it
   for (const k of [...fileCache.keys()]) if (!seen.has(k)) fileCache.delete(k)
+  if (typeof sessionOverlayFiles === 'function') sessionOverlayFiles()
   const fileSigs = new Map()
-  const sigParts = []
-  for (const [n, c] of fileCache) { const s = pvFileSig(n, c); fileSigs.set(n, s); sigParts.push(s) }
-  const sig = myDoc + '\u0002' + docMain() + '\u0002' + sigParts.join('|')
+  const inputs = []
+  for (const [name, c] of fileCache) {
+    fileSigs.set(name, pvFileSig(name, c))
+    inputs.push({ name, bytes: c.bytes })
+  }
+  const sig = JSON.stringify([myDoc, docMain(), ...fileSigs.values()])
   if (sig !== pvBibSig) { // files changed: recollect #cite sources once
     pvBibSig = sig
     bibKeys = []
@@ -572,7 +569,7 @@ async function pvFilesOnce() { // file list + bytes + bib keys (no compiler mapp
     }
   }
   updateProjectFontMeta()
-  return { sig, doc: myDoc, fileSigs }
+  return { sig, doc: myDoc, fileSigs, inputs }
 }
 async function shadowAll(main) { // project files as shadow, the document at docMain(): main-thread fallback and PDF/SVG export share it
   const id = docId, epoch = openN
@@ -587,18 +584,25 @@ async function shadowAll(main) { // project files as shadow, the document at doc
     const comp = await $typst.getCompiler()
     await comp.reset() // remapped shadow only: resetting every keystroke drops the incremental cache
     if (!current()) return false
-    for (const [n, c] of fileCache) { await $typst.mapShadow('/' + n, c.bytes); if (!current()) return false }
+    for (const f of pf.inputs) { await $typst.mapShadow('/' + f.name, f.bytes); if (!current()) return false }
     shadowSig = pf.sig
   }
   await $typst.addSource(docMain(), main)
   return current()
 }
 const pvStale = (id, myDoc, myTplName) => id < shownN || myDoc !== docId || myTplName !== tplName // a newer result is on screen: drop older work
-function pvClock() {
-  const now = new Date()
-  return Math.floor(now.getTime() / 3600000) + now.toDateString()
+let pvClockId = 0
+function pvClock(main, inputs) {
+  const dynamic = /today|@preview\//
+  if (dynamic.test(main)) return ++pvClockId
+  for (const { name, bytes } of inputs) {
+    if (!/\.typ$/i.test(name)) continue
+    if (!pvDecoded.has(bytes)) pvDecoded.set(bytes, new TextDecoder().decode(bytes))
+    if (dynamic.test(pvDecoded.get(bytes))) return ++pvClockId
+  }
+  return 0
 }
-function pvRenderKey(main, sig, fontSig, clock = pvClock()) {
+function pvRenderKey(main, sig, fontSig, clock) {
   return JSON.stringify([docMain(), sig, fontSig, clock]) + main
 }
 const pvDecoded = new WeakMap() // bytes -> decoded text
@@ -653,9 +657,9 @@ async function renderNow() {
     const fontsMs = pNow() - tFonts
     if (pvStale(id, myDoc, myTplName)) return
     const job = { cmd: 'work', id: ++pvJobN, main, mainPath: docMain(), sig: pf.sig, fileSigs: pf.fileSigs,
-      files: [...fileCache].map(([n, c]) => ({ name: n, bytes: c.bytes })),
+      files: pf.inputs,
       fontSig: rf.fontSig, serverFonts: rf.serverFonts, projectFonts: rf.projectFonts }
-    job.clock = pvClock()
+    job.clock = pvClock(main, pf.inputs)
     const renderKey = pvRenderKey(main, pf.sig, rf.fontSig, job.clock)
     const tWorker = pNow()
     const m = await pvCall(job, id) // compile off the main thread: typing stays fluid

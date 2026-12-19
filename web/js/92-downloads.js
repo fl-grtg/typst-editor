@@ -68,7 +68,7 @@ async function dlPdfClient() {
     if (oldPdf && pvShownDoc === doc) {
       const fonts = await collectRenderFonts(main)
       if (doc !== docId || epoch !== openN) return
-      if (oldPdf && pvShownKey === pvRenderKey(main, pf.sig, fonts.fontSig)) {
+      if (oldPdf && pvShownKey === pvRenderKey(main, pf.sig, fonts.fontSig, pvClock(main, pf.inputs))) {
         try { pdf = await oldPdf.getData() } catch (_) {} // preview swapped during export
       }
     }

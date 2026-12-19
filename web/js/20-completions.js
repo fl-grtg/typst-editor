@@ -497,7 +497,12 @@ function scheduleErrTip(line = null) {
         const b = el('button', 'ibtn', fix.name)
         b.type = 'button'
         b.onmousedown = e => e.preventDefault()
-        b.onclick = () => { errTipHide(); fix.apply(cm) }
+        b.onclick = () => {
+          errTipHide()
+          forEachDiagnostic(cm.state, (d, from, to) => {
+            if (d.actions?.includes(fix)) fix.apply(cm, from, to)
+          })
+        }
         bar.append(b)
       }
       tip.append(bar)

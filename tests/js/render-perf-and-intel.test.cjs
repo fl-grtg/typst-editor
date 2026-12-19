@@ -211,6 +211,9 @@ test('label rename covers method arguments and selectors, not citations or unrel
   part.text = 'See @intro.'
   const second = { doc_id: 'second', text: '#include "part.typ"\n#bibliography("refs.bib")' }
   assert.equal(ctx.typstIndex([main, part, second]).labelScope(main, 'intro').renameSafe, false)
+  part.text = '#let body = [See @intro.]\n#body'
+  second.text = '#import "part.typ": body\n#body\n#bibliography("refs.bib")'
+  assert.equal(ctx.typstIndex([main, part, second]).labelScope(main, 'intro').renameSafe, false)
 })
 
 test('typst-intel provides signature help, import/show/param completions, and diagnostic quick fixes', () => {
@@ -243,6 +246,9 @@ test('typst-intel provides signature help, import/show/param completions, and di
   const callAtEnd = doc => ctx.typstCallAt(CMV.EditorState.create({ doc, extensions: CMV.typst_lezer() }), doc.length)
   assert.equal(callAtEnd('ordinary text('), null)
   assert.equal(callAtEnd('A 12" ruler\n#text(').name, 'text')
+  assert.equal(callAtEnd('#set text(\n // note\n  ').name, 'text')
+  assert.equal(callAtEnd('#set text(\n // note'), null)
+  assert.equal(callAtEnd('#set text(\n /* note */\n  ').name, 'text')
   assert.equal(callAtEnd('#set text(size: rgb(1,2,3), /* , */ fill: ').activeNamed, 'fill')
 
   // 1. Signature help inside builtin `#text(size: 12pt, fill: `

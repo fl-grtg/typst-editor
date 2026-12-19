@@ -980,17 +980,21 @@ tabItems = () => {
   }
   return items
 }
-const sessionOriginalPvFiles = pvFiles
-pvFiles = async () => {
-  const s = window.changeSession, pf = await sessionOriginalPvFiles()
-  if (!pf || !s || s !== window.changeSession) return pf
+const sessionPreviewBytes = new WeakMap()
+function sessionOverlayFiles() {
+  const s = window.changeSession
+  if (!s) return
   for (const f of s.files.values()) if (f.kind === 'file') {
-    const bytes = sessionBytes(f, s.original)
     if (!s.original && (f.action === 'delete' || f.action === 'rename')) fileCache.delete(f.path)
-    if (bytes && (s.original || f.action !== 'delete')) fileCache.set(!s.original && f.action === 'rename' ? f.target : f.path, { bytes, mtime: 'proposal', version: 'proposal:' + s.previewRevision + ':' + s.original })
+    const value = s.original ? f.base : f.content
+    if (value == null || (!s.original && f.action === 'delete')) continue
+    let cached = sessionPreviewBytes.get(f)
+    if (cached?.value !== value) {
+      cached = { value, bytes: sessionBytes(f, s.original), version: 'proposal' }
+      sessionPreviewBytes.set(f, cached)
+    }
+    fileCache.set(!s.original && f.action === 'rename' ? f.target : f.path, cached)
   }
-  pf.sig += '\u0002package:' + s.previewRevision + ':' + s.original
-  return pf
 }
 const sessionOriginalUpFile = upFile, sessionOriginalUpText = upText
 const stageToPackage = async file => { // suggest-mode drafts must never write the live project - offer the package flow instead

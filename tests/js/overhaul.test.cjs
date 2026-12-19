@@ -215,9 +215,14 @@ test('an awaited resource list waits for the load that superseded it', async () 
 
 test('same-length source edits produce different compiler shadow signatures', () => {
   const c = context()
-  vm.runInContext(part('web/js/50-preview.js', 'const PV_HASH_MAX', 'const pvJobs') + '\nthis.signature = pvFileSig', c)
+  vm.runInContext(part('web/js/50-preview.js', 'const pvByteIds', 'const pvJobs') + '\nthis.signature = pvFileSig', c)
   assert.notEqual(c.signature('part.typ', { version: 'v1', bytes: Buffer.from('Body') }),
                   c.signature('part.typ', { version: 'v1', bytes: Buffer.from('#ody') }))
+  const a = Buffer.alloc(300000), b = Buffer.from(a)
+  b[299999] = 1
+  const sig = bytes => c.signature('data.csv', { version: 'v1', bytes })
+  assert.equal(sig(a), sig(a))
+  assert.notEqual(sig(a), sig(b))
 })
 
 test('nested sidebar buttons keep their native keyboard action', () => {

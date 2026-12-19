@@ -11,10 +11,16 @@ function typstFormatBuiltinParam(p) {
 function typstCallAt(state, pos) { // find innermost unclosed call `#fn(...)` / `#mod.fn(...)` / `#set fn(...)` around pos
   const doc = state.doc
   if (doc.length > TYPST_INDEX_MAX) return null
-  // An unfinished call can leave trailing whitespace outside Args.
-  const end = pos - doc.sliceString(Math.max(0, pos - 2048), pos).match(/\s*$/)[0].length
+  // Recovery can place trailing comments and whitespace outside an unfinished Args.
+  const tree = CMV.syntaxTree(state)
+  let token = tree.resolveInner(pos, -1)
+  while (token.from > 0 && /^(Space|LineComment|BlockComment)$/.test(token.name)) {
+    if (token.name !== 'Space' && pos <= token.to) return null
+    if (pos - token.from > 2048) return null
+    token = tree.resolveInner(token.from, -1)
+  }
   const word = n => doc.sliceString(n.from, n.to)
-  for (let args = CMV.syntaxTree(state).resolveInner(end, -1); args; args = args.parent) {
+  for (let args = token; args; args = args.parent) {
     if (args.name !== 'Args' || pos - args.from > 2048 || doc.sliceString(args.from, args.from + 1) !== '(') continue
     const callee = args.prevSibling
     if (!callee || !['Ident', 'FieldAccess'].includes(callee.name)) continue
