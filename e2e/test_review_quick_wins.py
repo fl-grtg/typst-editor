@@ -1,14 +1,15 @@
 """Small client fixes from the product review: search hint, mention list, share error, compare label, tab name."""
+import httpx
 from playwright.sync_api import expect
 
-from e2e.helpers import full_sidebar, put_source, register
+from e2e.helpers import full_sidebar, put_source, register_api
 
 
 def _open_doc(page, name, content="= Intro\n\nSome needletexte here.\n"):
-    register(page, name)
+    register_api(page, name)
     created = page.request.post("/api/docs/create", data={"title": "Alpha doc", "content": content}).json()
     doc = next(d for d in page.request.get("/api/docs").json()["own"] if d["id"] == created["id"])
-    page.reload()
+    page.goto("/")
     page.wait_for_function("window.__booted === true")
     page.locator("#nav .fhd.project b", has_text="Alpha doc").first.click()
     expect(page.locator("#title")).to_have_text("Alpha doc")
@@ -81,7 +82,6 @@ def test_agent_mention_only_offers_own_agent(page):
 
 
 def test_agent_mention_space_converts_to_chip_and_agent_avatar_stays_distinct(page, base_url):
-    import httpx
     _open_doc(page, "qw_agent_ui")
     expect(page.locator("#login")).to_have_count(0)  # login DOM removed after sign-in so autofill cannot leak
     key = page.request.post("/api/keys", data={"name": "claude", "agent_name": "claude"}).json()
@@ -110,6 +110,7 @@ def test_agent_mention_space_converts_to_chip_and_agent_avatar_stays_distinct(pa
     # Agent's own comment (via MCP) renders the bot icon avatar rather than the human owner's profile image
     with httpx.Client(
         base_url=base_url,
+        timeout=15,  # same deadline as the browser actions, including the first streamed MCP tool call
         headers={"Authorization": f"Bearer {key['key']}", "Accept": "application/json, text/event-stream"},
     ) as agent_req:
         init = agent_req.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {

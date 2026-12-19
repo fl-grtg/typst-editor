@@ -1,10 +1,10 @@
 from playwright.sync_api import expect
 
-from e2e.helpers import modules_panel, open_project, put_file, register
+from e2e.helpers import modules_panel, open_project, put_file, register_api
 
 
 def test_review_across_files(page):
-    register(page, "review_owner")
+    register_api(page, "review_owner")
     api = page.request
     pid = api.post("/api/projects", data={"title": "Review"}).json()["id"]
     docs = f"/api/projects/{pid}/docs"
@@ -14,7 +14,7 @@ def test_review_across_files(page):
     assert api.post(f"/api/docs/{first}/comments", data={"anchor": 1, "text": "Opening"}).ok
     assert api.post(f"/api/docs/{first}/comments", data={"anchor": 1, "path": "lib.typ", "text": "Library"}).ok
     assert api.post(f"/api/docs/{second}/comments", data={"anchor": 2, "text": "Check this", "quote": "Two"}).ok
-    page.reload()
+    page.goto("/")
     expect(page.locator("#reviewRail")).to_be_enabled()
     page.click("#reviewRail")
     expect(page.locator("#toast")).to_contain_text("No project open")
@@ -57,7 +57,7 @@ def test_review_across_files(page):
 
 
 def test_review_structured_files(page):
-    register(page, "review_sources")
+    register_api(page, "review_sources")
     api = page.request
     doc = api.post("/api/docs/create", data={"title": "Sources", "content": "Hello"}).json()["id"]
     pid = api.get(f"/api/docs/{doc}").json()["project_id"]
@@ -65,8 +65,9 @@ def test_review_structured_files(page):
     for path, content in files.items():
         assert put_file(api, pid, path, content).ok
         assert api.post(f"/api/docs/{doc}/comments", data={"path": path, "text": path, "anchor": 2}).ok
-    page.reload()
+    page.goto("/")
     open_project(page, "Sources")
+    expect(page.locator("#reviewCount")).to_have_text("3")
     page.click("#reviewRail")
     for path in files:
         page.locator("#reviewList .cRow", has_text=path).click()
@@ -76,7 +77,7 @@ def test_review_structured_files(page):
 
 
 def test_module_comment_from_personal_template(page):
-    register(page, "review_template")
+    register_api(page, "review_template")
     api = page.request
     pid = api.post("/api/projects", data={"title": "Notebook"}).json()["id"]
     docs = f"/api/projects/{pid}/docs"
@@ -86,7 +87,7 @@ def test_module_comment_from_personal_template(page):
     assert api.post(f"/api/docs/{old}/comments", data={"path": "theme.typ", "text": "Check theme"}).ok
     assert api.delete(f"/api/docs/{old}").ok
     assert api.post("/api/templates", data={"name": "personal.typ", "content": "Personal"}).ok
-    page.reload()
+    page.goto("/")
     open_project(page, "Notebook")
     expect(page.locator("#title")).to_have_text("Live")
     modules_panel(page)
@@ -99,7 +100,7 @@ def test_module_comment_from_personal_template(page):
 
 
 def test_combined_review_filters(page, browser, base_url):
-    register(page, "review_reader")
+    register_api(page, "review_reader")
     api = page.request
     doc = api.post("/api/docs/create", data={"title": "Fieldwork", "content": "Hello"}).json()["id"]
     pid = api.get(f"/api/docs/{doc}").json()["project_id"]
@@ -107,11 +108,11 @@ def test_combined_review_filters(page, browser, base_url):
     root = api.post(comments, data={"text": "First"}).json()["id"]
     assert put_file(api, pid, "notes.typ", "Notes").ok
     with browser.new_context(base_url=base_url) as other:
-        register(other.new_page(), "review_writer")
+        register_api(other.new_page(), "review_writer")
         assert api.post(f"/api/projects/{pid}/members", data={"username": "review_writer", "role": "editor"}).ok
         assert other.request.post(comments, data={"parent_id": root, "text": "Please check @review_reader"}).ok
         assert other.request.post(comments, data={"path": "notes.typ", "text": "Second"}).ok
-    page.reload()
+    page.goto("/")
     open_project(page, "Fieldwork")
     expect(page.locator("#reviewCount")).to_have_text("2")
     page.click("#reviewRail")

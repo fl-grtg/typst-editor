@@ -104,7 +104,6 @@ def test_watch_level_from_the_bell_on_the_project_row(page):
     head.get_by_role("button", name="Notifications: Comments & suggestions").click()
     box = page.locator("#watchBox")
     expect(box.locator(".wItem[aria-checked=true]")).to_contain_text("Comments & suggestions")
-    page.wait_for_timeout(800)
 
     box.locator(".wItem", has_text="Mentions only").click()  # the menu stays open for further changes
     expect(box).to_be_visible()
@@ -119,14 +118,7 @@ def test_watch_level_from_the_bell_on_the_project_row(page):
     box.locator(".wItem", has_text="Everything").click()
     expect(box).to_be_visible()
     expect(box.locator(".wItem[aria-checked=true]")).to_contain_text("Everything")
-    # The PUT lands right after the menu updates; poll instead of racing it.
-    level = None
-    for _ in range(100):
-        level = page.request.get(f"/api/projects/{pid}/watch").json()["level"]
-        if level == "all":
-            break
-        page.wait_for_timeout(100)
-    assert level == "all"
+    assert page.request.get(f"/api/projects/{pid}/watch").json()["level"] == "all"
 
     page.locator("main > header .hl").click(position={"x": 4, "y": 4})  # clicking outside still closes it
     expect(box).to_have_count(0)

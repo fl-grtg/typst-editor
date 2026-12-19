@@ -1,5 +1,7 @@
 import errno
+import os
 import shutil
+from unittest.mock import Mock
 
 import pytest
 from fastapi import HTTPException
@@ -14,6 +16,8 @@ def test_missing_compiler_never_runs_local_typst(monkeypatch, tmp_path):
     monkeypatch.setattr(render, "_TYPST_TAG", None)
     monkeypatch.setattr(render, "_CHECKS", {})
     monkeypatch.setattr(render.subprocess, "run", lambda *a, **kw: pytest.fail("local Typst invocation"))
+    if os.name == "nt":  # httpx rejects Unix sockets before attempting the connection
+        monkeypatch.setattr(render.httpx.HTTPTransport, "handle_request", Mock(side_effect=FileNotFoundError))
 
     assert render._typst_tag() == "unknown"
     for compile_doc, args in [

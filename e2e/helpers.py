@@ -17,17 +17,22 @@ def _check_name(name: str) -> None:
     assert len(name) <= 20, f"test username {name!r} has {len(name)} chars, the backend allows 20"
 
 
-def register(page: Page, name: str, pw: str = "pass1234pass", *, via_ui: bool = False) -> None:
+def register_api(page: Page, name: str, pw: str = "pass1234pass") -> None:
     _check_name(name)
+    response = page.request.post("/api/register", data={"username": name, "password": pw})
+    assert response.ok, response.text()
+
+
+def register(page: Page, name: str, pw: str = "pass1234pass", *, via_ui: bool = False) -> None:
     if via_ui:
+        _check_name(name)
         _goto_home(page)
         page.click("#mode")  # switch "Sign in" -> "Sign up"
         page.fill("#u", name)
         page.fill("#p", pw)
         page.click("#go")
     else:
-        response = page.request.post("/api/register", data={"username": name, "password": pw})
-        assert response.ok, response.text()
+        register_api(page, name, pw)
         _goto_home(page)
     _wait_app(page)
 
@@ -177,19 +182,7 @@ def wait_doc_sync(page: Page, timeout: int = 15_000) -> None:
     """
     if page.evaluate("() => navigator.onLine === false"):
         return
-    try:
-        page.wait_for_function("window.__docSynced === true", timeout=timeout)
-    except PwTimeout:
-        pass  # no live document (or the socket never came up): keep the test's own assertions
-
-
-def type_source(page: Page, text: str) -> None:
-    wait_doc_sync(page)
-    page.click("#cm .cm-content")
-    page.keyboard.press("ControlOrMeta+A")
-    # Keyboard.type drops single keys when the CI runner is loaded; execCommand
-    # replaces the selection through the same CodeMirror input path as typing.
-    assert page.evaluate("(t) => document.execCommand('insertText', false, t)", text)
+    page.wait_for_function("window.__docSynced === true", timeout=timeout)
 
 
 def put_source(page: Page, text: str) -> None:
@@ -205,6 +198,9 @@ def put_source(page: Page, text: str) -> None:
     page.click("#cm .cm-content")
     page.keyboard.press("ControlOrMeta+A")
     assert page.evaluate("(t) => document.execCommand('insertText', false, t)", text)
+
+
+type_source = put_source
 
 
 def open_private_copy(page: Page, name: str) -> None:

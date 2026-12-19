@@ -1,6 +1,7 @@
 """Server-wide and project font discovery, OpenType parsing, API, CLI parity, and guest visibility."""
 from __future__ import annotations
 
+import os
 import shutil
 import struct
 from pathlib import Path
@@ -134,7 +135,7 @@ def test_default_server_font_dirs_and_override(tmp_path, monkeypatch):
     d2 = tmp_path / "f2"
     d1.mkdir()
     d2.mkdir()
-    monkeypatch.setenv("FONTS_DIR", f"{d1}:{d2}")
+    monkeypatch.setenv("FONTS_DIR", f"{d1}{os.pathsep}{d2}")
     dirs = fonts_svc.server_font_dirs(config.load())
     assert dirs == [d1.resolve(), d2.resolve()]
 
