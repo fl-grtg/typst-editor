@@ -321,7 +321,7 @@ test('empty trash sends one bulk request for twelve entries and never opens a do
     append(...ns) { this.children.push(...ns) }, replaceChildren() { this.children = [] } })
   const c = vm.createContext({ $: id => { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id) },
     el: node, icoBtn: node, t: key => key, kb: () => {}, sidebarDropTarget: () => {}, sidebarDrag: () => {},
-    secShut: new Set(), docId: 'active', activeFile: '', ICO_UNDO: '', ICO_X: '', ICO_MORE: '',
+    secShut: new Set(), docId: 'active', activeFile: '', ICO_UNDO: '', ICO_TRASH: '', ICO_MORE: '',
     searchOn: () => false, searchFilters: {}, searchFold: new Set(), searchEmpty: node,
     searchMatch: () => false, searchContent: () => 0, searchTextEl: (cls, text) => node(cls, text),
     searchHitBadge: () => {}, searchFindQ: () => '', findWith: () => {},
@@ -345,7 +345,7 @@ test('empty trash menu stays visible and disabled when trash is empty', async ()
     append(...ns) { this.children.push(...ns) }, replaceChildren() { this.children = [] } })
   const c = vm.createContext({ $: id => { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id) },
     el: node, icoBtn: node, t: key => key, kb: () => {}, sidebarDropTarget: () => {}, sidebarDrag: () => {},
-    secShut: new Set(), docId: 'active', activeFile: '', ICO_UNDO: '', ICO_X: '', ICO_MORE: '',
+    secShut: new Set(), docId: 'active', activeFile: '', ICO_UNDO: '', ICO_TRASH: '', ICO_MORE: '',
     searchOn: () => false, searchFilters: {}, searchFold: new Set(), searchEmpty: node,
     searchMatch: () => false, searchContent: () => 0, searchTextEl: (cls, text) => node(cls, text),
     searchHitBadge: () => {}, searchFindQ: () => '', findWith: () => {},
@@ -655,4 +655,82 @@ test('tabKind gives every project document tab the typ badge', () => {
   assert.equal(c.tabKind('@proposal-doc/d_1.typ'), 'typ')
   assert.equal(c.tabKind('img/fig.png'), 'png')
   assert.equal(c.tabKind('README'), '')
+})
+
+
+const plain = value => JSON.parse(JSON.stringify(value)) // vm arrays come from another realm
+const settle = () => new Promise(resolve => setImmediate(resolve)) // group buttons run their request without returning it
+function trashContext(extra = {}) { // paintTrash with just enough DOM: rows keep their class, text, --lv and handlers
+  const nodes = new Map(), writes = []
+  const node = (tag, cls, text) => ({ tag, cls: cls || '', text: text == null ? '' : String(text), style: { setProperty(k, v) { this[k] = v } }, children: [], dataset: {}, attrs: {},
+    setAttribute(k, v) { this.attrs[k] = v }, appendChild(n) { this.children.push(n) }, append(...ns) { this.children.push(...ns) }, replaceChildren() { this.children = [] } })
+  const c = vm.createContext({ $: id => { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id) },
+    el: node, icoBtn: (cls, icon) => node('button', cls, icon), t: (key, params) => key + (params ? JSON.stringify(params) : ''), kb: () => {}, sidebarDropTarget: () => {}, sidebarDrag: () => {},
+    shut: new Set(), saveShut: () => {}, lastTrash: [], docId: '', docProject: '', activeFile: '', openN: 1, ICO_UNDO: 'undo', ICO_TRASH: 'trash', ICO_MORE: '', TRASH_KINDS: new Set(['personal', 'file']),
+    ask: async () => true, sidebar: async () => {}, reanchorSideMenu: () => {}, closeView: () => {}, openDoc: () => {}, toast: message => assert.fail(message), loadTpl: async () => {},
+    api: async (method, url, body) => { writes.push([method, url, body]); return { documents: [], entries: [], restored: body?.ids || [], failed: [] } }, ...extra })
+  const docs = readFileSync('web/js/60-docs.js', 'utf8')
+  vm.runInContext(docs.slice(docs.indexOf('let trashEntryId ='), docs.indexOf("$('q').oninput")), c)
+  return { c, nodes, writes }
+}
+const TRASH = [
+  { id: 'd1', title: 'Intro', project_id: 'p', project_title: 'Thesis', folder: 'chap', trash_batch: 'batch_1', trash_root: 'chap' },
+  { id: 'tr_1', title: 'chap/img/fig.png', kind: 'file', project_id: 'p', project_title: 'Thesis', folder: '', trash_batch: 'batch_1', trash_root: 'chap' },
+  { id: 'tr_2', title: 'notes.txt', kind: 'file', project_id: 'p', project_title: 'Thesis', folder: '' },
+  { id: 'tr_3', title: 'mod.typ', kind: 'personal', project_id: '', folder: '' },
+  { id: 'd2', title: 'Old', project_id: 'q', project_title: 'Letters', folder: '', archived: 1 },
+  { id: 'd3', title: 'Loose', project_id: '', folder: '' },
+]
+
+test('trash keeps deletion order and never combines two deletions of the same folder', () => {
+  const { c } = trashContext()
+  const rows = c.trashGroups([...TRASH, { ...TRASH[0], id: 'older', trash_batch: 'batch_2' }])
+  assert.deepEqual(plain(rows.map(r => r.items ? [r.title, ...r.items.map(x => x.id)] : r.id)),
+    [['chap', 'd1', 'tr_1'], 'tr_2', 'tr_3', ['Letters', 'd2'], 'd3', ['chap', 'older']])
+})
+
+test('a deleted folder expands to relative paths without separate destructive actions', () => {
+  const { c, nodes } = trashContext()
+  c.paintTrash(TRASH)
+  const box = nodes.get('trash')
+  assert.deepEqual(box.children.map(n => n.cls), ['trashGroup', 'doc', 'doc', 'trashGroup', 'doc'])
+  const head = box.children[0].children[0]
+  assert.equal(box.children[0].children.length, 1)
+  assert.deepEqual(head.children.map(n => n.text), ['', 'chap/', 'undo', 'trash'])
+  c.shut.add('trash-open:batch_1')
+  c.paintTrash(TRASH)
+  const rows = nodes.get('trash').children[0].children.slice(1)
+  assert.deepEqual(rows.map(r => r.children.map(n => n.text)), [['Intro'], ['img/fig.png']])
+})
+
+test('deleting a trash folder sends one request with every entry below it and closes its open peek', async () => {
+  let closed = 0, question = ''
+  const { c, nodes, writes } = trashContext({ closeView: () => closed++, ask: async q => { question = q; return true } })
+  vm.runInContext("trashEntryId = 'tr_1'", c)
+  c.paintTrash(TRASH)
+  const folder = nodes.get('trash').children[0].children[0]
+  const kill = folder.children.find(n => n.text === 'trash')
+  kill.onclick({ stopPropagation() {} })
+  await settle()
+  assert.deepEqual(plain(writes), [['POST', '/api/trash/delete', { ids: ['d1', 'tr_1'], batch: 'batch_1' }]])
+  assert.equal(question, 'docs.trashDeleteAllMany{"title":"Thesis/chap","n":2}')
+  assert.equal(closed, 1)
+})
+
+test('a declined group delete writes nothing; restoring a group reports what failed', async () => {
+  const toasts = []
+  let opened = ''
+  const { c, nodes, writes } = trashContext({ ask: async () => false, toast: m => toasts.push(m), openDoc: id => { opened = id },
+    api: async (method, url, body) => { writes.push([method, url, body]); return { restored: ['d1'], failed: [{ id: 'tr_1', status: 409, detail: 'Name already exists' }] } } })
+  vm.runInContext("trashEntryId = 'd1'", c)
+  c.paintTrash(TRASH)
+  const head = nodes.get('trash').children[0].children[0]
+  head.children.find(n => n.text === 'trash').onclick({ stopPropagation() {} })
+  await settle()
+  assert.deepEqual(plain(writes), [])
+  head.children.find(n => n.text === 'undo').onclick({ stopPropagation() {} })
+  await settle()
+  assert.deepEqual(plain(writes), [['POST', '/api/trash/restore', { ids: ['d1', 'tr_1'] }]])
+  assert.equal(opened, 'd1')
+  assert.deepEqual(toasts, ['docs.trashRestoreFailed{"n":1,"msg":"Name already exists"}'])
 })

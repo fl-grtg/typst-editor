@@ -2,11 +2,11 @@
    Modal
    ========================================================================== */
 #modal {
-  position: fixed; inset: 0; z-index: var(--z-modal); display: flex; align-items: center; justify-content: center;
+  position: fixed; inset: 0; height: var(--visible-height, 100dvh); z-index: var(--z-modal); display: flex; align-items: center; justify-content: center;
   padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
   background: rgba(10, 12, 16, .32); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
 }
-#mCard { width: min(440px, 94vw); max-height: 90vh; overflow: auto; padding: 22px; background: var(--card); border-radius: var(--r-xl); box-shadow: var(--sh-modal); }
+#mCard { width: min(440px, 94vw); max-height: min(90vh, calc(var(--visible-height, 100dvh) - 32px)); overflow: auto; overscroll-behavior: contain; padding: 22px; background: var(--card); border-radius: var(--r-xl); box-shadow: var(--sh-modal); }
 #mCard b#mHead, .mTop b { font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
 #mInp { margin: 12px 0 4px; min-height: 38px; padding: 8px 12px; border-radius: var(--r-md); font-size: 14px; }
 .mBody { margin: 14px 0 4px; color: var(--sub); font-size: 13px; line-height: 1.45; }
@@ -91,11 +91,11 @@
 #mwActions #mwNever:hover { background: var(--hover); color: var(--text); }
 /* Zotero modal, cite picker, settings & sidebar badge */
 .zoteroOverlay {
-  position: fixed; inset: 0; z-index: calc(var(--z-modal) - 5); display: flex; align-items: center; justify-content: center;
+  position: fixed; inset: 0; height: var(--visible-height, 100dvh); z-index: calc(var(--z-modal) - 5); display: flex; align-items: center; justify-content: center;
   padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
   background: rgba(10, 12, 16, .32); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
 }
-.zoteroCard { width: min(460px, 94vw); max-height: 88vh; display: flex; flex-direction: column; padding: 20px 22px; background: var(--card); border-radius: var(--r-xl); box-shadow: var(--sh-modal); overflow: auto; }
+.zoteroCard { width: min(460px, 94vw); max-height: min(88vh, calc(var(--visible-height, 100dvh) - 32px)); display: flex; flex-direction: column; padding: 20px 22px; background: var(--card); border-radius: var(--r-xl); box-shadow: var(--sh-modal); overflow: auto; overscroll-behavior: contain; }
 .zoteroCard.wide { width: min(580px, 95vw); }
 .mTop .zoteroClose { display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--sub); box-shadow: none; min-height: 28px; width: 28px; padding: 0; }
 .mTop .zoteroClose:not(:disabled):hover { background: var(--hover); color: var(--text); }

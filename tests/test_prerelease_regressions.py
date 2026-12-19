@@ -148,7 +148,7 @@ def test_migration_allowance_and_case_collisions(c):
         con.execute("INSERT INTO project_resources VALUES (?,?,?,?)", (pid, 'a.typ', 'copied', db.now_iso()))
         con.execute('DROP INDEX idx_projects_owner_title_nocase')
         con.execute('ALTER TABLE users DROP COLUMN migration_bytes')
-        con.execute("INSERT INTO projects VALUES ('legacy','alice','first','now',0)")
+        con.execute("INSERT INTO projects (id,owner,title,created_at,archived) VALUES ('legacy','alice','first','now',0)")
         db._migrate_v19(con)
         assert con.execute("SELECT migration_bytes FROM users WHERE name='alice'").fetchone()[0] == 6
         names = [r[0] for r in con.execute("SELECT title FROM projects WHERE owner='alice'")]

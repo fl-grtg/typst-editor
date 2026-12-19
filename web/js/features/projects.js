@@ -306,8 +306,9 @@ function projectSwitch(cur, anchor) { // the panel's project switcher: search on
   const ref = anchor.closest('.wsName') || anchor
   const rc = ref.getBoundingClientRect()
   const w = pop.offsetWidth, h = pop.offsetHeight
+  const vh = window.visualViewport ? Math.min(innerHeight, window.visualViewport.height) : innerHeight
   pop.style.left = Math.max(8, Math.min(rc.left, innerWidth - w - 8)) + 'px'
-  pop.style.top = (rc.bottom + 6 + h <= innerHeight - 8 ? rc.bottom + 6 : Math.max(8, rc.top - h - 6)) + 'px'
+  pop.style.top = (rc.bottom + 6 + h <= vh - 8 ? rc.bottom + 6 : Math.max(8, rc.top - h - 6)) + 'px'
   const vis = () => rows.filter(row => !row.b.hidden)
   let active = null
   const setAct = row => {
@@ -762,9 +763,10 @@ async function deleteFolder(p, path) {
   await sidebar()
   const undo = async () => {
     try {
-      for (const f of (result?.folders || [path])) await api('POST', `/api/projects/${p.id}/folders`, { path: f })
-      for (const did of (result?.documents || [])) await api('POST', `/api/docs/${did}/restore`, {})
-      for (const tid of (result?.trash_ids || [])) await api('POST', `/api/trash/${tid}/restore`, {})
+      const ids = [...result.documents, ...result.trash_ids]
+      if (!ids.length) return
+      const { failed } = await api('POST', '/api/trash/restore', { ids })
+      if (failed.length) toast(t('docs.trashRestoreFailed', { n: failed.length, msg: failed[0].detail }))
       if (docId) { filesDirty = true; await loadProjectFiles(true); queueRender() }
       await sidebar()
     } catch (e) { toast(e.message) }
@@ -1254,17 +1256,14 @@ async function copyFolderTree(source, path, target, parent, name, move) {
   } catch (e) {
     let stuck = 0
     for (const undo of done.reverse()) { try { await undo() } catch (err) { stuck++ } }
-    for (const p of created.sort((a, b) => b.split('/').length - a.split('/').length)) { // deepest first; a folder that is not empty stays
-      try { await api('DELETE', `/api/projects/${target.id}/folders?path=${encodeURIComponent(p)}`) } catch (err) {}
-    }
+    if (created.length) await api('POST', `/api/projects/${target.id}/folders/cleanup`, created).catch(() => { stuck++ })
     try { await sidebar(); filesDirty = true; if (docId) { await loadProjectFiles(true); tabSig = ''; queueRender() } } catch (err) {}
     const failure = new Error(t(stuck ? 'projects.folderTransferPartial' : 'projects.folderTransferUndone', { reason: e.message }))
     failure.status = e.status
     throw failure
   }
-  if (move && target.id !== source.id) {
-    try { await api('DELETE', `/api/projects/${source.id}/folders?path=${encodeURIComponent(path)}`) }
-    catch (e) { if (e.status !== 409) throw e }
+  if (move && target.id !== source.id && items.folders.length) {
+    await api('POST', `/api/projects/${source.id}/folders/cleanup`, items.folders).catch(e => toast(e.message))
   }
   await sidebar(); filesDirty = true
   if (docId) { await loadProjectFiles(true); tabSig = ''; queueRender() }

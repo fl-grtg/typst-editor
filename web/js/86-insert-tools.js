@@ -348,15 +348,19 @@ function wireMentions(inp) {
       } else {
         b.textContent = '@' + item.name
       }
-      b.onmousedown = e => { e.preventDefault(); pick(item) }
+      bindPick(b, () => { pick(item) })
       box.appendChild(b)
     })
     inp.parentNode.appendChild(box); mark(0)
     document.addEventListener?.('selectionchange', onSelChange)
     const r = inp.getBoundingClientRect() // fixed: the comment popover scrolls and would clip an absolute list
-    const below = r.bottom + 4 + box.offsetHeight <= innerHeight
-    box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + 'px'
-    box.style.top = Math.max(8, below ? r.bottom + 4 : r.top - 4 - box.offsetHeight) + 'px'
+    const vv = window.visualViewport
+    const vw = vv ? Math.min(innerWidth, vv.width) : innerWidth
+    const vh = vv ? Math.min(innerHeight, vv.height) : innerHeight
+    const ox = vv ? vv.offsetLeft : 0, oy = vv ? vv.offsetTop : 0
+    const below = r.bottom + 4 + box.offsetHeight <= oy + vh
+    box.style.left = Math.max(ox + 8, Math.min(r.left, ox + vw - box.offsetWidth - 8)) + 'px'
+    box.style.top = Math.max(oy + 8, below ? r.bottom + 4 : r.top - 4 - box.offsetHeight) + 'px'
   })
   inp.addEventListener('mouseup', onSelChange)
   inp.addEventListener('keyup', onSelChange)

@@ -284,8 +284,19 @@ test('image view renders a typed blob, ignores stale loads and releases its URL'
 
 test('confirmation dialog, toast and row menu clicks do not close the history popover', () => {
   const src = read('88-share-offline.js')
-  const handler = src.slice(src.indexOf("document.addEventListener('click'"), src.indexOf("document.addEventListener('click'" ) + 160)
-  assert.ok(handler.includes("if (e.target.closest('#modal,#toast,#menu,#submenu,[role^=menuitem]')) return"))
+  const events = {}, box = { style: { display: '' }, contains: () => false }
+  const c = vm.createContext({ document: { addEventListener: (name, fn) => { events[name] = fn } },
+    POP_BTN: { histPop: 'histBtn' }, popTriggers: () => [], $: id => id === 'histPop' ? box : null })
+  vm.runInContext(src.slice(src.indexOf('const POP_EXTRA_TRIGGERS')), c)
+  for (const event of ['click', 'pointerdown']) {
+    for (const id of ['#modal', '#toast', '#menu', '#submenu', '[role^=menuitem]']) {
+      events[event]({ pointerType: 'touch', target: { closest: selector => selector.split(',').includes(id) } })
+      assert.equal(box.style.display, '')
+    }
+    events[event]({ pointerType: 'touch', target: { closest: () => null } })
+    assert.equal(box.style.display, 'none')
+    box.style.display = ''
+  }
 })
 
 test('word mapping follows reflowed lines and inline markup', () => {
@@ -481,4 +492,17 @@ test('the word caption in prose or a heading is not a caption option', () => {
   assert.equal(syncAnchor([prose], 1, pages).it.s, 'The caption: Figure 2 is shown here.')
   assert.equal(syncAnchor(['= The caption: [Foo]'], 1, pages).it.s, 'The caption: Foo')
   assert.equal(syncAnchor(['  caption: [Fundamental constants.],'], 1, [page(['Fundamental constants.'])]).it.s, 'Fundamental constants.')
+})
+
+test('storage sizes read as whole MB below 1 GB and as GB with one decimal at most', () => {
+  const settings = read('90-settings.js')
+  const fn = settings.slice(settings.indexOf('function storageSize('), settings.indexOf('function renderSettings('))
+  for (const [lang, cases] of Object.entries({
+    de: [[0, '0 MB'], [83_690_000, '80 MB'], [1023 * 1048576, '1.023 MB'], [1024 * 1048576 - 1, '1 GB'], [1.55 * 1073741824, '1,6 GB'], [2 * 1073741824, '2 GB']],
+    en: [[1.5 * 1073741824, '1.5 GB'], [2147483648, '2 GB']],
+  })) {
+    const c = vm.createContext({ langCur: lang, Intl, t: (key, p) => key === 'docs.sizeMb' ? p.mb + ' MB' : p.gb + ' GB' })
+    vm.runInContext(fn, c)
+    for (const [bytes, text] of cases) assert.equal(c.storageSize(bytes), text)
+  }
 })

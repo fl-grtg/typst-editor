@@ -161,6 +161,23 @@ const el = (tag, cls, text) => {
   }
   return d
 }
+// Keep focus in the editor. Touch scrolling must not pick the item under the finger.
+function bindPick(node, pick) {
+  let start = null
+  node.onpointerdown = e => {
+    start = null
+    if (!e.isPrimary || e.button !== 0) return
+    e.preventDefault()
+    if (e.pointerType === 'touch') start = e
+    else pick(e)
+  }
+  node.onpointerup = e => {
+    if (!start || start.pointerId !== e.pointerId) return
+    const down = start; start = null
+    if (e.timeStamp - down.timeStamp <= 500 && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) <= 8) pick(e)
+  }
+  node.onpointercancel = () => { start = null }
+}
 function kb(row, fn) { // rows via keyboard: Tab in, Enter/Space opens (minis via :focus-within)
   if (!row.hasAttribute('role')) row.setAttribute('role', 'button') // folders/rows: role even if caller forgot
   row.tabIndex = 0
@@ -232,7 +249,9 @@ function askPick(head, opts) { // choice cards in modal (index|-1), opts: [title
     row.style.display = 'none' // Cancel lives in the header row in pick mode
     $('mYes').style.display = 'none' // no OK in pick mode: cards decide
     const box = document.createElement('div')
+    let closed = false
     const done = v => {
+      if (closed) return; closed = true
       ov.style.display = 'none'; modalInert(false); card.insertBefore($('mHead'), top); top.remove()
       row.style.display = ''; $('mYes').style.display = ''; box.remove(); askRes = null; if (prev && document.contains(prev) && prev.classList && prev.classList.contains('mini')) prev.blur(); else if (prev && document.contains(prev)) prev?.focus?.(); res(v)
     }
@@ -302,7 +321,7 @@ function pickPop(head, opts, anchor = null, o = {}) { // compact menu-style anch
       topY = r.bottom + 6 + h <= innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - h - 6)
     }
     pop.style.left = left + 'px'; pop.style.top = topY + 'px'
-    const onDown = e => { if (!pop.contains(e.target)) done(-1, !e.target.closest?.('#menu, #submenu')) }
+    const onDown = e => { if (!pop.contains(e.target)) done(-1, !e.target.closest?.('#menu, #submenu, #railAv')) }
     const onKey = e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(-1); return }
       const btns = [...list.querySelectorAll('button')]
@@ -317,7 +336,7 @@ function pickPop(head, opts, anchor = null, o = {}) { // compact menu-style anch
     const done = (v, dropMenu = false) => {
       if (closed) return; closed = true
       pickPopClose = null
-      document.removeEventListener('mousedown', onDown, true)
+      document.removeEventListener('pointerdown', onDown, true)
       document.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', onBlur)
       document.removeEventListener('visibilitychange', onVis)
@@ -327,7 +346,7 @@ function pickPop(head, opts, anchor = null, o = {}) { // compact menu-style anch
       res(v)
     }
     pickPopClose = done
-    document.addEventListener('mousedown', onDown, true)
+    document.addEventListener('pointerdown', onDown, true)
     document.addEventListener('keydown', onKey, true)
     window.addEventListener('blur', onBlur)
     document.addEventListener('visibilitychange', onVis)
@@ -347,7 +366,9 @@ $('modal').addEventListener('keydown', e => { // minimal focus trap: Tab cycles 
 const svgI = d => `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
 const ICO_DUP = svgI('<rect x="5.5" y="5.5" width="8" height="8" rx="1.8"/><path d="M10.5 3.5v-.2A1.8 1.8 0 0 0 8.7 1.5H3.8a1.8 1.8 0 0 0-1.8 1.8v4.9a1.8 1.8 0 0 0 1.8 1.8h.2"/>')
 const ICO_EDIT = svgI('<path d="M11.5 2.5l2 2L5 13l-2.5.5L3 11z"/>')
-const ICO_X = svgI('<path d="M4 4l8 8M12 4l-8 8"/>')
+const closePath = '<path d="M4 4l8 8M12 4l-8 8"/>'
+const ICO_X = svgI(closePath)
+const ICO_TAB_CLOSE = svgI('<circle cx="8" cy="8" r="10" stroke="none"/>' + closePath)
 const ICO_UNDO = svgI('<path d="M6 3.5L3 6.5l3 3"/><path d="M3.5 6.5h5.8a3.2 3.2 0 0 1 0 6.4H7"/>')
 const ICO_RESET = svgI('<path d="M2.8 6.2a5.4 5.4 0 1 1 .3 4.1"/><path d="M2.8 2.8v3.5h3.5"/>')
 const ICO_PLUS = svgI('<path d="M8 3v10M3 8h10"/>')
@@ -592,7 +613,7 @@ function anchorPop(p, btn, align = 'left') { // popover under its trigger: getBo
     const raw = align === 'right' ? r.right - pr.left - w : typeof align === 'number' ? r.left - pr.left + align : r.left - pr.left
     const left = Math.max(8, Math.min(raw, pr.width - w - 8))
     p.style.left = left + 'px'
-    if (p.id !== 'setPop') p.style.maxHeight = '70vh' // settings never scrolls: card grows with content
+    if (p.id !== 'setPop') p.style.maxHeight = 'min(70vh, calc(var(--visible-height, 100dvh) - 64px))' // settings never scrolls: card grows with content
   } catch (e) {}
 }
 function connectedNode(node) { // a repaint (e.g. a thread marked done) swaps the mark nodes: find the one standing for the same thread or change

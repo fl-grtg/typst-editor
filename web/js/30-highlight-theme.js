@@ -133,8 +133,9 @@ cm.scrollDOM.addEventListener('scroll', () => {
   errTipHide() // error tooltip is error-anchored: never stale after scroll
   if (typeof sigHelpHide === 'function') sigHelpHide()
 })
-$('cm').addEventListener('mousemove', errTipMove) // full-line error tooltip: any spot on a red line, no aim needed
+$('cm').addEventListener('pointermove', e => { if (e.pointerType !== 'touch') errTipMove(e) }) // full-line error tooltip: any spot on a red line, no aim needed
 $('cm').addEventListener('mouseleave', errTipLeave)
+$('cm').addEventListener('pointerdown', e => { if (e.pointerType === 'touch') { errTipHide(); clearClaim(); hideLinkTip() } }, { passive: true })
 $('cm').addEventListener('mousedown', e => {
   if (findOpen && findI >= 0) { findI = -1; paintFind(false) } // manual click drops the current hit: all blue, typing stays where clicked
   const g = e.target.closest('.cm-lineNumbers .cm-gutterElement')
@@ -181,7 +182,7 @@ function clearClaim() {
   for (const el of cm.dom.querySelectorAll('.cm-hl-claim')) el.classList.remove('cm-hl-claim')
   claimKind = claimId = null
 }
-cm.dom.addEventListener('mouseover', e => claimSet(e.target))
+cm.dom.addEventListener('pointerover', e => { if (e.pointerType !== 'touch') claimSet(e.target) })
 cm.dom.addEventListener('mouseleave', clearClaim)
 const URL_RE = /https?:\/\/[^\s<>"')\]]+/g
 function urlAt(doc, p) { // web link at doc pos: {url, from, to} or null
@@ -201,10 +202,10 @@ function pointLink(x, y) { // url under client coords, else null
   const hit = urlAt(cm.state.doc, p)
   return hit && hit.url
 }
-$('cm').addEventListener('click', e => { // Ctrl/Cmd+click: open web link or jump to Typst definition
+function followEditorLink(e) {
   if (!e.ctrlKey && !e.metaKey) return
   const url = pointLink(e.clientX, e.clientY)
-  if (url) { window.open(url, '_blank', 'noopener'); return }
+  if (url) { e.preventDefault(); window.open(url, '_blank', 'noopener'); return }
   const p = cm.posAtCoords({ x: e.clientX, y: e.clientY })
   if (p != null && window.navAvailable?.('definition') && (!activeFile || /\.typ$/i.test(activeFile))) {
     const node = CMV.syntaxTree(cm.state).resolveInner(p, -1)
@@ -213,6 +214,11 @@ $('cm').addEventListener('click', e => { // Ctrl/Cmd+click: open web link or jum
       projectTools('definition', '', p)
     }
   }
+}
+$('cm').addEventListener('click', followEditorLink)
+// Apple platforms dispatch Ctrl+click as a context menu instead of a click.
+$('cm').addEventListener('contextmenu', e => {
+  if (e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && /Mac|iPad|iPhone/.test(navigator.platform)) followEditorLink(e)
 })
 let linkMouse = null, linkTip = null, linkShown = null, linkTimer = 0 // cursor-anchored link preview
 function hideLinkTip() { clearTimeout(linkTimer); linkTimer = 0; linkShown = null; if (linkTip) { linkTip.remove(); linkTip = null } }
@@ -244,7 +250,7 @@ function linkHoverMove(e) { // preview after short delay, pinned above cursor un
 function linkCursor(e) { // finger cursor only over links while ctrl/cmd is held
   cm.contentDOM.style.cursor = (pointLink(e.clientX, e.clientY) && (e.ctrlKey || e.metaKey)) ? 'pointer' : ''
 }
-$('cm').addEventListener('mousemove', e => { linkMouse = { x: e.clientX, y: e.clientY }; linkHoverMove(e); linkCursor(e) })
+$('cm').addEventListener('pointermove', e => { if (e.pointerType === 'touch') return; linkMouse = { x: e.clientX, y: e.clientY }; linkHoverMove(e); linkCursor(e) })
 $('cm').addEventListener('mouseleave', () => { linkMouse = null; hideLinkTip(); cm.contentDOM.style.cursor = '' })
 $('cm').addEventListener('mousedown', () => { hideLinkTip(); cm.contentDOM.style.cursor = '' })
 cm.scrollDOM.addEventListener('scroll', () => { linkMouse = null; hideLinkTip(); cm.contentDOM.style.cursor = '' })

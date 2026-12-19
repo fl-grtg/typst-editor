@@ -53,6 +53,7 @@ Files, documents and folders in the sidebar can be selected together, also acros
 
 - **Global modules** are your own reusable Typst snippets, available in every project. Save the editor text as a global module and insert it at the cursor in any document.
 - Deleted documents, files and modules go to the trash first and can be restored from there.
+- Trash shows the most recent deletions first. Individual files, documents and modules have their own rows. A deleted folder or project appears as one expandable row: preview the contents, then restore or permanently delete the whole item. Deleting an archived project permanently removes all its files.
 
 ## Roles
 

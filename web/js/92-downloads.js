@@ -2,8 +2,9 @@
 const dlName = ext => (($('title').textContent || t('downloads.untitled')).replace(/[^\p{L}\p{N}._-]+/gu, '_')) + ext // unicode names kept, rest _
 const dlBlob = (blob, name) => {
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob); a.download = name; a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+  a.href = URL.createObjectURL(blob); a.download = name; a.style.display = 'none'
+  document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000)
 }
 const expName = (cd, fb) => {
   const m = (cd || '').match(/filename="([^"]+)"/)
@@ -148,7 +149,9 @@ function openExportDlg(fmt) { // compact popover under Export: server compile, c
   act.append(yes)
   p.appendChild(act)
   p.style.display = ''
-  anchorPop(p, $('exportBtn'), 'right')
+  const expBtn = $('exportBtn')
+  if (expBtn) { expBtn.setAttribute('aria-controls', 'exportPop'); expBtn.setAttribute('aria-expanded', 'true') }
+  anchorPop(p, expBtn, 'right')
   p.tabIndex = -1
   setTimeout(() => p.focus({ preventScroll: true }), 10)
 }
@@ -163,7 +166,7 @@ $('dlTyp').onclick = () => {
       if (bytes == null) { toast(t('packages.fileAbsent')); return }
       dlBlob(new Blob([bytes]), !session.original && proposed.action === 'rename' ? proposed.target : activeFile); return
     }
-    const a = document.createElement('a'); a.href = fileUrl(activeFile); a.download = activeFile.split('/').pop(); a.click(); return
+    const a = document.createElement('a'); a.href = fileUrl(activeFile); a.download = activeFile.split('/').pop(); a.style.display = 'none'; document.body.appendChild(a); a.click(); a.remove(); return
   }
   dlBlob(new Blob([getT()], { type: 'text/plain;charset=utf-8' }), (tplName || (activeFile ? tabName(activeFile) : dlName('.typ'))))
 }

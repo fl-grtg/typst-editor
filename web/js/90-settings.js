@@ -184,16 +184,18 @@ function showKeyWebhook(k, anchor) {
   inp.placeholder = t(k.has_webhook ? 'settings.agentHookReplace' : 'settings.agentHook')
   inp.setAttribute('aria-label', inp.placeholder)
   const scroller = anchor.closest('.setContent')
+  const startW = window.innerWidth
   const close = restore => {
     pop.remove()
-    document.removeEventListener('click', onOut, true)
-    window.removeEventListener('resize', onClose)
+    document.removeEventListener('pointerdown', onOut, true)
+    window.removeEventListener('resize', onResize)
     scroller?.removeEventListener('scroll', onClose)
     if (restore) anchor.focus()
   }
   const onClose = () => close()
+  const onResize = () => { if (Math.abs(window.innerWidth - startW) >= 4) close() }
   pop._close = close
-  const onOut = e => { if (!pop.contains(e.target) && e.target !== anchor) close() }
+  const onOut = e => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close() }
   const save = el('button', 'keyHookSave', t('settings.hookSave')); save.type = 'button'; save.disabled = true
   inp.oninput = () => { save.disabled = !inp.value.trim() }
   save.onclick = () => {
@@ -231,10 +233,12 @@ function showKeyWebhook(k, anchor) {
   pop.append(form)
   document.body.appendChild(pop)
   const r = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight
+  const vv = window.visualViewport
+  const vh = vv ? Math.min(window.innerHeight, vv.height) : window.innerHeight
   pop.style.left = Math.max(12, Math.min(r.left + r.width / 2 - pw / 2, window.innerWidth - pw - 12)) + 'px'
-  pop.style.top = (r.bottom + 6 + ph <= window.innerHeight - 12 ? r.bottom + 6 : Math.max(12, r.top - ph - 6)) + 'px'
-  document.addEventListener('click', onOut, true)
-  window.addEventListener('resize', onClose)
+  pop.style.top = (r.bottom + 6 + ph <= vh - 12 ? r.bottom + 6 : Math.max(12, r.top - ph - 6)) + 'px'
+  document.addEventListener('pointerdown', onOut, true)
+  window.addEventListener('resize', onResize)
   scroller?.addEventListener('scroll', onClose, { passive: true })
   inp.focus()
 }
@@ -286,6 +290,10 @@ function tokenVisibility(input, eye, showLabel, hideLabel) {
   eye.onclick = e => { e.stopPropagation(); show(eye.getAttribute('aria-pressed') !== 'true'); input.focus() }
   show(false)
   return show
+}
+function storageSize(bytes) { // whole MB below 1 GB, one decimal at most from there (binary units, like the configured limit)
+  const mb = Math.round(bytes / 1048576), num = (value, digits) => new Intl.NumberFormat(langCur, { maximumFractionDigits: digits }).format(value)
+  return mb < 1024 ? t('docs.sizeMb', { mb: num(mb, 0) }) : t('settings.sizeGb', { gb: num(bytes / 1073741824, 1) })
 }
 function renderSettings() {
   const p = $('setPop')
@@ -480,18 +488,17 @@ function renderSettings() {
     const gtEl = p.querySelector('[data-setting-field="gitToken"]')
     if (gtEl?._paint) gtEl._paint()
     if (!storage.isConnected || !d.storage) return
-    const mib = bytes => new Intl.NumberFormat(langCur, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(bytes / 1048576)
     const used = Math.max(0, Number(d.storage.used) || 0), limit = Math.max(0, Number(d.storage.limit) || 0)
     const ratio = limit ? Math.min(100, used / limit * 100) : 0
     const summary = el('div', 'storageSummary')
-    summary.append(el('span', 'storageLabel', t('settings.storageUsage', { used: mib(used), limit: mib(limit) })), el('span', 'storagePercent', Math.round(ratio) + '%'))
+    summary.append(el('span', 'storageLabel', t('settings.storageUsage', { used: storageSize(used), limit: storageSize(limit) })))
     const meter = el('div', 'storageMeter')
     meter.setAttribute('role', 'progressbar'); meter.setAttribute('aria-label', t('settings.storageTitle'))
     meter.setAttribute('aria-valuemin', '0'); meter.setAttribute('aria-valuemax', '100'); meter.setAttribute('aria-valuenow', String(Math.round(ratio)))
     const fill = el('span', 'storageMeterFill'); fill.style.width = ratio + '%'
     if (used > limit) fill.classList.add('over')
     meter.appendChild(fill); storage.replaceChildren(summary, meter)
-    if (d.storage.migration_allowance) storage.appendChild(el('div', 'storageMeta', t('settings.storageAllowance', { amount: mib(d.storage.migration_allowance) })))
+    if (d.storage.migration_allowance) storage.appendChild(el('div', 'storageMeta', t('settings.storageAllowance', { amount: storageSize(d.storage.migration_allowance) })))
   }).catch(e => { if (storage.isConnected) settingsError(e.message) })
   const nr = accountForm()
   const nn = keepField(el('input'), 'newName'); nn.name = 'profile-label'; nn.autocomplete = 'off'; nn.readOnly = true; nn.onfocus = () => { nn.readOnly = false }; nn.placeholder = t('settings.namePlaceholder'); nn.setAttribute('aria-label', t('settings.newName'))
@@ -741,43 +748,61 @@ function closeSplitOverlays() { // close menus/error tooltips while dragging; #p
   if (typeof errTipHide === 'function') errTipHide()
   if (typeof closeCompletion === 'function' && typeof cm !== 'undefined') closeCompletion(cm)
 }
-$('split').addEventListener('pointerdown', e => {
-  if (!e.isPrimary || e.button !== 0) return
-  e.preventDefault()
-  closeSplitOverlays()
-  $('split').setPointerCapture(e.pointerId)
-  const r0 = $('mid').getBoundingClientRect(), x0 = e.clientX, w0 = $('leftCol').getBoundingClientRect().width
-  const { min, max } = splitLimits() // measured once per drag
-  let snap = ''
-  $('leftCol').dataset.snap = t('shell.vRead'); $('rightCol').dataset.snap = t('shell.vEdit') // labels of the dimmed pane
-  $('split').classList.add('drag')
-  const lo = min * (1 - SPLIT_SNAP), hi = max + (100 - max) * SPLIT_SNAP // snap points past the limits
-  const mv = ev => {
-    const w = (w0 + ev.clientX - x0) / r0.width * 100, cw = Math.max(min, Math.min(max, w))
-    const over = w > max ? (w - max) / (hi - max) : w < min ? (w - min) / (min - lo) : 0 // pull past a limit, ±1 = snap
-    snap = over >= 1 ? 'code' : over <= -1 ? 'preview' : '' // release switches to that single view
-    const m = $('mid')
-    m.classList.toggle('snap-code', over > 0); m.classList.toggle('snap-preview', over < 0); m.classList.toggle('snap-armed', !!snap)
-    m.style.setProperty('--snap', Math.min(1, Math.abs(over)))
-    $('leftCol').style.width = cw + '%'
-    updSplitAria()
-  }
-  const up = () => {
-    $('split').removeEventListener('pointermove', mv)
-    $('split').classList.remove('drag')
-    const m = $('mid')
-    if (snap) {
-      m.classList.remove('snap-code', 'snap-preview', 'snap-armed')
-      m.style.removeProperty('--snap')
-      return setView(snap === 'code' ? 'editor' : 'read')
+function bindDrag(el, onMove, onEnd) {
+  el.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0) return
+    e.preventDefault()
+    closeSplitOverlays()
+    try { el.setPointerCapture(e.pointerId) } catch (err) {}
+    const state = onMove(e, true)
+    if (state === false) return
+    let ended = false
+    const mv = ev => { if (ev.pointerId === e.pointerId) onMove(ev, false, state) }
+    const up = ev => {
+      if (ended || (ev && ev.pointerId != null && ev.pointerId !== e.pointerId)) return
+      ended = true
+      removeEventListener('pointermove', mv)
+      removeEventListener('pointerup', up)
+      removeEventListener('pointercancel', up)
+      el.removeEventListener('lostpointercapture', up)
+      onEnd(state)
     }
-    m.style.setProperty('--snap', 0) // hint fades out, then goes
-    setTimeout(() => { if (!$('split').classList.contains('drag')) m.classList.remove('snap-code', 'snap-preview') }, 150)
-    lsSet('typst_split', parseFloat($('leftCol').style.width))
-    movePop()
+    addEventListener('pointermove', mv)
+    addEventListener('pointerup', up)
+    addEventListener('pointercancel', up)
+    el.addEventListener('lostpointercapture', up)
+  })
+}
+bindDrag($('split'), (ev, start, st) => {
+  if (start) {
+    const { min, max } = splitLimits() // measured once per drag
+    $('leftCol').dataset.snap = t('shell.vRead'); $('rightCol').dataset.snap = t('shell.vEdit') // labels of the dimmed pane
+    $('split').classList.add('drag')
+    return {
+      r0: $('mid').getBoundingClientRect(), x0: ev.clientX, w0: $('leftCol').getBoundingClientRect().width,
+      min, max, lo: min * (1 - SPLIT_SNAP), hi: max + (100 - max) * SPLIT_SNAP, snap: ''
+    }
   }
-  $('split').addEventListener('pointermove', mv)
-  $('split').addEventListener('lostpointercapture', up, { once: true })
+  const w = (st.w0 + ev.clientX - st.x0) / st.r0.width * 100, cw = Math.max(st.min, Math.min(st.max, w))
+  const over = w > st.max ? (w - st.max) / (st.hi - st.max) : w < st.min ? (w - st.min) / (st.min - st.lo) : 0 // pull past a limit, ±1 = snap
+  st.snap = over >= 1 ? 'code' : over <= -1 ? 'preview' : '' // release switches to that single view
+  const m = $('mid')
+  m.classList.toggle('snap-code', over > 0); m.classList.toggle('snap-preview', over < 0); m.classList.toggle('snap-armed', !!st.snap)
+  m.style.setProperty('--snap', Math.min(1, Math.abs(over)))
+  $('leftCol').style.width = cw + '%'
+  updSplitAria()
+}, st => {
+  $('split').classList.remove('drag')
+  const m = $('mid')
+  if (st.snap) {
+    m.classList.remove('snap-code', 'snap-preview', 'snap-armed')
+    m.style.removeProperty('--snap')
+    return setView(st.snap === 'code' ? 'editor' : 'read')
+  }
+  m.style.setProperty('--snap', 0) // hint fades out, then goes
+  setTimeout(() => { if (!$('split').classList.contains('drag')) m.classList.remove('snap-code', 'snap-preview') }, 150)
+  lsSet('typst_split', parseFloat($('leftCol').style.width))
+  movePop()
 })
 function setSide(main, ws = true, sub = '') { // main: all projects; sub: rail panel; otherwise open project (ws) or rail only
   if (typeof closePickPop === 'function') closePickPop()
@@ -815,21 +840,18 @@ function setSideW(w) { // rail + slot: all projects and the project panel share 
   $('sideSplit').setAttribute('aria-valuenow', Math.round(w))
 }
 try { const sw = +localStorage.getItem('typst_side'); if (sw >= SIDE_MIN && sw <= SIDE_MAX) setSideW(sw) } catch (e) {}
-$('sideSplit').addEventListener('mousedown', e => {
-  e.preventDefault()
-  closeSplitOverlays()
-  document.body.classList.add('sideDrag')
-  $('sideSplit').classList.add('drag')
-  const x0 = e.clientX, w0 = sideW()
-  const mv = ev => setSideW(w0 + ev.clientX - x0)
-  const up = () => {
-    removeEventListener('mousemove', mv); removeEventListener('mouseup', up)
-    $('sideSplit').classList.remove('drag')
-    document.body.classList.remove('sideDrag')
-    lsSet('typst_side', sideW())
-    movePop()
+bindDrag($('sideSplit'), (ev, start, st) => {
+  if (start) {
+    document.body.classList.add('sideDrag')
+    $('sideSplit').classList.add('drag')
+    return { x0: ev.clientX, w0: sideW() }
   }
-  addEventListener('mousemove', mv); addEventListener('mouseup', up)
+  setSideW(st.w0 + ev.clientX - st.x0)
+}, () => {
+  $('sideSplit').classList.remove('drag')
+  document.body.classList.remove('sideDrag')
+  lsSet('typst_side', sideW())
+  movePop()
 })
 const wsSplitSet = pct => { // project panel: files take pct of the height, the outline the rest
   pct = Math.round(Math.max(10, Math.min(75, pct)))
@@ -846,48 +868,36 @@ const wsOlFold = shut => { // the outline folds to its header and the files take
 try { wsOlFold(localStorage.getItem('typst_ws_ol') === 'shut') } catch (e) {}
 const wsOlToggle = () => { const shut = !$('wsSide').classList.contains('olShut'); wsOlFold(shut); lsSet('typst_ws_ol', shut ? 'shut' : '') }
 $('wsOlH').onclick = wsOlToggle; kb($('wsOlH'), wsOlToggle)
-$('wsSplit').addEventListener('mousedown', e => {
-  e.preventDefault()
-  closeSplitOverlays()
-  const side = $('wsSide'), cs = getComputedStyle(side), top = $('wsFiles').getBoundingClientRect().top
-  const h = side.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) // the basis is a share of the panel's content box
-  const dy = e.clientY - $('wsFiles').getBoundingClientRect().bottom // grab offset: the border follows the pointer without a jump
-  $('wsSplit').classList.add('drag')
-  let pct = 0
-  const mv = ev => { pct = wsSplitSet((ev.clientY - dy - top) / h * 100) }
-  const up = () => {
-    removeEventListener('mousemove', mv); removeEventListener('mouseup', up)
-    $('wsSplit').classList.remove('drag')
-    if (pct) lsSet('typst_ws_split', pct)
+bindDrag($('wsSplit'), (ev, start, st) => {
+  if (start) {
+    const side = $('wsSide'), cs = getComputedStyle(side), top = $('wsFiles').getBoundingClientRect().top
+    const h = side.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) // the basis is a share of the panel's content box
+    const dy = ev.clientY - $('wsFiles').getBoundingClientRect().bottom // grab offset: the border follows the pointer without a jump
+    $('wsSplit').classList.add('drag')
+    return { top, h, dy, pct: 0 }
   }
-  addEventListener('mousemove', mv); addEventListener('mouseup', up)
+  st.pct = wsSplitSet((ev.clientY - st.dy - st.top) / st.h * 100)
+}, st => {
+  $('wsSplit').classList.remove('drag')
+  if (st.pct) lsSet('typst_ws_split', st.pct)
 })
 $('wsSplit').addEventListener('keydown', e => {
   if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
   e.preventDefault()
   lsSet('typst_ws_split', wsSplitSet(+$('wsSplit').getAttribute('aria-valuenow') + (e.key === 'ArrowDown' ? 5 : -5)))
 })
-function vStart(y0) { // mobile: drag editor height (mouse + touch)
-  closeSplitOverlays()
-  $('vsplit').classList.add('drag')
-  const r = $('mid').getBoundingClientRect(), h0 = $('leftCol').getBoundingClientRect().height
-  const set = dy => {
-    $('leftCol').style.flex = 'none'
-    $('leftCol').style.height = Math.max(120, Math.min(r.height - 120, h0 + dy)) + 'px'
-    updVsplitAria()
+bindDrag($('vsplit'), (ev, start, st) => { // mobile and portrait tablet: drag editor height (pointer: mouse + touch)
+  if (start) {
+    $('vsplit').classList.add('drag')
+    return { y0: ev.clientY, r: $('mid').getBoundingClientRect(), h0: $('leftCol').getBoundingClientRect().height }
   }
-  const mm = e => set(e.clientY - y0), tm = e => set(e.touches[0].clientY - y0)
-  const up = () => {
-    $('vsplit').classList.remove('drag')
-    removeEventListener('mousemove', mm); removeEventListener('mouseup', up)
-    removeEventListener('touchmove', tm); removeEventListener('touchend', up); removeEventListener('touchcancel', up)
-    movePop()
-  }
-  addEventListener('mousemove', mm); addEventListener('mouseup', up)
-  addEventListener('touchmove', tm, { passive: true }); addEventListener('touchend', up); addEventListener('touchcancel', up)
-}
-$('vsplit').addEventListener('mousedown', e => { e.preventDefault(); vStart(e.clientY) })
-$('vsplit').addEventListener('touchstart', e => vStart(e.touches[0].clientY), { passive: true })
+  $('leftCol').style.flex = 'none'
+  $('leftCol').style.height = Math.max(120, Math.min(st.r.height - 120, st.h0 + ev.clientY - st.y0)) + 'px'
+  updVsplitAria()
+}, () => {
+  $('vsplit').classList.remove('drag')
+  movePop()
+})
 kb($('sideSplit'), () => $('navToggle').click()) // keyboard: like menu
 $('sideSplit').addEventListener('keydown', e => { // arrows: resize sidebar width
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -920,9 +930,17 @@ const portraitTablet = matchMedia('(min-width:721px) and (max-width:1100px) and 
 portraitTablet.addEventListener('change', () => { $('leftCol').style.height = ''; $('leftCol').style.flex = '' })
 if (window.visualViewport) {
   const fitKeyboard = () => {
-    if (window.visualViewport.scale === 1) document.documentElement.style.setProperty('--visible-height', window.visualViewport.height + 'px')
+    const vv = window.visualViewport
+    if (Math.abs(vv.scale - 1) < 0.01) {
+      document.documentElement.style.setProperty('--visible-height', Math.round(vv.height) + 'px')
+      if ($('app')?.classList.contains('on') && (window.scrollX || window.scrollY)) window.scrollTo(0, 0)
+    }
   }
+  const fitAfterRotate = () => { fitKeyboard(); requestAnimationFrame(fitKeyboard); setTimeout(fitKeyboard, 120) }
   window.visualViewport.addEventListener('resize', fitKeyboard)
+  window.visualViewport.addEventListener('scroll', fitKeyboard)
+  addEventListener('resize', fitKeyboard)
+  addEventListener('orientationchange', fitAfterRotate)
   fitKeyboard()
 }
 matchMedia('(max-width:720px)').addEventListener('change', m => { // back on desktop: clear fixed height
@@ -1170,7 +1188,25 @@ try { $('preview').addEventListener('scroll', () => { // reader scroll: the edit
 }, { passive: true }) } catch (e) {}
 const pvClickReady = cv => { const pi = pvCanvasList().indexOf(cv); return pi >= 0 && !!((pvTexts[pi] || []).length || pvTextDone[pi]) } // a click before the page's text index is ignored
 window.__pvClickReady = pvClickReady // test hook: click once the page can map it, then wait for __pvClicks instead of sleeping
-$('preview').addEventListener('click', e => { if (!(e.target.closest && e.target.closest('.pvLinks a'))) pvClickSync(e).finally(pvClicked) }) // PDF link: native open or internal jump, never source sync
+let pvTouchDown = null, pvTouchSyncedAt = 0
+$('preview').addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch') return
+  if (!e.isPrimary) { pvTouchDown = null; return }
+  pvTouchDown = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() }
+}, { passive: true })
+$('preview').addEventListener('pointerup', e => {
+  if (!pvTouchDown || e.pointerType !== 'touch' || e.pointerId !== pvTouchDown.id) return
+  const d = pvTouchDown; pvTouchDown = null
+  if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || Date.now() - d.t > 500) return
+  if (e.target.closest && e.target.closest('.pvLinks a')) return
+  pvTouchSyncedAt = Date.now()
+  pvClickSync(e).finally(pvClicked)
+}, { passive: true })
+$('preview').addEventListener('pointercancel', () => { pvTouchDown = null }, { passive: true })
+$('preview').addEventListener('click', e => {
+  if (Date.now() - pvTouchSyncedAt < 400) return
+  if (!(e.target.closest && e.target.closest('.pvLinks a'))) pvClickSync(e).finally(pvClicked)
+}) // PDF link: native open or internal jump, never source sync
 async function pvClickSync(e) { // preview -> editor: the word, formula or picture under the click, free space takes the nearest line
   if (window.Present?.isOn()) return // slides: a preview click must not move the hidden editor
   if (!syncOn || !docId || tplName) return
@@ -1212,7 +1248,7 @@ function fitPv() { // fit paper exactly to preview width, centered via margin
   const c = document.querySelector('#preview canvas')
   const avail = $('preview').clientWidth - 32
   if (c && avail > 0) {
-    pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.round(avail / (c.width / 2) * 100)))
+    pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.round(avail / (c.width / (+c.dataset.s || 2)) * 100)))
     applyPv(); saveSet()
   }
 }

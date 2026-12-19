@@ -1,11 +1,22 @@
 /* ==========================================================================
    Small screens
    ========================================================================== */
-@media (pointer: coarse), (max-width: 720px) {
+@media (pointer: coarse) and (min-width: 721px) {
+  :root { --menu-row: 34px; }
+  #editWrap { --find-row: 36px; }
+}
+@media (max-width: 720px) {
   :root { --menu-row: 42px; }
   #editWrap { --find-row: 40px; }
 }
-@media (min-width: 721px) and (max-width: 1100px), (pointer: coarse) and (min-width: 721px) and (max-width: 1440px) {
+@media (pointer: coarse) and (min-width: 1101px) and (max-width: 1280px) {
+  .dhLeft { position: static; margin-right: 4px; }
+  .dhSide { position: static; margin-left: 2px; }
+  #docHead .l1 { max-width: 100%; }
+  #exportBtn span, #histBtn span { display: none; }
+  #exportBtn, #histBtn { width: 32px; padding: 0; }
+}
+@media (min-width: 721px) and (max-width: 1100px) {
   #menubar { display: none; }
   #menuMore { display: inline-flex; }
   header { grid-template-columns: auto minmax(0, 1fr) auto; }
@@ -16,6 +27,7 @@
   #exportBtn span, #shareBtn span, #histBtn span { display: none; }
   #exportBtn, #shareBtn, #histBtn, #inboxBtn { width: 32px; height: 32px; padding: 0; }
   #viewSeg button { width: 34px; height: 28px; }
+  body:not(.editonly):not(.file-view) #toast { bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
 @media (min-width: 721px) and (max-width: 1100px) and (orientation: portrait) {
   #mid { flex-direction: column; }
@@ -26,23 +38,53 @@
   #vsplit::after { top: 8px; bottom: auto; left: 42%; right: 42%; width: auto; height: 3px; background: var(--line-2); }
   header .hr #peers { display: none; }
 }
+@media (pointer: coarse) {
+  #app { height: var(--visible-height, 100dvh); padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+}
 @media (pointer: coarse) and (min-width: 721px) {
-  #app { --sideW: clamp(288px, 30vw, 310px) !important; height: var(--visible-height, 100dvh); padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
-  #sideSplit { display: none; }
-  #split { width: 18px; touch-action: none; }
-  #tools button { min-height: 34px; }
+  #split, #sideSplit { width: 18px; margin: 0 -8.5px; touch-action: none; }
+  #split::before, #sideSplit::before { left: -2px; width: 22px; }
+  #split::after { left: 8.5px; }
+  #sideSplit::after { left: 8px; }
+  #split:is(:hover, .drag, :focus-visible)::after { left: 7.5px; width: 3px; }
+  #sideSplit:is(:hover, .drag, :focus-visible)::after { left: 7px; width: 3px; }
+  #mid:is(.snap-code, .snap-preview) #split::after { left: 8.5px; width: 1px; }
   #tools .fmt { padding-right: 2px; margin-right: 2px; }
   #pvTools { max-width: calc(100% - 12px); overflow-x: auto; scrollbar-width: none; }
   #pvTools > * { flex-shrink: 0; }
   #tools > * { flex-shrink: 0; }
-  #tabs button.tab, #menu button, #submenu button, #pvTools button, .sbRail button { min-height: 40px; min-width: 40px; }
+  #pvTools button { min-width: 32px; height: 30px; }
   aside .doc .mini, aside .fhd .mini { visibility: visible; min-width: 26px; height: 28px; }
   #wsHead .wsName { padding-inline: 2px; }
   #wsHead .fhd.project { gap: 0; }
   #tabs .tabw button.tx { display: inline-flex; min-width: 36px; min-height: 36px; }
-  input, textarea, select { font-size: 16px; }
 }
+html.touch-input #docCrumb:not(.touch-open):not(:focus-visible) #docInfo { visibility: hidden; opacity: 0; }
+html.touch-input #docCrumb:hover { background: transparent; }
+html.touch-input #wsDot:not(.is-saving):hover:not(:focus-visible) .iUp { display: none; }
+html.touch-input #wsDot:not(.is-saving):hover:not(:focus-visible):not(.is-warn):not(.is-off):not(.is-unsent) .iOk { display: block; }
+html.touch-input #split:hover:not(.drag):not(:focus-visible)::after { background: var(--line); width: 1px; }
+html.touch-input #sideSplit:hover:not(.drag):not(:focus-visible)::after { background: transparent; width: 1px; }
+html.touch-input #wsSplit:hover:not(.drag):not(:focus-visible)::after { opacity: 0; }
+html.touch-input .sbRail .avBtn:hover:not([aria-expanded="true"]) { box-shadow: none; }
+html.touch-input .sbRail .mark:hover { filter: none; }
+html.touch-input :is(.ibtn, header button, #tools button, #pvTools button, .sTop button, #pop .phead .ib, #pop .acts .ib, aside .mini, .sbRail button, .sbHead button, #presentBar button):hover:not(:active):not(.on):not([aria-expanded="true"]):not([aria-pressed="true"]):not(#shareBtn):not(#eBadge) { background: none; color: inherit; }
+html.touch-input :is(#shareBtn, .save, #mYes, #login #go, #exportPop .expAct button, #pop .sugAccept, #mwActions #mwOk):hover:not(:active):not(:disabled) { filter: none; }
+html.touch-input :is(.btn, .row button.ghost, #mNo, #setPop .step, #setPop .btnSecondary, #media > button, aside .empty button, aside #upDoc, #userBox button, #toast button, #mExtra .zoteroFix):hover:not(:active):not(:disabled) { background: var(--card); }
+html.touch-input #pvTools button.on:hover:not(:active) { background: var(--active-bg); color: var(--active-fg); }
+html.touch-input #viewSeg button.on:hover:not(:active) { background: var(--card); color: var(--text); }
+html.touch-input .pvLinks a:hover:not(:focus-visible) { background: transparent; }
+html.touch-input aside :is(h3, .fhd, .doc):not(.cur):not(.sel):not(.menu-open):hover { background: transparent; }
+html.touch-input :is(.wsName, .qClear, .qFilter, .hitN, #ol .olFold, #userMain, #out, .fold, .mhBtn, #fToggle, #tabs .tabw:not(.on), #tabs button:not(.on), #sugBar button, .wItem, .sfItem, .reviewOption, #pickPop .pkRow, #pickPop .pkBack, #sharePop #shares button, #sharePop #readList button, #sharePop #invList button, #histPop .save, #histPop .srow:not(.histDraft), #histPop .srow button, #tplPop button, #symPop button, .mbox button, #commentsPop .cRow, #commentsPop .cTab:not(.on), #pop button.er, .reviewFile, #setPop .setNavItem:not(.active), #setPop .setOut, #setPop .shortcutResetAll, #keySecret .keySecretClose, .chgItem, .inItem, .bibList button.bibEntry:not(.on), .bibRemoveField, .mTop .zoteroClose, #mwActions #mwNever):hover:not(:active):not(:focus-visible) { background: transparent; box-shadow: none; }
+html.touch-input #menu :is(button, a):hover:not(:focus-visible):not(.sub-open),
+html.touch-input #submenu :is(button, a):hover:not(:focus-visible):not(.sub-open) { background: none; }
+html.touch-input #tabs button.tx { visibility: visible; }
+html.touch-input #cmWrap .cm-foldGutter .foldMk { opacity: 1; }
+html.touch-input .wRow .wGo { opacity: 1; }
+html.touch-input .inDismiss { visibility: visible; }
+html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.pinned) { display: inline-flex; }
 @media (max-width: 720px) {
+  input, textarea, select { font-size: 16px; }
   .sbRail { display: none !important; }
   #menubar { display: none; }
   #menuMore { display: inline-flex; }

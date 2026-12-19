@@ -42,7 +42,7 @@ Single Sign-On settings (`OIDC_*` and `DISABLE_PASSWORD_LOGIN`) have their own p
 | Setting | Default | Description |
 |---|---|---|
 | `MAX_DOCS_PER_USER` | `100` | Maximum number of documents per user. |
-| `MAX_BYTES_PER_USER` | `524288000` | Maximum storage per user in bytes (500 MB). |
+| `MAX_BYTES_PER_USER` | `2147483648` | Maximum storage per user in bytes (2 GB). |
 | `MAX_FILES_PER_DOC` | `1000` | Maximum number of files per project. The name is kept for older configs. |
 
 Fixed limits that are not configurable: a document text can be up to 200 KB, a single uploaded file up to 10 MB, and a request body up to 32 MB.

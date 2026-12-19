@@ -235,7 +235,7 @@ async def trash_project_documents(project_id: str, req: Request, user: str = Dep
                 raise HTTPException(409, "Project changed meanwhile; try again")
             for did in ids:
                 sync.trash_row(con, did, snaps)
-            con.execute("UPDATE projects SET archived=1 WHERE id=?", (project_id,))
+            con.execute("UPDATE projects SET archived=1,archive_batch=? WHERE id=?", (db.new_id("archive_"), project_id))
             # Keep the library and membership while trashed documents can be restored.
             if not con.execute("SELECT 1 FROM docs WHERE project_id=?", (project_id,)).fetchone():
                 # Hard-deleted project: no document can pull its trash back, so

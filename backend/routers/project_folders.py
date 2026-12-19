@@ -169,6 +169,23 @@ def _folder_docs(project_id: str, folder: str) -> list[str]:
         con.close()
 
 
+@router.post("/api/projects/{project_id}/folders/cleanup")
+def cleanup_folders(project_id: str, paths: set[str], req: Request, user: str = Depends(deps.me)) -> dict:
+    """Remove only empty markers left by a move or rollback, never newly arrived contents."""
+    deps.limited(req, "delete")
+    with db.tx() as con:
+        projects.require(con, project_id, user, edit=True)
+        occupied = set()
+        for (path,) in con.execute("SELECT folder FROM docs WHERE project_id=? AND trashed=0 UNION ALL "
+                                   "SELECT path FROM project_files WHERE project_id=?", (project_id, project_id)):
+            while path:
+                occupied.add(path)
+                path = path.rpartition("/")[0]
+        con.executemany("DELETE FROM project_folders WHERE project_id=? AND path=?", ((project_id, p) for p in paths - occupied))
+    projects.notify(project_id)
+    return {"ok": True}
+
+
 @router.delete("/api/projects/{project_id}/folders")
 async def delete_folder(project_id: str, path: str, req: Request, user: str = Depends(deps.me)) -> dict:
     """The folder goes with everything below it: documents and files move to the trash."""
@@ -205,6 +222,10 @@ async def delete_folder(project_id: str, path: str, req: Request, user: str = De
                         if _within(r[0], folder):
                             folders.append(r[0])
                             con.execute("DELETE FROM project_folders WHERE project_id=? AND path=?", (project_id, r[0]))
+                            trash_ids.append(trash.archive(con, owner, "folder", r[0], b"", project_id=project_id))
+                    batch = db.new_id("batch_")
+                    con.executemany("UPDATE docs SET trash_batch=?,trash_root=? WHERE id=?", ((batch, folder, d) for d in docs))
+                    con.executemany("UPDATE trash_entries SET trash_batch=?,trash_root=? WHERE id=?", ((batch, folder, i) for i in trash_ids))
             except Exception:
                 project_files.undo(backups)
                 raise

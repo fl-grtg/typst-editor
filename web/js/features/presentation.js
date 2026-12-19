@@ -88,9 +88,11 @@
     on = true; seen = false; idx = firstVisible()
     document.body.classList.add('present-switch', 'present')
     buildBar(); show(idx)
-    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement
+    const reqFs = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen
+    if (!fsEl && reqFs) {
       fullscreenOwned = true
-      document.documentElement.requestFullscreen().then(() => { if (!on && document.fullscreenElement) return document.exitFullscreen(); fit() }).catch(() => { fullscreenOwned = false }).finally(endSwitch)
+      Promise.resolve(reqFs.call(document.documentElement)).then(() => { if (!on && (document.fullscreenElement || document.webkitFullscreenElement)) return (document.exitFullscreen || document.webkitExitFullscreen)?.call(document); fit() }).catch(() => { fullscreenOwned = false }).finally(endSwitch)
     } else endSwitch()
     window.dispatchEvent(new CustomEvent('present-enter', { detail: { page: idx + 1, pages: pages().length } }))
     const x = $('preview')
@@ -101,9 +103,10 @@
   function exit() {
     if (!on) return false
     document.body.classList.add('present-switch'); exiting = true
-    if (fullscreenOwned && document.fullscreenElement) {
+    const exitFs = document.exitFullscreen || document.webkitExitFullscreen
+    if (fullscreenOwned && (document.fullscreenElement || document.webkitFullscreenElement) && exitFs) {
       fullscreenOwned = false
-      document.exitFullscreen().then(exit, exit)
+      Promise.resolve(exitFs.call(document)).then(exit, exit)
       return true
     }
     on = false; seen = false; exiting = false

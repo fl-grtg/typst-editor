@@ -50,8 +50,8 @@ class SuggestionReplacement extends WidgetType {
     const node = el('span', 'cm-hl cm-live-suggestion', this.text)
     node.dataset.suggestionId = this.th.id; node.contentEditable = 'false'
     node.tabIndex = 0; node.setAttribute('role', 'button'); node.setAttribute('aria-label', t('comments.suggestMode'))
-    node.onmousedown = e => { e.preventDefault(); e.stopPropagation(); openSuggestionBox(node) }
-    node.onclick = e => e.stopPropagation() // mousedown already opened it: the editor's click handler must not reopen
+    bindPick(node, e => { e.stopPropagation(); openSuggestionBox(node) })
+    node.onclick = e => e.stopPropagation()
     node.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSuggestionBox(node) } }
     return node
   }
@@ -66,8 +66,8 @@ class DraftDeletion extends WidgetType {
     node.dataset.suggestionChange = this.range.key
     node.contentEditable = 'false'; node.tabIndex = 0; node.setAttribute('role', 'button')
     node.setAttribute('aria-label', t('comments.suggestMode'))
-    node.onmousedown = e => { e.preventDefault(); e.stopPropagation(); openSuggestionBox(node) }
-    node.onclick = e => e.stopPropagation() // mousedown already opened it: the editor's click handler must not reopen
+    bindPick(node, e => { e.stopPropagation(); openSuggestionBox(node) })
+    node.onclick = e => e.stopPropagation()
     node.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSuggestionBox(node) } }
     return node
   }

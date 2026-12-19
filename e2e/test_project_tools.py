@@ -195,6 +195,10 @@ def test_tablet_touch_opens_commands_and_resizes_split(browser, base_url):
     with browser.new_context(base_url=base_url, has_touch=True, viewport={"width": 1024, "height": 768}) as ctx:
         page = ctx.new_page()
         pid = _open(page, "nav_tablet")
+        page.locator("#railAv").tap()
+        expect(page.locator("#menu")).to_be_visible()
+        page.locator("#railAv").tap()
+        expect(page.locator("#menu")).to_be_hidden()
         assert page.request.post(f"/api/projects/{pid}/snapshots", data={"label": "Tablet"}).ok
         page.locator("#histBtn").tap()
         page.get_by_role("button", name="Version details: Tablet").tap()
@@ -209,6 +213,7 @@ def test_tablet_touch_opens_commands_and_resizes_split(browser, base_url):
         }""")
         box = page.locator(".navigator").bounding_box()
         assert box["y"] + box["height"] <= 320
+        assert page.locator("#app").bounding_box()["height"] <= 320
         page.evaluate("delete visualViewport.height; visualViewport.dispatchEvent(new Event('resize'))")
         page.keyboard.press("Escape")
         split = page.locator("#split").bounding_box()
@@ -219,6 +224,24 @@ def test_tablet_touch_opens_commands_and_resizes_split(browser, base_url):
             points = [] if kind == "touchEnd" else [{"x": x + delta, "y": split["y"] + 120}]
             session.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
         assert page.locator("#split").bounding_box()["x"] > split["x"] + 15
+        page.evaluate("window.previewZoom.set(100)")
+        page.locator("#preview").dispatch_event("wheel", {"ctrlKey": True, "deltaY": -20})
+        assert page.evaluate("window.previewZoom.get()") > 100
+
+
+def test_large_fallback_page_keeps_css_width_when_raster_is_capped(page):
+    page.add_init_script("""window.Worker = class extends Worker {
+      constructor(url, opts) {
+        if (String(url).startsWith('blob:') && opts?.type === 'module') throw Error('No compiler worker')
+        super(url, opts)
+      }
+    }""")
+    _open(page, "large_fallback", prefix="#set page(width: 2400pt, height: 1600pt)\n")
+    canvas = page.locator("#preview > canvas").first
+    expect(canvas).to_be_visible(timeout=60000)
+    page.evaluate("window.previewZoom.set(50)")
+    assert canvas.evaluate("c => c.width * c.height <= 12000000")
+    assert abs(canvas.bounding_box()["width"] - 1200) < 2
 
 
 @pytest.mark.skipif(not shutil.which("typst"), reason="Typst CLI missing")
