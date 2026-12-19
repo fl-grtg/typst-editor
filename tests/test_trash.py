@@ -333,7 +333,8 @@ def test_delete_selection_removes_a_trashed_folder_and_keeps_the_rest(c):
     pid, keep, chapter, fig = _trashed_folder_project(c)
     loose = _trash_for(c, "loose.txt")[0]["id"]
     assert _trash_ids(c) == {chapter, fig, loose}
-    r = c.post("/api/trash/delete", json={"ids": [chapter, fig]})
+    selection = {"ids": [chapter, fig], "batch": _trash_for(c, "chap/fig.png")[0]["trash_batch"]}
+    r = c.post("/api/trash/delete", json=selection)
     assert r.status_code == 200, r.text
     assert r.json() == {"documents": [chapter], "entries": [fig]}
     assert _trash_ids(c) == {loose}
@@ -341,7 +342,7 @@ def test_delete_selection_removes_a_trashed_folder_and_keeps_the_rest(c):
     assert c.get(f"/api/docs/{keep}").status_code == 200  # the project stays: it still has a live document
     assert c.post(f"/api/trash/{fig}/restore").status_code == 404
     # A repeated request (second tab) finds nothing left and changes nothing.
-    assert c.post("/api/trash/delete", json={"ids": [chapter, fig]}).json() == {"documents": [], "entries": []}
+    assert c.post("/api/trash/delete", json=selection).status_code == 409
     assert _trash_ids(c) == {loose}
 
 
@@ -358,7 +359,8 @@ def test_delete_selection_of_a_trashed_project_removes_the_project_and_its_files
     assert (folder / "sub" / "live.png").exists()
     group = [t["id"] for t in c.get("/api/docs").json()["trash"] if t["project_id"] == pid]
     assert len(group) == 3
-    r = c.post("/api/trash/delete", json={"ids": group, "delete_project": pid})
+    batch = _trash_for(c, "gone.txt")[0]["trash_batch"]
+    r = c.post("/api/trash/delete", json={"ids": group, "delete_project": pid, "batch": batch})
     assert r.status_code == 200, r.text
     assert set(r.json()["documents"]) == set(docs)
     assert c.get("/api/docs").json()["trash"] == []
@@ -368,6 +370,24 @@ def test_delete_selection_of_a_trashed_project_removes_the_project_and_its_files
         assert con.execute("SELECT 1 FROM trash_entries WHERE project_id=?", (pid,)).fetchone() is None
     quota.invalidate_quota_cache("alice")
     assert quota.user_bytes("alice") == baseline
+
+
+def test_old_confirmation_cannot_delete_a_new_archive_or_folder_batch(c):
+    register_user(c, "alice")
+    pid = c.post("/api/projects", json={"title": "Again"}).json()["id"]
+    doc = c.post(f"/api/projects/{pid}/docs", json={"title": "Chapter", "folder": "chap"}).json()["id"]
+    for url in (f"/api/projects/{pid}/folders?path=chap", f"/api/projects/{pid}"):
+        assert c.delete(url).is_success
+        row = next(r for r in c.get("/api/docs").json()["trash"] if r["id"] == doc)
+        selection = {"ids": [doc], "batch": row["trash_batch"], "delete_project": pid if row["archived"] else None}
+        assert c.post(f"/api/docs/{doc}/restore").is_success
+        if row["archived"]:
+            assert put_file(c, pid, "new.txt", b"keep").is_success
+        assert c.delete(url).is_success
+        assert c.post("/api/trash/delete", json=selection).status_code == 409
+        assert doc in _trash_ids(c)
+        assert c.post(f"/api/docs/{doc}/restore").is_success
+    assert c.get(f"/api/projects/{pid}/files/new.txt").content == b"keep"
 
 
 def test_deleting_last_folder_cannot_purge_sibling_files(c):

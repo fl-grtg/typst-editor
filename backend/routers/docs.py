@@ -35,12 +35,13 @@ def list_docs(req: Request, user: str = Depends(deps.me)) -> dict:
             "LEFT JOIN project_members m ON m.project_id=d.project_id AND m.username=? "
             "WHERE (s.username IS NOT NULL OR m.username IS NOT NULL) AND d.owner<>? AND d.trashed=0 ORDER BY d.updated_at DESC", (user,user,user)).fetchall()
         trash = con.execute(
-            "SELECT d.id, d.title, d.updated_at, d.project_id, d.folder, d.trash_batch, d.trash_root, p.title AS project_title, p.archived "
+            "SELECT d.id, d.title, d.updated_at, d.project_id, d.folder, d.trash_root, p.title AS project_title, p.archived, "
+            "CASE WHEN p.archived THEN p.archive_batch ELSE d.trash_batch END AS trash_batch "
             "FROM docs d LEFT JOIN projects p ON p.id=d.project_id "
             "WHERE d.owner=? AND d.trashed=1 ORDER BY d.updated_at DESC", (user,)).fetchall()
         trash_items = con.execute(
             "SELECT t.id, t.name AS title, t.created_at AS updated_at, t.kind, t.project_id, t.doc_id, t.folder, "
-            "t.trash_batch, t.trash_root, p.title AS project_title, p.archived "
+            "t.trash_root, p.title AS project_title, p.archived, CASE WHEN p.archived THEN p.archive_batch ELSE t.trash_batch END AS trash_batch "
             "FROM trash_entries t LEFT JOIN projects p ON p.id=t.project_id "
             "WHERE t.owner=? ORDER BY t.created_at DESC", (user,)).fetchall()
         return {"own": [dict(r) for r in own],
@@ -467,7 +468,7 @@ def restore_trash_entries(b: TrashSelection, req: Request, user: str = Depends(d
 async def delete_trash_entries(b: TrashDelete, req: Request, user: str = Depends(deps.me)) -> dict:
     """Delete a whole folder or project from the trash permanently in one transaction."""
     deps.limited(req, "delete")
-    documents, entries = await _purge_trash(user, b.ids, b.delete_project)
+    documents, entries = await _purge_trash(user, b.ids, b.delete_project, b.batch)
     return {"documents": documents, "entries": entries}
 
 
@@ -489,14 +490,26 @@ def _finish_archive(con: sqlite3.Connection, project: str, *, confirmed: bool) -
     return True
 
 
-async def _purge_trash(user: str, ids: set[str] | None = None, delete_project: str | None = None) -> tuple[list[str], list[str]]:
+async def _purge_trash(user: str, ids: set[str] | None = None, delete_project: str | None = None, batch: str = "") -> tuple[list[str], list[str]]:
     """Delete the user's trashed documents and trash entries permanently: all of them, or those in `ids`."""
     def picked(rows: list[sqlite3.Row]) -> list[sqlite3.Row]:
         return [r for r in rows if ids is None or r["id"] in ids]
 
     with db.tx() as con:
-        rows = picked(con.execute("SELECT id,project_id FROM docs WHERE owner=? AND trashed=1", (user,)).fetchall())
-        entries = picked(con.execute("SELECT id,project_id,doc_id FROM trash_entries WHERE owner=?", (user,)).fetchall())
+        rows = picked(con.execute("SELECT id,project_id,trash_batch FROM docs WHERE owner=? AND trashed=1", (user,)).fetchall())
+        entries = picked(con.execute("SELECT id,project_id,doc_id,trash_batch FROM trash_entries WHERE owner=?", (user,)).fetchall())
+        if ids is not None:
+            # Document IDs survive a restore and re-delete. Validate the confirmation under the write lock.
+            selected = rows + entries
+            if delete_project:
+                current = con.execute("SELECT archive_batch FROM projects WHERE id=? AND owner=? AND archived=1", (delete_project, user)).fetchone()
+                valid = current and batch and current[0] == batch and all(r["project_id"] == delete_project for r in selected)
+            else:
+                valid = all(r["trash_batch"] == batch for r in selected)
+                if batch and selected:
+                    valid = valid and not con.execute("SELECT 1 FROM projects WHERE id=? AND archived=1", (selected[0]["project_id"],)).fetchone()
+            if not valid or (batch and len(selected) != len(ids)):
+                raise HTTPException(409, "Trash changed; refresh and confirm again")
         documents = [d["id"] for d in rows]
         audience = {user}
         for document in documents:

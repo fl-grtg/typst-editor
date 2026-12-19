@@ -712,7 +712,7 @@ test('deleting a trash folder sends one request with every entry below it and cl
   const kill = folder.children.find(n => n.text === 'trash')
   kill.onclick({ stopPropagation() {} })
   await settle()
-  assert.deepEqual(plain(writes), [['POST', '/api/trash/delete', { ids: ['d1', 'tr_1'] }]])
+  assert.deepEqual(plain(writes), [['POST', '/api/trash/delete', { ids: ['d1', 'tr_1'], batch: 'batch_1' }]])
   assert.equal(question, 'docs.trashDeleteAllMany{"title":"Thesis/chap","n":2}')
   assert.equal(closed, 1)
 })

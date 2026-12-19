@@ -561,7 +561,7 @@ async function deleteTrashItems(items, name, archivedProject) {
   const question = archivedProject ? t('docs.trashDeleteProject', { title: name })
     : items.length === 1 ? t('docs.trashDeleteAllOne', { title: name }) : t('docs.trashDeleteAllMany', { title: name, n: items.length })
   if (!await ask(question, { noInput: true, ok: t('common.delete'), danger: true })) return
-  await api('POST', '/api/trash/delete', { ids: items.map(x => x.id), delete_project: archivedProject })
+  await api('POST', '/api/trash/delete', { ids: items.map(x => x.id), batch: items[0].trash_batch, delete_project: archivedProject })
   if (items.some(x => x.id === docId || x.id === trashEntryId)) closeView()
   await sidebar()
 }

@@ -1256,7 +1256,7 @@ async function copyFolderTree(source, path, target, parent, name, move) {
     let stuck = 0
     for (const undo of done.reverse()) { try { await undo() } catch (err) { stuck++ } }
     for (const p of created.sort((a, b) => b.split('/').length - a.split('/').length)) { // deepest first; a folder that is not empty stays
-      try { await api('DELETE', `/api/projects/${target.id}/folders?path=${encodeURIComponent(p)}`) } catch (err) {}
+      try { await api('DELETE', `/api/projects/${target.id}/folders?path=${encodeURIComponent(p)}&empty_only=true`) } catch (err) {}
     }
     try { await sidebar(); filesDirty = true; if (docId) { await loadProjectFiles(true); tabSig = ''; queueRender() } } catch (err) {}
     const failure = new Error(t(stuck ? 'projects.folderTransferPartial' : 'projects.folderTransferUndone', { reason: e.message }))
@@ -1264,8 +1264,10 @@ async function copyFolderTree(source, path, target, parent, name, move) {
     throw failure
   }
   if (move && target.id !== source.id) {
-    try { await api('DELETE', `/api/projects/${source.id}/folders?path=${encodeURIComponent(path)}`) }
-    catch (e) { if (e.status !== 409) throw e }
+    for (const f of items.folders) {
+      try { await api('DELETE', `/api/projects/${source.id}/folders?path=${encodeURIComponent(f)}&empty_only=true`) }
+      catch (e) { if (e.status !== 409) throw e }
+    }
   }
   await sidebar(); filesDirty = true
   if (docId) { await loadProjectFiles(true); tabSig = ''; queueRender() }

@@ -31,7 +31,7 @@ def restore(user: str, entry_id: str) -> dict:
     with _named_lock("trash:" + entry_id):
         con = db.connect()
         try:
-            snap = con.execute("SELECT kind,project_id FROM trash_entries WHERE id=? AND owner=?", (entry_id, user)).fetchone()
+            snap = con.execute("SELECT kind,project_id FROM trash_entries WHERE id=? AND (owner=? OR kind='folder')", (entry_id, user)).fetchone()
         finally:
             con.close()
         if snap is None:
@@ -54,7 +54,7 @@ def _restore_locked(user: str, entry_id: str) -> dict:
     charged = user  # account whose quota gains the restored bytes
     try:
         with db.tx() as con:
-            row = con.execute("SELECT * FROM trash_entries WHERE id=? AND owner=?", (entry_id, user)).fetchone()
+            row = con.execute("SELECT * FROM trash_entries WHERE id=? AND (owner=? OR kind='folder')", (entry_id, user)).fetchone()
             if row is None:
                 raise HTTPException(404, "Trash entry gone")
             name, kind, content = row["name"], row["kind"], bytes(row["content"])
@@ -70,6 +70,7 @@ def _restore_locked(user: str, entry_id: str) -> dict:
                 if con.execute("SELECT 1 FROM project_files WHERE project_id=? AND path=? COLLATE NOCASE", (row["project_id"], name)).fetchone():
                     raise HTTPException(409, "Name already exists; rename the existing file first")
                 if kind == "folder":
+                    charged = row["owner"]
                     con.execute("INSERT OR IGNORE INTO project_folders VALUES (?,?,?)", (row["project_id"], name, db.now_iso()))
                 else:
                     charged = project_files.owner_of(con, row["project_id"])

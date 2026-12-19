@@ -174,7 +174,8 @@ def test_project_trash_restore_and_final_delete(c):
     assert _paths(c, pid) == ["layout.typ"]
     c.delete(f"/api/projects/{pid}")
     assert c.delete(f"/api/docs/{did}").status_code == 409
-    assert c.post("/api/trash/delete", json={"ids": [did], "delete_project": pid}).status_code == 200
+    batch = next(x["trash_batch"] for x in c.get("/api/docs").json()["trash"] if x["id"] == did)
+    assert c.post("/api/trash/delete", json={"ids": [did], "delete_project": pid, "batch": batch}).status_code == 200
     assert c.get(f"/api/projects/{pid}").status_code == 404
 
 

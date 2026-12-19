@@ -117,6 +117,7 @@ class TrashSelection(BaseModel):
 
 
 class TrashDelete(TrashSelection):
+    batch: str = ""
     delete_project: str | None = None
 
 

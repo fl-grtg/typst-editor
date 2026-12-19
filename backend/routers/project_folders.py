@@ -170,7 +170,7 @@ def _folder_docs(project_id: str, folder: str) -> list[str]:
 
 
 @router.delete("/api/projects/{project_id}/folders")
-async def delete_folder(project_id: str, path: str, req: Request, user: str = Depends(deps.me)) -> dict:
+async def delete_folder(project_id: str, path: str, req: Request, user: str = Depends(deps.me), empty_only: bool = False) -> dict:
     """The folder goes with everything below it: documents and files move to the trash."""
     import asyncio
 
@@ -196,6 +196,11 @@ async def delete_folder(project_id: str, path: str, req: Request, user: str = De
                     docs = [r[0] for r in con.execute("SELECT id,folder FROM docs WHERE project_id=? AND trashed=0", (project_id,)) if r[1] and _within(r[1], folder)]
                     if set(docs) != set(planned):  # a document moved in or out meanwhile: its live text was not snapshotted
                         raise HTTPException(409, "Folder changed meanwhile; try again")
+                    if empty_only:
+                        if docs or any(_within(r[0], folder) for r in con.execute("SELECT path FROM project_files WHERE project_id=?", (project_id,))):
+                            raise HTTPException(409, "Folder is not empty")
+                        con.execute("DELETE FROM project_folders WHERE project_id=? AND path=?", (project_id, folder))
+                        return [], [], [], owner
                     for did in docs:
                         sync.trash_row(con, did, snaps)
                     for (p,) in con.execute("SELECT path FROM project_files WHERE project_id=?", (project_id,)).fetchall():
