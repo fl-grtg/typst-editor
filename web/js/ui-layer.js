@@ -677,7 +677,7 @@
       if (!body.classList.contains('ws')) { if (window.toast) window.toast(t('shell.wsNone')); return }
       window.setSide(false, true)
     },
-    docs: function () { section('ownH') },
+    docs: function () { if (matchMedia('(max-width:720px)').matches) window.setSide(false, false, 'all'); else section('ownH') },
     review: function () {
       var side = $('reviewSide')
       if (!side || side.hidden) { if (window.toast) window.toast(t('shell.wsNone')); return }
