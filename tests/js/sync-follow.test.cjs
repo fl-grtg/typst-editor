@@ -21,7 +21,8 @@ test('typing waits for the matching PDF, holds visible lines still and follows a
   const c = vm.createContext({
     setTimeout: fn => (timer = () => { timer = null; fn() }), clearTimeout: () => { timer = null },
     SYNC_MS: 40, SYNC_PX: 8, linkPvRaf: 0, linkEdRaf: 0, syncEdT: 0, renderN: 1,
-    docId: 'd', activeFile: '', tplName: '', scrollRestore: null, smoothStop() {},
+    docId: 'd', activeFile: '', tplName: '', scrollRestore: null,
+    scrollAnims: new Map([[pv, { follow: true }]]), smoothStop: el => c.scrollAnims.delete(el),
     window: {}, document: { body: { classList: { contains: () => false } } },
     cm: { state: { selection: { main: { head: 3 } }, doc: { length: 3, lineAt: () => ({ number: 1 }) } } },
     $: () => pv, pvCanvasList: () => [{ getBoundingClientRect: rect }],
@@ -35,6 +36,7 @@ test('typing waits for the matching PDF, holds visible lines still and follows a
   c.queueSyncPv()
   c.queueSyncPvEdit()
   assert.equal(timer, null) // a pending cursor move cannot run against the old PDF
+  assert.equal(c.scrollAnims.has(pv), false)
   await c.syncRenderedEdit(1)
   assert.deepEqual(log, [])
   c.queueSyncPvEdit()
@@ -57,9 +59,20 @@ test('typing waits for the matching PDF, holds visible lines still and follows a
   await cancelled
   assert.deepEqual(log, [360])
   y = 330
+  c.queueSyncPvEdit()
+  c.cm.state.selection.main.head = 2
   c.queueSyncPv()
+  assert.equal(timer, null) // arrow key after typing still needs the new PDF
+  c.window.__pvQueued = true
+  await c.syncRenderedEdit(2)
+  assert.deepEqual(log, [360])
+  c.window.__pvQueued = false
+  await c.syncRenderedEdit(++c.renderN)
+  assert.deepEqual(log, [360, 130]) // deliberate cursor move centers even inside the quiet zone
+  c.queueSyncPv()
+  c.cm.state.doc = { ...c.cm.state.doc } // remote edit, same length
   timer()
-  assert.deepEqual(log, [360, 130]) // explicit cursor motion still centers
+  assert.deepEqual(log, [360, 130])
 })
 
 function edCtx({ text, items, owned, active = '', secAt = {} }) {

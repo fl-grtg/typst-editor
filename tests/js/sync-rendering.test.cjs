@@ -197,19 +197,28 @@ test('a finished render is shown although a newer one is already queued', async 
 
 test('a cache hit follows the new edit using the index of the PDF still on screen', async () => {
   const env = renderContext()
-  const indexing = Promise.resolve()
-  env.c.pvTextAll = () => indexing
+  const followed = []
+  let finish
+  Object.assign(env.c, {
+    pvPageMeta: () => new Promise(resolve => { finish = resolve }), pvPaintLinks() {},
+    syncAfterRender: '', syncMiss: false, syncEdMiss: false,
+    syncToPv: (_, typing) => followed.push(typing),
+  })
+  vm.runInContext(preview.slice(preview.indexOf('async function pvTextAll'), preview.indexOf('function pvAnchorRead'))
+    + settings.slice(settings.indexOf('async function syncRenderedEdit'), settings.indexOf('const SCROLL_LEAD_MS')), env.c)
   const one = env.render()
   await env.queued(1)
   env.resolve(1, 'pdf1')
   await one
   env.previewEl.querySelector = () => env.previewEl.children[0]
   env.c.pvCall = async () => ({ cacheHit: true, diags: [] })
-  const followed = []
-  env.c.syncRenderedEdit = (id, index) => followed.push([id, index])
+  env.c.syncAfterRender = 'edit'
   await env.render()
   assert.equal(env.c.shownN, 1)
-  assert.deepEqual(followed, [[2, indexing]])
+  assert.deepEqual(followed, [])
+  finish({ items: [], links: [], imgs: [] })
+  await env.wait(() => followed.length)
+  assert.deepEqual(followed, [true])
 })
 
 test('a render that lost the screen releases its pdf, the shown one stays', async () => {

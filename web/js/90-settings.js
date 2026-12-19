@@ -979,7 +979,8 @@ function paintSteps() { // dead clicks give no feedback: disable the zoom button
     if (zP) zP.disabled = pvZoom >= PV_MAX
   } catch (e) {}
 }
-let syncOn = true, syncT = 0, syncAfterRender = false, syncMiss = false, syncView = -1 // click sync preview->editor, scroll-follow pos (-1: use cursor)
+let syncOn = true, syncT = 0, syncMiss = false, syncView = -1 // click sync preview->editor, scroll-follow pos (-1: use cursor)
+let syncAfterRender = '' // 'edit' keeps visible text still, 'cursor' centers a subsequent caret move
 let syncEdOff = 0 // distance from the preview reading point to the clicked content
 let syncEdX = -1 // clicked column as a share of the page width: two-column previews follow that column, not the gutter
 let syncEdMiss = false // follow hit a page whose text index was still being built: retry once it is done
@@ -998,7 +999,7 @@ function scrollEdge(el) { return el.scrollHeight - el.clientHeight <= 2 * SYNC_E
 function cancelSyncPv() {
   if (syncT) { clearTimeout(syncT); syncT = 0 }
   if (linkPvRaf) { cancelAnimationFrame(linkPvRaf); linkPvRaf = 0 }
-  syncAfterRender = false; syncMiss = false; syncEdge = 0
+  syncAfterRender = ''; syncMiss = false; syncEdge = 0
 }
 function cancelSyncEd() {
   if (syncEdT) { clearTimeout(syncEdT); syncEdT = 0 }
@@ -1007,27 +1008,30 @@ function cancelSyncEd() {
 }
 function queueSyncPv(at, edge) { // throttle: continuous cursor/scroll movement still updates the preview (no wait-for-idle)
   if (syncSkip || !followAll) return
-  syncAfterRender = false
+  if (syncAfterRender) { syncAfterRender = 'cursor'; return }
   syncMiss = false
   syncView = Number.isFinite(at) ? at : -1
   syncEdge = edge || 0
   if (syncT) return // a run is already scheduled and reads the latest position
-  syncT = setTimeout(() => { syncT = 0; syncToPv() }, SYNC_MS)
+  const doc = cm.state.doc
+  syncT = setTimeout(() => { syncT = 0; if (cm.state.doc === doc) syncToPv() }, SYNC_MS)
 }
 function queueSyncPvEdit() { // never look up a new cursor offset in the previous PDF
   if (syncSkip || !followAll) return
   cancelSyncPv()
   cancelSyncEd()
-  smoothStop($('preview'))
-  syncAfterRender = true
+  const pv = $('preview')
+  if (scrollAnims.get(pv)?.follow) smoothStop(pv)
+  syncAfterRender = 'edit'
 }
 async function syncRenderedEdit(id, indexing) {
   if (!syncAfterRender) return
   await indexing // repeated words can match another page while only the visible pages are indexed
   if (!syncAfterRender || id !== renderN || window.__pvQueued) return
-  syncAfterRender = false
+  const typing = syncAfterRender === 'edit'
+  syncAfterRender = ''
   syncView = -1
-  if (!pvTextDone.includes(false)) syncToPv(false, true)
+  if (!typing || !pvTextDone.includes(false)) syncToPv(false, typing)
 }
 const SCROLL_LEAD_MS = 400 // the pane the reader touched last leads; the other one only follows it
 let scrollLead = '', scrollLeadT = 0, linkPvRaf = 0, linkEdRaf = 0
