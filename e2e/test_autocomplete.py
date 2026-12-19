@@ -88,10 +88,12 @@ def test_function_completion_continues_into_empty_arguments(page):
     register(page, "argument_gaps")
     create_doc(page, "Function calls")
     labels = page.locator(".cm-tooltip-autocomplete .cm-completionLabel")
+    # Ctrl+Space keeps the automatic list visible but unselectable during refresh.
+    choices = page.locator(".cm-tooltip-autocomplete:not(.cm-tooltip-autocomplete-disabled) .cm-completionLabel")
     for name, expected in [("ref", "<intro>"), ("align", "center"), ("image", "width")]:
         type_source(page, f"= Intro <intro>\n#{name}")
         page.keyboard.press("Control+Space")
-        labels.filter(has_text=re.compile(f"^{name}$")).first.click()
+        choices.filter(has_text=re.compile(f"^{name}$")).first.click()
         expect(page.locator("#cm .cm-content")).to_contain_text(f"#{name}()")
         target = labels.filter(has_text=re.compile(f"^{expected}$")).first
         expect(target).to_be_visible()

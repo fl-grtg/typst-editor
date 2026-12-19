@@ -1,5 +1,6 @@
 """Private Unix-socket worker. Only project bytes and render options cross the boundary."""
 
+import json
 from collections.abc import Callable
 
 import msgpack
@@ -28,5 +29,9 @@ def health():
 def compile_doc(operation: str, body: bytes = Body(media_type="application/octet-stream")):
     if operation not in OPERATIONS:
         raise HTTPException(404)
+    render._LAST_PERF.entry = None
     result = OPERATIONS[operation](*msgpack.unpackb(body))
-    return Response(msgpack.packb(result), media_type="application/octet-stream")
+    response = Response(msgpack.packb(result), media_type="application/octet-stream")
+    if operation == "export" and render._LAST_PERF.entry:
+        response.headers["X-Compiler-Timing"] = json.dumps(render._LAST_PERF.entry)
+    return response

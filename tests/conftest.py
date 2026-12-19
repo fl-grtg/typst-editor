@@ -12,7 +12,7 @@ _IMPORT_DATA = tempfile.TemporaryDirectory(prefix="typst-tests-")
 os.environ.setdefault("DATA_DIR", _IMPORT_DATA.name)
 
 import backend.main as main  # noqa: E402
-from backend import auth, db, deps, ratelimit, sync  # noqa: E402
+from backend import auth, db, deps, ratelimit, render, sync  # noqa: E402
 from backend.services import fonts as fonts_svc  # noqa: E402
 
 # 600k PBKDF2 rounds cost ~0.3s per register/login and dominated the suite;
@@ -43,6 +43,10 @@ def _clear_sync():
     with main._DOC_LOCKS_GUARD:
         main._DOC_LOCKS.clear()
         main._EXPORT_LOCKS.clear()
+    with render._PDF_CACHE_LOCK:
+        render._PDF_CACHE.clear()
+    with render._PERF_LOCK:
+        render._PERF_LOG.clear()
     yield
     sync.rooms.clear()
     sync._sess_cache.clear()
@@ -51,6 +55,10 @@ def _clear_sync():
     with main._DOC_LOCKS_GUARD:
         main._DOC_LOCKS.clear()
         main._EXPORT_LOCKS.clear()
+    with render._PDF_CACHE_LOCK:
+        render._PDF_CACHE.clear()
+    with render._PERF_LOCK:
+        render._PERF_LOG.clear()
 
 
 @pytest.fixture()
