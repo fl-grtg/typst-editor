@@ -32,6 +32,20 @@ def test_empty_folders_persist_and_show_in_payload(c):
     assert c.get(f"/api/projects/{pid}").json()["folders"] == []
 
 
+def test_folder_merge_does_not_overwrite_destination_pins(c):
+    pid, _ = make(c)
+    url = f"/api/projects/{pid}"
+    for path in ["a/b", "a/c", "z/b", "z/c"]:
+        assert c.post(url + "/folders", json={"path": path}).is_success
+    for root, action in [("a", "unpin"), ("z", "pin")]:
+        items = [f"folder:{pid}:{root}/{child}" for child in ("b", "c")]
+        assert c.post(url + "/pins", json={"user": "alice", "action": action, "items": items}).is_success
+    assert c.delete(url + "/folders", params={"path": "a/b"}).is_success
+    assert c.post(url + "/folders/rename", json={"path": "a", "target": "z"}).is_success
+    project = next(p for p in c.get("/api/projects").json()["projects"] if p["id"] == pid)
+    assert project["pins"] == [f"folder:{pid}:z/b", f"folder:{pid}:z/c"]
+
+
 def test_depth_is_capped_for_new_names_only(c):
     pid, did = make(c)
     deep = "a/b/c"  # 3 levels: one above the limit
@@ -116,6 +130,20 @@ def test_rename_keeps_legacy_deep_paths_but_never_adds_a_level(c):
     assert "z/b/c" in payload["folders"]
     # A two-level target would push the legacy folders to four: rejected.
     assert c.post(f"/api/projects/{pid}/folders/rename", json={"path": "z", "target": "x/y"}).status_code == 400
+
+
+def test_pin_decisions_follow_each_file_once_when_moving_up(c):
+    pid, _ = make(c)
+    with db.tx() as con:
+        for path in ["a/b/b/x.typ", "a/b/x.typ"]:
+            project_files.put(con, pid, path, b"x", {})
+    url = f"/api/projects/{pid}"
+    deep, shallow = f"file:{pid}:a/b/b/x.typ", f"file:{pid}:a/b/x.typ"
+    assert c.post(url + "/pins", json={"user": "alice", "action": "pin", "items": [deep]}).is_success
+    assert c.post(url + "/pins", json={"user": "alice", "action": "unpin", "items": [shallow]}).is_success
+    assert c.post(url + "/folders/rename", json={"path": "a/b", "target": "a"}).is_success
+    saved = c.post(url + "/pins", json={"user": "alice", "action": "import", "items": [f"file:{pid}:a/x.typ"]})
+    assert saved.json()["pins"] == [shallow]
 
 
 def test_file_move_keeps_legacy_deep_paths_but_never_adds_a_level(c):

@@ -153,10 +153,14 @@ def test_palette_pointer_and_folder_pin(page):
 def test_file_pins_sync_between_devices(page, browser, base_url):
     pid = _open(page, "nav_sync")
     key = f"file:{pid}:lib.typ"
-    page.evaluate("id => localStorage.setItem('typst_pins:nav_sync', JSON.stringify([id]))", key)
+    missing = f"file:{pid}:later.typ"
+    page.evaluate("ids => localStorage.setItem('typst_pins:nav_sync', JSON.stringify(ids))", [key, missing])
     page.reload()
     row = page.locator(f'#wsFiles [data-pin-id="{key}"]')
     expect(row.locator(".pinned")).to_be_visible()
+    assert page.evaluate("JSON.parse(localStorage.getItem('typst_pins:nav_sync'))") == [missing]
+    assert put_file(page.request, pid, "later.typ", "Restored").ok
+    expect(page.locator(f'#wsFiles [data-pin-id="{missing}"] .pinned')).to_be_visible()
     assert page.evaluate("localStorage.getItem('typst_pins:nav_sync')") is None
     with browser.new_context(base_url=base_url, locale="en-US") as device:
         other = device.new_page()
@@ -166,6 +170,10 @@ def test_file_pins_sync_between_devices(page, browser, base_url):
         expect(remote.locator(".pinned")).to_be_visible()
         hover_click(remote, remote.locator(".pinBtn"))
         expect(row.locator(".pinBtn")).to_have_attribute("aria-pressed", "false")
+        page.evaluate("id => localStorage.setItem('typst_pins:nav_sync', JSON.stringify([id]))", key)
+        page.reload()
+        expect(row.locator(".pinBtn")).to_have_attribute("aria-pressed", "false")
+        assert page.evaluate("localStorage.getItem('typst_pins:nav_sync')") is None
         hover_click(row, row.locator(".pinBtn"))
         expect(remote.locator(".pinned")).to_be_visible()
 

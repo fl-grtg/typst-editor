@@ -142,13 +142,17 @@ def _rename_folder(project_id: str, old: str, new: str, user: str, fix_refs: boo
                 if any(n.casefold() in staying for n in moves.values()):
                     raise HTTPException(409, "Name already exists in this project")
                 paths = project_files.relocate_files(con, project_id, moves, backups, fix_refs)
-                prefix = f"folder:{project_id}:{old}"
-                con.execute("UPDATE OR REPLACE project_pins SET item=? || substr(item, length(?) + 1) "
-                            "WHERE project_id=? AND (item=? OR instr(item, ? || '/')=1)",
-                            (f"folder:{project_id}:{new}", prefix, project_id, prefix, prefix))
+                rows = [r[0] for r in con.execute("SELECT path FROM project_folders WHERE project_id=?", (project_id,))]
+                folders = projects.folder_paths(set(rows) | {f for _, f, _ in docs} | {p.rpartition("/")[0] for p in moves})
+                # Merging two existing folders keeps either pin. Ignore decisions for deleted children.
+                for path in sorted((p for p in folders if _within(p, old)), key=len):
+                    src, dst = f"folder:{project_id}:{path}", f"folder:{project_id}:{_moved(path, old, new)}"
+                    con.execute("INSERT INTO project_pins SELECT project_id, username, ?, pinned FROM project_pins "
+                                "WHERE project_id=? AND item=? ON CONFLICT DO UPDATE SET pinned=max(pinned, excluded.pinned)",
+                                (dst, project_id, src))
+                    con.execute("DELETE FROM project_pins WHERE project_id=? AND item=?", (project_id, src))
                 if not fix_refs:
                     docs = []
-                rows = [r[0] for r in con.execute("SELECT path FROM project_folders WHERE project_id=?", (project_id,))]
                 for p in rows:
                     if _within(p, old):
                         con.execute("DELETE FROM project_folders WHERE project_id=? AND path=?", (project_id, p))

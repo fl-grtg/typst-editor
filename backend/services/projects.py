@@ -125,6 +125,16 @@ def attach_doc(con, doc_id: str, project_id: str | None = None, *, check_quota: 
     return pid
 
 
+def folder_paths(folders: set[str]) -> set[str]:
+    """Include implicit parents of document, file and empty folders."""
+    paths = set()
+    for path in folders:
+        while path and path not in paths:
+            paths.add(path)
+            path = path.rpartition("/")[0]
+    return paths
+
+
 def payload(con, project_id: str, user: str) -> dict:
     from backend.services import project_files
     p = con.execute("SELECT * FROM projects WHERE id=? AND archived=0", (project_id,)).fetchone()

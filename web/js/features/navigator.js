@@ -5,17 +5,18 @@ async function importLocalPins(list) {
   const who = user, key = 'typst_pins:' + who
   let old
   try { old = JSON.parse(localStorage.getItem(key)) } catch { return }
-  if (!Array.isArray(old)) return
+  if (!Array.isArray(old) || !old.length) return
+  const remaining = new Set(old)
   for (const p of list) {
-    const pending = old.filter(id => typeof id === 'string' && (id === p.id || id.startsWith(`file:${p.id}:`) ||
-      id.startsWith(`folder:${p.id}:`) || p.documents.some(d => d.id === id)))
+    const pending = [p.id, ...p.documents.map(d => d.id), ...p.files.map(f => `file:${p.id}:${f.path}`),
+      ...projectFolderPaths(p).map(path => `folder:${p.id}:${path}`)].filter(id => remaining.has(id))
     while (pending.length) {
       const items = pending.splice(0, 1000)
       try {
-        const saved = await api('POST', `/api/projects/${p.id}/pins`, { user: who, items, pinned: true })
-        p.pins = [...new Set([...(p.pins || []), ...saved.items])]
-        old = old.filter(id => !items.includes(id))
-        if (old.length) localStorage.setItem(key, JSON.stringify(old))
+        const saved = await api('POST', `/api/projects/${p.id}/pins`, { user: who, items, action: 'import' })
+        p.pins = saved.pins
+        for (const id of saved.items) remaining.delete(id)
+        if (remaining.size) localStorage.setItem(key, JSON.stringify([...remaining]))
         else { localStorage.removeItem(key); return }
       } catch (e) { toast(e.message); return }
     }
@@ -77,15 +78,14 @@ function animatePinMove(target, selector, key, id, positions) {
 }
 function pinItem(pid, id, pinned = pinnedIds().has(id)) {
   return { label: pinned ? t('nav.unpin') : t('nav.pin'), async run() {
+    let saved
     try {
-      const saved = await api('POST', `/api/projects/${pid}/pins`, { user, items: [id], pinned: !pinned })
+      saved = await api('POST', `/api/projects/${pid}/pins`, { user, items: [id], action: pinned ? 'unpin' : 'pin' })
       if (!saved.items.length) return sidebarFresh()
     } catch (e) { toast(e.message); return }
     const p = projects.find(x => x.id === pid)
     if (!p) return
-    const pins = new Set(p.pins)
-    if (pinned) pins.delete(id); else pins.add(id)
-    p.pins = [...pins]
+    p.pins = saved.pins
     const esc = CSS.escape(id)
     const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches
     const project = pid === id

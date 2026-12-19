@@ -32,7 +32,7 @@ def test_personal_pins_follow_moves_without_changing_another_members_pins(c):
         return set(project.get("pins", []))
 
     def change(user, items, pinned=True):
-        return c.post(url + "/pins", json={"user": user, "items": items, "pinned": pinned})
+        return c.post(url + "/pins", json={"user": user, "items": items, "action": "pin" if pinned else "unpin"})
 
     assert change("alice", [file, did]).status_code == 200
     register_user(c, "bob")

@@ -294,6 +294,7 @@ CREATE TABLE IF NOT EXISTS project_pins (
  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
  username TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
  item TEXT NOT NULL,
+ pinned INTEGER NOT NULL,
  PRIMARY KEY(project_id, username, item)
 );
 

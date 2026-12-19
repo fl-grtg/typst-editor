@@ -37,17 +37,18 @@ def _pin_targets(p: dict) -> set[str]:
     for f in p["files"]:
         items.add(f"file:{pid}:{f['path']}")
         folders.add(f["path"].rpartition("/")[0])
-    for path in folders:
-        while path:
-            items.add(f"folder:{pid}:{path}")
-            path = path.rpartition("/")[0]
+    items.update(f"folder:{pid}:{path}" for path in projects.folder_paths(folders))
     return items
 
 
 class PinChange(BaseModel):
     items: set[str] = Field(min_length=1, max_length=1000)
-    pinned: bool
+    action: Literal["pin", "unpin", "import"]
     user: str
+
+
+def _pins(con: sqlite3.Connection, pid: str, user: str) -> set[str]:
+    return {r[0] for r in con.execute("SELECT item FROM project_pins WHERE project_id=? AND username=? AND pinned=1", (pid, user))}
 
 
 @router.post("/api/projects/{project_id}/pins")
@@ -58,12 +59,14 @@ def change_pins(project_id: str, b: PinChange, req: Request, user: str = Depends
     with db.tx() as con:
         targets = _pin_targets(projects.payload(con, project_id, user))
         items = b.items & targets
-        if b.pinned:
-            con.executemany("INSERT OR IGNORE INTO project_pins VALUES (?,?,?)", [(project_id, user, i) for i in items])
-        else:
-            con.executemany("DELETE FROM project_pins WHERE project_id=? AND username=? AND item=?", [(project_id, user, i) for i in items])
-    notify_sidebar(user)
-    return {"items": sorted(items)}
+        # An old browser importing later must never undo an explicit unpin.
+        conflict = "IGNORE" if b.action == "import" else "REPLACE"
+        con.executemany(f"INSERT OR {conflict} INTO project_pins VALUES (?,?,?,?)",
+                        [(project_id, user, i, b.action != "unpin") for i in items])
+        pins = _pins(con, project_id, user) & targets
+    if items:
+        notify_sidebar(user)
+    return {"items": sorted(items), "pins": sorted(pins)}
 
 
 @router.get("/api/projects")
@@ -73,7 +76,7 @@ def list_projects(req: Request, user: str = Depends(deps.me)) -> dict:
     try:
         result = [projects.payload(con, pid, user) for pid in _project_ids(con, user)]
         for p in result:
-            pins = {r[0] for r in con.execute("SELECT item FROM project_pins WHERE project_id=? AND username=?", (p["id"], user))}
+            pins = _pins(con, p["id"], user)
             if pins:
                 p["pins"] = sorted(pins & _pin_targets(p))
         return {"projects": result}

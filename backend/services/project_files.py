@@ -279,7 +279,9 @@ def relocate_files(con: sqlite3.Connection, project_id: str, moves: dict[str, st
         if r["path"] in moves
     }
     data = {old: remove(con, project_id, old, backups) for old in moves}
-    for old, new in moves.items():
+    # Moving a folder up can reuse an old path. Vacate shallower paths first.
+    for old in sorted(moves, key=len):
+        new = moves[old]
         if old in typ:
             data[old] = relocate_refs(typ.pop(old), posixpath.dirname(old), posixpath.dirname(new), moves, paths).encode()
         put(con, project_id, new, data[old], backups)
