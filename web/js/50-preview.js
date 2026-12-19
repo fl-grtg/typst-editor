@@ -1525,9 +1525,12 @@ async function pvTextAll(doc, id, myDoc, myTplName, startPage) { // every page g
   window.__pvPerf?.patch(id, { bgTextMs: ms })
   if (id !== shownN || id !== pvMetaGen) return
   if (syncMiss) {
-    const { doc: source, at, index } = syncMiss
+    const { doc: source, at, index, force } = syncMiss
     syncMiss = false
-    if (index === pvTextDone && !window.__pvQueued && source === cm.state.doc && at === cm.state.selection.main.head) queueSyncPv()
+    if (index === pvTextDone && !window.__pvQueued && source === cm.state.doc && at === cm.state.selection.main.head) {
+      if (force) syncToPv(true)
+      else queueSyncPv()
+    }
   }
   if (syncEdMiss) { syncEdMiss = false; queueSyncEd() } // one retry now that the text index is complete
 }

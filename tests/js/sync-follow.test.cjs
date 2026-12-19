@@ -104,6 +104,12 @@ test('typing waits for the matching PDF, holds visible lines still and follows a
   await Promise.all([replay, indexingPage])
   timer()
   assert.equal(log.at(-1), 360)
+  vm.runInContext('followAll = false', c)
+  c.pvTextDone[1] = false
+  c.syncToPv(true) // comment jump, even with automatic follow off
+  y = 330
+  await c.pvTextAll({}, c.renderN, 'd', '')
+  assert.equal(log.at(-1), 130)
 })
 
 test('the visible edge stays put, but a line above the viewport follows to the clamped top', () => {

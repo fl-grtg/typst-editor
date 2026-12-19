@@ -234,7 +234,8 @@ function pvSrcMath() { // block formulas with their visible glyphs and a source 
         }
       }
       const display = f.equation ? f.equation.display : f.display
-      if (s) out.push({ key: src.key || '', line: f.line, end: f.end, from: f.from - 1, to: f.to + 1, s, own, order: ord(f.line), inline: !display })
+      const bounds = f.equation?.bounds?.end ? f.equation.bounds : { line: f.line, end: f.end, from: f.from - 1, to: f.to + 1 }
+      if (s) out.push({ key: src.key || '', ...bounds, s, own, order: ord(f.line), inline: !display })
     }
   }
   pvSrcMathMemo = { sig, out: out.sort((a, b) => a.order - b.order) }
@@ -740,6 +741,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         }
       }
       const f = { k: 'e', cl: [], kw: SRC_KW.has(name), hide: SRC_HIDE.has(name), fn: name === 'footnote', name, url: null }
+      if (line.startsWith('#math.equation(', at)) f.bounds = { line: li + 1, from: line.slice(0, at).trim() ? at : 0 }
       if (f.fn) emit(' ', at) // the marker is a gap in the paragraph: a click on it or its back-link lands on the call
       st.push(f)
       if (name) return j + name.length
@@ -822,6 +824,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         if (c === ')' || c === '}') {
           if (f.cl.length) f.cl.pop()
           if (!f.cl.length && f.note) f.note.to = base + i
+          if (!f.cl.length && f.bounds) { f.bounds.end = li + 1; f.bounds.to = i + 1 }
           i++
           if (!f.cl.length && f.url) {
             if (line[i] !== '[' && f.url.li === li) { const u = line.slice(f.url.from, f.url.to), cut = (u.match(/^(?:mailto|tel):/) || [''])[0].length; emit(' ', f.url.from); word(u.slice(cut), f.url.from + cut); emit(' ', i) } // a link whose address sits on another line has no honest offset here
@@ -1259,7 +1262,7 @@ function syncToPv(force, typing) { // force: explicit navigation (outline/find),
   const at = syncView >= 0 ? syncView : cm.state.selection.main.head
   const { number: line, from } = cm.state.doc.lineAt(Math.max(0, Math.min(cm.state.doc.length, at)))
   // A partial index can match the wrong copy of repeated text, even on a successful hit.
-  syncMiss = !typing && syncView < 0 && pvTextDone.includes(false) && { doc: cm.state.doc, at, index: pvTextDone }
+  syncMiss = !typing && syncView < 0 && pvTextDone.includes(false) && { doc: cm.state.doc, at, index: pvTextDone, force }
   syncView = -1
   const sec = pvSecAtLine(line)
   let hit = smHitAt(at, typing)

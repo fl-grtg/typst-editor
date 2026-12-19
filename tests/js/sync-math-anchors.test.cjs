@@ -98,12 +98,15 @@ test('display math keeps its full anchor across blank lines, comments and quoted
 })
 
 test('a display equation does not own adjacent prose on the same source line', () => {
-  const src = 'Before $ x + y = z $ #pagebreak() After'
-  const c = formulaCtx(src, () => 1)
-  c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z']), []]
-  assert.equal(c.pvMathLineHit(1, src.indexOf('x'))?.page, 0)
-  assert.equal(c.pvMathLineHit(1, src.indexOf('Before')), null)
-  assert.equal(c.pvMathLineHit(1, src.indexOf('After')), null)
+  for (const eq of ['$ x + y = z $', '#math.equation(block: true, $x+y=z$)']) {
+    const src = `Before ${eq} #pagebreak() After`
+    const c = formulaCtx(src, () => 1)
+    c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z']), []]
+    assert.equal(c.pvMathLineHit(1, src.indexOf(eq))?.page, 0)
+    assert.equal(c.pvMathLineHit(1, src.indexOf('x'))?.page, 0)
+    assert.equal(c.pvMathLineHit(1, 0), null)
+    assert.equal(c.pvMathLineHit(1, src.indexOf('After')), null)
+  }
 })
 
 test('an explicit block equation owns its display even with compact math delimiters', () => {
@@ -113,7 +116,8 @@ test('an explicit block equation owns its display even with compact math delimit
     const line = args.slice(0, args.indexOf('$')).split('\n').length
     const c = formulaCtx(`#math.equation(${args})`, () => line)
     c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z'])]
-    assert.equal(c.pvMathLineHit(line)?.page, 0, args)
+    assert.equal(c.pvMathLineHit(1, 0)?.page, 0, args)
+    assert.equal(c.pvMathLineHit(line, 0)?.page, 0, args)
   }
 })
 
