@@ -77,6 +77,9 @@ test('an unclosed call or formula while typing never swallows the next section',
   assert.deepEqual(lines('#figure(\n  image("a.png"),\n= Next\nText.'), ['', '', 'Next', 'Text.'])
   assert.deepEqual(lines('A $ lone dollar\n\nNext paragraph.'), ['A lone dollar', '', 'Next paragraph.'])
   assert.deepEqual(lines('A $ lone dollar // fake$\n\n= Next\nText.'), ['A lone dollar', '', 'Next', 'Text.'])
+  const v = ctx.srcViewScan('A $ lone dollar\n\n= Next\n#strong[Text.]\n\n$ x+y=z $')
+  assert.deepEqual(Array.from(v.lines, l => l.s), ['A lone dollar', '', 'Next', 'Text.', '', 'x+y=z'])
+  assert.deepEqual(Array.from(v.math, m => [m.line, m.end, m.display]), [[6, 6, true]])
 })
 
 test('multi-line display math is math: commands and shorthands become their glyphs', () => {

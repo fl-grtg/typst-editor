@@ -83,6 +83,7 @@ test('an identical display formula elsewhere never owns a line of prose with inl
 
 test('display math keeps its full anchor across blank lines, comments and quoted dollars', () => {
   for (const source of ['$ x + y\n\n = z $', '$ x+y=z /* fake$ */ $', '$ x+y // fake$\n = z $',
+    '$ x + #hide(`$`) y = z $', '$ x + #hide(```fake$```) y = z $',
     '$ x+y /* fake$\n /* inner */ still $ */ = z $', '$ x+y=z "$" $', '$ x+y=z \\$ $']) {
     const c = formulaCtx(source, () => 1)
     c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z'])]

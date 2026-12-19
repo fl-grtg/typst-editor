@@ -599,6 +599,15 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       if (c === '\\') { j++; continue }
       if (c === '"') { quote = !quote; continue }
       if (quote) continue
+      if (c === '`') {
+        let width = 1
+        while (raw[j + width] === '`') width++
+        if (width === 2) { j++; continue } // empty raw text
+        const end = raw.indexOf('`'.repeat(width), j + width)
+        if (end < 0) return -1
+        j = end + width - 1
+        continue
+      }
       if (c === '$') return j
       if (raw.startsWith('/*', j)) { start = j++; depth = 1 }
       else if (raw.startsWith('//', j)) {
@@ -706,6 +715,11 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
     const openMath = at => { // at the opening $: inline on this line, or a display formula that runs over several lines
       const end = mathEnd(base + at + 1)
       if (end < 0) return at + 1 // a $ typed alone: the text below stays text
+      // After a section break, prefer a complete equation to pairing its opener with a stray dollar.
+      if (end >= base + n && /\n[ \t\r]*\n[ \t]*=+[ \t]/.test(raw.slice(base + at, end))) {
+        const next = mathEnd(end + 1)
+        if (next > end && !raw.slice(end, next).includes('\n') && !raw.slice(raw.lastIndexOf('\n', end) + 1, end).trim()) return at + 1
+      }
       const span = { k: 'x', line: li + 1, from: at + 1, end }
       emit(' ', at); math(at + 1, Math.min(end - base, n), span)
       if (end < base + n) { closeMath(span, end - base); emit(' ', end - base); return end - base + 1 }
