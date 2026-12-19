@@ -18,13 +18,15 @@ def test_cache_distinguishes_source_paths_and_binary_file_boundaries():
     assert key("", "A", [("a", b"B\0c\0D")]) != key("", "A", [("a", b"B"), ("c", b"D")])
 
 
-def test_clock_dependent_pdf_expires_at_midnight(monkeypatch):
+@pytest.mark.parametrize("path", ["part.typ", "Part.TYP"])
+def test_clock_dependent_pdf_expires_at_midnight(monkeypatch, path):
     now = datetime(2026, 1, 1, 18, 29, tzinfo=UTC).timestamp()
     monkeypatch.setattr(render.time, "time_ns", lambda: int(now * 1_000_000_000))
-    files = [("part.typ", b"#datetime.today(offset: duration(hours: 5, minutes: 30))")]
-    key = render._content_hash("", '#include "part.typ"', files)
+    files = [(path, b"#datetime.today(offset: duration(hours: 5, minutes: 30))")]
+    source = f'#include "{path}"'
+    key = render._content_hash("", source, files)
     now += 60
-    assert render._content_hash("", '#include "part.typ"', files) != key
+    assert render._content_hash("", source, files) != key
 
 
 @pytest.mark.skipif(not shutil.which("typst"), reason="typst CLI not installed")

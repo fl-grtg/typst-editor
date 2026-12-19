@@ -190,6 +190,26 @@ Back to @sec:ch1.`,
   assert.equal(refToCh1.target.name, 'sec:ch1')
 })
 
+test('document symbols cover unparsed chapters and reject stale jumps after a peer edit', () => {
+  const tools = fs.readFileSync('web/js/features/project-tools.js', 'utf8')
+  const text = '= Chapter\n\n' + 'Paragraph text.\n\n'.repeat(11000) + '= Appendix'
+  const cm = { state: CMV.EditorState.create({ doc: text }) }
+  let items, message
+  const ctx = vm.createContext({
+    cm, docId: 'main', docTitle: 'Main', activeFile: '', tplName: '', docFolder: '',
+    typstParser: CMV.typstParser, CMV: { syntaxTree: () => CMV.typstParser.parse('= Chapter') },
+    getT: () => text, navIcons: {}, t: key => key, toast: msg => { message = msg },
+    navPick: (_, rows) => { items = rows },
+  })
+  vm.runInContext(indexSrc + '\n' + tools.slice(tools.indexOf('function goToDocumentSymbol'), tools.indexOf('async function projectTools')), ctx)
+  ctx.goToDocumentSymbol()
+  const appendix = items.find(row => row.label === '= Appendix')
+  assert.ok(appendix)
+  cm.state = cm.state.update({ changes: { from: 11, to: 111 } }).state
+  appendix.run()
+  assert.equal(message, 'nav.stale')
+})
+
 test('label rename covers method arguments and selectors, not citations or unrelated chapters', () => {
   const ctx = vm.createContext({ typstParser: CMV.typstParser, bibRef: p => p })
   vm.runInContext(indexSrc, ctx)

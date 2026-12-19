@@ -47,20 +47,22 @@ async function sourceJump(project, hit) {
 
 function goToDocumentSymbol() { // instant zero-network symbol jump for the open Typst file
   if (!docId || tplName) return
-  const text = getT()
+  const doc = cm.state.doc, tab = activeFile, text = getT()
   if (text.length > TYPST_INDEX_MAX) return toast(t('nav.missing'))
-  const current = { doc_id: docId, label: activeFile || docTitle, text, tree: CMV.syntaxTree(cm.state), folder: activeFile ? splitEntryPath(activeFile).dir : docFolder }
+  const tree = CMV.syntaxTree(cm.state)
+  const current = { doc_id: docId, label: tab || docTitle, text, tree: tree.length === doc.length ? tree : null, folder: tab ? splitEntryPath(tab).dir : docFolder }
   const index = typstIndex([current])
   const items = []
   const jumpLocal = from => {
-    const line = cm.state.doc.lineAt(Math.min(from, cm.state.doc.length))
+    if (docId !== current.doc_id || activeFile !== tab || tplName || cm.state.doc !== doc) return toast(t('nav.stale'))
+    const line = doc.lineAt(from)
     const deco = Decoration.set([Decoration.line({ class: 'cm-syncLine' }).range(line.from)])
     cm.dispatch({ selection: { anchor: from }, effects: [EditorView.scrollIntoView(from, { y: 'center' }), setSyncLine.of(deco)] })
     cm.focus()
     clearTimeout(syncFlashT)
     syncFlashT = setTimeout(() => { try { cm.dispatch({ effects: setSyncLine.of(Decoration.none) }) } catch (e) {} }, 850)
   }
-  const lineNo = pos => text.slice(0, pos).split('\n').length
+  const lineNo = pos => doc.lineAt(pos).number
   for (const h of index.headings) items.push({ label: '='.repeat(Math.min(h.level, 4)) + ' ' + h.title, group: t('nav.symHeadings'), icon: navIcons.document, detail: `:${lineNo(h.from)}`, run: () => jumpLocal(h.from) })
   for (const s of index.symbols) items.push({ label: s.def.name + s.signature, group: s.signature ? t('nav.symFunctions') : t('nav.symVariables'), icon: navIcons.editor, detail: `:${lineNo(s.def.from)}` + (s.doc ? ' · ' + s.doc.split('\n')[0].slice(0, 40) : ''), run: () => jumpLocal(s.def.from) })
   for (const l of index.labels) items.push({ label: '<' + l.name + '>', group: t('nav.symLabels'), icon: navIcons.definition, detail: `:${lineNo(l.from)}` + (l.context ? ' · ' + l.context.slice(0, 40) : ''), run: () => jumpLocal(l.from) })
@@ -139,6 +141,23 @@ async function projectTools(mode, key = null, pos = cm.state.selection.main.head
         const labelHits = [def, ...lScope.uses]
           .map(h => ({ file: h.file, from: h.innerFrom, to: h.innerTo, name: h.name }))
         const usedLabels = new Set(index.labels.filter(l => lScope.affectedFiles.has(l.file)).map(l => l.name))
+        // Typst resolves @ references against both labels and bibliography keys.
+        for (const hit of index.citations) if (lScope.affectedFiles.has(hit.file)) usedLabels.add(hit.name)
+        const paths = new Set()
+        let dynamic = false
+        for (const file of lScope.affectedFiles) {
+          if (!file.text.includes('bibliography')) continue
+          const call = bibCall(file.text)
+          if (call === false) dynamic = true
+          if (call) for (const ref of call.refs) paths.add(bibRef(ref, file.folder))
+        }
+        for (const file of sources) {
+          if (!dynamic && !paths.has(file.path)) continue
+          if (/\.bib$/i.test(file.path)) for (const e of parseBib(file.text)) usedLabels.add(e.key)
+          if (/\.ya?ml$/i.test(file.path)) {
+            for (const m of file.text.matchAll(/^["']?([\p{ID_Continue}_:.-]+)["']?\s*:(?:\s|$)/gmu)) usedLabels.add(m[1])
+          }
+        }
         usedLabels.delete(def.name)
         return replacePreview(project, sources, def.name, labelHits, usedLabels, true)
       }

@@ -305,7 +305,7 @@ def _content_hash(doc_id: str, main_text: str, files: list[tuple[str, bytes]]) -
     h = hashlib.sha256()
     # today() accepts arbitrary duration offsets; package sources are outside this manifest.
     if ("today" in main_text or "@preview/" in main_text
-            or any(b"today" in data or b"@preview/" in data for name, data in files if name.endswith(".typ"))):
+            or any(b"today" in data or b"@preview/" in data for name, data in files if name.lower().endswith(".typ"))):
         h.update(str(time.time_ns()).encode())
     h.update(_typst_tag().encode("utf-8"))
     h.update(b"\0")
