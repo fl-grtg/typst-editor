@@ -198,11 +198,11 @@ def test_selection_takes_priority_over_error_lines(page):
 def test_large_completion_list_supports_page_navigation(page):
     register(page, "autocomplete_pages")
     create_doc(page, "Browse completions")
-    type_source(page, "#")
-    page.keyboard.press("Control+Space")
-    options = page.locator(".cm-tooltip-autocomplete ul")
+    type_source(page, "#")  # already opens the list; Ctrl+Space would restart completion
+    options = page.locator(".cm-tooltip-autocomplete:not(.cm-tooltip-autocomplete-disabled) ul")
     expect(options.locator("li").nth(15)).to_be_attached()
     selected = options.locator("[aria-selected] .cm-completionLabel")
+    expect(selected).to_be_in_viewport()
     first = selected.inner_text()
     page.keyboard.press("PageDown")
     expect(selected).not_to_have_text(first)
