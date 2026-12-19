@@ -2,7 +2,7 @@
 import threading
 
 import pytest
-from conftest import put_file, register_user
+from conftest import login, put_file, register_user
 from fastapi import HTTPException
 
 from backend import db, mcp_fs
@@ -144,8 +144,36 @@ def test_delete_folder_trashes_its_contents_and_document_move(c):
     assert c.get(f"/api/docs/{did}").status_code == 410
 
 
+def test_transfer_cleanup_never_trashes_new_contents_or_empty_markers(c):
+    pid, _ = make(c)
+    url = f"/api/projects/{pid}/folders"
+    for path in ("empty/sub", "moved", "unrelated", "notes"):
+        assert c.post(url, json={"path": path}).is_success
+    assert upload(c, pid, "moved/sub/new.txt").is_success
+    assert c.post(f"/api/projects/{pid}/docs", json={"title": "New", "folder": "notes"}).is_success
+    assert c.post(url + "/cleanup", json=["empty", "empty/sub", "moved", "notes"]).is_success
+    assert c.get(f"/api/projects/{pid}").json()["folders"] == ["moved", "notes", "unrelated"]
+    assert paths(c, pid) == ["moved/sub/new.txt"]
+    assert not c.get("/api/docs").json()["trash"]
+
+
+def test_editor_can_undo_folder_marker_but_not_owner_file(c):
+    pid, _ = make(c)
+    register_user(c, "bob")
+    login(c, "alice")
+    assert c.post(f"/api/projects/{pid}/members", json={"username": "bob", "role": "editor"}).is_success
+    url = f"/api/projects/{pid}/folders"
+    assert c.post(url, json={"path": "chap"}).is_success
+    assert upload(c, pid, "chap/note.txt").is_success
+    login(c, "bob")
+    ids = c.delete(url, params={"path": "chap"}).json()["trash_ids"]
+    result = c.post("/api/trash/restore", json={"ids": ids}).json()
+    assert len(result["restored"]) == 1 and result["failed"][0]["status"] == 404
+    assert c.get(f"/api/projects/{pid}").json()["folders"] == ["chap"]
+    assert paths(c, pid) == []
+
+
 def test_viewer_cannot_touch_folders(c):
-    from conftest import login
     pid, _ = make(c)
     register_user(c, "bob")
     login(c, "alice")

@@ -506,38 +506,106 @@ function paintTrash(trash) { // click peeks in (trash view), restore, delete per
     box.appendChild(el('div', 'empty', t('docs.trashEmpty')))
     return
   }
-  trash.forEach(x => {
-    const isEntry = x.kind === 'personal' || x.kind === 'file'
-    const isCur = x.id === trashEntryId || (!isEntry && x.id === docId && !activeFile)
-    const div = el('div', 'doc' + (isCur ? ' cur' : ''))
-    div.setAttribute('role', 'button')
-    div.appendChild(el('span', 't', x.title))
-    const restoreHint = t('docs.trashRestoreTo', { dest: trashRestoreDest(x) })
-    div.title = x.title + t('docs.trashViewSuffix') + ' · ' + restoreHint
-    sidebarDrag(div, { trashed: true, trashId: isEntry ? x.id : '', project: x.project_id || '', entry: { kind: x.kind || 'document', doc_id: x.doc_id || x.id, name: x.title } }, 'move')
-    const openTrash = () => openTrashEntry(x)
-    div.onclick = openTrash; kb(div, openTrash)
-    const back = icoBtn('mini', ICO_UNDO); back.title = restoreHint; back.setAttribute('aria-label', restoreHint)
-    back.onclick = e => {
-      e.stopPropagation()
-      const epoch = openN
-      api('POST', trashEntryUrl(x) + '/restore').then(() => {
-        if (epoch === openN && x.id === trashEntryId) isEntry ? closeView() : openDoc(x.id)
-        sidebar()
-        if (epoch === openN && !isEntry && x.id === docId) openDoc(x.id)
-      }).catch(e => toast(e.message))
+  for (const row of trashGroups(trash)) {
+    if (row.items) paintTrashGroup(box, row)
+    else box.appendChild(trashRow(row))
+  }
+}
+function trashGroups(trash) { // Keep deletion order. A shared destination alone never makes a group.
+  const rows = [], groups = new Map()
+  for (const x of trash) {
+    const key = x.archived ? 'p:' + x.project_id : x.trash_batch
+    if (!key) { rows.push(x); continue }
+    if (!groups.has(key)) {
+      const root = x.archived ? '' : x.trash_root
+      const group = { key, root, title: root || x.project_title, items: [] }
+      groups.set(key, group)
+      rows.push(group)
     }
-    const kill = icoBtn('mini', ICO_X); kill.title = t('docs.delPermBtn'); kill.setAttribute('aria-label', kill.title)
-    kill.onclick = async e => {
-      e.stopPropagation()
-      if (!await ask(t('docs.delPermConfirm', { title: x.title }), { noInput: true, ok: t('common.delete'), danger: true })) return
-      try { await api('DELETE', trashEntryUrl(x)) } catch (err) { toast(err.message); return }
-      if (x.id === docId || x.id === trashEntryId) closeView()
+    groups.get(key).items.push(x)
+  }
+  return rows
+}
+function paintTrashGroup(box, g) {
+  const group = el('div', 'trashGroup'); group.dataset.trashGroup = g.key
+  const openKey = 'trash-open:' + g.key, expanded = shut.has(openKey) // folded until opened, like projects
+  const first = g.items[0], name = g.root ? first.project_title + '/' + g.root : g.title
+  const h = el('div', 'fhd project')
+  const fold = el('button', 'fold'); fold.type = 'button'; fold.title = t('docs.expandCollapse'); fold.setAttribute('aria-label', g.title + ' ' + t('docs.expandCollapse'))
+  fold.setAttribute('aria-expanded', String(expanded))
+  const toggle = () => { expanded ? shut.delete(openKey) : shut.add(openKey); saveShut(); paintTrash(lastTrash) }
+  fold.onclick = e => { e.stopPropagation(); toggle() }
+  const title = el('b', '', g.root ? g.title + '/' : g.title); title.title = name; title.setAttribute('role', 'button'); title.setAttribute('aria-expanded', String(expanded))
+  title.onclick = toggle; kb(title, toggle)
+  h.append(fold, title)
+  trashGroupActions(h, g.items, name, first.archived ? first.project_id : undefined)
+  group.appendChild(h); box.appendChild(group)
+  if (!expanded) return
+  for (const x of g.items) {
+    const path = x.folder ? x.folder + '/' + x.title : x.title
+    const label = g.root ? path.slice(g.root.length + 1) : path
+    if (x.kind === 'folder') {
+      if (label) group.appendChild(el('div', 'doc sub', label + '/'))
+    } else group.appendChild(trashRow(x, label, g.items))
+  }
+  if (group.children.length === 1) group.appendChild(el('div', 'empty', t('docs.folderEmpty')))
+}
+function trashGroupActions(row, items, name, archivedProject) {
+  const back = icoBtn('mini', ICO_UNDO); back.title = t('docs.trashRestoreAll'); back.setAttribute('aria-label', back.title + ': ' + name)
+  back.onclick = e => { e.stopPropagation(); restoreTrashItems(items).catch(err => toast(err.message)) }
+  const kill = icoBtn('mini', ICO_TRASH); kill.title = t('docs.trashDeleteAll'); kill.setAttribute('aria-label', kill.title + ': ' + name)
+  kill.onclick = e => { e.stopPropagation(); deleteTrashItems(items, name, archivedProject).catch(err => toast(err.message)) }
+  row.append(back, kill)
+}
+async function deleteTrashItems(items, name, archivedProject) {
+  const question = archivedProject ? t('docs.trashDeleteProject', { title: name })
+    : items.length === 1 ? t('docs.trashDeleteAllOne', { title: name }) : t('docs.trashDeleteAllMany', { title: name, n: items.length })
+  if (!await ask(question, { noInput: true, ok: t('common.delete'), danger: true })) return
+  await api('POST', '/api/trash/delete', { ids: items.map(x => x.id), batch: items[0].trash_batch, delete_project: archivedProject })
+  if (items.some(x => x.id === docId || x.id === trashEntryId)) closeView()
+  await sidebar()
+}
+async function restoreTrashItems(items) {
+  const epoch = openN, open = items.find(x => x.id === trashEntryId)
+  const result = await api('POST', '/api/trash/restore', { ids: items.map(x => x.id) })
+  if (epoch === openN && open && result.restored.includes(open.id)) TRASH_KINDS.has(open.kind) ? closeView() : openDoc(open.id)
+  if (items.some(x => x.kind === 'personal')) await loadTpl()
+  await sidebar()
+  if (result.failed.length) toast(t('docs.trashRestoreFailed', { n: result.failed.length, msg: String(result.failed[0].detail || '') }))
+  if (result.restored.length && docProject && items.some(x => x.kind === 'file' && x.project_id === docProject)) { filesDirty = true; await loadProjectFiles(true); queueRender() }
+}
+function trashRow(x, label, items) {
+  const isEntry = x.kind === 'personal' || x.kind === 'file'
+  const isCur = x.id === trashEntryId || (!isEntry && x.id === docId && !activeFile)
+  const div = el('div', 'doc' + (label ? ' sub' : '') + (isCur ? ' cur' : ''))
+  div.setAttribute('role', 'button')
+  div.appendChild(el('span', 't', label || x.title))
+  const restoreHint = t('docs.trashRestoreTo', { dest: trashRestoreDest(x) })
+  div.title = x.title + t('docs.trashViewSuffix') + ' · ' + restoreHint
+  const openTrash = () => openTrashEntry(x, items)
+  div.onclick = openTrash; kb(div, openTrash)
+  if (label) return div // preview a member; restore and permanent deletion belong to the whole group
+  sidebarDrag(div, { trashed: true, trashId: isEntry ? x.id : '', project: x.project_id || '', entry: { kind: x.kind || 'document', doc_id: x.doc_id || x.id, name: x.title } }, 'move')
+  const back = icoBtn('mini', ICO_UNDO); back.title = restoreHint; back.setAttribute('aria-label', restoreHint)
+  back.onclick = e => {
+    e.stopPropagation()
+    const epoch = openN
+    api('POST', trashEntryUrl(x) + '/restore').then(() => {
+      if (epoch === openN && x.id === trashEntryId) isEntry ? closeView() : openDoc(x.id)
       sidebar()
-    }
-    div.append(back, kill)
-    box.appendChild(div)
-  })
+      if (epoch === openN && !isEntry && x.id === docId) openDoc(x.id)
+    }).catch(e => toast(e.message))
+  }
+  const kill = icoBtn('mini', ICO_TRASH); kill.title = t('docs.delPermBtn'); kill.setAttribute('aria-label', kill.title)
+  kill.onclick = async e => {
+    e.stopPropagation()
+    if (!await ask(t('docs.delPermConfirm', { title: x.title }), { noInput: true, ok: t('common.delete'), danger: true })) return
+    try { await api('DELETE', trashEntryUrl(x)) } catch (err) { toast(err.message); return }
+    if (x.id === docId || x.id === trashEntryId) closeView()
+    sidebar()
+  }
+  div.append(back, kill)
+  return div
 }
 $('q').oninput = () => {
   $('qClear').hidden = !$('q').value
@@ -866,7 +934,7 @@ function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
   $('cBadge').style.display = 'none'
   const eb = $('eBadge'); if (eb) eb.style.display = 'none'
 }
-async function openTrashEntry(entry) { // read-only peek for trashed docs, modules, and project files
+async function openTrashEntry(entry, items) { // read-only peek for trashed docs, modules, and project files
   if (window.changeSession && typeof endChangeSession === 'function' && !await endChangeSession()) return
   if (window.suggestionDraft && !await leaveSuggestionDraft()) return
   const n = ++openN
@@ -883,11 +951,12 @@ async function openTrashEntry(entry) { // read-only peek for trashed docs, modul
   $('title').textContent = data.name || entry.title; $('title').classList.remove('is-empty')
   $('tools').style.display = 'none'; $('pvTools').style.display = 'none'
   const isEntry = entry.kind === 'personal' || entry.kind === 'file'
-  const restoreHint = t('docs.trashRestoreTo', { dest: trashRestoreDest(entry) })
+  const restoreHint = items ? t('docs.trashRestoreAll') : t('docs.trashRestoreTo', { dest: trashRestoreDest(entry) })
   $('role').textContent = t('docs.trashBadge')
   const cb = $('crumb')
   cb.textContent = t('docs.trashSec'); cb.title = restoreHint; cb.classList.add('restore')
   cb.onclick = () => {
+    if (items) return restoreTrashItems(items).catch(e => toast(e.message))
     const epoch = openN
     api('POST', trashEntryUrl(entry) + '/restore').then(() => {
       if (epoch === openN && trashEntryId === entry.id) isEntry ? closeView() : openDoc(entry.id)

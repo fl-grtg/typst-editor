@@ -510,7 +510,6 @@ body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from t
 #setPop .storageUsage { display: flex; flex-direction: column; gap: 8px; padding: 8px 2px; }
 #setPop .storageSummary { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 #setPop .storageLabel { min-width: 0; font-size: 13px; font-weight: 550; }
-#setPop .storagePercent { flex: none; color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums; }
 #setPop .storageMeter { height: 8px; overflow: hidden; border-radius: 999px; background: var(--hover); }
 #setPop .storageMeterFill { display: block; height: 100%; border-radius: inherit; background: var(--acc); transition: width .2s ease; }
 #setPop .storageMeterFill.over { background: var(--danger); }

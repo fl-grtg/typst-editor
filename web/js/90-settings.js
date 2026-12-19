@@ -287,6 +287,10 @@ function tokenVisibility(input, eye, showLabel, hideLabel) {
   show(false)
   return show
 }
+function storageSize(bytes) { // whole MB below 1 GB, one decimal at most from there (binary units, like the configured limit)
+  const mb = Math.round(bytes / 1048576), num = (value, digits) => new Intl.NumberFormat(langCur, { maximumFractionDigits: digits }).format(value)
+  return mb < 1024 ? t('docs.sizeMb', { mb: num(mb, 0) }) : t('settings.sizeGb', { gb: num(bytes / 1073741824, 1) })
+}
 function renderSettings() {
   const p = $('setPop')
   if (!p || p.style.display === 'none') return // never keep hidden password inputs in the DOM
@@ -480,18 +484,17 @@ function renderSettings() {
     const gtEl = p.querySelector('[data-setting-field="gitToken"]')
     if (gtEl?._paint) gtEl._paint()
     if (!storage.isConnected || !d.storage) return
-    const mib = bytes => new Intl.NumberFormat(langCur, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(bytes / 1048576)
     const used = Math.max(0, Number(d.storage.used) || 0), limit = Math.max(0, Number(d.storage.limit) || 0)
     const ratio = limit ? Math.min(100, used / limit * 100) : 0
     const summary = el('div', 'storageSummary')
-    summary.append(el('span', 'storageLabel', t('settings.storageUsage', { used: mib(used), limit: mib(limit) })), el('span', 'storagePercent', Math.round(ratio) + '%'))
+    summary.append(el('span', 'storageLabel', t('settings.storageUsage', { used: storageSize(used), limit: storageSize(limit) })))
     const meter = el('div', 'storageMeter')
     meter.setAttribute('role', 'progressbar'); meter.setAttribute('aria-label', t('settings.storageTitle'))
     meter.setAttribute('aria-valuemin', '0'); meter.setAttribute('aria-valuemax', '100'); meter.setAttribute('aria-valuenow', String(Math.round(ratio)))
     const fill = el('span', 'storageMeterFill'); fill.style.width = ratio + '%'
     if (used > limit) fill.classList.add('over')
     meter.appendChild(fill); storage.replaceChildren(summary, meter)
-    if (d.storage.migration_allowance) storage.appendChild(el('div', 'storageMeta', t('settings.storageAllowance', { amount: mib(d.storage.migration_allowance) })))
+    if (d.storage.migration_allowance) storage.appendChild(el('div', 'storageMeta', t('settings.storageAllowance', { amount: storageSize(d.storage.migration_allowance) })))
   }).catch(e => { if (storage.isConnected) settingsError(e.message) })
   const nr = accountForm()
   const nn = keepField(el('input'), 'newName'); nn.name = 'profile-label'; nn.autocomplete = 'off'; nn.readOnly = true; nn.onfocus = () => { nn.readOnly = false }; nn.placeholder = t('settings.namePlaceholder'); nn.setAttribute('aria-label', t('settings.newName'))

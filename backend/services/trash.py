@@ -15,7 +15,7 @@ def archive(con: sqlite3.Connection, owner: str, kind: str, name: str, content: 
             project_id: str = "", doc_id: str = "", line: str = "", folder: str = "") -> str:
     """Insert one trash row and return its id (callers may need to undo
     their own insert, e.g. a failed FS delete that must keep the file)."""
-    if kind not in ("personal", "file"):
+    if kind not in ("personal", "file", "folder"):
         raise ValueError(f"unknown trash kind: {kind!r}")
     entry_id = db.new_id("tr_")
     con.execute("INSERT INTO trash_entries (id,owner,kind,project_id,doc_id,name,content,line,folder,created_at)"
@@ -31,12 +31,12 @@ def restore(user: str, entry_id: str) -> dict:
     with _named_lock("trash:" + entry_id):
         con = db.connect()
         try:
-            snap = con.execute("SELECT kind,project_id FROM trash_entries WHERE id=? AND owner=?", (entry_id, user)).fetchone()
+            snap = con.execute("SELECT kind,project_id FROM trash_entries WHERE id=? AND (owner=? OR kind='folder')", (entry_id, user)).fetchone()
         finally:
             con.close()
         if snap is None:
             raise HTTPException(404, "Trash entry gone")
-        if snap["kind"] == "file":
+        if snap["kind"] in ("file", "folder"):
             with project_files.lock(snap["project_id"]):
                 result = _restore_locked(user, entry_id)
         else:
@@ -54,7 +54,7 @@ def _restore_locked(user: str, entry_id: str) -> dict:
     charged = user  # account whose quota gains the restored bytes
     try:
         with db.tx() as con:
-            row = con.execute("SELECT * FROM trash_entries WHERE id=? AND owner=?", (entry_id, user)).fetchone()
+            row = con.execute("SELECT * FROM trash_entries WHERE id=? AND (owner=? OR kind='folder')", (entry_id, user)).fetchone()
             if row is None:
                 raise HTTPException(404, "Trash entry gone")
             name, kind, content = row["name"], row["kind"], bytes(row["content"])
@@ -69,8 +69,12 @@ def _restore_locked(user: str, entry_id: str) -> dict:
                 projects.require(con, row["project_id"], user, edit=True)
                 if con.execute("SELECT 1 FROM project_files WHERE project_id=? AND path=? COLLATE NOCASE", (row["project_id"], name)).fetchone():
                     raise HTTPException(409, "Name already exists; rename the existing file first")
-                charged = project_files.owner_of(con, row["project_id"])
-                project_files.put(con, row["project_id"], name, content, backups)
+                if kind == "folder":
+                    charged = row["owner"]
+                    con.execute("INSERT OR IGNORE INTO project_folders VALUES (?,?,?)", (row["project_id"], name, db.now_iso()))
+                else:
+                    charged = project_files.owner_of(con, row["project_id"])
+                    project_files.put(con, row["project_id"], name, content, backups)
             con.execute("DELETE FROM trash_entries WHERE id=?", (entry_id,))
             quota.check_quota(charged, 0, con)
     except Exception as error:
