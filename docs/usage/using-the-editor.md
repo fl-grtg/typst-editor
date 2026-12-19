@@ -69,10 +69,12 @@ Downgrading a member from editor to reviewer takes effect immediately, including
 
 ## Review
 
-- **Comments** are attached to lines. Reply to them and resolve them when done.
+- **Comments** are attached to lines. Open the comments sidebar to see discussions across the project. Select a comment to jump to its file and line, reply or resolve it.
 - **Mentions**: write `@username` in a comment to notify someone.
 - **Proposals**: reviewers (and agents in proposal mode) hand in their changes as a proposal. Owners and editors look at the diff and accept or discard it change by change, or accept all changes at once. Nothing changes before a human accepts it.
 - **Inbox**: mentions, proposals and review results arrive in your inbox.
+
+**Optional browser notifications.** Turn on Settings > Notifications > Browser notifications for each browser session. The project bell controls which events reach the inbox. Push works over HTTPS (or localhost); on iOS/iPadOS open the editor from the Home Screen. The server generates its VAPID key in SQLite and needs outbound HTTPS to the browser push service (Google, Microsoft, Mozilla or Apple). No document or comment content is sent. Signing out or revoking the session stops delivery.
 
 ## Versions
 

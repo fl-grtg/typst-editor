@@ -5,8 +5,8 @@
 <h1 align="center">Typst Editor</h1>
 
 <p align="center">
-  <strong>A self-hosted workspace for writing and reviewing Typst documents.</strong><br />
-  Edit together in real time. See the PDF as you type. Review changes before they land.
+  <strong>A self-hosted, collaborative editor for Typst.</strong><br />
+  Write together in real time. See the PDF as you type. Review changes before they land.
 </p>
 
 <p align="center">
@@ -19,11 +19,12 @@
 
 <p align="center">
   <a href="https://github.com/fl-grtg/typst-editor/actions/workflows/ci.yml"><img src="https://github.com/fl-grtg/typst-editor/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/fl-grtg/typst-editor/releases/latest"><img src="https://img.shields.io/github/v/release/fl-grtg/typst-editor" alt="Latest release" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/fl-grtg/typst-editor" alt="License" /></a>
 </p>
 
 <a href="./.github/screenshot.png">
-  <img src="./.github/screenshot.png" width="100%" alt="An Alpine field report in Typst Editor. The project tree and outline sit beside the source and its live PDF, including a mountain illustration and survey results." />
+  <img src="./.github/screenshot.png" width="100%" alt="The Alpine field report open alongside its style and methods files. The live PDF shows a mountain illustration and a chart of first flowering dates." />
 </a>
 
 Typst Editor runs in your browser. Your server stores projects and synchronizes edits. Each browser compiles its own live preview with [Typst](https://typst.app/) and WebAssembly. The Docker image includes everything you need to get started, including SQLite and the Typst CLI for server-side exports.
@@ -32,13 +33,12 @@ Typst Editor runs in your browser. Your server stores projects and synchronizes 
 
 The report above shares a project with a style module, a chapter, an illustration and survey data. Add a slide deck to the same project and it can use all four. Each document compiles independently, so you can change the slides without changing the report.
 
-- **Write.** Start from a template or import a ZIP. Complete Typst commands, file paths and citation keys as you type. Jump between a passage in the PDF and its source.
-- **Organize.** Search across files, follow a symbol to its definition and rename it across the project. Keep references in a `.bib` file or sync a collection from Zotero.
-- **Review.** Invite co-authors as editors and readers as reviewers. Reviewers can comment on a line, mention a teammate or propose edits without changing the original. Accept individual changes or the whole proposal.
-- **Compare.** Save a version of the entire project. Compare the source or the rendered pages, restore a previous version or record versions as Git commits.
+- **Write.** Start from a template or import a ZIP. See a function's parameters as you type and get suggestions for arguments, file paths and citations. Jump between a passage in the PDF and its source.
+- **Navigate.** Find files and commands with fuzzy search. Jump to a definition, find its references or rename a label across the project.
+- **Cite.** Keep references in a `.bib` file or sync a collection from Zotero.
+- **Review.** Follow comments across files in one sidebar. Jump to the line under discussion, mention a teammate or propose an edit. Accept individual changes or the whole proposal.
+- **Compare.** Select any two saved versions to compare the source or rendered pages. Restore a previous version or record versions as Git commits.
 - **Publish.** Export a document as PDF, SVG, PNG or `.typ`. Download the whole project as a ZIP.
-
-**Optional browser notifications.** Turn on Settings > Notifications > Browser notifications for each browser session. The project bell controls which events reach the inbox. Push works over HTTPS (or localhost); on iOS/iPadOS open the editor from the Home Screen. The server generates its VAPID key in SQLite and needs outbound HTTPS to the browser push service (Google, Microsoft, Mozilla or Apple). No document or comment content is sent. Signing out or revoking the session stops delivery.
 
 ## Installation
 
@@ -83,7 +83,11 @@ The editor serves the compiler from your own server. Documents that import `@pre
 
 The built-in [MCP server](docs/usage/agents-and-mcp.md) lets clients such as Claude Code and OpenCode read projects, edit files, render pages and leave comments.
 
-For example, give an agent a reviewer key scoped to the field notes project and ask it to check the report against the survey data. It can propose corrections across several files. You choose which changes to accept in the editor.
+For example, give an agent a reviewer key scoped to the field notes project and ask:
+
+> Check the first flowering dates against the survey data. Propose corrections, render the revised report and flag any remaining inconsistencies in a comment.
+
+The agent can render its proposal without changing the original. You choose which changes to accept. You can also mention your agents in comments and use webhooks to notify them.
 
 ## Contributing
 
