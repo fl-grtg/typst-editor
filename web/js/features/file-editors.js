@@ -379,7 +379,7 @@ function paintBib() {
   }
   search.oninput = () => { bibQuery = search.value; paintFilter() }
   paintFilter()
-  entryList.onscroll = () => entryList.classList.toggle('moreAbove', entryList.scrollTop > 0)
+  entryList.onscroll = () => searchWrap.style.setProperty('--fade', Math.min(1, entryList.scrollTop / 32))
   body.append(list, form); bibPanel.append(body); entryList.scrollTop = listScroll
   entryList.onscroll()
   const formInner = el('div', 'bibFormInner'); form.append(formInner)
