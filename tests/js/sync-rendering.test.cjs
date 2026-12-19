@@ -151,7 +151,7 @@ function renderContext() {
     pvScale: 2, pvZoom: 100, pvHasImages: () => false,
     pvCssW: w => w, pvBlank() {}, pvModeApply() {}, pvDraw: async () => {},
     pvAnchorRead: () => ({ page: -1 }), pvAnchorBack() {}, scrollApplyPreview() {},
-    pvWatch() {}, pvTextAll() {}, pvLoadOutline: async () => {},
+    pvWatch() {}, pvTextAll() {}, pvLoadOutline: async () => {}, syncRenderedEdit() {},
     publishDiagnostics(diags) { c.__errors += diags.filter(d => d.severity === 'error').length },
   })
   c.__errors = 0
@@ -195,12 +195,29 @@ test('a finished render is shown although a newer one is already queued', async 
   assert.deepEqual(followed, [2])
 })
 
-test('a cache hit follows the new edit using the index of the PDF still on screen', async () => {
+test('failed and skipped compiles release cursor navigation without following the failed edit', async () => {
+  const { c, render, previewEl } = renderContext()
+  previewEl.querySelector = () => ({})
+  const followed = []
+  Object.assign(c, { cm: { state: { doc: {} } }, SYNC_MS: 40, setTimeout: fn => fn(), syncToPv: () => followed.push(1) })
+  vm.runInContext(settings.slice(settings.indexOf('let syncOn ='), settings.indexOf('const SCROLL_LEAD_MS')), c)
+  for (const compile of [async () => { throw Object.assign(new Error('unclosed bracket'), { diags: [] }) }, async () => ({ skip: true })]) {
+    c.pvCall = compile
+    vm.runInContext("syncAfterRender = 'edit'", c)
+    await render()
+    assert.equal(followed.length, 0)
+    c.queueSyncPv()
+    assert.equal(followed.pop(), 1)
+  }
+})
+
+test('a cache hit waits for both the text and outline of the PDF still on screen', async () => {
   const env = renderContext()
   const followed = []
-  let finish
+  let finish, outline
   Object.assign(env.c, {
     pvPageMeta: () => new Promise(resolve => { finish = resolve }), pvPaintLinks() {},
+    pvLoadOutline: () => new Promise(resolve => { outline = resolve }),
     syncAfterRender: '', syncMiss: false, syncEdMiss: false,
     syncToPv: (_, typing) => followed.push(typing),
   })
@@ -217,6 +234,9 @@ test('a cache hit follows the new edit using the index of the PDF still on scree
   assert.equal(env.c.shownN, 1)
   assert.deepEqual(followed, [])
   finish({ items: [], links: [], imgs: [] })
+  await env.wait(() => env.c.pvTextDone[0])
+  assert.deepEqual(followed, [])
+  outline()
   await env.wait(() => followed.length)
   assert.deepEqual(followed, [true])
 })

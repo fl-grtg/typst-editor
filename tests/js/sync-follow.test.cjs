@@ -31,6 +31,7 @@ test('typing waits for the matching PDF, holds visible lines still and follows a
     smoothFollow: (_, top) => log.push(top),
   })
   vm.runInContext(slice(settings, 'let syncOn =', 'const SCROLL_LEAD_MS')
+    + slice(preview, 'function smoothTarget', 'function smoothStop')
     + slice(syncSource, 'function pvScrollBox', 'function pvCaptionCut')
     + slice(syncSource, 'function syncToPv', 'async function pvSyncDest'), c)
   c.queueSyncPv()
@@ -73,6 +74,19 @@ test('typing waits for the matching PDF, holds visible lines still and follows a
   c.cm.state.doc = { ...c.cm.state.doc } // remote edit, same length
   timer()
   assert.deepEqual(log, [360, 130])
+})
+
+test('the visible edge stays put, but a line above the viewport follows to the clamped top', () => {
+  const log = [], pv = { scrollTop: 0, scrollHeight: 1500, clientHeight: 600 }
+  const c = vm.createContext({ SYNC_PX: 8, syncEdOff: 35, syncEdX: 0.4, smoothFollow: (_, top) => log.push(top) })
+  vm.runInContext(slice(preview, 'function smoothTarget', 'function smoothStop')
+    + slice(syncSource, 'function pvFollowTarget', 'function pvCaptionCut'), c)
+  c.pvFollowTarget(pv, -350, false, true)
+  assert.deepEqual(log, [])
+  assert.equal(c.syncEdOff, 35)
+  pv.scrollTop = 200
+  c.pvFollowTarget(pv, -350, false, true)
+  assert.deepEqual(log, [0])
 })
 
 function edCtx({ text, items, owned, active = '', secAt = {} }) {

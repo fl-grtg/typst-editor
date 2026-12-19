@@ -968,7 +968,8 @@ function applyEd() {
   if (popAnchor != null) movePop()
 }
 function applyPv() {
-  const z = $('zoomV'); if (z) z.textContent = pvZoom + '%'
+  const z = $('zoomV'), label = pvZoom + '%'
+  if (z && z.textContent !== label) z.textContent = label
   document.querySelectorAll('#preview canvas').forEach(sizeCanvas)
   paintSteps()
 }
@@ -1081,6 +1082,7 @@ try { // the editor view: a reader scroll moves the preview in step, not only th
   sc.addEventListener('scroll', () => {
     if (!followAll || syncSkip) return
     if (smoothWrote(sc)) return // our own glide/follow or CM height-map settle wrote it
+    pvSelfWrite(sc) // measure later height corrections from the reader's new position
     if (Date.now() - cmSelT < 150) return // a cursor move already synced the cursor
     if (leads('pv')) return // the preview leads: CodeMirror settling under our follow is no reader scroll
     smoothStop(sc) // scrollbar drag/touch/page key: the reader owns the editor view

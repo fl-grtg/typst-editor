@@ -246,7 +246,7 @@ function pvSrcMath() { // block formulas with their visible glyphs and a source 
         const ch = pvMathNorm(seg.s[i])
         for (const c of ch) { s += c; own.push({ line: sp.line, at }) }
       }
-      if (s) out.push({ key: src.key || '', line: sp.line, end: sp.line, s, own, order: ord(sp.line) })
+      if (s) out.push({ key: src.key || '', line: sp.line, end: sp.line, s, own, order: ord(sp.line), inline: !/\s/.test(L.raw?.[sp.from]) })
     }
   }
   pvSrcMathMemo = { sig, out: out.sort((a, b) => a.order - b.order) }
@@ -374,7 +374,7 @@ function pvMathLineHit(line) { // cursor inside a block formula -> its rendered 
   if (!maths.length) return null
   let best = null
   for (const m of maths) {
-    if (m.src.key !== key || line < m.src.line || line > m.src.end) continue
+    if (m.src.inline || m.src.key !== key || line < m.src.line || line > m.src.end) continue
     const L = m.line
     if (!best) best = { page: m.page, x0: L.x0, x1: L.x1, y0: L.y0, y1: L.y1, h: L.y1 - L.y0, vw: L.vw, vh: L.vh }
     else {
@@ -411,12 +411,15 @@ function pvScrollBox(b, force, typing) { // cursor on an image/formula line -> c
   return true
 }
 function pvFollowTarget(pv, want, force, typing) {
-  const distance = Math.abs(want - pv.scrollTop)
-  if (typing && distance <= pv.clientHeight / 3) return // keep the middle two thirds still across line wraps
+  if (typing && Math.abs(want - pv.scrollTop) <= pv.clientHeight / 3) return // keep the middle two thirds still across line wraps
+  const target = smoothTarget(pv, want)
+  if (target == null) return
+  const distance = Math.abs(target - pv.scrollTop)
+  if (distance <= SYNC_PX) return
   syncEdOff = 0
   syncEdX = -1
-  if (force && distance > 300) smoothScroll(pv, want)
-  else if (distance > SYNC_PX) smoothFollow(pv, want)
+  if (force && distance > 300) smoothScroll(pv, target)
+  else smoothFollow(pv, target)
 }
 function pvCaptionCut(s) { // Typst adds "Figure 1: " / "Table 1: " in front of a caption that the source does not have
   const m = String(s || '').match(/^(?:figure|table|listing|algorithm|equation|diagram|chart|abbildung|tabelle|diagramm|gleichung|liste|figura|tabla|tabela|tabella|tableau|ecuación|équation|equazione|equação|figuur|tabel|vergelijking|figur|tabell|ekvation|ligning|rysunek|równanie|obrázek|tabulka|rovnice|kuva|taulukko|şekil|tablo|рисунок|таблица|уравнение|σχήμα|πίνακας|図|表|图|式|그림|표)\s*(?:\d+|[A-Z]|[IVXLC]+)(?:[.\-–]\d+)*\s*[:.：—–-]\s*/iu)
@@ -1219,7 +1222,9 @@ function syncToPv(force, typing) { // force: explicit navigation (outline/find),
   const sec = pvSecAtLine(line)
   let hit = smHitAt(at, typing)
   const obj = typing && hit ? null : pvImgLineHit(line) || pvMathLineHit(line)
-  if (obj) { syncMiss = false; pvScrollBox(obj, force, typing); return }
+  if (obj && (!sec || (obj.page >= sec.page && obj.page <= sec.endPage))) {
+    syncMiss = false; pvScrollBox(obj, force, typing); return
+  }
   if (hit && sec && (hit.pi < sec.page || hit.pi > sec.endPage)) hit = null // never let an #outline() entry or header on another page hijack this section
   if (typing && (!hit || (sec && sec.line === line && hit.pi !== sec.page))) return
   if (sec && sec.line === line && (!hit || hit.pi !== sec.page)) { // heading line: PDF outline owns its exact page and Y even before text indexing finishes

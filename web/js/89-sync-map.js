@@ -592,8 +592,15 @@ function smFind(M, key, pos, typing) { // source position -> {ti, k} on paper: t
     if (c && (!best || c.at > best.at)) best = { ti: j, at: c.at }
   }
   if (best) return { ti: best.ti, k: 0 }
-  if (next && next[0] <= lineE) return { ti: next[1], k: 0 }
-  if (prev && prev[0] >= lineS) return { ti: prev[1], k: M.toks[prev[1]].w.length }
+  // Outside a footnote, stay in the paragraph even if the last source word belongs to the note.
+  for (; q < arr.length && arr[q][0] <= lineE; q++) {
+    const ti = arr[q][1]
+    if (!s.words[M.own[ti].wi].note) return { ti, k: 0 }
+  }
+  for (; k >= 0 && arr[k][0] >= lineS; k--) {
+    const ti = arr[k][1]
+    if (!s.words[M.own[ti].wi].note) return { ti, k: M.toks[ti].w.length }
+  }
   return null
 }
 

@@ -70,6 +70,13 @@ test('a formula cell in a grid keeps its own source line and letter', async () =
   assert.deepEqual(c.calls.at(-1), [5, SOURCE.split('\n')[4].indexOf('1')])
 })
 
+test('an identical display formula elsewhere never owns a line of prose with inline math', () => {
+  const c = formulaCtx('#let eq = $ x + y = z $\n= Page One\n#eq\n#pagebreak()\n= Page Two\nThe result $x + y = z$ holds.', () => 6)
+  c.pvTexts = [row(120, ['x', '+', 'y', '=', 'z']), []]
+  assert.ok(c.pvSrcMath().some(f => f.line === 6 && f.inline))
+  assert.equal(c.pvMathLineHit(6), null)
+})
+
 test('a displayed formula with no matching source line never hijacks a click', () => {
   const source = '= Math\n\n$ a = b $\n'
   const c = formulaCtx(source, () => 3)

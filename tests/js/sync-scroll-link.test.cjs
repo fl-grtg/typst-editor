@@ -308,6 +308,43 @@ test('smAlign splits large repetitive gaps using unique bigrams so every page st
   }
 })
 
+test('a height correction after a reader scroll is not a second reader scroll', () => {
+  const events = {}, linked = []
+  const sc = { scrollTop: 100, scrollHeight: 2000, addEventListener: (ev, fn) => { events[ev] = fn } }
+  const c = vm.createContext({
+    cm: { scrollDOM: sc }, followAll: true, syncSkip: false, cmSelT: 0,
+    leads: () => false, cancelSyncEd() {}, leadBy() {}, queueLinkPv: () => linked.push(sc.scrollTop),
+  })
+  vm.runInContext(cut(preview, 'const scrollAnims = new WeakMap()', 'function pvScrollStop')
+    + cut(settings, 'try { // the editor view:', 'let syncEdT ='), c)
+  events.scroll()
+  sc.scrollTop += 48
+  sc.scrollHeight += 48
+  events.scroll()
+  sc.scrollTop += 80
+  events.scroll()
+  assert.deepEqual(linked, [100, 228])
+})
+
+test('unchanged page fit does not trigger the zoom label observer on each render', () => {
+  const writes = []
+  const pv = { clientWidth: 632, clientHeight: 892 }
+  const label = { get textContent() { return writes.at(-1) }, set textContent(s) { writes.push(s) } }
+  const c = vm.createContext({
+    $: id => id === 'preview' ? pv : label, document: { querySelectorAll: () => [] },
+    sizeCanvas() {}, paintSteps() {}, saveSet() {}, pvModePaint() {},
+    pvPageSize: { width: 600, height: 800 }, pvZoomMode: 'page', pvZoom: 80, PV_MIN: 10, PV_MAX: 400,
+  })
+  vm.runInContext(cut(preview, 'function pvModeApply', 'function pvQueueRescale')
+    + cut(settings, 'function applyPv()', 'function paintSteps'), c)
+  c.pvModeApply()
+  c.pvModeApply()
+  c.applyPv()
+  pv.clientWidth = 332
+  c.pvModeApply()
+  assert.deepEqual(writes, ['100%', '50%'])
+})
+
 test('smoothWrote accepts CodeMirror height-map growth and rejects manual scroll', () => {
   const rafs = []
   let now = 0
