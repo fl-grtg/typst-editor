@@ -279,7 +279,9 @@ def relocate_files(con: sqlite3.Connection, project_id: str, moves: dict[str, st
         if r["path"] in moves
     }
     data = {old: remove(con, project_id, old, backups) for old in moves}
-    for old, new in moves.items():
+    # Moving a folder up can reuse an old path. Vacate shallower paths first.
+    for old in sorted(moves, key=len):
+        new = moves[old]
         if old in typ:
             data[old] = relocate_refs(typ.pop(old), posixpath.dirname(old), posixpath.dirname(new), moves, paths).encode()
         put(con, project_id, new, data[old], backups)
@@ -287,6 +289,8 @@ def relocate_files(con: sqlite3.Connection, project_id: str, moves: dict[str, st
             lnk = {**saved_links[old], "path": new}
             con.execute(f"INSERT INTO zotero_links({','.join(lnk)}) VALUES ({','.join('?' * len(lnk))})", tuple(lnk.values()))
         con.execute("UPDATE comments SET path=? WHERE path=? AND doc_id IN (SELECT id FROM docs WHERE project_id=?)", (new, old, project_id))
+        con.execute("UPDATE OR REPLACE project_pins SET item=? WHERE project_id=? AND item=?",
+                    (f"file:{project_id}:{new}", project_id, f"file:{project_id}:{old}"))
     for p, text in typ.items():
         if (fixed := relocate_refs(text, posixpath.dirname(p), posixpath.dirname(p), moves, paths)) != text:
             put(con, project_id, p, fixed.encode(), backups)

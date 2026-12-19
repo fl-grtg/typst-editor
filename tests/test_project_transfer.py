@@ -20,6 +20,19 @@ def setup_projects(c):
     return ids, pids
 
 
+def test_personal_pins_follow_transferred_entries(c):
+    (doc, _), (source, target) = setup_projects(c)
+    assert put_file(c, source, 'part.typ').status_code == 200
+    url = f'/api/projects/{source}'
+    assert c.post(url + '/pins', json={'user': 'alice', 'action': 'pin', 'items': [doc, f'file:{source}:part.typ']}).status_code == 200
+    for entry in [{'kind': 'file', 'name': 'part.typ', 'target_name': 'lib/new.typ'},
+                  {'kind': 'document', 'doc_id': doc, 'target_name': 'A'}]:
+        assert c.post(url + '/transfer', json={**entry, 'target_project_id': target, 'move': True}).status_code == 200
+    pins = {p['id']: set(p.get('pins', [])) for p in c.get('/api/projects').json()['projects']}
+    assert pins[target] == {doc, f'file:{target}:lib/new.typ'}
+    assert not pins[source]
+
+
 def test_document_names_are_folder_local_and_restore_never_overwrites(c):
     ids, pids = setup_projects(c)
     docs = []

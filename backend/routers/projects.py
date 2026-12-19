@@ -29,12 +29,57 @@ def _project_ids(con: sqlite3.Connection, user: str) -> list[str]:
     return [r[0] for r in rows]
 
 
+def _pin_targets(p: dict) -> set[str]:
+    pid = p["id"]
+    items = {pid, *(d["id"] for d in p["documents"])}
+    folders = set(p["folders"])
+    folders.update(d["folder"] for d in p["documents"])
+    for f in p["files"]:
+        items.add(f"file:{pid}:{f['path']}")
+        folders.add(f["path"].rpartition("/")[0])
+    items.update(f"folder:{pid}:{path}" for path in projects.folder_paths(folders))
+    return items
+
+
+class PinChange(BaseModel):
+    items: set[str] = Field(min_length=1, max_length=1000)
+    action: Literal["pin", "unpin", "import"]
+    user: str
+
+
+def _pins(con: sqlite3.Connection, pid: str, user: str) -> set[str]:
+    return {r[0] for r in con.execute("SELECT item FROM project_pins WHERE project_id=? AND username=? AND pinned=1", (pid, user))}
+
+
+@router.post("/api/projects/{project_id}/pins")
+def change_pins(project_id: str, b: PinChange, req: Request, user: str = Depends(deps.me)) -> dict:
+    deps.limited(req, "sidebar")
+    if b.user != user:  # another tab may have switched the session
+        raise HTTPException(403, "Account changed")
+    with db.tx() as con:
+        targets = _pin_targets(projects.payload(con, project_id, user))
+        items = b.items & targets
+        # An old browser importing later must never undo an explicit unpin.
+        conflict = "IGNORE" if b.action == "import" else "REPLACE"
+        con.executemany(f"INSERT OR {conflict} INTO project_pins VALUES (?,?,?,?)",
+                        [(project_id, user, i, b.action != "unpin") for i in items])
+        pins = _pins(con, project_id, user) & targets
+    if items:
+        notify_sidebar(user)
+    return {"items": sorted(items), "pins": sorted(pins)}
+
+
 @router.get("/api/projects")
 def list_projects(req: Request, user: str = Depends(deps.me)) -> dict:
     deps.limited(req, "sidebar")
     con = db.connect()
     try:
-        return {"projects": [projects.payload(con, pid, user) for pid in _project_ids(con, user)]}
+        result = [projects.payload(con, pid, user) for pid in _project_ids(con, user)]
+        for p in result:
+            pins = _pins(con, p["id"], user)
+            if pins:
+                p["pins"] = sorted(pins & _pin_targets(p))
+        return {"projects": result}
     finally:
         con.close()
 

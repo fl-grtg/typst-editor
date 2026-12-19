@@ -94,6 +94,11 @@ def transfer(source: str, target: str, kind: str, doc_id: str, name: str,
                     copies[target_name] = project_files.remove(con, source, name, backups) if move else project_files.read(source, name)
                 for path, data in copies.items():
                     project_files.put(con, target, path, data, backups)
+                if move and kind == 'document' and source != target:
+                    con.execute('UPDATE project_pins SET project_id=? WHERE project_id=? AND item=?', (target, source, doc_id))
+                if move and kind == 'file':
+                    con.execute('UPDATE OR REPLACE project_pins SET project_id=?, item=? WHERE project_id=? AND item=?',
+                                (target, f'file:{target}:{target_name}', source, f'file:{source}:{name}'))
                 quota.check_quota(target_owner, 0, con)
         except Exception:
             project_files.undo(backups)

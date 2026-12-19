@@ -249,6 +249,7 @@ async function refreshSidebar() {
     d = await api('GET', '/api/docs')
     if (id !== sideN) return
     const pr = await api('GET', '/api/projects')
+    await importLocalPins(pr.projects)
     if (id !== sideN) return
     projects = pr.projects
     globalThis.syncZoteroToolbarState?.() // a background sync error changes no file version: the toolbar repaints from the link
