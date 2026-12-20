@@ -81,14 +81,16 @@ def test_9_format_shortcut_preview_shortcuts_spell(page):
         expect(page.locator("#cm .cm-content")).to_contain_text(bit)
     pop = open_settings(page)  # typing closed the dialog: reopen for spellcheck
     pop.locator('.setNavItem[data-category="editor"]').click()
-    pop.locator("#spellSel").select_option("de")  # spellcheck language per document
-    expect(pop.locator("#spellSel")).to_have_value("de")
+    pop.locator("#spellSel").click()
+    page.get_by_role("menuitem", name="German").click()
+    expect(pop.locator("#spellSel")).to_have_text("German")
     expect(page.locator('#cm .cm-content')).to_have_attribute('lang', 'de')
     assert page.eval_on_selector("#cm .cm-content", "n => n.getAttribute('spellcheck')") == "true"
     expect(page.locator('#cm .cm-content')).to_have_attribute('autocorrect', 'on')  # CodeMirror defaults these off; grammar extensions need the full set
     expect(page.locator('#cm .cm-content')).to_have_attribute('writingsuggestions', 'true')
     expect(page.locator('#cm .cm-content')).to_have_attribute('data-lt-active', 'true')
-    pop.locator("#spellSel").select_option("off")
+    pop.locator("#spellSel").click()
+    page.get_by_role("menuitem", name="Off", exact=True).click()
     expect(page.locator('#cm .cm-content')).to_have_attribute('spellcheck', 'false')
     assert page.eval_on_selector("#cm .cm-content", "n => n.getAttribute('lang')") is None
     expect(page.locator('#cm .cm-content')).to_have_attribute('autocorrect', 'off')
@@ -426,7 +428,8 @@ def test_11_shortcut_settings_conflict_reset(page):
     expect(save.locator(".shortcutKbd")).to_have_text("Ctrl+S")
 
     pop.locator('.setNavItem[data-category="appearance"]').click()  # German key names: Strg, Umschalt, Eingabe, Bild ↑/↓
-    page.select_option("#langSel", "de")
+    page.click("#langSel")
+    page.get_by_role("menuitem", name="Deutsch").click()
     pop.locator('.setNavItem[data-category="shortcuts"]').click()
     expect(pop.locator('[data-shortcut-row="save"] .shortcutKbd')).to_have_text("Strg+S")
     expect(pop.locator('[data-shortcut-row="findEnterNext"] .shortcutKbd')).to_have_text("↵")  # keys show their glyph, not a word
@@ -648,7 +651,8 @@ def test_12_shortcut_safety_and_behavior(page):
     search.fill("ctrl+s")
     expect(pop.locator('[data-shortcut-row="save"]')).to_be_visible()
     pop.locator('.setNavItem[data-category="appearance"]').click()
-    page.select_option("#langSel", "de")
+    page.click("#langSel")
+    page.get_by_role("menuitem", name="Deutsch").click()
     pop.locator('.setNavItem[data-category="shortcuts"]').click()
     expect(search).to_have_value("")
     expect(pop.locator('[data-shortcut-row="save"]')).to_be_visible()

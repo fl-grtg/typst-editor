@@ -162,6 +162,10 @@ class NameChange(BaseModel):
     password: str = Field(default="", max_length=200)
 
 
+class DeviceName(BaseModel):
+    name: str = Field(max_length=64, pattern=r"^[^\x00-\x1f\x7f]*$")
+
+
 class GitEmail(BaseModel):
     git_email: str = Field(default="", max_length=254, pattern=r"^([^@\s<>,]+@[^@\s<>,]+)?$")
 

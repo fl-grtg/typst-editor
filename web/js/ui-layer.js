@@ -581,7 +581,7 @@
     menu.hidden = false
     menu.dataset.name = name
     if (width) menu.style.width = width + 'px'
-    else if (opts && opts.matchWidth && r.width) menu.style.width = Math.round(r.width) + 'px'
+    else if (opts && opts.matchWidth && r.width) menu.style.width = r.width + 'px'
     else menu.style.removeProperty('width')
     place(anchor, align, r)
     anchor.setAttribute('aria-expanded', 'true')

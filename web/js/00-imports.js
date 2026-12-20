@@ -88,10 +88,11 @@ const PV_MIN = 30, PV_MAX = 400, PV_STEP = 10, PV_DEF = 100 // preview zoom (400
 const PV_SLIDER_STEP = 5 // settings slider granularity (toolbar buttons keep PV_STEP)
 const SIDE_MIN = 240, SIDE_MAX = 480 // rail + slot width in px
 let edSize = mobileLayout.matches ? 16 : ED_DEF, pvZoom = PV_DEF
-let tabW = 2 // F25: tab width (persisted below); no compile-delay option
+const TAB_WIDTHS = [2, 4, 8]
+let tabW = TAB_WIDTHS[0]
 let wrapOn = true // F26: line wrapping; off: long lines scroll horizontally (persisted below)
 try { const e = +localStorage.getItem('typst_ed'); if (e >= ED_MIN && e <= ED_MAX) edSize = e } catch (err) {}
 try { const z = +localStorage.getItem('typst_pv'); if (z >= PV_MIN && z <= PV_MAX) pvZoom = z } catch (err) {}
-try { const t = +localStorage.getItem('typst_tab'); if ([2, 4, 8].includes(t)) tabW = t } catch (err) {}
+try { const t = +localStorage.getItem('typst_tab'); if (TAB_WIDTHS.includes(t)) tabW = t } catch (err) {}
 try { const w = localStorage.getItem('typst_wrap'); if (w === '0' || w === '1') wrapOn = w === '1' } catch (err) {}
 const saveSet = () => { lsSet('typst_ed', edSize); if (pvZoomMode === 'pct') lsSet('typst_pv', pvZoom) } // fit modes derive the zoom, they must not fake an explicit %

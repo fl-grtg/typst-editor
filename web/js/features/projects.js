@@ -120,10 +120,10 @@ function sidebarInlineRename(host, label, value, opts = {}) { // rename in place
       host.draggable = wasDraggable
       host.classList.remove('renaming')
       if (refocus) { // Esc/Enter keep keyboard context: label or row, whichever is focusable
-        const target = label.hasAttribute('tabindex') ? label : host
+        const target = opts.trigger || (label.hasAttribute('tabindex') ? label : host)
         try { target.focus({ preventScroll: true }) } catch (e) {}
       }
-      resolve(save && next && next !== value ? next : null)
+      resolve(save && (next || opts.allowEmpty) && next !== value ? next : null)
       if (deferred && !document.querySelector('aside input.renameInput')) {
         window.__sidebarDeferred = false
         setTimeout(() => sidebar(), 0)
@@ -134,11 +134,14 @@ function sidebarInlineRename(host, label, value, opts = {}) { // rename in place
     input.ondragstart = e => e.preventDefault() // dragging the auto-selected text must extend the selection, not start a text drag
     input.onmousedown = () => { if (input.selectionStart !== input.selectionEnd) input.setSelectionRange(input.selectionStart, input.selectionStart) } // drop the auto-selection before the browser starts a text drag
     input.onkeydown = e => {
+      if (e.isComposing) return
       if (e.key === 'Enter') { e.preventDefault(); finish(true, true) }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false, true) }
     }
     input.onblur = () => finish(true)
-    setTimeout(() => { input.focus(); input.setSelectionRange(opts.stem ? nameStemStart(value) : 0, opts.stem ? nameStemEnd(value) : value.length) }, 0)
+    const select = () => { input.focus(); input.setSelectionRange(opts.stem ? nameStemStart(value) : 0, opts.stem ? nameStemEnd(value) : value.length) }
+    if (opts.trigger) select() // focus during the tap so mobile browsers open the keyboard
+    else setTimeout(select, 0)
   })
 }
 function sidebarInlineCreate(container, value = '', opts = {}) { // create in place in sidebar: Enter/blur saves, Esc cancels

@@ -1,5 +1,5 @@
 // --- Account-wide spelling preference; browser dictionaries supply the underlines. ---
-// (the select lives in Settings, not the toolbar: underlines come from the browser dictionary)
+// The picker lives in Settings, not the toolbar: underlines come from the browser dictionary.
 const SPELL_OPTS = [['auto', 'editor.spellAuto'], ['de', 'editor.spellGerman'], ['en', 'editor.spellEnglish'], ['off', 'editor.spellOff']]
 const spellStored = () => {
   if (!user) return 'auto'
@@ -43,25 +43,19 @@ function applySpell() { // the account preference applies to each text editor
   spellOffAttrs = on ? null : { spellcheck: 'false', autocorrect: 'off', writingsuggestions: 'false', 'data-lt-active': 'false', lang: null }
   cm.dispatch({ effects: spellComp.reconfigure(spellAttrs(v, on)) })
   const sel = $('spellSel')
-  if (sel && sel.value !== v) sel.value = v
+  if (sel && sel.value !== v) sel.setValue(v)
 }
 function spellSettingsSec() { // account preference
   const sec = document.createElement('div'); sec.className = 'sec'
   const row = document.createElement('div'); row.className = 'row settingRow'
   const lab = document.createElement('label'); lab.textContent = t('editor.spell'); lab.setAttribute('for', 'spellSel')
-  const sel = document.createElement('select')
-  sel.id = 'spellSel'
-  sel.setAttribute('aria-label', t('editor.spell'))
-  for (const [v, key] of SPELL_OPTS) {
-    const o = document.createElement('option'); o.value = v; o.textContent = t(key)
-    sel.appendChild(o)
-  }
-  sel.value = spellStored()
-  sel.onchange = async () => {
+  const options = SPELL_OPTS.map(([v, key]) => [v, t(key)])
+  const sel = settingPicker(lab.textContent, spellStored(), options, async value => {
     const who = user; sel.disabled = true
-    try { const result = await api('POST', '/api/me/preferences', { spell_language: sel.value }); loadSpell(result.spell_language, who) }
-    catch (e) { sel.value = spellStored(); toast(e.message) } finally { sel.disabled = false }
-  }
+    try { const result = await api('POST', '/api/me/preferences', { spell_language: value }); loadSpell(result.spell_language, who) }
+    catch (e) { sel.setValue(spellStored()); toast(e.message) } finally { sel.disabled = false }
+  })
+  sel.id = 'spellSel'
   row.append(lab, sel)
   sec.append(row) // no hint: kept the UI quiet per user feedback (browser-dictionary limit stays in review notes)
   return sec

@@ -21,10 +21,10 @@ const searchMatch = (...vals) => { const q = searchText(findQ); return vals.some
 const searchContent = key => searchFilters.content && contentHitQ === findQ ? (contentHits.get(key) || 0) : 0
 const searchFindQ = key => searchOn() && searchContent(key) > 0 ? findQ : ''
 const searchPending = () => searchOn() && searchFilters.content && contentHitQ !== findQ
-function searchFrag(text) { // labels with a <mark> around the query; DOM-built, never innerHTML
+function searchFrag(text, query = findQ) { // labels with a <mark> around the query; DOM-built, never innerHTML
   const s = String(text ?? '')
-  if (!searchOn() || !findQ) return document.createTextNode(s)
-  const hay = s.toLowerCase(), needle = findQ.toLowerCase()
+  if (!query) return document.createTextNode(s)
+  const hay = s.toLowerCase(), needle = query.toLowerCase()
   if (hay.length !== s.length) return document.createTextNode(s) // locale lowercasing changed offsets: keep it plain
   const frag = document.createDocumentFragment()
   let at = 0, hit
