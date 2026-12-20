@@ -45,7 +45,7 @@ Single Sign-On settings (`OIDC_*` and `DISABLE_PASSWORD_LOGIN`) have their own p
 | `MAX_BYTES_PER_USER` | `2147483648` | Maximum storage per user in bytes (2 GB). |
 | `MAX_FILES_PER_DOC` | `1000` | Maximum number of files per project. The name is kept for older configs. |
 
-Fixed limits that are not configurable: a document text can be up to 200 KB, a single uploaded file up to 10 MB, and a request body up to 32 MB.
+Fixed limits: document text can be up to 200 KB, a single binary file up to 10 MB and a project ZIP up to 100 MB both before and after extraction. The request body limit is 32 MB, except for ZIP preview and import, which allow 101 MB including multipart overhead.
 
 ## Rate limits
 

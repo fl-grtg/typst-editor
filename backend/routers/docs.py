@@ -9,7 +9,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 
 from backend import config, db, deps, search, sync
-from backend.constants import FOLDER_MAX, MAX_TXT, TITLE_MAX, UPLOAD_MAX
+from backend.constants import FOLDER_MAX, MAX_TXT, TITLE_MAX
 from backend.schemas import DocCreate, DocSave, TitleSet, TrashDelete, TrashSelection
 from backend.services import project_files, projects
 from backend.services import quota as quota_svc
@@ -98,7 +98,7 @@ def import_zip(req: Request, f: UploadFile, name: str = Form(""), documents: str
     from backend.services.projectzip import import_project_zip, listed
 
     deps.limited(req, "create")
-    return import_project_zip(user, f.file.read(UPLOAD_MAX + 1), listed(documents), name=name or f.filename or "")
+    return import_project_zip(user, f.file, listed(documents), name=name or f.filename or "")
 
 
 @router.post("/api/zip-preview")
@@ -106,7 +106,7 @@ def zip_preview(req: Request, f: UploadFile, user: str = Depends(deps.me)) -> di
     from backend.services.projectzip import zip_preview as preview
 
     deps.limited(req, "create")
-    return preview(f.file.read(UPLOAD_MAX + 1))
+    return preview(f.file)
 
 
 @router.get("/api/docs/{doc_id}")

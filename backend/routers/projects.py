@@ -389,12 +389,10 @@ async def convert_entry(project_id: str, b: ConvertEntry, req: Request, user: st
 
 @router.post('/api/projects/{project_id}/import-zip')
 def import_project_source(project_id: str, f: UploadFile, req: Request, folder: str = Form(''), documents: str = Form('[]'), user: str = Depends(deps.me)) -> dict:
-    from backend.constants import UPLOAD_MAX
     from backend.services.projectzip import import_project_zip, listed
 
     deps.limited(req, 'create')
-    data = f.file.read(UPLOAD_MAX + 1)
-    return import_project_zip(user, data, listed(documents), folder=folder, project_id=project_id)
+    return import_project_zip(user, f.file, listed(documents), folder=folder, project_id=project_id)
 
 
 @router.get('/api/projects/{project_id}/export-zip')

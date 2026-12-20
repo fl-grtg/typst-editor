@@ -463,16 +463,31 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #setPop .shortcutSettings .shortcutKbd { white-space: normal; }
   .navigator { max-height: calc(var(--visible-height, 100dvh) - 24px); margin-block: 12px auto; }
   #mCard { padding: 18px; }
-  #mCard:has(#galGrid) { display: flex; flex-direction: column; }
-  #mCard:has(#galGrid) #mExtra { min-height: 0; display: flex; flex-direction: column; }
-  #galGrid { grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); padding: 3px; max-height: min(50dvh, 400px); }
-  #galGrid .pkTx { overflow-wrap: anywhere; }
-  #galGrid .pk.gal { padding: 7px; }
-  #galGrid .wSheet { height: 70px; }
-  #galGrid .wSheet:not([data-cover="slides"]) svg { width: 38px; }
-  body.keyboard #galGrid { display: flex; gap: 6px; overflow-x: auto; }
-  body.keyboard #galGrid .pk { width: auto; flex: none; }
-  body.keyboard #galGrid :is(.wSheet, .pkTx > span) { display: none; }
+  #mCard:has(#galGrid) { --gal-height: 334px; }
+  #mCard:has(#galGrid) .mRow button, .galMode { min-height: 44px; }
+  .galMode { font-size: 12.5px; gap: 5px; padding-inline: 4px; }
+  .galDrop { padding: 12px; }
+  .galBrowser { grid-template-columns: clamp(130px, 44%, 190px) 1fr; }
+  #galGrid .pk { flex-basis: 44px; }
+  @media (max-width: 495px) {
+    #galGrid .pk { padding-inline: 8px; font-size: 12px; overflow-wrap: anywhere; }
+    .galPreview .wSheet { padding: 32px 8px; }
+  }
+  @media (max-width: 374px) {
+    .galMode svg { display: none; }
+    #mCard:has(#galGrid) .mRow button { padding-inline: 10px; }
+  }
+  body.keyboard #mCard:has(#galGrid) { --gal-height: 44px; padding-block: 10px; }
+  body.keyboard #mCard:has(#galGrid) #mHead { font-size: 16px; }
+  body.keyboard #mCard:has(#galGrid) :is(.galPane, .mRow, .galModes, #mInp, .galUpload) { margin-top: 6px; }
+  body.keyboard .galLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  body.keyboard .galPane, body.keyboard .galUpload { min-height: 44px; }
+  body.keyboard .galUpload .galDrop { min-height: 44px; height: auto; padding-block: 6px; }
+  body.keyboard .galDrop svg, body.keyboard .galDrop:not(.picked) span { display: none; }
+  body.keyboard .galBrowser { display: flex; border: 0; }
+  body.keyboard .galPreview { display: none; }
+  body.keyboard #galGrid { flex-direction: row; gap: 6px; overflow-x: auto; padding: 0; }
+  body.keyboard #galGrid .pk { width: auto; flex: none; padding-inline: 12px; }
   .mRow { flex-wrap: wrap; }
   #mCard .mRow button, #mInp, #mCard #mExtra input:not([type="checkbox"]), .navRow { min-height: 44px; }
   :is(#setPop, #histPop, #sharePop, #exportPop, #commentsPop, #inboxPop, #symPop, #tplPop) .sTop button,

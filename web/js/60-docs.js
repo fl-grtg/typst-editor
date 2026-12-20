@@ -169,7 +169,7 @@ function paintSecs() { // all sections collapsible, + creates directly
     H.appendChild(l)
     if (plus) {
       const p = icoBtn('mini', ICO_PLUS); p.title = t('shell.newDoc'); p.setAttribute('aria-label', p.title)
-      p.onclick = e => { e.stopPropagation(); openNewMenu(p) }
+      p.onclick = e => { e.stopPropagation(); newProjectFromMenu() }
       H.appendChild(p)
     }
     const expanded = searching ? !searchFold.has(h) : !secShut.has(h) // search folds per query without touching saved state

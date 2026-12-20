@@ -8,14 +8,23 @@ import sqlite3
 import stat
 import zipfile
 from pathlib import PurePosixPath
+from typing import BinaryIO
 
 from fastapi import HTTPException
 
 from backend import config, db, deps
-from backend.constants import EXPORT_MAX, MAX_TXT, TITLE_MAX, UPLOAD_MAX
+from backend.constants import EXPORT_MAX, MAX_TXT, PROJECT_ZIP_MAX, TITLE_MAX, UPLOAD_MAX
 from backend.services import project_files, projects, quota, resources
 from backend.services.docfiles import safe_name
 from backend.services.sidebar import notify_sidebar
+
+
+def _open_zip(data: bytes | BinaryIO) -> zipfile.ZipFile:
+    # Read spooled uploads in place instead of copying the entire archive into RAM.
+    stream = io.BytesIO(data) if isinstance(data, bytes) else data
+    if stream.seek(0, io.SEEK_END) > PROJECT_ZIP_MAX:
+        raise HTTPException(413, "ZIP too large (max 100 MB)")
+    return zipfile.ZipFile(stream)
 
 
 def _entries(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
@@ -40,11 +49,11 @@ def _typ_texts(archive: zipfile.ZipFile) -> dict[str, str]:
     return out
 
 
-def zip_preview(data: bytes) -> dict:
+def zip_preview(data: bytes | BinaryIO) -> dict:
     """What the import dialog offers: every .typ file (the ones nobody includes ticked, the others with their
     first includer) and the names of all other files, which become project files."""
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        with _open_zip(data) as archive:
             texts = _typ_texts(archive)
             others = sorted(e.filename for e in _entries(archive) if e.filename not in texts and not _is_git(e.filename))
             git = {e.filename[5:]: archive.read(e) for e in _entries(archive) if e.filename in (".git/config", ".git/HEAD") and e.file_size <= 65536}
@@ -77,13 +86,11 @@ def listed(raw: str) -> list[str]:
     return value
 
 
-def read_project_zip(data: bytes, git: dict[str, bytes] | None = None) -> list[tuple[str, bytes]]:
+def read_project_zip(data: bytes | BinaryIO, git: dict[str, bytes] | None = None) -> list[tuple[str, bytes]]:
     """Every file of the ZIP at its path, validated (paths, count, sizes, UTF-8 texts). A top-level .git/ never
     becomes project files: its entries go to `git` (path below .git/ -> bytes) when given, else they are dropped."""
-    if len(data) > UPLOAD_MAX:
-        raise HTTPException(413, "ZIP too large (max 10 MB)")
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        with _open_zip(data) as archive:
             files, seen = [], set()
             actual_total = 0
             for item in _entries(archive):
@@ -122,7 +129,7 @@ def read_project_zip(data: bytes, git: dict[str, bytes] | None = None) -> list[t
         raise HTTPException(400, "Invalid or unsupported ZIP") from e
 
 
-def import_project_zip(user: str, data: bytes, documents: list[str], *, folder: str = "", project_id: str | None = None, name: str = "") -> dict:
+def import_project_zip(user: str, data: bytes | BinaryIO, documents: list[str], *, folder: str = "", project_id: str | None = None, name: str = "") -> dict:
     """Every ZIP entry keeps its path (below `folder` inside an existing project). Listed .typ entries become
     documents titled by their stem in their ZIP folder, the rest project files. Without project_id a new
     project named `name` (the ZIP file name without .zip) is created."""

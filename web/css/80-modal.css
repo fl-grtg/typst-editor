@@ -46,14 +46,70 @@
 .pk .pkTx { flex: 1; min-width: 0; }
 .pk b { display: block; font-size: 13.5px; font-weight: 600; }
 .pk span { display: block; margin-top: 1px; font-size: 12.5px; font-weight: 400; color: var(--sub); }
-/* Gallery: thumb cards in a grid (askNewDoc) */
-#mCard:has(#galGrid) { width: min(680px, 96vw); } /* gallery wants room: wider than plain dialogs */
-#galGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; margin-top: 6px; max-height: 50vh; overflow-y: auto; } /* fallback: never overflows the dialog */
-.pk.gal { flex-direction: column; align-items: stretch; gap: 8px; margin: 0; padding: 9px; }
-.pk.gal .wSheet { display: grid; height: 84px; margin: 0; border-radius: var(--r-sm); }
-.pk.gal .wSheet:not([data-cover="slides"]) svg { width: 46px; }
-.pk.gal b { color: var(--text); }
-.pk.gal.on { border-color: var(--acc); box-shadow: var(--ring); background: var(--acc-soft); }
+/* Project and document gallery */
+#mCard:has(#galGrid) {
+  --gal-height: clamp(220px, 45dvh, 292px);
+  display: flex; flex-direction: column; width: min(680px, 100%); min-width: 0;
+}
+#mCard:has(#galGrid) #mHead { font-size: 19px; letter-spacing: -.025em; }
+#mCard:has(#galGrid) #mInp { flex: none; margin: 0; }
+#mCard:has(#galGrid) .mRow { margin-top: 20px; }
+#mCard:has(#galGrid) .mRow button { min-height: 36px; padding-inline: 16px; font-size: 13px; }
+.galModes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-top: 16px; background: var(--panel); border-radius: var(--r-md); }
+.galMode {
+  display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 4px 8px;
+  color: var(--sub); font-weight: 550; border: 0; border-radius: var(--r-sm); background: none;
+}
+.galMode:hover { color: var(--text); }
+.galMode[aria-pressed="true"] { background: var(--seg-on); color: var(--seg-on-fg); box-shadow: 0 0 0 1px var(--line), var(--sh-1); }
+.galLabel { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 16px 0 7px; color: var(--text); font-size: 12.5px; font-weight: 600; }
+.galPane { display: flex; flex-direction: column; min-height: 120px; }
+.galBrowser {
+  display: grid; grid-template-columns: 32% 1fr; grid-template-rows: minmax(0, 1fr); min-height: 0; height: var(--gal-height);
+  border: 1px solid var(--line-2); border-radius: var(--r-md); overflow: hidden;
+}
+#galGrid { display: flex; flex-direction: column; gap: 2px; padding: 6px; overflow-y: auto; overscroll-behavior: contain; }
+#galGrid .pk {
+  flex: 1 0 32px; margin: 0; padding: 0 12px; border: 0; border-radius: var(--r-sm);
+  box-shadow: none; font-size: 13px; font-weight: 500; background: none;
+}
+#galGrid .pk:hover { background: var(--hover); }
+#galGrid .pk.on { color: var(--acc); background: var(--acc-soft); font-weight: 600; }
+.galPreview { position: relative; min-width: 0; border-left: 1px solid var(--line); }
+.galPreview .wSheet { height: 100%; padding: 28px 16px; border: 0; border-radius: 0; background: var(--panel); container-type: size; }
+.galPreview .wSheet svg { width: min(90%, 60cqh); border-radius: 4px; }
+.galPreview .wSheet[data-cover="slides"] svg { width: min(84%, 110cqh); }
+.galDetail { position: absolute; inset: auto 8px 14px; font-size: 12px; line-height: 1.4; color: var(--sub); text-align: center; text-wrap: balance; opacity: 0; pointer-events: none; }
+@media (hover: hover) {
+  .galPreview:hover .galDetail { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .galDetail { transition: opacity .14s ease; }
+  .galPreview .wSheet svg { animation: galReveal .16s ease-out; }
+  @keyframes galReveal { from { transform: translateY(3px); opacity: .5; } }
+}
+.galUpload { min-height: 120px; height: calc(var(--gal-height) + 26px); margin-top: 16px; overflow-y: auto; }
+.galDrop {
+  display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 5px;
+  width: 100%; height: 100%; padding: 18px; border: 1px dashed var(--popup-edge); border-radius: var(--r-lg);
+  background: var(--panel); color: var(--sub);
+}
+.galDrop > * { pointer-events: none; }
+.galDrop svg { color: var(--acc); margin-bottom: 7px; }
+.galDrop b { color: var(--text); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.galDrop span { font-size: 12.5px; }
+.galDrop:is(:hover, .over) { background: var(--acc-soft); border-color: var(--acc); }
+.galDrop:focus-visible { outline-offset: -3px; }
+.galDrop.picked { border-style: solid; }
+.galDrop.picked span { color: var(--acc); }
+.galUpload:has(.zipDocs) .galDrop { height: auto; flex-direction: row; gap: 12px; padding: 14px; text-align: left; }
+.galUpload:has(.zipDocs) .galDrop svg { width: 18px; margin: 0; }
+.galUpload:has(.zipDocs) .galDrop span { flex: none; margin-left: auto; }
+.galUpload:has(.galStatus:not(:empty)) .galDrop { height: 75%; }
+.galStatus:not(:empty) { margin-top: 12px; color: var(--sub); font-size: 13px; overflow-wrap: anywhere; }
+.galStatus.error { color: var(--danger); }
+.galUpload .zipList { max-height: none; }
+.galUpload .zipHint { flex: 0 1 auto; max-width: 45%; overflow-wrap: anywhere; }
 /* Export dialog fields */
 #mExtra select, #mExtra input:is([type=text], [type=number], [type=url], [type=password]) { width: 100%; margin-top: 6px; min-height: 38px; padding: 8px 12px; font-size: 14px; color: var(--text); background-color: var(--field); border: 1px solid var(--line-2); border-radius: var(--r-md); }
 #mExtra .sub { margin: 12px 0 0; font-size: 12px; color: var(--faint); }

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import shutil
 import sqlite3
 from contextlib import asynccontextmanager, suppress
@@ -16,7 +17,7 @@ from backend import config, db, deps, sync
 
 # Backwards-compatible names: older tests and tooling import these from
 # backend.main. New code should import from the owning module.
-from backend.constants import EXPORT_MAX, MAX_REQUEST_BYTES  # noqa: F401
+from backend.constants import EXPORT_MAX, MAX_REQUEST_BYTES, PROJECT_ZIP_MAX  # noqa: F401
 from backend.deps import check_quota, get_files_dir, user_bytes  # noqa: F401
 from backend.mcp_server import mcp_http_app as _mcp_app
 from backend.routers import (
@@ -227,7 +228,11 @@ async def request_size_guard(req: Request, call: Any):
             declared = int(req.headers.get("content-length") or 0)
         except ValueError:
             declared = 0
-        if declared > MAX_REQUEST_BYTES:
+        limit = MAX_REQUEST_BYTES
+        if req.method == "POST" and (req.url.path in ("/api/zip-preview", "/api/docs/import-zip")
+                                     or re.fullmatch(r"/api/projects/[^/]+/import-zip", req.url.path)):
+            limit = PROJECT_ZIP_MAX + 1024 * 1024  # multipart headers and document selection
+        if declared > limit:
             log.warning("request-size 413 %s", req.url.path)
             return JSONResponse({"detail": "Request body too large"}, status_code=413)
     return await call(req)

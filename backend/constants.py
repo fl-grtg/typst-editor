@@ -21,6 +21,7 @@ TITLE_MAX = 100
 FOLDER_MAX = 40
 INVITE_SECONDS = 7 * 86400
 EXPORT_MAX = 100 * 1024 * 1024
+PROJECT_ZIP_MAX = 100 * 1024 * 1024
 UPLOAD_MAX = 10 * 1024 * 1024
 # Request-body ceiling for /api + /mcp: Content-Length gate in main + chunked
 # read cap for the heaviest endpoints (read_capped_body).

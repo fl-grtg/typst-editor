@@ -103,6 +103,25 @@ def _project_named(page, title):
     return next(p for p in page.request.get("/api/projects").json()["projects"] if p["title"] == title)
 
 
+def test_new_project_previews_dropped_zip_in_place(page):
+    register(page, "gallery_zip")
+    page.click("#new")
+    page.get_by_role("button", name="Upload project").click()
+    source = _zip({"main.typ": '#include "part.typ"\nHello', "part.typ": "A"})
+    page.locator(".galDrop").evaluate("""(drop, bytes) => {
+        const dataTransfer = new DataTransfer()
+        dataTransfer.items.add(new File([new Uint8Array(bytes)], 'Book.zip'))
+        drop.dispatchEvent(new DragEvent('drop', {dataTransfer}))
+    }""", list(source))
+    expect(page.locator("#mInp")).to_have_value("Book")
+    expect(page.locator('.zipList input[value="main.typ"]')).to_be_checked()
+    expect(page.locator('.zipList input[value="part.typ"]')).not_to_be_checked()
+    page.fill("#mInp", "My book")
+    page.click("#mYes")
+    expect(page.locator("#wsHead .fhd.project")).to_contain_text("My book")
+    assert "part.typ" in file_paths(page.request, _project_named(page, "My book")["id"])
+
+
 def test_zip_import_ticks_suggested_documents_and_allows_any_choice(page):
     register(page, "zip_dialog")
     source = _zip({"main.typ": '#include "chap/a.typ"\nHello', "chap/a.typ": "A", "notes.typ": "N", "img.png": _png()})
