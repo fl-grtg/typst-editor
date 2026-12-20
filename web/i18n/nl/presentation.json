@@ -1,0 +1,11 @@
+{
+  "counter": "{page} van {pages}",
+  "enter": "Presentatie starten",
+  "exit": "Presentatie beëindigen",
+  "fileStashFound": "Eerdere niet-opgeslagen wijzigingen zijn er nog",
+  "next": "Volgende pagina",
+  "noPages": "Nog niets om te presenteren. Wacht op het voorbeeld.",
+  "prev": "Vorige pagina",
+  "saveBlocked": "Kan {name} niet opslaan ({msg}). Dit tabblad blijft actief.",
+  "toolbar": "Presentatiewerkbalk"
+}

@@ -1,0 +1,22 @@
+{
+  "back": "Terug",
+  "busyRetry": "Server bezet, opnieuw proberen…",
+  "cancel": "Annuleren",
+  "close": "Sluiten",
+  "copied": "Gekopieerd",
+  "copy": "Kopiëren",
+  "create": "Maken",
+  "delete": "Verwijderen",
+  "nameExists": "Naam bestaat al",
+  "ok": "OK",
+  "requestFailed": "Verzoek mislukt",
+  "retry": "Opnieuw proberen",
+  "roleAria": "Rol",
+  "roleEditor": "Bewerker",
+  "roleOwner": "Eigenaar",
+  "roleReviewer": "Beoordelaar",
+  "save": "Opslaan",
+  "storageFull": "Opslag vol. De oudste niet-verstuurde concepten zijn verwijderd. Sla opnieuw op.",
+  "today": "Vandaag",
+  "yesterday": "Gisteren"
+}

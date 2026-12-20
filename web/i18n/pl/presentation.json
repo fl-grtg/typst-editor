@@ -1,0 +1,11 @@
+{
+  "counter": "{page} z {pages}",
+  "enter": "Rozpocznij prezentację",
+  "exit": "Zakończ prezentację",
+  "fileStashFound": "Poprzednie niezapisane zmiany są nadal dostępne",
+  "next": "Następna strona",
+  "noPages": "Nie ma jeszcze czego wyświetlić. Poczekaj na podgląd.",
+  "prev": "Poprzednia strona",
+  "saveBlocked": "Nie udało się zapisać {name} ({msg}). Bieżąca karta pozostaje aktywna.",
+  "toolbar": "Pasek narzędzi prezentacji"
+}

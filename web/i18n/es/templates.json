@@ -1,0 +1,20 @@
+{
+  "delRes": "Mover a la papelera",
+  "emptyEd": "El editor está vacío",
+  "insertInto": "Insertar en el documento",
+  "loadTheirs": "Cargar la otra versión",
+  "nameAria": "Nombre",
+  "namePh": "nombre.typ",
+  "newTitle": "Nuevo módulo",
+  "newTpl": "Guardar como módulo global",
+  "newTplSub": "Guardar el texto del editor como módulo",
+  "noTpls": "Aún no hay módulos",
+  "previewNa": "Edita el archivo aquí y consulta la vista previa en un documento que lo use.",
+  "renameTpl": "Cambiar nombre del módulo: después actualiza las referencias al nombre anterior en tus documentos.",
+  "saveConflict": "Se ha modificado en otro lugar. Se conserva tu texto.",
+  "saveFail": "Error al guardar el módulo: {msg}",
+  "tip": "Inserta un módulo global en la posición del cursor.",
+  "title": "Módulos",
+  "upOwn": "+ Subir módulo propio",
+  "upOwnSub": "Guardar un archivo .typ como módulo"
+}

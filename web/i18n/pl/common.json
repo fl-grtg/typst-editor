@@ -1,0 +1,22 @@
+{
+  "back": "Wstecz",
+  "busyRetry": "Serwer zajęty, ponawianie…",
+  "cancel": "Anuluj",
+  "close": "Zamknij",
+  "copied": "Skopiowano",
+  "copy": "Kopiuj",
+  "create": "Utwórz",
+  "delete": "Usuń",
+  "nameExists": "Ta nazwa już istnieje",
+  "ok": "OK",
+  "requestFailed": "Żądanie nie powiodło się",
+  "retry": "Spróbuj ponownie",
+  "roleAria": "Rola",
+  "roleEditor": "Edytor",
+  "roleOwner": "Właściciel",
+  "roleReviewer": "Recenzent",
+  "save": "Zapisz",
+  "storageFull": "Brak miejsca. Usunięto najstarsze niewysłane wersje robocze. Spróbuj zapisać ponownie.",
+  "today": "Dzisiaj",
+  "yesterday": "Wczoraj"
+}

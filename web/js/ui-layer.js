@@ -460,6 +460,7 @@
     b.setAttribute('role', d.checked === undefined ? 'menuitem' : 'menuitemcheckbox')
     if (d.checked !== undefined) b.setAttribute('aria-checked', String(!!d.checked))
     if (d.danger) b.className = 'danger'
+    if (d.lang) b.lang = d.lang
     if (d.title) b.title = d.title
     if (d.label) b.setAttribute('aria-label', d.label)
     var c = document.createElement('span'); c.className = 'chk'; c.setAttribute('aria-hidden', 'true'); c.textContent = d.checked ? '\u2713' : ''

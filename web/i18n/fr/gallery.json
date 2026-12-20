@@ -1,0 +1,17 @@
+{
+  "gBlank": "Vierge",
+  "gBlankSub": "Page vide",
+  "gCv": "CV",
+  "gCvSub": "Une page, format compact",
+  "gLetter": "Lettre",
+  "gLetterSub": "Coordonnées de l’expéditeur et texte",
+  "gPaper": "Article",
+  "gPaperSub": "A4 avec titre et formules",
+  "gReport": "Rapport",
+  "gReportSub": "A4 avec titre et introduction",
+  "gSlides": "Diapositives",
+  "gSlidesSub": "Écran large, 2 pages",
+  "gThesis": "Thèse",
+  "gThesisSub": "Page de titre et chapitres",
+  "galLabel": "Modèle"
+}

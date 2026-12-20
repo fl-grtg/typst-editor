@@ -92,7 +92,7 @@ class SuggestionBatch(BaseModel):
 
 
 class SpellPreference(BaseModel):
-    spell_language: str = Field(pattern="^(auto|de|en|off)$")
+    spell_language: str = Field(pattern="^(auto|de|en|es|fr|it|nl|pl|off)$")
 
 
 class ResolveSet(BaseModel):

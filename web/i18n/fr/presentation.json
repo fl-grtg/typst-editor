@@ -1,0 +1,11 @@
+{
+  "counter": "{page} sur {pages}",
+  "enter": "Démarrer la présentation",
+  "exit": "Quitter la présentation",
+  "fileStashFound": "Les modifications précédentes non enregistrées sont toujours là",
+  "next": "Page suivante",
+  "noPages": "Rien à présenter pour le moment. Attendez l’aperçu.",
+  "prev": "Page précédente",
+  "saveBlocked": "Impossible d’enregistrer {name} ({msg}). L’onglet reste actif.",
+  "toolbar": "Barre d’outils de présentation"
+}

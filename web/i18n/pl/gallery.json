@@ -1,0 +1,17 @@
+{
+  "gBlank": "Pusty",
+  "gBlankSub": "Pusta strona",
+  "gCv": "CV",
+  "gCvSub": "Jedna strona, zwięzły układ",
+  "gLetter": "List",
+  "gLetterSub": "Dane nadawcy i treść",
+  "gPaper": "Artykuł",
+  "gPaperSub": "A4 z nagłówkiem i wzorami",
+  "gReport": "Raport",
+  "gReportSub": "A4 z tytułem i wstępem",
+  "gSlides": "Slajdy",
+  "gSlidesSub": "Format panoramiczny, 2 strony",
+  "gThesis": "Praca dyplomowa",
+  "gThesisSub": "Strona tytułowa i rozdziały",
+  "galLabel": "Szablon"
+}

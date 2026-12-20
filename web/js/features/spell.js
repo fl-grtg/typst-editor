@@ -1,6 +1,10 @@
 // --- Account-wide spelling preference; browser dictionaries supply the underlines. ---
 // The picker lives in Settings, not the toolbar: underlines come from the browser dictionary.
-const SPELL_OPTS = [['auto', 'editor.spellAuto'], ['de', 'editor.spellGerman'], ['en', 'editor.spellEnglish'], ['off', 'editor.spellOff']]
+const SPELL_OPTS = [
+  ['auto', 'editor.spellAuto'], ['de', 'editor.spellGerman'], ['en', 'editor.spellEnglish'],
+  ['es', 'editor.spellSpanish'], ['fr', 'editor.spellFrench'], ['it', 'editor.spellItalian'],
+  ['nl', 'editor.spellDutch'], ['pl', 'editor.spellPolish'], ['off', 'editor.spellOff']
+]
 const spellStored = () => {
   if (!user) return 'auto'
   try { const value = localStorage.getItem('typst_spell_user_' + user); return SPELL_OPTS.some(o => o[0] === value) ? value : 'auto' } catch (e) { return 'auto' }

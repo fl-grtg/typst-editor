@@ -143,34 +143,6 @@ const AGENT_PROMPT = `This setup prompt was copied from Typst Editor, a web app 
 3. Guide the user to create a key under Settings > API and agent > API keys. Use secure input or guide them to enter it locally. Never put it in chat or commits.
 4. Configure your client: Streamable HTTP at <server address>/mcp, header "Authorization: Bearer <key>".
 5. Explain any required restart. Confirm success only after the MCP tool ls("/") succeeds.`
-// Language without reload (same module as 05-i18n: shadow t, keep ?lang helper)
-const LANG_KEY = 'typst_lang'
-function curLangInit() {
-  try { const q = new URLSearchParams(location.search).get('lang'); if (q === 'de' || q === 'en') return q } catch (e) {}
-  try { const s = localStorage.getItem(LANG_KEY); if (s === 'de' || s === 'en') return s } catch (e) {}
-  try { if ((navigator.language || '').toLowerCase().startsWith('de')) return 'de' } catch (e) {}
-  return 'en'
-}
-let langCur = curLangInit()
-function tLang(key, params) {
-  const parts = String(key).split('.')
-  const get = lang => {
-    let node = null
-    try { node = I18N_DATA[lang] } catch (e) { return undefined }
-    if (!node) return undefined
-    for (const p of parts) {
-      if (node && typeof node === 'object' && Object.prototype.hasOwnProperty.call(node, p)) node = node[p]
-      else return undefined
-    }
-    return typeof node === 'string' ? node : undefined
-  }
-  let s = get(langCur)
-  if (s === undefined) s = get('en')
-  if (s === undefined) return String(key)
-  if (params) for (const [k, v] of Object.entries(params)) s = s.split('{' + k + '}').join(String(v))
-  return s
-}
-try { t = tLang; window.t = tLang; window.I18N_LANG = langCur } catch (e) {}
 const themeIcons = {
   system: svgI('<rect x="1.5" y="2" width="13" height="9" rx="1.5"/><path d="M8 11v3M5 14h6"/>'),
   light: '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.6v1.4M8 13v1.4M1.6 8H3M13 8h1.4M3.5 3.5l1 1M11.5 11.5l1 1M3.5 12.5l1-1M11.5 4.5l1-1"/></svg>',
@@ -189,18 +161,23 @@ function paintThemeBtn() {
   try { window.scPaintTooltips?.() } catch (e) {}
 }
 function refreshLang() {
-  try { document.documentElement.lang = langCur } catch (e) {}
-  try {
-    document.querySelectorAll('[data-i18n]').forEach(n => { n.textContent = t(n.getAttribute('data-i18n')) })
-    document.querySelectorAll('[data-i18n-html]').forEach(n => { n.innerHTML = t(n.getAttribute('data-i18n-html')) })
-    document.querySelectorAll('[data-i18n-ph]').forEach(n => n.setAttribute('placeholder', t(n.getAttribute('data-i18n-ph'))))
-    document.querySelectorAll('[data-i18n-title]').forEach(n => n.setAttribute('title', t(n.getAttribute('data-i18n-title'))))
-    document.querySelectorAll('[data-i18n-aria]').forEach(n => n.setAttribute('aria-label', t(n.getAttribute('data-i18n-aria'))))
-  } catch (e) {}
+  applyI18n()
   try { paintThemeBtn() } catch (e) {}
   try { if (typeof paintSecs === 'function') paintSecs() } catch (e) {}
   try { if (typeof paintMe === 'function' && user) paintMe() } catch (e) {}
   try { if (typeof updPos === 'function') updPos() } catch (e) {}
+  if (docId || tplName) {
+    updConn()
+    const role = tplName ? 'owner' : docRole
+    $('role').textContent = t(({ owner: 'common.roleOwner', editor: 'common.roleEditor', reviewer: 'common.roleReviewer' })[role])
+    if (tplName) paintCrumb()
+    tabSig = ''
+    paintTabs(false)
+  } else if (trashEntryId) {
+    $('role').textContent = t('docs.trashBadge')
+    $('crumb').textContent = t('docs.trashSec')
+  }
+  paintFindOptions()
   try { if (typeof paintOutline === 'function') paintOutline() } catch (e) {}
   try { if (typeof paintBadge === 'function') paintBadge() } catch (e) {}
   if (welcomeOn()) paintWelcome() // the start page is localized too
@@ -209,7 +186,16 @@ function refreshLang() {
   try { window.scPaintTooltips?.() } catch (e) {}
 }
 function setLang(lang) {
-  if (lang !== 'de' && lang !== 'en') return
+  if (!uiLanguages.includes(lang)) return
+  // Save indicators and the unsaved-changes guard compare the localized status.
+  const save = $('save')
+  const status = ['docs.saved', 'docs.saving', 'docs.offlineRetry', 'projects.localDraft'].find(key => save.textContent === t(key))
+  const error = t('docs.saveError', { msg: '' })
+  if (status) save.textContent = t(status, null, lang)
+  else if (save.textContent.startsWith(error)) save.textContent = t('docs.saveError', { msg: save.textContent.slice(error.length) }, lang)
+  for (const key of ['shell.readOnly', 'projects.readonlyDraft']) {
+    if (save.title === t(key)) save.title = t(key, null, lang)
+  }
   langCur = lang
   try { window.I18N_LANG = langCur } catch (e) {}
   lsSet(LANG_KEY, langCur)
@@ -253,10 +239,8 @@ window.setLang = setLang
 window.curLang = () => langCur
 window.setThemeMode = setThemeMode
 window.setPaletteMode = setPaletteMode
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { try { paintThemeBtn() } catch (e) {}
-  try { if (langCur !== I18N_LANG) refreshLang() } catch (e) {} })
-else { try { paintThemeBtn() } catch (e) {}
-  try { if (langCur !== I18N_LANG) refreshLang() } catch (e) {} }
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paintThemeBtn)
+else paintThemeBtn()
 function loadKeys() {
   if (apiKeysLoading) return; apiKeysLoading = true
   api('GET', '/api/keys').then(d => { apiKeys = d.keys || [] })
@@ -437,7 +421,7 @@ function settingPicker(label, value, options, change) {
   b.onclick = e => {
     e.stopPropagation()
     if (b.getAttribute('aria-expanded') === 'true') return window.closeMenu(true)
-    const items = options.map(([v, text]) => ({ label: text, run: () => choose(v) }))
+    const items = options.map(([v, text, lang]) => ({ label: text, lang, run: () => choose(v) }))
     window.showMenuAt(b, items, 'left', { name: 'settings', matchWidth: true })
   }
   b.onkeydown = e => {
@@ -709,7 +693,9 @@ function renderSettings() {
   }
   const zr = settingRange('settings.previewZoom', 'pvZoomSet', PV_MIN, PV_MAX, PV_DEF, PV_SLIDER_STEP, () => pvZoom, ' %', setPv)
   const lr = el('div', 'row settingRow preferenceRow'), language = el('label', null, t('settings.language'))
-  const ls = settingPicker(language.textContent, langCur, [['de', t('settings.langDe')], ['en', t('settings.langEn')]], setLang)
+  const languages = uiLanguages.map(code => [code, t('settings.langName', null, code), code])
+  languages.sort((a, b) => a[1].localeCompare(b[1], 'en'))
+  const ls = settingPicker(language.textContent, langCur, languages, setLang)
   language.htmlFor = ls.id = 'langSel'
   lr.append(language, ls)
   const hr = appearanceChoices(t('settings.theme'), themeMode(), [

@@ -362,7 +362,7 @@ async function endChangeSession(discard = false, preserveView = false, mainText 
 function packageSummary(p) {
   const n = p.change_count + p.comment_changes
   return [agentLabel(p.author_name, p.author), n === 1 ? t('comments.draftCountOne') : n > 1 ? t('comments.draftCountMany', { n }) : '',
-    new Date(p.updated_at).toLocaleString(), !p.open ? t('comments.completedPackage') : p.accepted ? t('packages.partial') : ''].filter(Boolean).join(' · ')
+    new Date(p.updated_at).toLocaleString(window.I18N_LANG), !p.open ? t('comments.completedPackage') : p.accepted ? t('packages.partial') : ''].filter(Boolean).join(' · ')
 }
 async function choosePackage() {
   try {

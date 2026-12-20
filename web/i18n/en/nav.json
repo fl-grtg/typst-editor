@@ -17,6 +17,7 @@
   "files": "Quick open file",
   "pin": "Pin",
   "pinned": "Pinned",
+  "pinnedProject": "Pinned",
   "unpin": "Unpin",
   "replace": "Find and replace in project",
   "detailSearch": "Open exact project search",

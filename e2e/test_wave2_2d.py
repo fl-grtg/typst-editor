@@ -1,5 +1,5 @@
 """Wave 2D: settings language without reload + visible keyboard focus."""
-from helpers import open_settings, register
+from helpers import create_doc, open_settings, register, wait_doc_sync
 from playwright.sync_api import expect
 
 
@@ -13,23 +13,69 @@ def test_2d_lang_switch_no_reload(page):
     pop = _open_settings(page)
     expect(pop.locator(".setNavItem").first).to_have_attribute("aria-current", "page")
     expect(pop.locator(".setNavItem").first).to_have_attribute("data-category", "account")
-    pop.locator('.setNavItem[data-category="appearance"]').click()
+    search = pop.locator("#setSearch")
+    search.fill("Language")
     page.evaluate("() => { window.__noReload2d = 41 }")
     lang = pop.locator("#langSel")
     expect(lang).to_be_visible()
-    lang.click()
-    expect(page.get_by_role("menuitem", name="English")).to_be_visible()
-    page.get_by_role("menuitem", name="Deutsch").click()
-    expect(pop.locator(".sTop b")).to_have_text("Einstellungen")
-    assert page.evaluate("() => window.__noReload2d") == 41  # marker survives: no reload
-    assert page.evaluate("() => document.documentElement.lang") == "de"
-    assert page.evaluate("() => window.curLang && window.curLang()") == "de"
-    assert page.evaluate("() => localStorage.getItem('typst_lang')") == "de"
-    lang.click()
-    page.get_by_role("menuitem", name="Englisch").click()
-    expect(pop.locator(".sTop b")).to_have_text("Settings")
-    assert page.evaluate("() => window.__noReload2d") == 41
-    assert page.evaluate("() => localStorage.getItem('typst_lang')") == "en"
+    languages = [
+        ("de", "Deutsch", "Einstellungen"), ("en", "English", "Settings"),
+        ("es", "Español", "Configuración"), ("fr", "Français", "Paramètres"),
+        ("it", "Italiano", "Impostazioni"), ("nl", "Nederlands", "Instellingen"),
+        ("pl", "Polski", "Ustawienia"),
+    ]
+    for code, name, title in languages:
+        lang.click()
+        menu = page.locator("#menu")
+        expect(menu.get_by_role("menuitem")).to_have_count(len(languages))
+        option = menu.get_by_role("menuitem", name=name, exact=True)
+        expect(option).to_have_attribute("lang", code)
+        option.click()
+        expect(lang).to_have_text(name)
+        expect(search).to_have_value("")
+        expect(pop.locator(".sTop b")).to_have_text(title)
+        expect(page.locator("html")).to_have_attribute("lang", code)
+        assert page.evaluate("() => window.__noReload2d") == 41  # marker survives: no reload
+        assert page.evaluate("() => window.curLang()") == code
+        assert page.evaluate("() => localStorage.getItem('typst_lang')") == code
+    expect(search).to_have_attribute("placeholder", "Szukaj w ustawieniach")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("lang", "pl")
+    page.goto("/?lang=fr")
+    expect(page.locator("html")).to_have_attribute("lang", "fr")
+    page.goto("/?lang=unsupported")
+    expect(page.locator("html")).to_have_attribute("lang", "pl")
+
+
+def test_regional_browser_language_at_login(browser, base_url):
+    with browser.new_context(base_url=base_url, locale="es-MX") as ctx:
+        page = ctx.new_page()
+        page.goto("/")
+        expect(page.locator("html")).to_have_attribute("lang", "es")
+        expect(page.locator("#go")).to_have_text("Iniciar sesión")
+
+
+def test_language_switch_preserves_save_status_and_spellcheck(page):
+    register(page, "e2e_lang_doc")
+    create_doc(page, "Draft")
+    wait_doc_sync(page)
+    expect(page.locator("#save")).to_have_text("Saved")
+    pop = _open_settings(page)
+    pop.locator('.setNavItem[data-category="editor"]').click()
+    pop.locator("#spellSel").click()
+    page.get_by_role("menuitem", name="Italian", exact=True).click()
+    expect(page.locator("#cm .cm-content")).to_have_attribute("lang", "it")
+    pop.locator('.setNavItem[data-category="appearance"]').click()
+    pop.locator("#langSel").click()
+    page.get_by_role("menuitem", name="Français", exact=True).click()
+    expect(page.locator("#save")).to_have_text("Enregistré")
+    expect(page.locator("#wsDot")).to_have_attribute("title", "Enregistré · Enregistrer maintenant")
+    expect(page.locator("#tabs")).to_have_attribute("aria-label", "Fichiers du document")
+    expect(page.locator("#title")).to_have_text("Draft")
+    expect(page.locator("#role")).to_have_text("Propriétaire")
+    expect(page.locator("#fitBtn")).to_have_accessible_name("Ajuster à la largeur")
+    expect(page.locator("#fitPageBtn")).to_have_accessible_name("Afficher la page entière")
+    expect(page.locator("#cm .cm-content")).to_have_attribute("lang", "it")
 
 
 def test_2d_sessions_theme_and_focus(page):

@@ -1,0 +1,21 @@
+{
+  "haveAccount": "Masz już konto? <b>Zaloguj się</b>",
+  "linkInvalid": "Ten link do logowania jest nieprawidłowy lub został unieważniony.",
+  "meSelf": "ja - {name}",
+  "noAccount": "Nie masz konta? <b>Zarejestruj się</b>",
+  "oidcAccessDenied": "Dostawca tożsamości lub zasady grupy nie zezwalają na logowanie.",
+  "oidcFailed": "Logowanie jednokrotne nie powiodło się. Spróbuj ponownie.",
+  "oidcRateLimited": "Zbyt wiele prób logowania. Poczekaj chwilę i spróbuj ponownie.",
+  "oidcRegDisabled": "Automatyczne tworzenie kont jest wyłączone dla SSO.",
+  "oidcStateInvalid": "Sesja logowania wygasła lub jest nieprawidłowa. Spróbuj ponownie.",
+  "or": "lub",
+  "settingsLink": "Ustawienia",
+  "signIn": "Zaloguj się",
+  "signInSso": "Zaloguj się przez SSO",
+  "signInWith": "Zaloguj się przez {provider}",
+  "signUp": "Zarejestruj się",
+  "signingIn": "Logowanie…",
+  "signingUp": "Rejestracja…",
+  "ssoDefault": "SSO",
+  "joinNote": "Masz zaproszenie do projektu. Zaloguj się lub utwórz konto, aby dołączyć."
+}
