@@ -1,0 +1,14 @@
+{
+  "added": "nieuw",
+  "binAdded": "Binair bestand toegevoegd ({b})",
+  "binChanged": "Binair bestand gewijzigd ({a} → {b})",
+  "binDeleted": "Binair bestand verwijderd ({a})",
+  "bytes": "{n} B",
+  "deleted": "verwijderd",
+  "expand": "Verborgen regels tonen ({n})",
+  "files": "Gewijzigde bestanden: {n}",
+  "lastSeen": "Laatst bekeken",
+  "none": "Geen verschillen.",
+  "since": "Wijzigingen sinds",
+  "title": "Wijzigingen"
+}

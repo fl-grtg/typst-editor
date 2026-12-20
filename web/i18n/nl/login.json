@@ -1,0 +1,21 @@
+{
+  "haveAccount": "Heb je al een account? <b>Inloggen</b>",
+  "linkInvalid": "Deze inloglink is ongeldig of ingetrokken.",
+  "meSelf": "ik - {name}",
+  "noAccount": "Nog geen account? <b>Registreren</b>",
+  "oidcAccessDenied": "Je identiteitsprovider of het groepsbeleid heeft de aanmelding geweigerd.",
+  "oidcFailed": "Inloggen via SSO is mislukt. Probeer het opnieuw.",
+  "oidcRateLimited": "Te veel inlogpogingen. Wacht even en probeer het opnieuw.",
+  "oidcRegDisabled": "Automatisch accounts aanmaken is uitgeschakeld voor SSO.",
+  "oidcStateInvalid": "De inlogsessie is verlopen of ongeldig. Probeer het opnieuw.",
+  "or": "of",
+  "settingsLink": "Instellingen",
+  "signIn": "Inloggen",
+  "signInSso": "Inloggen met SSO",
+  "signInWith": "Inloggen met {provider}",
+  "signUp": "Registreren",
+  "signingIn": "Inloggen…",
+  "signingUp": "Registreren…",
+  "ssoDefault": "SSO",
+  "joinNote": "Je bent uitgenodigd voor een project. Log in of maak een account om deel te nemen."
+}

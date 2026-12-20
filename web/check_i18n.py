@@ -4,7 +4,7 @@
 Fails when:
   * a key in web/i18n/ is used nowhere;
   * a t('area.key') / data-i18n*="area.key" key has no entry in
-    web/i18n/en/<area>.json or web/i18n/de/<area>.json;
+    web/i18n/<lang>/<area>.json for any supported language;
   * a user-visible string literal in web/js/**/*.js is hardcoded instead of
     going through t() (outside the explicit allowlist below);
   * visible text / placeholder / title / aria-label / alt in
@@ -30,7 +30,7 @@ WEB = Path(__file__).resolve().parent
 SHELL = WEB / "index.shell.html"
 JS_FILES = sorted(WEB.glob("js/**/*.js"))
 I18N = WEB / "i18n"
-LANGS = ("en", "de")
+LANGS = ("en", "de", "es", "fr", "it", "nl", "pl")
 
 T_CALL = re.compile(r"""\bt\s*\(\s*(['"])((?:\\\1|(?!\1)[^\\])*?)\1""")
 T_FIRSTARG = re.compile(r"""\bt\s*\(\s*$""")
@@ -352,23 +352,20 @@ class ShellScan(HTMLParser):
 def main() -> int:
     keys, areas, values, errors = load_dicts()
     findings: list[str] = list(errors)
-    known = keys["en"] | keys["de"]
-    for lang in LANGS:
-        other = LANGS[1] if lang == LANGS[0] else LANGS[0]
-        for key in sorted(keys[lang] - keys[other]):
-            findings.append(f"web/i18n/{other}/{key.split('.')[0]}.json: key '{key}' missing in {other}")
-    for a, b in (("en", "de"), ("de", "en")):
-        for key in sorted(keys[a] & keys[b]):
-            pa, pb = set(PARAM.findall(values[a][key])), set(PARAM.findall(values[b][key]))
-            if pa != pb:
-                findings.append(f"web/i18n/{b}/{key.split('.')[0]}.json: key '{key}' params differ "
-                                f"({a}: {sorted(pa)} vs {b}: {sorted(pb)})")
+    known = set().union(*keys.values())
+    for lang in LANGS[1:]:
+        for key in sorted(keys["en"] & keys[lang]):
+            expected = sorted(PARAM.findall(values["en"][key]))
+            actual = sorted(PARAM.findall(values[lang][key]))
+            if expected != actual:
+                findings.append(f"web/i18n/{lang}/{key.split('.')[0]}.json: key '{key}' params differ "
+                                f"(en: {expected} vs {lang}: {actual})")
     # unknown area (typo guard): first segment must be an existing area file
     for key in sorted(known):
         area = key.split(".")[0]
         if area not in areas["en"]:
             findings.append(f"i18n key '{key}': unknown area '{area}' (no web/i18n/en/{area}.json)")
-    # every used key must exist in BOTH languages
+    # Every used key must exist in every language.
     used: set[str] = set()
     for path in JS_FILES:
         for m in T_CALL.finditer(path.read_text(encoding="utf-8")):
@@ -378,11 +375,7 @@ def main() -> int:
         used.add(m.group(2))
     dotted: set[str] = set()
     check_js(findings, known, areas["en"], dotted)
-    for key in sorted(dotted):
-        used.add(key)
-        for lang in LANGS:
-            if key not in keys[lang]:
-                findings.append(f"web/i18n/{lang}/{key.split('.')[0]}.json: key '{key}' missing in {lang}")
+    used.update(dotted)
     for key in sorted(used):
         for lang in LANGS:
             if key not in keys[lang]:
@@ -394,7 +387,7 @@ def main() -> int:
         for f in sorted(set(findings)):
             print(f"  {f}")
         return 1
-    print(f"check_i18n: clean ({len(known)} keys en+de)")
+    print(f"check_i18n: clean ({len(known)} keys {'+'.join(LANGS)})")
     return 0
 
 

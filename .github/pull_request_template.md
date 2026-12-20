@@ -27,6 +27,7 @@ Remove rows that do not apply. Keep the Total row.
 <!-- Check only what you actually did. Do not edit the lines. -->
 
 - [ ] `make check` passes (lint, types, i18n, tests)
+- [ ] New or changed UI text updated in all 7 languages (`de`, `en`, `es`, `fr`, `it`, `nl`, `pl`)
 - [ ] Tests added or updated for behaviour changes
 - [ ] Each new test is on the cheapest layer that catches the bug (unit before e2e)
 - [ ] New or changed e2e tests passed 16 parallel runs and wait for conditions, not fixed time (CONTRIBUTING.md, Tests)

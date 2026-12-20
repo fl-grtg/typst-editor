@@ -297,7 +297,7 @@ function reviewRow(th) {
     const mark = el('span', 'reviewMark')
     if (th.suggestion_status) mark.classList.add('suggestion')
     mark.innerHTML = th.resolved ? ICO_CHECK : ICO_EDIT
-    mark.title = th.resolved ? t('comments.done') : t('comments.suggestionpending')
+    mark.title = th.resolved ? t('comments.resolved') : t('comments.suggestionpending')
     head.append(mark)
   }
   head.append(el('span', 'tm', ago(th.created_at)))

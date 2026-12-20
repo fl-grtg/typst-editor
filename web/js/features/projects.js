@@ -292,7 +292,7 @@ function projectSwitch(cur, anchor) { // the panel's project switcher: search on
       b.append(icon, el('span', 'ppName', x.title))
       if (pins.has(x.id)) {
         const pin = navGlyph(navPinIcon); pin.classList.add('ppPin')
-        pin.setAttribute('role', 'img'); pin.setAttribute('aria-label', t('nav.pinned'))
+        pin.setAttribute('role', 'img'); pin.setAttribute('aria-label', t('nav.pinnedProject'))
         b.appendChild(pin)
       }
       const avs = el('span', 'ppAvs')

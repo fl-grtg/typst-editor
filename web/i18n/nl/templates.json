@@ -1,0 +1,20 @@
+{
+  "delRes": "Naar prullenbak verplaatsen",
+  "emptyEd": "De editor is leeg",
+  "insertInto": "In document invoegen",
+  "loadTheirs": "Andere versie laden",
+  "nameAria": "Naam",
+  "namePh": "naam.typ",
+  "newTitle": "Nieuwe module",
+  "newTpl": "Als globale module opslaan",
+  "newTplSub": "Tekst uit de editor als module opslaan",
+  "noTpls": "Nog geen modules",
+  "previewNa": "Bewerk dit bestand hier en bekijk het voorbeeld in een document dat het gebruikt.",
+  "renameTpl": "Modulenaam wijzigen: werk daarna de verwijzingen naar de oude naam in je documenten bij.",
+  "saveConflict": "Elders gewijzigd. Je tekst is behouden.",
+  "saveFail": "Module opslaan mislukt: {msg}",
+  "tip": "Een globale module bij de cursor invoegen.",
+  "title": "Modules",
+  "upOwn": "+ Eigen module uploaden",
+  "upOwnSub": ".typ-bestand als module opslaan"
+}
