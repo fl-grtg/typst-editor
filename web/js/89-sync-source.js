@@ -588,9 +588,14 @@ function srcViewOf(text) { // visible source text with a raw offset per characte
 }
 function srcViewScan(raw) { // one pass over the whole text: a mode stack carries calls, code blocks, [content] and math across lines
   const lines = raw.split('\n'), out = [], mathSpans = [], notes = []
+  const includeSites = new Set(), dynamic = []
   const st = [{ k: 'm' }] // m: markup (c: inside [..]), e: code after # (cl: open brackets, kw: statement), x: display math
   let block = 0, fence = 0, base = 0
   const top = () => st[st.length - 1]
+  const endCode = at => {
+    const f = st.pop()
+    if (f.range) f.range.to = base + at
+  }
   const hidden = () => { for (const f of st) if (f.hide) return true; return false }
   const inNote = () => { for (const f of st) if (f.fn) return true; return false } // footnote body: printed at the page bottom, not inside the paragraph
   const wordChar = c => !!c && /[\p{L}\p{N}]/u.test(c) // emphasis between two word chars is literal text
@@ -747,6 +752,14 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         }
       }
       const f = { k: 'e', cl: [], kw: SRC_KW.has(name), hide: SRC_HIDE.has(name), fn: name === 'footnote', name, url: null }
+      // A binding may evaluate an include without printing it here. Branches
+      // and loops still help navigation but cannot prove a comment target.
+      if (name === 'include' && !hidden()) includeSites.add(base + j)
+      const computed = SRC_BLOCKS.has(name) || name === 'show' || name === 'hide' || (!name && line[j] !== '[')
+      if (computed && !st.some(p => p.range)) {
+        f.range = { from: base + at, to: raw.length }
+        dynamic.push(f.range)
+      }
       if (line.startsWith('#math.equation(', at)) f.bounds = { line: li + 1, from: line.slice(0, at).trim() ? at : 0 }
       if (f.fn) emit(' ', at) // the marker is a gap in the paragraph: a click on it or its back-link lands on the call
       st.push(f)
@@ -766,7 +779,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       fence = 0; i = close
       while (line[i] === '`') i++
     } else if (!block) {
-      if (top().k === 'e' && /^\s*=+\s/.test(line)) st.length = 1 // an unclosed call never swallows the next section (an open display formula keeps its "= …" lines)
+      if (top().k === 'e' && /^\s*=+\s/.test(line)) while (st.length > 1) endCode(0) // recover at the next heading after an unclosed call
       if (top().k === 'm') {
         const open = line.match(/^\s*(`{3,})/)
         if (open && line.indexOf(open[1], open[0].length) < 0) { fence = open[1].length; out.push({ line: li + 1, s: '', map: [], raw: line }); continue }
@@ -791,9 +804,9 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         if (f.kw && f.after && !f.cl.length) { // #if/#for ended with a block: only "else" continues it, anything else is markup again
           const m = line.slice(i).match(/^\s*else\b/)
           if (m) { f.after = false; i += m[0].length; continue }
-          st.pop(); continue
+          endCode(i); continue
         }
-        if ((c === ']' || c === ')' || c === '}') && !f.cl.length && st.length > 1) { st.pop(); continue } // a closer for the enclosing content block or call, not for this statement
+        if ((c === ']' || c === ')' || c === '}') && !f.cl.length && st.length > 1) { endCode(i); continue } // a closer for the enclosing content block or call, not for this statement
         if (!f.cl.length && !f.kw) { // between the parts of one expression: name, .field, (args), [content]
           if (f.fn && (c === '[' || c === '(')) {
             f.note = { from: base + i + 1, to: raw.length }
@@ -802,7 +815,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
           if (c === '(') { f.cl.push(')'); i++; continue }
           if (c === '[') { st.push({ k: 'm', c: true, d: 0, inl: SRC_INLINE.has(f.name) }); if (!SRC_INLINE.has(f.name)) emit(' ', i); i++; continue }
           if (c === '.' && /[\p{L}_]/u.test(c2 || '')) { const m = line.slice(i + 1).match(/^[\p{L}_][\p{L}\p{N}_-]*/u); f.name = m[0]; i += 1 + m[0].length; continue }
-          st.pop(); continue // the expression ended: the same character is markup again
+          endCode(i); continue // the expression ended: the same character is markup again
         }
         if (c === '"') {
           const e = strEnd(i)
@@ -839,7 +852,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
           if (!f.cl.length && f.kw && SRC_BLOCKS.has(f.name) && c === '}') f.after = true // #if x { … }: an else may follow
           continue
         }
-        if (c === ';' && !f.cl.length) { st.pop(); i++; continue }
+        if (c === ';' && !f.cl.length) { endCode(i); i++; continue }
         i++; continue // code tokens never reach the page
       }
       // markup, at the top or inside [content]
@@ -881,13 +894,13 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       if (c === '*' || c === '_') { if (literalMark(i)) emit(c, i); i++; continue }
       emit(c, i); i++
     }
-    while (st.length > 1 && top().k === 'e' && !top().cl.length) st.pop() // an expression or statement ends with its line
+    while (st.length > 1 && top().k === 'e' && !top().cl.length) endCode(n) // an expression or statement ends with its line
     const trim = o => ({ s: o.s.trim(), map: o.map.slice(o.s.length - o.s.trimStart().length, o.s.length - (o.s.length - o.s.trimEnd().length)) })
     const L = { line: li + 1, ...trim(body), raw: line }
     if (note.s.trim()) L.note = trim(note) // srcViewNorm places it after the paragraph, where the PDF has it too
     out.push(L)
   }
-  return { lines: out, math: mathSpans, notes }
+  return { lines: out, math: mathSpans, notes, includeSites, dynamic }
 }
 function srcObjs(text) { // source constructs in document order: images and tables
   const raw = String(text), hit = srcObjCache.get(raw)

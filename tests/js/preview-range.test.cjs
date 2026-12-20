@@ -136,6 +136,28 @@ test('a conditional repeat of the same include cannot exchange anchors with main
   for (const ii of [0, 2]) assert.equal(range(point(ii, 0), point(ii, 10)), null)
 })
 
+test('binding included content does not print it at the declaration site', () => {
+  const text = 'Review now', files = [{ key: 'a.typ', text }]
+  for (const binding of ['include "a.typ"', '[#include "a.typ"]']) {
+    const src = `#let chapter = ${binding}\nReview now\n\n#chapter\n\n#include "a.typ"\n\nAfterwards`
+    useDoc(ctx, src, [[item(text), item(text, 130), item(text, 160), item('Afterwards', 190)]], files)
+    for (const ii of [0, 1, 2]) assert.equal(range(point(ii, 0), point(ii, 10)), null)
+    expect(point(3, 0), point(3, 10), 'Afterwards')
+  }
+})
+
+test('a generated heading cannot borrow text from conditional content or an inactive include', () => {
+  const title = 'Review now', files = [{ key: 'hidden.typ', text: '= Review now' }]
+  for (const branch of ['#if false [= Review now]', '#if draft [\n= #strong[Review now]\n]',
+    '#if true [] else [= Review now]', '#if false [#include "hidden.typ"]', '#{ if false [Review now] }']) {
+    const src = `#let title = [Review now]\n#outline()\n= #title\n${branch}\nAfterwards`
+    useDoc(ctx, src, [[item(title), item(title, 140), item('Afterwards', 170)]], files)
+    ctx.pvLinks[0].push({ dest: 'title', x0: 40, x1: 110, y0: 90, y1: 110 })
+    assert.equal(range(point(1, 0), point(1, 10)), null, branch)
+    expect(point(2, 0), point(2, 10), 'Afterwards')
+  }
+})
+
 test('nested repeats never turn a partial expansion into a source anchor', () => {
   const files = Array.from({ length: 6 }, (_, i) => ({
     key: `${i}.typ`, text: i === 5 ? 'Review now' : `#include "${i + 1}.typ"\n`.repeat(20),

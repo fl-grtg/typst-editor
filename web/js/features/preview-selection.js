@@ -198,6 +198,7 @@ function pvSelectedText({ start, end }) {
     const pick = pvSelectionRange()
     if (!pick || window.Present?.isOn()) return reset()
     if (pvSameSelection(active, pick)) return place()
+    ++tabSeq // even a copy-only selection supersedes a pending preview jump
     active = pick
     resize.disconnect()
     resize.observe(pv)

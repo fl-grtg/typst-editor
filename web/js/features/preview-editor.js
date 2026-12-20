@@ -16,10 +16,7 @@ async function pvSelectSource(range, stillCurrent) {
     const seq = tabSeq
     await new Promise(requestAnimationFrame) // let the tab restore its scroll before revealing this range
     if (seq !== tabSeq || key !== activeFile || !current() || source !== getT()) return false
-  } else {
-    if (to > cm.state.doc.length) return false
-    ++tabSeq // like clicking the shown tab: supersede a slower include switch
-  }
+  } else if (to > cm.state.doc.length) return false
   if ($('cmWrap').hidden) {
     if (/\.bib$/i.test(key)) bibSwitch.click()
     else if (/\.(csv|tsv)$/i.test(key)) gridSwitch.click()

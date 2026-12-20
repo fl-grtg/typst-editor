@@ -114,10 +114,11 @@ function smSrcWords(text) { // visible words of a source with the raw offset of 
       out.push({ w: m.w, raw: lm[0], map: lm, note })
     }
   }
-  for (const L of srcViewOf(text).lines) { put(body, L, false); put(notes, L.note, true); base += (L.raw != null ? L.raw : L.s).length + 1 }
-  return body.concat(notes)
+  const { lines, includeSites, dynamic = [] } = srcViewOf(text)
+  for (const L of lines) { put(body, L, false); put(notes, L.note, true); base += (L.raw != null ? L.raw : L.s).length + 1 }
+  return { words: body.concat(notes), includeSites, dynamic }
 }
-function smStream(srcs, printed) { // main.typ words with every included file spliced in where it is included: [[si, wi]]
+function smStream(srcs, printed) { // main.typ with direct includes in reading order: [[si, wi, dynamic]]
   const out = [], spans = new Map()
   // Nested inactive includes can multiply exponentially. Never trust a
   // truncated alignment; bound expansion by the source and printed words.
@@ -135,14 +136,24 @@ function smStream(srcs, printed) { // main.typ words with every included file sp
     if (depth > 8) { overflow = true; return }
     spans.set(si, null)
     const start = out.length
-    const inc = smIncludes(srcs, si)
-    let k = 0
+    const { includeSites, dynamic } = srcs[si]
+    const inc = includeSites?.size ? smIncludes(srcs, si).filter(site => includeSites.has(site.at)) : []
+    let k = 0, d = 0
+    const uncertain = at => {
+      while (d < dynamic.length && dynamic[d].to <= at) d++
+      return d < dynamic.length && dynamic[d].from <= at
+    }
+    const include = site => {
+      const first = out.length
+      walk(site.si, depth + 1)
+      if (uncertain(site.at)) for (let i = first; i < out.length; i++) out[i] = [out[i][0], out[i][1], true]
+    }
     srcs[si].words.forEach((w, wi) => {
       if (w.note) return // out of flow: pass 2 finds it at the page bottom
-      while (k < inc.length && inc[k].at <= w.raw) walk(inc[k++].si, depth + 1)
-      out.push([si, wi])
+      while (k < inc.length && inc[k].at <= w.raw) include(inc[k++])
+      out.push([si, wi, uncertain(w.raw)])
     })
-    while (k < inc.length) walk(inc[k++].si, depth + 1)
+    while (k < inc.length) include(inc[k++])
     spans.set(si, { start, end: out.length })
   }
   const main = srcs.findIndex(s => !s.key)
@@ -279,7 +290,7 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
     if (!w) { w = smSrcWords(text); smWordsCache.set(text, w); if (smWordsCache.size > 8) smWordsCache.delete(smWordsCache.keys().next().value) }
     return w
   }
-  const srcs = list.filter(s => s && typeof s.text === 'string').map(s => ({ key: s.key || '', text: s.text, words: words(s.text) }))
+  const srcs = list.filter(s => s && typeof s.text === 'string').map(s => ({ key: s.key || '', text: s.text, ...words(s.text) }))
   const vocab = new Set()
   for (const s of srcs) for (const w of s.words) vocab.add(w.w)
   const C = smTokCache
@@ -292,14 +303,18 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
   const m = smAlign(A, B, W, R)
   smSlide(m, A, B)
   smTrim(m, A, B)
-  const own = toks.map((t, i) => m[i] >= 0 ? { si: stream[m[i]][0], wi: stream[m[i]][1], p: 1 } : null)
+  const own = toks.map((t, i) => {
+    if (m[i] < 0) return null
+    const [si, wi, dynamic] = stream[m[i]]
+    return { si, wi, p: 1, dynamic }
+  })
   // Inactive includes repeat words in the source; generated copies repeat
   // them on paper. A comment needs the earliest and latest positions of
   // the matched subsequence to agree on both sides. Clicks retain the hint.
   for (const step of [1, -1]) {
     let paper = step === 1 ? 0 : A.length - 1, source = step === 1 ? 0 : B.length - 1
     for (let i = paper; i >= 0 && i < A.length; i += step) {
-      if (!own[i] || toks[i].link) continue // an outline copy cannot consume a literal heading
+      if (!own[i] || own[i].dynamic || toks[i].link) continue // generated text cannot consume a literal heading
       while (paper !== i && (toks[paper].link || A[paper] !== A[i])) paper += step
       while (source !== m[i] && B[source] !== A[i]) source += step
       if (paper !== i || source !== m[i]) own[i].ambiguous = true

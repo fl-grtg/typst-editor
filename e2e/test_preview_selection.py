@@ -289,18 +289,24 @@ def test_pending_preview_switch_cannot_replace_a_new_draft(page, gesture):
     expect(page.locator("#popNew")).to_have_text("New draft on main")
 
 
-def test_cancelled_preview_click_cannot_jump_to_heading(page):
+@pytest.mark.parametrize("copy_only", [False, True])
+def test_cancelled_preview_click_cannot_jump_to_heading(page, copy_only):
     page.route_web_socket("**/ws/file/**", lambda ws: ws.close(code=4403))
-    _open(page, "pv_heading", '= Section\n\nMain text.\n\n#include "chapter.typ"', "Chapter selection here.")
+    main = '#let echo = [Main text.]\n#echo\n\nMain text.' if copy_only else "Main text."
+    _open(page, f"pv_heading_{copy_only}", f'= Section\n\n{main}\n\n#include "chapter.typ"', "Chapter selection here.")
     pending = []
     page.route("**/files/chapter.typ", lambda route: pending.append(route), times=1)
     clicks = page.evaluate("window.__pvClicks || 0")
     with page.expect_request("**/files/chapter.typ"):
         page.mouse.click(*_point(page, "Chapter", 3))
     _drag(page, _point(page, "Main", 0), _point(page, "Main", 4))
-    expect(page.locator("#pvComment")).to_be_visible()
+    expect(page.locator("#pvComment")).to_be_visible(visible=not copy_only)
     pending[0].continue_()
     page.wait_for_function("n => window.__pvClicks > n", arg=clicks)
+    expect(page.locator('#tabs [aria-selected="true"]')).not_to_contain_text("chapter.typ")
+    if copy_only:
+        assert page.evaluate("getSelection().toString()") == "Main"
+        return
     expect(page.locator("#pos")).to_have_text("Line 3, column 5")
     page.click("#pvComment")
     expect(page.locator("#pop .nwQt")).to_contain_text('"Main"')
