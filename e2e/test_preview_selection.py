@@ -1,0 +1,292 @@
+"""Exercise real browser selections over the rendered PDF, not synthetic clicks."""
+
+from playwright.sync_api import expect
+
+from e2e.helpers import open_project, put_file, put_source, register_api, still
+
+
+def _open(page, name, text, chapter=None):
+    register_api(page, name)
+    doc = page.request.post("/api/docs/create", data={"title": "Selection", "content": text}).json()["id"]
+    if chapter:
+        pid = page.request.get(f"/api/docs/{doc}").json()["project_id"]
+        assert put_file(page.request, pid, "chapter.typ", chapter).ok
+    page.goto("/")
+    open_project(page, "Selection")
+    expect(page.locator(".pvTextLayer span").first).to_be_visible(timeout=60_000)
+    still(page, n=1)
+    return doc
+
+
+def _point(page, word, offset):
+    return page.locator(".pvTextLayer span").filter(has_text=word).first.evaluate(
+        """(span, [word, offset]) => {
+          const r = document.createRange(), i = span.textContent.indexOf(word) + offset
+          r.setStart(span.firstChild, i)
+          r.collapse(true)
+          const b = r.getBoundingClientRect()
+          return [b.left, b.top + b.height / 2]
+        }""", [word, offset])
+
+
+def _drag(page, start, end):
+    page.mouse.move(*start)
+    page.mouse.down()
+    page.mouse.move(*end, steps=10)
+    page.mouse.up()
+    expect(page.locator("#pvSelection")).to_be_visible()
+
+
+def test_preview_drag_copy_comment_and_click(page):
+    doc = _open(page, "pv_select", "= Review\n\nStart with *bold* and finish here.")
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    before = page.locator("#preview").evaluate("el => el.scrollTop")
+    _drag(page, _point(page, "with", 1), _point(page, "finish", 3))
+    expect(page.locator("#pvComment")).to_be_visible()
+    expect(page.locator("#cm .cm-selectionBackground").first).to_be_visible()
+    assert page.locator("#preview").evaluate("el => el.scrollTop") == before
+    page.keyboard.press("ControlOrMeta+c")
+    assert page.evaluate("navigator.clipboard.readText()") == "ith bold and fin"
+    page.click("#pvComment")
+    expect(page.locator("#popNew")).to_be_focused()
+    expect(page.locator("#pop .nwQt")).to_contain_text("ith bold and fin")
+    with page.expect_response(lambda r: r.url.endswith(f"/api/docs/{doc}/comments") and r.request.method == "POST") as resp:
+        page.fill("#popNew", "Please check this")
+        page.keyboard.press("Enter")
+    assert resp.value.ok
+    body = resp.value.request.post_data_json
+    assert body["quote"] == "ith bold and fin"
+    assert body["anchor_quote"] == "ith *bold* and fin" and body["anchor_range"]
+    expect(page.locator("#pop")).to_be_hidden()
+    page.wait_for_function("CSS.highlights.get('pv-comments')?.size > 0")
+    page.mouse.click(*_point(page, "bold", 2))
+    expect(page.locator("#pop")).to_contain_text("Please check this")
+    expect(page.locator("#pop .qt")).to_contain_text("ith bold and fin")
+    page.click('#pop button[title="Done"]')
+    page.wait_for_function("!CSS.highlights.get('pv-comments')?.size")
+    page.keyboard.press("Escape")
+    page.mouse.click(*_point(page, "Review", 2))
+    expect(page.locator("#pos")).to_contain_text("Line 1,")
+    expect(page.locator("#cm .cm-selectionBackground")).to_have_count(0)
+
+
+def test_read_view_uses_printed_quote_and_tracks_source_separately(page):
+    doc = _open(page, "pv_quote", '#set text(lang: "de")\nEr sagte "Hallo".\n// internal note\nDann ging er.')
+    page.click("#syncBtn")
+    page.click("#vRead")
+    still(page, n=1)
+    _drag(page, _point(page, "Er sagte", 0), _point(page, "Dann", 4))
+    page.click("#pvComment")
+    quote = 'Er sagte \u201eHallo\u201c. Dann'
+    expect(page.locator("#pop .nwQt")).to_contain_text(quote)
+    with page.expect_response(lambda r: r.url.endswith(f"/api/docs/{doc}/comments") and r.request.method == "POST") as resp:
+        page.fill("#popNew", "Good")
+        page.keyboard.press("Enter")
+    body = resp.value.request.post_data_json
+    assert " ".join(body["quote"].split()) == quote
+    assert body["anchor_quote"] == 'Er sagte "Hallo".\n// internal note\nDann'
+    assert body["anchor_range"]
+
+
+def test_preview_comment_rejects_replacement_by_collaborator(page):
+    doc = _open(page, "pv_peer", "Original passage here.")
+    peer = page.context.new_page()
+    peer.goto("/")
+    open_project(peer, "Selection")
+    expect(peer.locator("#cm .cm-content")).to_contain_text("Original")
+    _drag(page, _point(page, "Original", 0), _point(page, "passage", 7))
+    page.click("#pvComment")
+    page.fill("#popNew", "My pending comment")
+    put_source(peer, "Different passage here.")
+    expect(page.locator("#cm .cm-content")).to_contain_text("Different")
+    page.locator("#popNew").press("Enter")
+    expect(page.locator("#toast")).to_contain_text("selected passage changed")
+    expect(page.locator("#popNew")).to_have_text("My pending comment")
+    assert not page.request.get(f"/api/docs/{doc}/comments").json()["comments"]
+    peer.close()
+
+
+def test_read_view_quote_keeps_reply_and_comment_visible(page):
+    _open(page, "pv_reply", "Die Temperatur ist gestiegen.")
+    page.click("#vRead")
+    still(page, n=1)
+    _drag(page, _point(page, "Temperatur", 0), _point(page, "Temperatur", 10))
+    page.click("#pvComment")
+    page.fill("#popNew", "Check this")
+    page.keyboard.press("Enter")
+    expect(page.locator("#pop")).to_be_hidden()
+    page.wait_for_function("CSS.highlights.get('pv-comments')?.size > 0")
+    page.mouse.click(*_point(page, "Temperatur", 3))
+    reply = page.locator("#pop [data-comment-draft]")
+    reply.fill("Unsent reply")
+    page.click("#pop .qt")
+    expect(reply).to_be_in_viewport()
+    expect(reply).to_have_text("Unsent reply")
+    expect(page.locator("#leftCol")).to_be_hidden()
+
+
+def test_ambiguous_or_stale_preview_cannot_anchor_comments(page):
+    _open(page, "pv_ambiguous", "#let echo = [Review now]\n#echo\n\nReview now\n\nLiteral passage.")
+    _drag(page, _point(page, "Review", 0), _point(page, "now", 3))
+    expect(page.locator("#pvComment")).to_be_hidden()
+    _drag(page, _point(page, "Literal", 0), _point(page, "passage", 7))
+    expect(page.locator("#pvComment")).to_be_visible()
+    put_source(page, "Literal passage.\n\nLiteral passage.\n#unknown-call()")
+    expect(page.locator("#eBadge")).to_be_visible()
+    _drag(page, _point(page, "Literal", 0), _point(page, "passage", 7))
+    expect(page.locator("#pvComment")).to_be_hidden()
+
+
+def test_preview_word_and_backwards_selection_in_read_view(page):
+    _open(page, "pv_read", "First passage.\n\nAnother example.")
+    page.click("#vRead")
+    page.evaluate("window.previewZoom.set(160)")
+    still(page, n=1)
+    page.mouse.dblclick(*_point(page, "passage", 3))
+    expect(page.locator("#pvComment")).to_be_visible()
+    assert page.evaluate("getSelection().toString().trim()") == "passage"
+    _drag(page, _point(page, "example", 4), _point(page, "First", 1))
+    page.keyboard.press("Alt+Shift+c")
+    expect(page.locator("#popNew")).to_be_visible()
+    expect(page.locator("#leftCol")).to_be_hidden()
+    expect(page.locator("#pop .nwQt")).to_contain_text("irst passage. Another exam")
+    page.keyboard.press("Escape")
+    expect(page.locator("#pop")).to_be_hidden()
+
+
+def test_preview_include_and_sync_switch(page):
+    _open(page, "pv_chapter", 'Main text.\n\n#include "chapter.typ"', "Chapter selection here.")
+    page.click("#syncBtn")
+    _drag(page, _point(page, "Chapter", 1), _point(page, "selection", 4))
+    expect(page.locator("#pvComment")).to_be_hidden()
+    expect(page.locator('#tabs [aria-selected="true"]')).not_to_contain_text("chapter.typ")
+    page.click("#syncBtn")
+    _drag(page, _point(page, "Chapter", 0), _point(page, "selection", 4))
+    expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("chapter.typ")
+    expect(page.locator("#pvComment")).to_be_visible()
+    page.click("#pvComment")
+    expect(page.locator("#pop .nwQt")).to_contain_text("Chapter sele")
+    page.fill("#popNew", "Unsent chapter review")
+    _drag(page, _point(page, "Main", 0), _point(page, "text", 3))
+    expect(page.locator("#pvComment")).to_be_hidden()
+    expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("chapter.typ")
+    expect(page.locator("#popNew")).to_have_text("Unsent chapter review")
+    expect(page.locator("#pop .nwQt")).to_contain_text("Chapter sele")
+
+
+def test_cancelled_preview_selection_cannot_replace_a_new_draft(page):
+    page.route_web_socket("**/ws/file/**", lambda ws: ws.close(code=4403))
+    _open(page, "pv_late", 'Main text.\n\n#include "chapter.typ"', "Chapter selection here.")
+    pending = []
+    page.route("**/files/chapter.typ", lambda route: pending.append(route), times=1)
+    with page.expect_request("**/files/chapter.typ"):
+        _drag(page, _point(page, "Chapter", 0), _point(page, "selection", 4))
+    page.keyboard.press("Escape")
+    expect(page.locator("#pvSelection")).to_be_hidden()
+    page.click("#cNew")
+    page.fill("#popNew", "New draft on main")
+    with page.expect_response("**/files/chapter.typ") as late:
+        pending[0].continue_()
+    assert late.value.text() == "Chapter selection here."
+    still(page, n=1)
+    expect(page.locator('#tabs [aria-selected="true"]')).not_to_contain_text("chapter.typ")
+    expect(page.locator("#cm .cm-content")).to_contain_text("Main text.")
+    expect(page.locator("#popNew")).to_be_visible()
+    expect(page.locator("#popNew")).to_have_text("New draft on main")
+
+
+def test_preview_across_pages_virtualization_and_recompile(page):
+    content = "#set page(width: 320pt, height: 160pt, margin: 30pt)\n"
+    content += "\n#pagebreak()\n".join(f"Section number {i}." for i in range(1, 31))
+    _open(page, "pv_pages", content)
+    expect(page.locator(".pvPage")).to_have_count(30)
+    assert page.locator(".pvTextLayer").count() < 15
+    _drag(page, _point(page, "Section number 1.", 8), _point(page, "Section number 2.", 7))
+    expect(page.locator("#pvComment")).to_be_visible()
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.get_by_role("button", name="Copy", exact=True).and_(page.locator("#pvSelection button")).click()
+    page.wait_for_function("async () => await navigator.clipboard.readText() === 'number 1.\\nSection'")
+    page.keyboard.press("Escape")
+    expect(page.locator("#pvSelection")).to_be_hidden()
+    page.locator("#preview").evaluate("el => el.scrollTop = el.scrollHeight")
+    expect(page.locator(".pvTextLayer span", has_text="Section number 30.")).to_be_visible()
+    expect(page.locator('.pvPage[data-page="1"] .pvTextLayer')).to_have_count(0)
+    put_source(page, "#lorem(20)")
+    expect(page.locator(".pvPage")).to_have_count(1)
+    still(page, n=1)
+    run = page.locator(".pvTextLayer span").first
+    page.mouse.dblclick(*_point(page, run.text_content()[:4], 2))
+    expect(page.locator("#pvSelection")).to_be_visible()
+    expect(page.locator("#pvComment")).to_be_hidden()
+
+
+def test_preview_margin_drag_triple_click_and_evicted_selections(page):
+    src = "#set page(width: 420pt, height: 560pt, margin: 50pt)\n"
+    src += "\n#pagebreak()\n".join(f"Section {i}. An example." for i in range(1, 32))
+    _open(page, "pv_margin", src)
+    x, y = _point(page, "Section 1.", 0)
+    right, _ = _point(page, "example.", 8)
+    _drag(page, (x - 22, y), (right + 30, y))
+    assert page.evaluate("getSelection().toString()") == "Section 1. An example."
+    expect(page.locator("#pvComment")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.mouse.click(*_point(page, "Section 1.", 4), click_count=3)
+    expect(page.locator("#pvComment")).to_be_visible()
+    assert page.evaluate("getSelection().toString()") == "Section 1. An example."
+    for number in (10, 20, 30):
+        slot = page.locator(f'.pvPage[data-page="{number}"]')
+        slot.evaluate("s=>s.scrollIntoView({block:'center'})")
+        expect(slot.locator(".pvTextLayer span").first).to_be_visible()
+        key = f"Section {number}."
+        _drag(page, _point(page, key, 0), _point(page, key, 7))
+        expect(page.locator("#pvComment")).to_be_visible()
+        expect(page.locator(".pvPage:not([data-done]) .pvTextLayer")).to_have_count(0)
+
+
+def test_preview_touch_long_press(browser, base_url):
+    with browser.new_context(base_url=base_url, locale="en-US", is_mobile=True, has_touch=True,
+                             viewport={"width": 390, "height": 844}) as context:
+        page = context.new_page()
+        register_api(page, "pv_phone")
+        page.request.post("/api/docs/create", data={"title": "Review", "content": "#set text(size: 24pt)\nTouch selection here."})
+        page.goto("/")
+        page.locator(".wDocTile", has_text="Review").tap()
+        page.tap("#vRead")
+        expect(page.locator(".pvTextLayer span").first).to_be_visible(timeout=60_000)
+        still(page, n=1)
+        x, y = _point(page, "selection", 4)
+        cdp = context.new_cdp_session(page)
+        clicks = page.evaluate("window.__pvClicks || 0")
+        for attempt in range(2):
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+            page.wait_for_function("!getSelection().isCollapsed", timeout=3000)
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            expect(page.locator("#pvComment")).to_be_in_viewport()
+            if not attempt:
+                page.touchscreen.tap(page.locator(".pvPage").first.bounding_box()["x"] + 15, y)
+                expect(page.locator("#pvSelection")).to_be_hidden()
+                assert page.evaluate("getSelection().isCollapsed")
+                assert page.evaluate("window.__pvClicks || 0") == clicks
+        page.tap("#pvComment")
+        expect(page.locator("#popNew")).to_be_in_viewport()
+        expect(page.locator("#pop .nwQt")).to_contain_text("selection")
+
+
+def test_preview_touch_hold_outside_text_does_not_jump(page):
+    _open(page, "pv_hold", "One paragraph.\n\nAnother paragraph.")
+    page.clock.install()
+    canvas = page.locator(".pvPage canvas").first
+    rect = canvas.bounding_box()
+    point = {"pointerId": 2, "pointerType": "touch", "isPrimary": True,
+             "clientX": rect["x"] + 14, "clientY": _point(page, "Another", 2)[1]}
+    clicks = page.evaluate("window.__pvClicks || 0")
+    canvas.dispatch_event("pointerdown", point)
+    page.clock.fast_forward(650)
+    canvas.dispatch_event("pointerup", point)
+    canvas.dispatch_event("click", point)
+    page.clock.fast_forward(450)
+    assert page.evaluate("window.__pvClicks || 0") == clicks
+    canvas.dispatch_event("pointerdown", point)
+    canvas.dispatch_event("pointerup", point)
+    page.clock.fast_forward(100)
+    page.wait_for_function("n => window.__pvClicks === n + 1", arg=clicks)

@@ -684,6 +684,7 @@ function tokenSafeSpan(old, { a, b }) { // tokenCut + word-boundary snap so a pe
   return { a: na, b: nb }
 }
 function refreshHl() {
+  pvQueueComments()
   if (window.suggestionDraft) { paintDraftSuggestions(); return }
   cm.dispatch({ effects: setHl.of(RangeSet.of(threadHighlights(), true)) })
 }

@@ -255,14 +255,15 @@ test('last acceptance restores accepted text even before its websocket echo arri
   }
 })
 
-test('session tab wrapper forwards view preservation through both loaders', async () => {
+test('session tab wrapper forwards the switch guard to the file loader and preserves the view', async () => {
   const c = context(), calls = []
   c.session.files.clear()
   Object.assign(c, { switchTab: async (...args) => { calls.push(args); return true },
     sessionActivate: async preserve => calls.push(preserve), paintTabs() {} })
   vm.runInContext(packages.slice(packages.indexOf('const sessionOriginalSwitchTab'), packages.indexOf('const sessionOriginalOpenDoc')), c)
-  await c.switchTab('scrolling.typ', true, true)
-  assert.deepEqual(calls, [['scrolling.typ', true, true], true])
+  const current = () => true
+  await c.switchTab('scrolling.typ', true, true, current)
+  assert.deepEqual(calls, [['scrolling.typ', true, true, current], true])
 })
 
 test('unmodified project documents load their text before websocket sync instead of caching an empty buffer', async () => {

@@ -372,7 +372,7 @@ def outline(node: dict, text: str, paths: set[str] | None = None) -> dict:
 def open_comments(doc_id: str, package: str = "") -> list[dict]:
     con = db.connect()
     try:
-        rows = con.execute("SELECT id,username,author,anchor,quote,text,parent_id,created_at,suggestion_status,suggestion_old,replacement FROM comments "
+        rows = con.execute("SELECT id,username,author,anchor,quote,anchor_quote,text,parent_id,created_at,suggestion_status,suggestion_old,replacement FROM comments "
                            "WHERE doc_id=? AND package_id=? AND path='' AND resolved=0 ORDER BY created_at", (doc_id, package)).fetchall()
     finally:
         con.close()
@@ -382,6 +382,8 @@ def open_comments(doc_id: str, package: str = "") -> list[dict]:
         if not r["parent_id"]:
             threads[r["id"]] = {"id": r["id"], "line": r["anchor"], "quote": r["quote"], "by": who, "text": r["text"],
                                 "owner": r["username"], "agent": r["author"], "replies": []}
+            if r["anchor_quote"] and r["anchor_quote"] != r["quote"]:
+                threads[r["id"]]["anchor_quote"] = r["anchor_quote"]
             if r["suggestion_status"] == "pending":
                 threads[r["id"]]["suggestion"] = {"old": r["suggestion_old"], "new": r["replacement"]}
     for r in rows:

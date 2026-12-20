@@ -557,7 +557,7 @@ function gutter() { // refresh markers: CM paints numbers itself (wrap-safe), on
 let popFresh = false, popT = 0, popLayoutTries = 0, popThreadId = null, popHomeId = null, popUp = null // popHomeId/popUp: where the card opened; paging never moves it
 const popDrafts = new Map()
 function paintCardView() { $('cmWrap').classList.toggle('cardOpen', $('pop').style.display !== 'none') } // open card suppresses hover previews (CSS hides .cm-tooltip-hover)
-function openPop(anchor, fresh, suggestion = null, focusId = null) {
+function openPop(anchor, fresh, suggestion = null, focusId = null, previewRect = null, previewQuote = null) {
   closePop(true)
   window.suggestionPopup = suggestion
   popAnchor = Math.max(1, Math.min(cm.state.doc.lines || 1, +anchor || 1)); popFresh = !!fresh
@@ -567,12 +567,26 @@ function openPop(anchor, fresh, suggestion = null, focusId = null) {
   popT = Date.now() // opening click must not close at once
   hidePops() // only one popover at a time
   const pp = $('pop'); pp.replaceChildren(); pp.classList.remove('errs'); pp.style.display = ''; pp.tabIndex = -1; pp.setAttribute('role', 'dialog'); pp.setAttribute('aria-labelledby', 'commentPopTitle'); paintCardView()
+  if (previewRect) { // read view hides the entire editor column, including the card's usual host
+    pp._previewRect = previewRect
+    pp._previewQuote = previewQuote?.slice(0, 500)
+    pp.style.position = 'fixed'
+    $('app').appendChild(pp)
+  }
   $('cNew').setAttribute('aria-expanded', 'true'); if (!$('cNew').getAttribute('aria-controls')) $('cNew').setAttribute('aria-controls', 'pop')
   renderPop()
   movePop()
 }
 function closePop(force) { if (!force && $('pop').classList.contains('errs') && $('pop').style.display !== 'none') return // error list: only its x closes it
-  if ($('pop').contains(document.activeElement)) try { cm.focus() } catch (e) {}; popAnchor = null; popThreadId = popHomeId = popUp = null; popDrafts.clear(); window.suggestionPopup = null; cm.contentDOM.style.paddingTop = ''; $('pop').style.display = 'none'; const c = $('cNew'); if (c) c.setAttribute('aria-expanded', 'false'); const eb = $('eBadge'); if (eb) eb.setAttribute('aria-expanded', 'false'); paintCardView() }
+  const pop = $('pop')
+  if (pop._previewRect) {
+    if (pop.contains(document.activeElement)) $('preview').focus({ preventScroll: true })
+    pop._previewRect = null
+    pop._previewQuote = null
+    pop.style.position = ''
+    $('editWrap').appendChild(pop)
+  } else if (pop.contains(document.activeElement)) try { cm.focus() } catch (e) {}
+  popAnchor = null; popThreadId = popHomeId = popUp = null; popDrafts.clear(); window.suggestionPopup = null; cm.contentDOM.style.paddingTop = ''; pop.style.display = 'none'; const c = $('cNew'); if (c) c.setAttribute('aria-expanded', 'false'); const eb = $('eBadge'); if (eb) eb.setAttribute('aria-expanded', 'false'); paintCardView() }
 const popTriggers = id => document.querySelectorAll(`[aria-controls="${id}"]`)
 function closeHeaderPops(inside = null) { // inside: keep the popover holding this element (a row menu opened from it)
   if (!inside && typeof cancelHistOpen === 'function') cancelHistOpen()
@@ -586,7 +600,7 @@ function hidePops() { // close all header popups (share/tpl/history/symbols/sett
 }
 window.closeFloatPanels = function (keep, inside) { // one floating panel at a time: menu, popover, comment card, watch menu
   if (keep !== 'watch' && typeof closeWatchBox === 'function') closeWatchBox()
-  if (keep !== 'pop') closePop(true)
+  if (keep !== 'pop' && !pvHasCommentDraft()) closePop(true)
   if (keep !== 'menu' && window.closeMenu) window.closeMenu(false)
   closePickPop()
   closeHeaderPops(inside)
@@ -594,7 +608,8 @@ window.closeFloatPanels = function (keep, inside) { // one floating panel at a t
 const POP_BTN = { sharePop: 'shareBtn', tplPop: 'insertMore', histPop: 'histBtn', symPop: 'insertMore', setPop: 'userMain', inboxPop: 'inboxBtn', exportPop: 'exportBtn', commentsPop: 'cBadge' }
 function showPop(id) { // toggle one popup, close rest (one helper not 5 blocks)
   const p = $(id), open = p.style.display === 'none'
-  hidePops(); closePop(true) // only one popover at a time (header or comment card)
+  hidePops()
+  if (!pvHasCommentDraft()) closePop(true)
   p.style.display = open ? '' : 'none'
   const btn = $(POP_BTN[id])
   if (btn) btn.setAttribute('aria-controls', id) // trigger may have switched popovers (insertMore)
@@ -628,6 +643,7 @@ function movePop() {
   const pop = $('pop')
   if (popAnchor == null || pop.classList.contains('errs')) return
   if (mobileLayout.matches) { pop.style.visibility = ''; return } // phone sheet follows the visible viewport, not the text
+  if (pop._previewRect) return pvPlaceComment(pop)
   const text = getT(), selection = cm.state.selection.main
   const thread = threads.find(th => String(th.id) === popHomeId) || threads.find(th => String(th.id) === popThreadId) // home deleted while paged away: stay at the shown comment
   const target = window.suggestionPopup || (popFresh && !selection.empty ? selection : thread && threadEditorRange(thread))
@@ -703,6 +719,9 @@ function paintPopItems(items) {
 }
 function renderPop() {
   const pop = $('pop')
+  // Rebuilding a fresh draft would also replace its original Yjs anchor.
+  const input = popFresh && pop.querySelector('#popNew')
+  if (input && (pop._previewRect || input.value)) return
   for (const input of pop.querySelectorAll('[data-comment-draft]')) {
     if (input.value) popDrafts.set(input.id, input.value)
     else popDrafts.delete(input.id)
@@ -733,7 +752,7 @@ function renderPop() {
     return
   }
   barActs.appendChild(x)
-  paintPopItems(list.map(th => ({ id: String(th.id), render: () => threadCard(th) })))
+  paintPopItems(list.map(th => ({ id: String(th.id), render: () => threadCard(th, !!pop._previewRect) })))
 }
 function visibleSelectionQuote(from, to) { // reflect proposed text in quotes: deleted draft spans stay out, live pending suggestions use their replacement
   const txt = getT()
@@ -765,7 +784,8 @@ function newBox() {
   const to = live ? editorToSource(target.to, true) : target.to
   const source = live ? shadow : getT()
   const anchor = source.slice(0, from).split('\n').length
-  const quote = selection ? visibleSelectionQuote(target.from, target.to) : ''
+  const paper = $('pop')._previewQuote, file = activeFile
+  const quote = selection ? paper ?? visibleSelectionQuote(target.from, target.to) : ''
   const anchorQuote = source.slice(from, to).slice(0, 500)
   const anchorRange = !pkg && anchorQuote.trim() ? saveCommentRange(from, to) : null
   const box = el('div', 'nw'), row = el('div', 'rr')
@@ -779,10 +799,22 @@ function newBox() {
   const post = async () => {
     inp.commitMentions?.()
     if (doc !== docId || epoch !== openN || session !== window.changeSession || suggestion !== window.suggestionDraft || pkg !== commentPackage() || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return
+    let line = anchor
+    if (paper != null) {
+      // A peer can move or delete the passage while the composer stays open.
+      // Relative positions may move; never silently post against replacement text.
+      const now = live ? shadow : getT()
+      const span = anchorRange ? resolveCommentRange(anchorRange) : now === source ? { from, to } : null
+      if (!span || file !== activeFile || now.slice(span.from, span.to) !== source.slice(from, to)) {
+        toast(t('previewSelection.changed'))
+        return
+      }
+      line = now.slice(0, span.from).split('\n').length
+    }
     ok.disabled = true
     try {
       if (draft) { target.doc = doc; draft.commentRanges.set(target, target) }
-      const body = { anchor, text: inp.value, quote, anchor_quote: anchorQuote.trim() ? anchorQuote : '', anchor_range: anchorRange, package_id: pkg, path: mainThreads !== null ? activeFile : '' }
+      const body = { anchor: line, text: inp.value, quote, anchor_quote: anchorQuote.trim() ? anchorQuote : '', anchor_range: anchorRange, package_id: pkg, path: mainThreads !== null ? activeFile : '' }
       const result = draft ? await postReviewComment(draft, doc, body, target) : await api('POST', `/api/docs/${doc}/comments`, body)
       if (draft) { draft.commentRanges.delete(target); draft.commentRanges.set(result.id, target) }
       if (doc === docId && epoch === openN && pkg === commentPackage()) {
@@ -907,7 +939,7 @@ function keepButton(session, doc, item, done, part) { // part: revert only that,
     .then(done).catch(e => toast(e.message))
   return b
 }
-function threadCard(th) {
+function threadCard(th, preview = false) {
   const doc = docId, epoch = openN
   const session = window.changeSession && !window.changeSession.original ? window.changeSession : null
   const proposal = commentProposal() // null: actions on live comments apply live
@@ -966,12 +998,17 @@ function threadCard(th) {
     if (th.resolved || proposed) tag.classList.add('resolvedTag')
     meta.appendChild(tag)
     const range = th.quote && th.a != null && th.b > th.a ? threadEditorRange(th) : null // quoteless: anchored to a line, nothing to quote
-    const quote = range && range.to > range.from ? cm.state.doc.sliceString(range.from, range.to) : th.quote
+    const paperQuote = preview && th.anchor_quote && th.quote !== th.anchor_quote
+    const quote = !paperQuote && range && range.to > range.from ? cm.state.doc.sliceString(range.from, range.to) : th.quote
     if (quote) { // quoted passage first so comment + replies read as one continuous thread
       const q = el('button', 'qt', '"' + (quote.length > 80 ? quote.slice(0, 80) + '…' : quote) + '"')
       if (th.a == null) q.classList.add('is-detached')
       q.title = t(th.a == null ? 'comments.detached' : 'comments.jumpPos')
-      q.onclick = () => jumpThread(th)
+      q.onclick = () => {
+        // Keep the mounted reply field, including unsent text, in the preview.
+        if (preview) return pvRevealComment(th)
+        jumpThread(th)
+      }
       d.appendChild(q)
       if (th.a == null) d.appendChild(el('small', 'commentAnchorNote', t('comments.detached')))
     }

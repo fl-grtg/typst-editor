@@ -222,7 +222,7 @@ function closePopsOnOutside(e) {
   }
   const pop = $('pop') // click outside closes, never with text draft (highlight/tooltip opens, not closes)
   if (pop && popAnchor != null && pop.style.display !== 'none' && Date.now() - popT > 300 && !e.target.closest('#pop,.cm-gutters,#cNew,.cm-hl,[data-suggestion-change],[data-suggestion-id],.cm-tooltip')
-      && ![...pop.querySelectorAll('input,textarea,[data-comment-input]')].some(i => i.value.trim()))
+      && !pvHasCommentDraft())
     closePop()
 }
 document.addEventListener('click', closePopsOnOutside)

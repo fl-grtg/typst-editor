@@ -153,7 +153,8 @@ def test_package_scoped_comments_isolated_and_cleaned(c):
     # live comments never include package comments, and vice versa
     live, = c.get(f"/api/docs/{did}/comments").json()["comments"]
     assert (live["id"], live["quote"], live["anchor_quote"], live["anchor_range"]) == (live_id, "GAMMA", "beta", "AQI=.AwQ=")
-    assert [t["id"] for t in open_comments(did)] == [live_id]
+    thread, = open_comments(did)
+    assert (thread["id"], thread["quote"], thread["anchor_quote"]) == (live_id, "GAMMA", "beta")
     assert [t["id"] for t in c.get(f"/api/projects/{pid}/comments").json()["comments"]] == [live_id]
     pkg_list = c.get(f"/api/docs/{did}/comments", params={"package_id": pkg}).json()["comments"]
     assert [t["id"] for t in pkg_list] == [pkg_cid]

@@ -932,10 +932,10 @@ paintSuggestionControls = () => {
   }
 }
 const sessionOriginalSwitchTab = switchTab
-switchTab = async (name, nosave, preserveView = false) => {
+switchTab = async (name, nosave, preserveView = false, stillCurrent) => {
   const s = window.changeSession
   if (!s) {
-    const switched = await sessionOriginalSwitchTab(name, nosave, preserveView)
+    const switched = await sessionOriginalSwitchTab(name, nosave, preserveView, stillCurrent)
     if (switched && window.changeSession) { closeFileLive(); await sessionActivate(preserveView); paintTabs() } // a session started during the switch: the new tab edits through it, not its live room
     return switched
   }
@@ -948,7 +948,7 @@ switchTab = async (name, nosave, preserveView = false) => {
   }
   const identity = sessionIdentity(name)
   if (!s.files.has(sessionKey(identity))) {
-    const switched = await sessionOriginalSwitchTab(name, nosave, preserveView)
+    const switched = await sessionOriginalSwitchTab(name, nosave, preserveView, stillCurrent)
     if (!switched || window.changeSession !== s) return false
   } else { tabSaveState(activeFile); activeFile = name; tabDirty = false; tabSig = '' }
   await sessionActivate(preserveView); paintTabs(); return true

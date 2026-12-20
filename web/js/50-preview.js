@@ -592,10 +592,25 @@ async function shadowAll(main) { // project files as shadow, the document at doc
     shadowSig = pf.sig
   }
   await $typst.addSource(docMain(), main)
-  return current()
+  return current() && pf
 }
 const pvStale = (id, myDoc, myTplName) => id < shownN || myDoc !== docId || myTplName !== tplName // a newer result is on screen: drop older work
 let pvIndexing // the displayed PDF keeps its text index, including when the next compile hits the cache
+let pvPaper = null // inputs of the displayed PDF, not the latest attempted compile
+function pvPaperMatches() {
+  const paper = pvPaper
+  if (!paper || paper.doc !== docId || paper.epoch !== openN || paper.inputs.length !== fileCache.size) return false
+  if (paper.main !== pvMainText()) return false
+  for (const { name, bytes } of paper.inputs) {
+    const live = fileCache.get(name)?.bytes
+    if (!live) return false
+    if (live === bytes && name !== activeFile) continue
+    if (!TEXT_EXT.test(name)) { if (live !== bytes) return false; continue }
+    if (!pvDecoded.has(bytes)) pvDecoded.set(bytes, new TextDecoder().decode(bytes))
+    if (pvDecoded.get(bytes) !== (name === activeFile ? getT() : new TextDecoder().decode(live))) return false
+  }
+  return true
+}
 let pvClockId = 0
 function pvClock(main, inputs) {
   const dynamic = /today|@preview\//
@@ -633,6 +648,18 @@ function pvMetaClaim(id) { // the shared page state can only be taken by a resul
   if (id < pvMetaGen) return false
   pvMetaGen = id
   return true
+}
+function pvPageSlot(v, k, canvas) {
+  const s = document.createElement('div')
+  s.className = 'pvPage'; s.dataset.page = k + 1; s.dataset.r = v.height / v.width; s.dataset.w = v.width
+  s.style.width = pvCssW(v.width) + 'px'; s.style.height = pvCssW(v.height) + 'px'
+  if (!canvas) {
+    canvas = document.createElement('canvas')
+    canvas.width = 16; canvas.height = 16
+    pvBlank(canvas)
+  } else s.dataset.done = '1'
+  s.appendChild(canvas)
+  return s
 }
 async function render() {
   window.__pvQueued = false; window.__pvRenders = (window.__pvRenders || 0) + 1
@@ -741,16 +768,7 @@ async function renderNow(id) {
     const nextLinks = Array.from({ length: n }, () => [])
     const nextImgs = Array.from({ length: n }, () => [])
     pvImgNeed = pvHasImages() ? 1 : 0 // no image() in any reachable source: skip operator lists entirely
-    const nextSlots = sizes.map((v, k) => {
-      const s = document.createElement('div')
-      s.className = 'pvPage'; s.dataset.page = k + 1; s.dataset.r = v.height / v.width; s.dataset.w = v.width
-      s.style.width = pvCssW(v.width) + 'px'; s.style.height = pvCssW(v.height) + 'px'
-      const c = document.createElement('canvas')
-      c.width = 16; c.height = 16 // blank until rasterized: slot keeps layout, backing stays tiny
-      pvBlank(c)
-      s.appendChild(c)
-      return s
-    })
+    const nextSlots = sizes.map((v, k) => pvPageSlot(v, k))
     const layoutMs = pNow() - tLayout
     const meta = { texts: nextTexts, textDone: nextTextDone, links: nextLinks, imgs: nextImgs }
     const pageH = Math.max(1, nextSlots[first] ? parseFloat(nextSlots[first].style.height) : 600)
@@ -765,6 +783,7 @@ async function renderNow(id) {
     const tSwap = pNow()
     const anchor = pvAnchorRead(preview) // at swap time: the awaits above take seconds, an early anchor goes stale
     shownN = id // a compiled result newer than the screen wins, even when another render is still queued
+    pvPaper = { doc: myDoc, epoch: myEpoch, main, inputs: pf.inputs }
     pvShownKey = renderKey; pvShownDoc = myDoc
     pvSlots = nextSlots; pvTexts = nextTexts; pvTextDone = nextTextDone; pvLinks = nextLinks; pvImgs = nextImgs
     preview.replaceChildren(...pvSlots)
@@ -867,6 +886,7 @@ async function pvDraw(slot, doc, id, detached, rescale, meta) { // rasterize one
       try { td[p - 1] = true } catch (e) {}
     }
     slot.dataset.done = '1'
+    if (!detached && !rescale) pvQueueText(slot)
     delete slot.dataset.retry
   } catch (e) {
     if (e && e.name === 'RenderingCancelledException') return
@@ -885,6 +905,7 @@ function pvEvict(slot) { // free backing of far pages (slot keeps layout, text a
   if (task) { try { task.cancel() } catch (_) {} pvDraw._tasks.delete(slot) }
   if (!slot.dataset.done || slot.dataset.busy) return
   delete slot.dataset.done
+  pvReleaseText(slot)
   const c = slot.firstChild
   if (c) { c.width = 16; c.height = 16; pvBlank(c) }
 }
@@ -953,7 +974,10 @@ function pvWatch(doc, id, myDoc, myTplName) { // draw on scroll into view (+1 vi
     if (id < shownN || id !== pvMetaGen || (myDoc !== undefined && (myDoc !== docId || myTplName !== tplName))) return
     for (const en of es) {
       const slot = en.target
-      if (en.isIntersecting) pvNear.add(slot)
+      if (en.isIntersecting) {
+        pvNear.add(slot)
+        if (slot.dataset.done) pvQueueText(slot)
+      }
       else {
         pvNear.delete(slot)
         const task = pvDraw._tasks && pvDraw._tasks.get(slot)
@@ -973,7 +997,7 @@ function pvBoxes(tc, v, page) { // textContent -> click anchors in viewport px (
     const w = (it.width || 0) * ax, h = (it.height || 0) * ay
     const x = a * it.transform[4] + cc * it.transform[5] + ee, y = b * it.transform[4] + d * it.transform[5] + ff
     const ang = rot ? Math.atan2(b * (m[0] || 0) + d * (m[1] || 0), a * (m[0] || 0) + cc * (m[1] || 0)) : 0
-    return { s: it.str, x: x + w / 2, x0: x, w, h: h || 10, y: y - (h || 10) / 2, y0: y, ang, vw: v.width, vh: v.height, rot, fam: page ? pvFontName(page, it.fontName) : '' }
+    return { s: it.str, dir: it.dir, x: x + w / 2, x0: x, w, h: h || 10, y: y - (h || 10) / 2, y0: y, ang, vw: v.width, vh: v.height, rot, fam: page ? pvFontName(page, it.fontName) : '' }
   })
 }
 function pvFontsMissing(tc, page) { // an undrawn page whose fonts are unknown yet (fonts are shared: usually only the first page with a new font pays)
@@ -1628,13 +1652,12 @@ function scrollApplyPreview() { // page + offset survive new page sizes and zoom
 }
 
 async function renderDirect(id, preview) { // fallback: no worker (exotic browser, blocked bundle) — same output, main thread
-  let cmp = null, settled = false // single compile: error path reuses its diagnostics (no second compile)
+  let cmp = null, settled = false, main, pf // single compile: error path reuses its diagnostics (no second compile)
+  const epoch = openN
   const myDoc = docId, myTplName = tplName
   if (!myDoc || myTplName) return
   if (!typstReady()) { noteCompiler(preview); lastInfra = true; ensureTypst().then(() => { if (docId) render() }).catch(() => {}); return } // loads in background, renders after
   if (!window.pdfjsLib) { $('cdnLine').style.display = 'block'; lastInfra = true; setTimeout(() => { if (docId) render() }, 3000); return } // lib blocked: retry later
-  if (pvObs) pvObs.disconnect() // only now: an early return above keeps the visible pages, their observer and their slots
-  pvSlots = []; pvPageSize = null // bare canvases below: drop slot state (zoom clicks size them directly)
   cmpWait = 0; typstT0 = 0; $('cdnLine').style.display = 'none'
   let doc = null
   try {
@@ -1644,8 +1667,9 @@ async function renderDirect(id, preview) { // fallback: no worker (exotic browse
     await prev
     try {
       settled = synced || openedTrashed
-      await shadowAll(window.changeSession ? sessionMainText() : activeFile ? shadow : getT()) // file tab: preview still compiles the document text
-      if (pvStale(id, myDoc, myTplName)) return // stale: skip wasted full compile
+      main = window.changeSession ? sessionMainText() : activeFile ? shadow : getT()
+      pf = await shadowAll(main)
+      if (!pf || epoch !== openN || pvStale(id, myDoc, myTplName)) return
       const compiler = await $typst.getCompiler()
       cmp = await compiler.compile({ mainFilePath: docMain(), format: 1, diagnostics: 'full' }) // 1 = pdf: bytes + diagnostics in one compile
     } finally { release() }
@@ -1653,38 +1677,48 @@ async function renderDirect(id, preview) { // fallback: no worker (exotic browse
     const pw = typeof pvEnsurePdfWorker === 'function' ? pvEnsurePdfWorker() : null
     doc = await pdfjsLib.getDocument(pw ? { data: cmp.result, worker: pw } : { data: cmp.result }).promise
     if (pvStale(id, myDoc, myTplName)) { doc.destroy(); return }
-    const pages = [], texts = [], imgs = [] // double buffer: old pages stay visible until all new ones are ready (no flicker/scroll jump)
+    const pages = [], texts = [], imgs = [], links = []
     pvImgNeed = pvHasImages() ? 1 : 0
     for (let p = 1; p <= doc.numPages; p++) {
       const page = await doc.getPage(p), v1 = page.getViewport({ scale: 1 })
-      const sc = Math.min(2, pvRasterScale(v1.width, v1.height)), v = page.getViewport({ scale: sc }), c = document.createElement('canvas')
+      const sc = Math.min(2, pvRasterScale(v1.width, v1.height)), v = page.getViewport({ scale: pvScale }), c = document.createElement('canvas')
+      const raster = page.getViewport({ scale: sc })
       if (p === 1) pvPageSize = v1 // width/page zoom works in the fallback too
-      c.width = v.width; c.height = v.height; c.dataset.s = sc
+      c.width = Math.ceil(raster.width); c.height = Math.ceil(raster.height); c.dataset.s = sc
       c.setAttribute('role', 'img'); c.setAttribute('aria-label', t('preview.pageLabel', { n: p }))
-      await page.render({ canvasContext: c.getContext('2d'), viewport: v }).promise
-      sizeCanvas(c) // CSS width only, not canvas.width
+      await page.render({ canvasContext: c.getContext('2d'), viewport: raster }).promise
       const tc = await page.getTextContent() // click anchors: each visible word knows its spot
       if (pvStale(id, myDoc, myTplName)) { try { doc.destroy() } catch (e) {} return }
       texts.push(pvBoxes(tc, v, page))
       imgs.push(pvImgNeed ? await pvPageImgs(page, v) : [])
-      pages.push(c)
+      links.push(await pvPageLinks(doc, page, v))
+      pages.push({ v1, c })
     }
     if (pvStale(id, myDoc, myTplName)) { try { doc.destroy() } catch (e) {} return }
     pvModeApply() // width/page zoom follows the fallback layout too
-    for (const c of pages) sizeCanvas(c) // pvZoom just changed above: resize the new pages, not the old ones in the DOM
+    const slots = pages.map(({ v1, c }, k) => {
+      pvFitCanvas(c)
+      const slot = pvPageSlot(v1, k, c)
+      pvPaintLinks(slot, k, links[k])
+      return slot
+    })
     if (pvStale(id, myDoc, myTplName)) { try { doc.destroy() } catch (e) {} return } // template/closed view: never swap a stale render in
     const st = preview.scrollTop // read at swap time: follow-scroll during render is kept
     if (!pvMetaClaim(id)) { try { doc.destroy() } catch (e) {} return } // an older fallback run that finishes late must never take the page state back from a newer one
     shownN = id
-    preview.replaceChildren(...pages)
+    pvPaper = { doc: myDoc, epoch, main, inputs: pf.inputs }
+    pvShownKey = ''; pvShownDoc = ''
+    pvSlots = slots
+    preview.replaceChildren(...slots)
     try { oldPdf?.destroy() } catch (e) {} // only the document that was really on screen may be released here
     oldPdf = doc
     pvTexts = texts
-    pvLinks = texts.map(() => []) // fallback: no annotation overlay (bare canvases)
+    pvLinks = links
     pvImgs = imgs
     try { pvTextDone = texts.map(() => true) } catch (e) {}
     preview.scrollTop = st
     pvSelfWrite(preview)
+    pvWatch(doc, id, myDoc, myTplName)
     if (settled) scrollApplyPreview() // fallback render of a reopened doc: back to its saved page + offset
     pvIndexing = pvLoadOutline(doc, id).catch(() => {})
     if (id !== renderN || window.__pvQueued) return

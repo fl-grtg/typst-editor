@@ -1,0 +1,161 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const vm = require('node:vm')
+const { loadMap, useDoc } = require('./sync-map-ctx.cjs')
+
+const read = name => fs.readFileSync('web/js/' + name, 'utf8')
+const source = read('89-sync-source.js'), preview = read('50-preview.js')
+const cut = (s, a, b) => s.slice(s.indexOf(a), s.indexOf(b))
+const ctx = vm.createContext({})
+vm.runInContext([
+  cut(preview, 'function srcMask', 'function srcHeadings'),
+  cut(source, 'const SRC_MATH', 'function srcObjs'),
+  cut(source, 'const SRC_CJK', 'function pvCaretIndex'),
+  cut(source, 'function syncText', 'function syncWords'),
+  cut(source, 'function srcAfter', 'function pvViewWords'),
+  read('features/preview-range.js'),
+  cut(read('features/preview-selection.js'), 'function pvSelectedText(', ';(function ()'),
+].join('\n'), ctx)
+loadMap(ctx)
+
+const item = (s, y = 100, x0 = 50) => ({ s, x0, y, w: s.length * 5, h: 10, vw: 600, vh: 800 })
+const point = (ii, offset, pi = 0) => ({ pi, ii, offset })
+function range(a, b) {
+  const result = ctx.pvSourceRange(a, b)
+  return result && { ...result }
+}
+function expect(a, b, text, key = '', from = ctx.smDocs.find(s => s.key === key).text.indexOf(text)) {
+  assert.notEqual(from, -1)
+  assert.deepEqual(range(a, b), { key, from, to: from + text.length })
+}
+
+test('partial selections preserve the occurrence, punctuation and exclusive end', () => {
+  const src = 'Repeat, repeat, repeat!'
+  useDoc(ctx, src, [[item(src)]])
+  expect(point(0, 10), point(0, 14), 'peat', '', 10)
+  expect(point(0, 12), point(0, 19), 'at, rep', '', 12)
+  expect(point(0, 7), point(0, 16), ' repeat, ')
+  expect(point(0, 14), point(0, 15), ',', '', 14)
+  expect(point(0, 16), point(0, 23), 'repeat!')
+  expect(point(0, 22), point(0, 23), '!')
+})
+
+test('body text excludes surrounding markup but includes intervening syntax', () => {
+  const src = 'Some *bold* and #emph[other] words.'
+  useDoc(ctx, src, [[item('Some bold and other words.')]])
+  expect(point(0, 5), point(0, 9), 'bold')
+  expect(point(0, 6), point(0, 16), 'old* and #emph[ot')
+  expect(point(0, 14), point(0, 26), 'other] words.')
+  useDoc(ctx, 'A *bold*, #strong[word]!', [[item('A bold'), item(',', 100, 80), item('word!', 100, 90)]])
+  expect(point(0, 2), point(1, 1), 'bold*,')
+  expect(point(1, 0), point(1, 1), ',')
+  expect(point(2, 4), point(2, 5), '!')
+})
+
+test('touching runs and hyphenated lines can own different parts of a word', () => {
+  useDoc(ctx, 'Under#strong[line] a demonstration here.', [[
+    item('Under'), item('line', 100, 75), item('a demon-', 100, 100), item('stration here.', 115),
+  ]])
+  expect(point(0, 2), point(1, 2), 'der#strong[li')
+  expect(point(1, 0), point(1, 4), 'line')
+  expect(point(2, 2), point(2, 8), 'demon')
+  expect(point(2, 4), point(3, 3), 'monstr')
+  expect(point(3, 0), point(3, 6), 'strati')
+})
+
+test('raw UTF-16 offsets survive trimmed runs, ligatures, combining marks and smart quotes', () => {
+  const src = 'A "coffee" cafe\u0301 \u{10400}bc.'
+  const raw = '  A \u201cco\ufb00ee\u201d caf\u00e9 \u{10400}bc.  '
+  useDoc(ctx, src, [[{ ...item(raw.trim().normalize('NFKC')), raw }]])
+  const select = (s, text) => expect(point(0, raw.indexOf(s)), point(0, raw.indexOf(s) + s.length), text)
+  select('\u201cco\ufb00ee\u201d', '"coffee"')
+  select('\ufb00', 'ff')
+  select('caf\u00e9', 'cafe\u0301')
+  select('\u{10400}', '\u{10400}')
+  select('bc.', 'bc.')
+})
+
+test('localized quotes and a nonbreaking space preserve literal source offsets', () => {
+  for (const paper of ['\u201eHallo\u201c', '\u00abHallo\u00bb']) {
+    useDoc(ctx, '"Hallo" vor~Ort', [[item(paper + ' vor Ort')]])
+    expect(point(0, 0), point(0, 7), '"Hallo"')
+    expect(point(0, 0), point(0, 15), '"Hallo" vor~Ort')
+  }
+})
+
+test('list labels bridge adjacent entries but do not become literal anchors', () => {
+  for (const [prefix, a, b] of [['-', '\u2022', '\u2022'], ['+', '1.', '2.']]) {
+    useDoc(ctx, `${prefix} Eins\n${prefix} Zwei`, [[item(a), item('Eins', 100, 70), item(b, 120), item('Zwei', 120, 70)]])
+    assert.equal(range(point(0, 0), point(0, a.length)), null)
+    expect(point(1, 0), point(3, 4), `Eins\n${prefix} Zwei`)
+  }
+})
+
+test('wrapped lines and pages in a single included file return its own offsets', () => {
+  const main = 'Before.\n#include "chap/a.typ"\nAfter.'
+  const key = 'chap/a.typ', text = '= Title\nFirst line\nsecond line.'
+  useDoc(ctx, main, [[item('Before.'), item('Title', 120), item('First', 140), item('line', 155)], [item('second line.'), item('After.', 120)]], [{ key, text }])
+  expect(point(2, 2), point(0, 8, 1), 'rst line\nsecond l', key)
+  expect(point(1, 0, 1), point(1, 6, 1), 'After.')
+  assert.equal(range(point(0, 0), point(2, 3)), null)
+  assert.equal(range(point(0, 0), point(1, 6, 1)), null) // both ends in main, chapter in the middle
+})
+
+test('a partially indexed page cannot be skipped across', () => {
+  useDoc(ctx, 'First last', [[item('First')], [], [item('last')]])
+  ctx.pvTextDone[1] = false
+  assert.equal(range(point(0, 0), point(0, 4, 2)), null)
+  const pick = { start: point(0, 0), end: point(0, 4, 2) }
+  assert.equal(ctx.pvSelectedText(pick), null)
+  ctx.pvTextDone[1] = true
+  assert.equal(ctx.pvSelectedText(pick), 'First\nlast')
+  expect(point(0, 0), point(0, 4, 2), 'First last')
+})
+
+test('copy joins discretionary hyphens but retains literal dashes', () => {
+  useDoc(ctx, '', [[item('some\u00ad'), item('thing re-', 120), item('read', 140)]])
+  assert.equal(ctx.pvSelectedText({ start: point(0, 0), end: point(2, 4) }), 'something re-\nread')
+  useDoc(ctx, '', [[item('some\u00ad')], [item('thing')]])
+  assert.equal(ctx.pvSelectedText({ start: point(0, 0), end: point(0, 5, 1) }), 'something')
+})
+
+test('a generated duplicate cannot borrow a literal anchor, but two literal occurrences stay distinct', () => {
+  const copy = 'Review now'
+  useDoc(ctx, '#let echo = [Review now]\n#echo\n\nReview now', [[item(copy), item(copy, 130)]])
+  for (const ii of [0, 1]) assert.equal(range(point(ii, 0), point(ii, 10)), null)
+  const src = copy + '\n\n#pagebreak()\n\n' + copy
+  useDoc(ctx, src, [[item(copy)], []])
+  ctx.pvTextDone[1] = false
+  assert.equal(range(point(0, 0), point(0, 10)), null)
+  ctx.pvTexts[1] = [item(copy)]
+  ctx.pvTextDone[1] = true
+  expect(point(0, 0), point(0, 10), copy)
+  expect(point(0, 0, 1), point(0, 10, 1), copy, '', src.lastIndexOf(copy))
+})
+
+test('generated words and link copies are not selectable source, including inside a range', () => {
+  useDoc(ctx, 'Start #lorem(2) end.', [[item('Start Lorem ipsum end.')]])
+  assert.equal(range(point(0, 6), point(0, 11)), null)
+  assert.equal(range(point(0, 0), point(0, 22)), null)
+  expect(point(0, 18), point(0, 22), 'end.')
+  useDoc(ctx, '#outline()\n= Chapter', [[item('Chapter')]])
+  ctx.pvLinks[0].push({ dest: 'chapter', x0: 40, x1: 100, y0: 90, y1: 110 })
+  assert.equal(range(point(0, 0), point(0, 7)), null)
+  useDoc(ctx, 'Start #sym.alpha end.', [[item('Start \u03b1 end.')]])
+  assert.equal(range(point(0, 6), point(0, 7)), null)
+  assert.equal(range(point(0, 0), point(0, 12)), null)
+})
+
+test('a stale source, invented punctuation and invalid or empty ranges fail closed', () => {
+  useDoc(ctx, 'Start missing end.', [[item('Start end!')]])
+  assert.equal(range(point(0, 0), point(0, 9)), null)
+  assert.equal(range(point(0, 6), point(0, 10)), null)
+  assert.equal(range(point(0, 9), point(0, 10)), null)
+  for (const bad of [null, point(2, 0), point(0, 2, 1), point(0, -1), point(0, 11), point(0, 1.5)]) {
+    assert.equal(range(bad, point(0, 5)), null)
+    assert.equal(range(point(0, 0), bad), null)
+  }
+  assert.equal(range(point(0, 3), point(0, 3)), null)
+  assert.equal(range(point(0, 4), point(0, 3)), null)
+})

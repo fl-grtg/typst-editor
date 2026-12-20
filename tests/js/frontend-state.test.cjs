@@ -263,4 +263,15 @@ test('a tab switch keeps the old room until it commits, and a click back on the 
   assert.equal(await pending, false)
   assert.deepEqual(order, ['drop b.typ']) // only the canceled request's own room goes; a's room is untouched
   assert.equal(c.activeFile, 'a.typ')
+
+  // Clearing a preview selection does not start another tab switch or advance tabSeq.
+  let selected = true
+  const preview = c.switchTab('b.typ', false, false, () => selected)
+  await new Promise(r => setTimeout(r))
+  selected = false
+  release()
+  assert.equal(await preview, false)
+  assert.deepEqual(order, ['drop b.typ', 'drop b.typ'])
+  assert.equal(c.fileLive.path, 'a.typ')
+  assert.equal(c.activeFile, 'a.typ')
 })

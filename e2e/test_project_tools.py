@@ -265,7 +265,7 @@ def test_large_fallback_page_keeps_css_width_when_raster_is_capped(page):
       }
     }""")
     _open(page, "large_fallback", prefix="#set page(width: 2400pt, height: 1600pt)\n")
-    canvas = page.locator("#preview > canvas").first
+    canvas = page.locator("#preview .pvPage[data-done] canvas").first
     expect(canvas).to_be_visible(timeout=60000)
     page.evaluate("window.previewZoom.set(50)")
     assert canvas.evaluate("c => c.width * c.height <= 12000000")

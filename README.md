@@ -36,9 +36,9 @@ The report above shares a project with a style module, a chapter, an illustratio
 - **Write.** Start from a template or import a ZIP. See a function's parameters as you type and get suggestions for arguments, file paths and citations. Jump between a passage in the PDF and its source.
 - **Navigate.** Find files and commands with fuzzy search. Jump to a definition, find its references or rename a label across the project.
 - **Cite.** Keep references in a `.bib` file or sync a collection from Zotero.
-- **Review.** Follow comments across files in one sidebar. Jump to the line under discussion, mention a teammate or propose an edit. Accept individual changes or the whole proposal.
+- **Review.** Select text in the PDF preview to copy it. With click sync on, the editor selects the matching source too. Comment directly in the preview, including in the preview-only view, or click a highlighted passage to reopen the discussion. Ambiguous or outdated passages can still be copied but cannot start a discussion. Follow comments across files in the sidebar and accept individual changes or the whole proposal.
 - **Compare.** Select any two saved versions to compare the source or rendered pages. Restore a previous version or record versions as Git commits.
-- **Publish.** Export a document as PDF, SVG, PNG or `.typ`. Download the whole project as a ZIP.
+- **Publish.** Export a document as PDF, SVG, PNG or `.typ`. Right-click a raster graphic in the preview or press and hold it on a touchscreen to download the verified original or a PNG of the rendered area. With the preview focused, Shift+F10 lists downloads on visible pages. Download the whole project as a ZIP.
 
 ## Installation
 

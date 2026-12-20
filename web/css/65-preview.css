@@ -28,6 +28,27 @@ body.read #preview { padding-top: 24px; }
 .pvPage { position: relative; margin: 0 auto 16px; background: var(--page); border-radius: 2px; box-shadow: 0 0 0 1px rgba(15, 17, 22, .07), 0 1px 3px rgba(15, 17, 22, .10), 0 12px 32px rgba(15, 17, 22, .10); overflow: hidden; contain: layout style paint; }
 body.present .pvPage { background: #fff; }
 .pvPage canvas { margin: 0; box-shadow: none; border-radius: 0; }
+.pvTextLayer { position: absolute; inset: 0; container-type: inline-size; pointer-events: none; }
+.pvTextLayer span {
+  position: absolute; transform-origin: 0 0; color: transparent; forced-color-adjust: none; white-space: pre;
+  font: 1em/1 serif; cursor: text; pointer-events: auto; -webkit-user-select: text; user-select: text;
+}
+.pvTextLayer .pvLineStart { padding-left: .3em; }
+.pvTextLayer span { padding-right: .15em; }
+.pvTextLayer span::selection { color: transparent; background: color-mix(in srgb, var(--acc) 32%, transparent); }
+.pvTextLayer span::highlight(pv-comments) { background-color: rgba(255, 196, 0, .28); text-decoration: underline rgba(212, 160, 23, .65); }
+body.present .pvTextLayer, body.present #pvSelection { display: none; }
+#pvSelection {
+  position: fixed; z-index: 20; display: flex; padding: 3px; gap: 2px; border: 1px solid var(--line-2);
+  background: var(--card); border-radius: var(--r-md); box-shadow: var(--sh-pop);
+}
+#pvSelection button {
+  display: flex; align-items: center; gap: 6px; background: transparent; border: 0; border-radius: var(--r-sm);
+  padding: 5px 9px; font-size: 12.5px; font-weight: 500;
+}
+#pvSelection button:hover { background: var(--hover); }
+#pvSelection button:active { background: var(--press); }
+@media (pointer: coarse) { #pvSelection button { min-height: 40px; } }
 /* PDF links (js/50-preview.js): invisible boxes over the canvas, the browser
    handles hover, keyboard and right-click. Percent boxes follow every zoom. */
 .pvLinks { position: absolute; inset: 0; pointer-events: none; }

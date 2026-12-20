@@ -1,0 +1,73 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const vm = require('node:vm')
+
+const adapter = fs.readFileSync('web/js/features/preview-editor.js', 'utf8')
+const comments = fs.readFileSync('web/js/70-comments-popovers.js', 'utf8')
+const text = 'one\n\u{1f30d} two'
+const main = { key: '', from: 4, to: text.length }
+const chapter = { ...main, key: 'chapter.typ' }
+
+async function setup() {
+  const { EditorState } = await import('../../vendor-cm.js')
+  const preview = { scrollTop: 400, addEventListener() {} }
+  const c = vm.createContext({
+    docId: 'd', openN: 1, activeFile: '', tplName: '', tabSeq: 0, window: {}, openedTrashed: false,
+    syncSkip: false, cancelSyncPv() {}, cancelSyncEd() {}, leadBy() {}, smoothStop() {},
+    popAnchor: null, mainThreads: null, fileCommentsOk: () => true, liveTab: () => true,
+    $: id => id === 'preview' ? preview : {}, getT: () => c.cm.state.doc.toString(),
+    pvSrcList: () => [{ key: chapter.key, text }], requestAnimationFrame: queueMicrotask,
+    switchTab: async key => { c.activeFile = key; return true },
+    cm: {
+      state: EditorState.create({ doc: text }), scrollDOM: { clientHeight: 300 },
+      dispatch(spec) {
+        const tr = this.state.update(spec)
+        if (tr.selection && !c.syncSkip) preview.scrollTop = 0
+        this.state = tr.state
+      },
+    },
+  })
+  vm.runInContext(adapter + comments.slice(comments.indexOf('function commentsReadOnly'), comments.indexOf('function syncPackageMeta')), c)
+  return c
+}
+
+test('paper selection uses UTF-16 offsets without focusing CM or sending the preview to the selected line', async () => {
+  const c = await setup()
+  assert.equal(await c.pvSelectSource(main, () => true), true)
+  assert.equal(c.cm.state.sliceDoc(c.cm.state.selection.main.from, c.cm.state.selection.main.to), '\u{1f30d} two')
+  assert.equal(c.$('preview').scrollTop, 400)
+  assert.equal(c.syncSkip, false)
+  assert.equal(c.pvCanComment(main), true)
+  c.openedTrashed = true
+  assert.equal(c.pvCanComment(main), false)
+})
+
+test('an include that changed while opening, a superseded selection or a reopened document cannot select stale offsets', async () => {
+  for (const cause of ['changed', 'cancelled', 'reopened']) {
+    const c = await setup()
+    let current = true
+    c.requestAnimationFrame = done => {
+      if (cause === 'changed') c.cm.state = c.cm.state.update({ changes: { from: 0, to: 3, insert: 'new' } }).state
+      if (cause === 'cancelled') current = false
+      if (cause === 'reopened') c.openN++
+      done()
+    }
+    assert.equal(await c.pvSelectSource(chapter, () => current), false, cause)
+    assert.equal(c.cm.state.selection.main.empty, true, cause)
+  }
+})
+
+test('module comments require the active live comment scope, project membership and the same selection', async () => {
+  const c = await setup()
+  assert.equal(await c.pvSelectSource(chapter, () => true), true)
+  assert.equal(c.pvCanComment(chapter), false)
+  c.mainThreads = []
+  assert.equal(c.pvCanComment(main), false)
+  assert.equal(c.pvCanComment(chapter), true)
+  c.fileCommentsOk = () => false
+  assert.equal(c.pvCanComment(chapter), false)
+  c.fileCommentsOk = () => true
+  c.cm.dispatch({ selection: { anchor: 0 } })
+  assert.equal(c.pvCommentSelection(chapter, {}), false)
+})

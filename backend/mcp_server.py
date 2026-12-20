@@ -145,7 +145,7 @@ async def ls(path: str = "/", depth: int = 1, versions: bool = False, package: s
 
 @mcp.tool(annotations=READ_ONLY, output_schema=None)
 async def read(path: str, offset: int = 1, limit: int = 0, outline: bool = False, version: str = "", package: str = "", snapshot: str = "") -> ToolResult | dict:
-    """Read a document, text file, template or proposal. Returns content, version (pass it as base_version when writing), total_lines and for documents the open comments (id, line, quote, text). outline=true adds headings, labels, #let names and imports with what they resolve to. version=<snapshot id> reads an older document version. Images come back as images."""
+    """Read a document, text file, template or proposal. Returns content, version (pass it as base_version when writing), total_lines and for documents the open comments (id, line, quote, text). When a displayed quote differs from the source, anchor_quote gives the source excerpt. outline=true adds headings, labels, #let names and imports with what they resolve to. version=<snapshot id> reads an older document version. Images come back as images."""
     out, image = await _run("read", path, lambda c, b: asyncio.to_thread(
         lambda: fs.read(c, path, offset, limit, outline, version, mcp_view.View(c, path, package, snapshot) if package or snapshot else None)))
     if image is None:

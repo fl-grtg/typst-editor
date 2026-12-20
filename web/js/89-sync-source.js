@@ -103,7 +103,11 @@ function pvImgMatch() { // PDF image boxes -> image() lines: the closest pair wi
   if (memo && memo.sig === sig && memo.outline === pvOutlineGen && memo.shown === shownN && memo.active === (activeFile || '') && memo.total === total
     && pvImgSame(memo.imgs, pvImgs) && pvImgSame(memo.texts, pvTexts)) return memo.out // cursor follows reuse the pairing of the same screen
   const boxes = pvImgBoxes(), srcs = pvSrcImages(), out = [], hints = []
-  if (boxes.length && srcs.length) {
+  // Without text, nearby boxes can round to the same line hint and swap
+  // sources. For a one-to-one graphic sheet use the PDF drawing order.
+  if (pvTexts.length === 1 && !pvTexts[0].length && pvImgs[0]?.length === srcs.length && boxes.length === srcs.length) {
+    pvImgs[0].forEach((b, i) => out.push({ ...b, page: 0, src: srcs[i] }))
+  } else if (boxes.length && srcs.length) {
     for (let bi = 0; bi < boxes.length; bi++) {
       const b = boxes[bi], y = b.y0 + b.h / 2
       const near = pvImgHint(b), own = near ? pvTextSrcLine(pvTexts[b.page] || [], near, b.page) : null
@@ -1368,9 +1372,17 @@ function cmJump(pos, holdPv, forcePv) { // smooth editor jump + brief line flash
   else { cancelSyncEd(); leadBy('ed') }
   const line = cm.state.doc.lineAt(Math.max(0, Math.min(cm.state.doc.length, pos)))
   const deco = Decoration.set([Decoration.line({ class: 'cm-syncLine' }).range(line.from)])
+  const anchor = Math.max(line.from, Math.min(line.to, pos))
+  const repeat = holdPv && cm.state.selection.main.empty && cm.state.selection.main.head === anchor
   syncSkip = true // this selection is the jump, not a reader cursor move
-  try { cm.dispatch({ selection: { anchor: Math.max(line.from, Math.min(line.to, pos)) }, effects: [setSyncLine.of(deco)] }) } finally { syncSkip = false }
-  try { cm.contentDOM.focus({ preventScroll: true }) } catch (e) { cm.focus() }
+  try { cm.dispatch({ selection: { anchor }, effects: [setSyncLine.of(deco)] }) } finally { syncSkip = false }
+  cm.focus()
+  // A second click on the same source position can move the browser caret
+  // into the paper before CM observes it. CM skips writing an unchanged caret.
+  if (repeat && cm.hasFocus && anchor >= cm.viewport.from && anchor <= cm.viewport.to) {
+    const { node, offset } = cm.domAtPos(anchor)
+    getSelection().collapse(node, offset)
+  }
   cmGlide(pos)
   if (!holdPv) { syncView = -1; syncToPv(forcePv) } // outline/find jump: both panes start their glide in the same frame
   clearTimeout(syncFlashT)

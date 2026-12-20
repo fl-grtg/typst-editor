@@ -1,0 +1,149 @@
+// Mirror a paper selection without taking the browser selection away from the preview.
+async function pvSelectSource(range, stillCurrent) {
+  if (!docId || tplName || !range || !stillCurrent() || pvHasCommentDraft()) return false
+  const { key, from, to } = range
+  if (typeof key !== 'string' || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to <= from) return false
+  if (key !== activeFile) {
+    if (window.suggestionDraft || key.startsWith('@doc/')) return false // never leave a draft or open a different document
+    const doc = docId, epoch = openN, session = window.changeSession
+    const current = () => doc === docId && epoch === openN && session === window.changeSession
+      && !window.suggestionDraft && stillCurrent() && !pvHasCommentDraft()
+    const source = pvSrcList().find(s => s.key === key)?.text
+    if (source == null || to > source.length) return false
+    try { if (!await switchTab(key, false, false, current)) return false } catch (e) { return false }
+    if (key !== activeFile || !current()) return false
+    cancelSyncPv() // tabRestoreState selected the old cursor and queued a follow
+    const seq = tabSeq
+    await new Promise(requestAnimationFrame) // let the tab restore its scroll before revealing this range
+    if (seq !== tabSeq || key !== activeFile || !current() || source !== getT()) return false
+  } else {
+    if (to > cm.state.doc.length) return false
+    ++tabSeq // like clicking the shown tab: supersede a slower include switch
+  }
+  if ($('cmWrap').hidden) {
+    if (/\.bib$/i.test(key)) bibSwitch.click()
+    else if (/\.(csv|tsv)$/i.test(key)) gridSwitch.click()
+  }
+  cancelSyncPv(); cancelSyncEd(); leadBy('pv')
+  smoothStop($('preview')); smoothStop(cm.scrollDOM)
+  const skip = syncSkip
+  syncSkip = true
+  try {
+    // drawSelection paints unfocused ranges too. Only reveal it when the editor is visible.
+    cm.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: !!cm.scrollDOM.clientHeight })
+  } finally { syncSkip = skip }
+  return true
+}
+
+function pvHasCommentDraft() {
+  if (popAnchor == null) return false
+  const fields = [...$('pop').querySelectorAll('input,textarea,[data-comment-input]')]
+  return fields.some(i => i.value.trim()) || [...popDrafts.keys()].some(id => !fields.some(i => i.id === id))
+}
+
+function pvCanComment(range) {
+  if (!range || !docId || tplName || commentsReadOnly() || range.key !== activeFile || pvHasCommentDraft()) return false
+  if (activeFile && (mainThreads === null || !liveTab(activeFile) || !fileCommentsOk())) return false
+  const m = cm.state.selection.main
+  if (m.empty || m.from !== range.from || m.to !== range.to) return false
+  // A draft insertion with no live source cannot carry a comment until it is sent.
+  return !window.suggestionDraft || editorToSource(m.from) < editorToSource(m.to, true)
+}
+
+function pvCommentSelection(range, rect, quote) {
+  if (!rect || !pvCanComment(range)) return false
+  openPop(cm.state.doc.lineAt(range.from).number, true, null, null, rect, quote)
+  return true
+}
+
+function pvPlaceComment(pop) {
+  const r = pop._previewRect, pv = $('preview').getBoundingClientRect()
+  pop.style.visibility = ''
+  pop.style.maxHeight = Math.min(360, innerHeight - 16) + 'px'
+  const w = pop.offsetWidth, h = pop.offsetHeight
+  const left = Math.max(8, Math.min(pv.left + 8, innerWidth - w - 8))
+  const top = r.bottom + 8 + h <= innerHeight - 8 ? r.bottom + 8 : r.top - h - 8
+  pop.style.left = Math.max(left, Math.min(r.left, innerWidth - w - 8)) + 'px'
+  pop.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + 'px'
+}
+
+// Highlight open discussions in the active source without wrapping or
+// splitting text nodes (which would invalidate a native selection).
+let pvCommentTimer = 0
+const pvCommentIds = new WeakMap()
+function pvRevealComment(th) {
+  const pop = $('pop')
+  for (const r of CSS.highlights?.get('pv-comments') || []) {
+    if (pvCommentIds.get(r) !== th.id || !r.startContainer.isConnected) continue
+    r.startContainer.parentElement.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    pop._previewRect = r.getBoundingClientRect()
+    movePop()
+    return
+  }
+}
+function pvQueueComments() {
+  if (!CSS.highlights) return
+  clearTimeout(pvCommentTimer)
+  pvCommentTimer = 0
+  if (!threads.length || window.suggestionDraft || window.changeSession || (activeFile && mainThreads === null)) {
+    CSS.highlights.delete('pv-comments')
+    return
+  }
+  // A burst of edits, indexing, or scrolling should only paint the settled view.
+  pvCommentTimer = setTimeout(async () => {
+    const timer = pvCommentTimer, paper = pvTexts
+    await pvIndexing
+    if (timer !== pvCommentTimer || paper !== pvTexts || !docId || tplName || !$('preview').querySelector('.pvTextLayer')) return
+    if (!pvPaperMatches()) { CSS.highlights.delete('pv-comments'); return }
+    const marks = new Highlight()
+    let map
+    for (const th of threads) {
+      if (th.resolved || th.suggestion_status || !th.quote || th.a == null || th.b <= th.a) continue
+      map ??= smMapQuick()
+      pvMarkThread(marks, th, map)
+    }
+    CSS.highlights.set('pv-comments', marks)
+  }, 250)
+}
+function pvMarkThread(marks, th, M) {
+  const si = M.srcs.findIndex(s => s.key === activeFile)
+  if (si < 0) return
+  const { from, to } = threadEditorRange(th), words = M.byPos[si]
+  let lo = 0, hi = words.length
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (words[mid][0] <= from) lo = mid + 1; else hi = mid }
+  const spans = new Map()
+  for (let j = Math.max(0, lo - 1); j < words.length && words[j][0] < to; j++) {
+    const ti = words[j][1], token = M.toks[ti], slot = pvSlots[token.pi]
+    if (token.link || !slot?.dataset.done || pvAmbiguous(M, ti)) continue
+    const map = M.srcs[si].words[M.own[ti].wi].map
+    for (let k = 0; k < map.length; k++) {
+      if (map[k] < from || map[k] >= to) continue
+      const ii = token.li[k], key = token.pi + ':' + ii
+      if (!spans.has(key)) spans.set(key, { slot, ii, start: token.lo[k] })
+      spans.get(key).end = token.lo[k]
+    }
+  }
+  for (const { slot, ii, start, end } of spans.values()) {
+    const node = slot.querySelector(`.pvTextLayer [data-run="${ii}"]`)?.firstChild
+    if (!node) continue
+    const range = document.createRange()
+    range.setStart(node, start)
+    range.setEnd(node, srcAfter(node.data, end))
+    pvCommentIds.set(range, th.id)
+    marks.add(range)
+  }
+}
+function pvOpenMark(e) {
+  const marks = CSS.highlights?.get('pv-comments')
+  if (!marks?.size || !e.target.closest('.pvTextLayer') || pvSelectionRange() || pvHasCommentDraft()) return
+  const caret = pvTextCaret(e.clientX, e.clientY)
+  if (!caret) return
+  for (const r of marks) {
+    if (r.startContainer !== caret.node || !r.isPointInRange(caret.node, caret.offset)) continue
+    const th = threads.find(t => t.id === pvCommentIds.get(r))
+    if (th && !th.resolved) {
+      openPop(cm.state.doc.lineAt(threadEditorRange(th).from).number, false, null, th.id, r.getBoundingClientRect())
+      return true
+    }
+  }
+}

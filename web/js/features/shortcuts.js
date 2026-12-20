@@ -109,7 +109,7 @@ const SC_ACTIONS = [
   // Document: project-level actions
   { id: 'save', cat: 'document', label: 'shortcuts.save', def: 'mod+s', run: () => { if (!scAppOn()) return false; saveNow(); return true } },
   { id: 'newProject', cat: 'document', label: 'shortcuts.newProject', def: 'alt+shift+n', run: () => { if (!scAppOn()) return false; if (window.newProjectFromMenu) window.newProjectFromMenu(); else scClick('new'); return true } },
-  { id: 'comment', cat: 'document', label: 'shortcuts.comment', def: 'alt+shift+c', when: () => scAppOn() && scShown('cNew'), run: () => scClick('cNew') },
+  { id: 'comment', cat: 'document', label: 'shortcuts.comment', def: 'alt+shift+c', when: () => scAppOn() && scShown('cNew'), run: () => pvSelectionRange() ? scUse('pvComment') : scClick('cNew') },
   { id: 'history', cat: 'document', label: 'shortcuts.history', def: '', when: () => scAppOn() && scShown('histBtn'), run: () => scClick('histBtn') },
   { id: 'share', cat: 'document', label: 'shortcuts.share', def: '', when: () => scAppOn() && scShown('shareBtn'), run: () => scClick('shareBtn') },
   { id: 'exportPdf', cat: 'document', label: 'shortcuts.exportPdf', def: '', when: () => scAppOn() && scShown('dlPdf'), run: () => scClick('dlPdf') },

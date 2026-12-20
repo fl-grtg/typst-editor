@@ -308,25 +308,26 @@ function tabRestoreState(k) {
   cm.dispatch({ selection: { anchor: Math.min(s.a, n), head: Math.min(s.h, n) } })
   requestAnimationFrame(() => { cm.scrollDOM.scrollTop = s.top; pvSelfWrite(cm.scrollDOM) })
 }
-async function switchTab(name, nosave, preserveView = false) { // true = switched, false = blocked/stale (caller keeps focus where it is)
+async function switchTab(name, nosave, preserveView = false, stillCurrent) { // true = switched, false = blocked/stale (caller keeps focus where it is)
   if (window.suggestionDraft && !await leaveSuggestionDraft()) return false
   if (name?.startsWith('@doc/')) {
     const entry = projectTabEntry(name), p = docProject
     if (entry.document !== docId) await openDoc(entry.document)
     if (docId !== entry.document || docProject !== p) return false
-    return switchTab(entry.name, nosave, preserveView)
+    return switchTab(entry.name, nosave, preserveView, stillCurrent)
   }
   if (name === activeFile || !docId) { tabSeq++; return true } // a click back on the shown tab cancels a pending switch
   const my = ++tabSeq, dk = docId, epoch = openN
+  const stale = () => my !== tabSeq || dk !== docId || epoch !== openN || (stillCurrent && !stillCurrent())
   if (!nosave && !await flushTab(true)) return false // save failed: stay on the dirty tab, nothing discarded
-  if (my !== tabSeq || dk !== docId) return false // superseded meanwhile
+  if (stale()) return false
   clearTimeout(fileT) // old tab's pending timer must not fire into the new tab
   if (typeof cancelSyncPv === 'function') { syncEdOff = 0; syncEdX = -1; cancelSyncPv(); cancelSyncEd(); smoothStop(cm.scrollDOM) } // drop old tab's reading offset and in-flight glide
   if (nosave) tabDirty = false // delete path: old text is gone by design
   tabSaveState(activeFile)
   if (!activeFile) saveDocScroll() // leaving the document text: keep its spot before the file buffer replaces it
   if (name && TEXT_EXT.test(name) || name && !lastFiles.some(f => f.path === name)) { try { await loadProjectFiles(true) } catch (e) {} } // fresh list: a new upload must not be dropped as 'deleted', a text tab starts from the current version
-  if (my !== tabSeq || dk !== docId) return false
+  if (stale()) return false
   if (!name) { closeFileLive(); activeFile = ''; setT(shadow); cm.dispatch({ effects: editableComp.reconfigure(editMode(tabCanEdit(''))) }); $('cNew').style.display = openedTrashed ? 'none' : ''; $('save').title = ''; paintTabs(); paintOwn(); paintShared(lastShared); gutter(); closePop(); paintOutline(); reanchor(); refreshHl(); tabRestoreState(''); scrollApplyEditor(); paintErr(); queueRender(); pushPresence(); renderPeers(); return true }
   let text, room = null // the old tab keeps its room until this switch commits
   const file = lastFiles.find(f => f.path === name)
@@ -338,14 +339,15 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
   } else {
     room = canFileLive(name) ? await openFileLive(name) : null // null: offline or no room, the plain file with versioned saves
     if (!room) {
+      if (stale()) return false
       let version
       try { ({ text, version } = await fileRead(name)) }
-      catch (e) { if (my === tabSeq && dk === docId) toast(e.message); return false }
-      if (my !== tabSeq || dk !== docId) return false // late response: must not write into the newer tab
+      catch (e) { if (!stale()) toast(e.message); return false }
+      if (stale()) return false // late response: must not write into the newer tab
       tabVersions.set(name, version) // from the read itself: a file list refresh racing the open may still miss a new file
     }
   }
-  if (my !== tabSeq || dk !== docId || epoch !== openN || tabDirty) { if (room) dropFileLive(room); return false }
+  if (stale() || tabDirty) { if (room) dropFileLive(room); return false }
   closeFileLive(); fileLive = room
   if (room) text = room.shadow = room.ytext.toString() // peers may have typed since the sync
   activeFile = name; tabDirty = false; setT(text, preserveView)

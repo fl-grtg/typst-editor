@@ -1651,28 +1651,35 @@ $('preview').addEventListener('pointerdown', e => {
 $('preview').addEventListener('pointerup', e => {
   if (!pvTouchDown || e.pointerType !== 'touch' || e.pointerId !== pvTouchDown.id) return
   const d = pvTouchDown; pvTouchDown = null
-  if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || Date.now() - d.t > 500) return
-  if (e.target.closest && e.target.closest('.pvLinks a')) return
+  // Even a rejected hold or dismissal can synthesize a click after pointerup.
   pvTouchSyncedAt = Date.now()
-  pvClickSync(e).finally(pvClicked)
+  if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || Date.now() - d.t > 500) return
+  if (e.target.closest('.pvLinks a')) return
+  if (pvSelectionRange()) {
+    if (e.target.tagName === 'CANVAS') getSelection().removeAllRanges()
+    return
+  }
+  if (!pvOpenMark(e) && !pvHasCommentDraft()) pvClickSync(e).finally(pvClicked)
 }, { passive: true })
 $('preview').addEventListener('pointercancel', () => { pvTouchDown = null }, { passive: true })
 $('preview').addEventListener('click', e => {
   if (Date.now() - pvTouchSyncedAt < 400) return
-  if (!(e.target.closest && e.target.closest('.pvLinks a'))) pvClickSync(e).finally(pvClicked)
+  if (!e.target.closest('.pvLinks a') && !pvSelectionRange() && !pvOpenMark(e) && !pvHasCommentDraft()) pvClickSync(e).finally(pvClicked)
 }) // PDF link: native open or internal jump, never source sync
 async function pvClickSync(e) { // preview -> editor: the word, formula or picture under the click, free space takes the nearest line
   if (window.Present?.isOn()) return // slides: a preview click must not move the hidden editor
   if (!syncOn || !docId || tplName) return
   const pv = $('preview')
   smoothStop(pv) // an explicit click wins over a jump or follow still in flight
-  const cv = e.target.closest ? e.target.closest('canvas') : null
+  const cv = e.target.closest('canvas') || e.target.closest('.pvTextLayer')?.parentNode.firstChild
   if (!cv || !pvTexts.length || !pvClickReady(cv)) return // canvas only, ignore .empty divs; render between reset and swap: the old canvas has no anchors yet
   const pi = pvCanvasList().indexOf(cv), items = pvTexts[pi] || []
   const r = cv.getBoundingClientRect()
   const x = e.clientX - r.left, y = e.clientY - r.top
-  const vw = (items[0] && items[0].vw) || cv.width || 1
-  const vh = (items[0] && items[0].vh) || cv.height || 1
+  // Text and graphic boxes share a PDF viewport, independent of zoom and DPR.
+  const frame = items[0] || pvImgs[pi]?.[0]
+  const vw = frame?.vw || cv.width || 1
+  const vh = frame?.vh || cv.height || 1
   const top = pv.scrollTop, clickY = top + e.clientY - pv.getBoundingClientRect().top, epoch = openN
   const moved = await smClick(pi, items, x, y, r.width / vw, r.height / vh, r.width, r.height, cv)
   if (epoch !== openN) return
