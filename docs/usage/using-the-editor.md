@@ -16,6 +16,8 @@ Use Ctrl+Space for suggestions, including imported functions and their named arg
 
 ## Projects, documents and files
 
+Choose **New project** to start blank, pick a template or drop a `.typ` file or project ZIP below the templates. For a ZIP, select which Typst files should open as documents. The rest stay in the project as files. **Remove** returns to the previous template without losing a project name you typed.
+
 A project is one file tree of folders, documents and files.
 
 - A **document** is a Typst text that compiles on its own. It is identified by its title and its folder, for example `Chapters/Introduction`. There is no `main.typ`; a project can contain several documents, and each one compiles independently.

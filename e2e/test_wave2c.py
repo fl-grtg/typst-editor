@@ -35,36 +35,39 @@ def test_welcome_gallery_shortcut_preselects_template(page):
     expect(page.locator("#cm .cm-content")).to_contain_text("presentation-16-9")
 
 
-def test_gallery_keyboard_selection_updates_preview_and_created_document(page):
+def test_gallery_keyboard_selection_creates_selected_document(page):
     register(page, "gallery_keys")
     page.click("#new")
     page.press("#mInp", "Tab")
-    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowRight")
     expect(page.locator('#galGrid [aria-pressed="true"]')).to_have_text("Report")
-    expect(page.locator(".galPreview")).to_contain_text("A4 with title + intro")
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator('#galGrid [aria-pressed="true"]')).to_have_text("Blank")
     page.keyboard.press("End")
-    expect(page.locator(".galPreview")).to_contain_text("Title page + chapters")
+    expect(page.locator('#galGrid [aria-pressed="true"]')).to_have_text("Thesis")
     page.fill("#mInp", "Keyboard thesis")
     page.press("#mInp", "Enter")
     expect(page.locator("#cm .cm-content")).to_contain_text("Thesis Title")
 
 
-def test_upload_typ_keeps_each_mode_and_creates_a_new_project(page):
+def test_upload_typ_keeps_project_name_and_restores_template_on_remove(page):
     register(page, "gallery_upload")
     page.click("#new")
     dialog = page.get_by_role("dialog", name="New project")
     dialog.get_by_label("Project name").fill("My report")
     dialog.get_by_role("button", name="Report").click()
-    dialog.get_by_role("button", name="Upload project").click()
-    expect(page.locator("#mYes")).to_be_disabled()
     with page.expect_file_chooser() as chooser:
-        dialog.get_by_role("button", name="Drop a file").click()
-    chooser.value.set_files({"name": "Notes.typ", "mimeType": "text/plain", "buffer": b"= Imported notes"})
-    expect(page.locator("#mInp")).to_have_value("Notes")
-    dialog.get_by_role("button", name="Start from scratch").click()
+        dialog.get_by_role("button", name="Choose file").click()
+    notes = {"name": "Notes.typ", "mimeType": "text/plain", "buffer": b"= Imported notes"}
+    chooser.value.set_files(notes)
+    expect(page.locator('#galGrid [aria-pressed="true"]')).to_have_count(0)
+    expect(page.locator("#mYes")).to_have_text("Import")
+    expect(page.locator("#mInp")).to_have_value("My report")
+    dialog.get_by_role("button", name="Remove").click()
     expect(page.locator("#mInp")).to_have_value("My report")
     expect(dialog.get_by_role("button", name="Report")).to_have_attribute("aria-pressed", "true")
-    dialog.get_by_role("button", name="Upload project").click()
+    expect(page.locator("#mYes")).to_have_text("Create project")
+    dialog.locator('input[type="file"]').set_input_files(notes)
     page.fill("#mInp", "My notes")
     page.press("#mInp", "Enter")
     expect(page.locator("#wsHead .fhd.project")).to_contain_text("My notes")
@@ -74,7 +77,6 @@ def test_upload_typ_keeps_each_mode_and_creates_a_new_project(page):
 def test_invalid_replacement_blocks_import_and_cancel_resets_dialog(page):
     register(page, "gallery_invalid")
     page.click("#new")
-    page.get_by_role("button", name="Upload project").click()
     picker = page.locator('#mCard input[type="file"]')
     picker.set_input_files({"name": "Draft.typ", "mimeType": "text/plain", "buffer": b"Draft"})
     expect(page.locator("#mYes")).to_be_enabled()
@@ -98,12 +100,18 @@ def test_gallery_dialog_wide_and_scrollable(page):
     assert grid.locator(".pk").count() == 7, "gallery shows all 7 templates"
     w = page.evaluate("document.getElementById('mCard').getBoundingClientRect().width")
     assert w >= 600, f"gallery dialog too narrow: {w}"
-    overflow = page.evaluate("getComputedStyle(document.getElementById('galGrid')).overflowY")
-    assert overflow == "auto", f"galGrid must scroll as fallback: {overflow}"
+    assert grid.evaluate("g => g.scrollWidth <= g.clientWidth"), "all seven templates fit on desktop"
+    expect(page.locator(".galDrop")).to_be_in_viewport()
     box = page.evaluate("""const r=document.getElementById('mCard').getBoundingClientRect();
         ({x:r.x,y:r.y,w:r.width,h:r.height,iw:innerWidth,ih:innerHeight})""")
     assert box["x"] >= 0 and box["x"] + box["w"] <= box["iw"] + 1, f"dialog overflows horizontally: {box}"
     assert box["y"] >= 0 and box["y"] + box["h"] <= box["ih"] + 1, f"dialog overflows vertically: {box}"
+    page.set_viewport_size({"width": 360, "height": 640})
+    assert grid.evaluate("g => g.scrollWidth > g.clientWidth"), "the template strip scrolls on phones"
+    page.locator("#galGrid .pk").last.click()
+    expect(page.locator('#galGrid [aria-pressed="true"]')).to_be_in_viewport()
+    expect(page.locator(".galDrop")).to_be_in_viewport()
+    assert page.locator("#mCard").evaluate("el => el.scrollWidth <= el.clientWidth")
     page.click("#mNo")  # close without creating
     expect(page.locator("#modal")).to_be_hidden()
 

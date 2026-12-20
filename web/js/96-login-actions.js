@@ -132,21 +132,22 @@ function askNewDoc({ project = false, template = 'blank' } = {}) {
     const row = document.querySelector('#mCard .mRow'); row.style.display = ''
     const yes = $('mYes'); yes.disabled = false; yes.style.background = ''; yes.style.color = ''
     yes.textContent = project ? t('gallery.createProject') : t('common.create')
-    const gallery = templateGallery(template)
-    inp.after(gallery)
-    const upload = project ? projectUploadPanel(label, inp, gallery, yes) : null
+    const gallery = templateGallery(template, project, inp, yes)
+    inp.after(gallery.pane)
+    const close = icoBtn('galClose', ICO_X); close.setAttribute('aria-label', t('common.close'))
+    $('mHead').after(close)
     const done = v => {
       ov.style.display = 'none'; modalInert(false); askRes = null
       $('mNo').onclick = yes.onclick = inp.onkeydown = null
       yes.disabled = false
-      label.remove(); gallery.remove(); upload?.remove(); inp.removeAttribute('maxlength')
+      close.remove(); label.remove(); gallery.pane.remove(); inp.removeAttribute('maxlength')
       prev?.focus?.(); res(v)
     }
     askRes = () => done(null)
-    $('mNo').onclick = () => done(null)
-    yes.onclick = () => done(gallery.hidden ? upload.result() : { title: inp.value, tpl: gallery.querySelector('.on').value })
+    close.onclick = $('mNo').onclick = () => done(null)
+    yes.onclick = () => done(gallery.result())
     inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); yes.click() } }
-    if (mobileLayout.matches) gallery.querySelector('.on').focus()
+    if (mobileLayout.matches) gallery.focus()
     else { inp.focus(); inp.select() }
   })
 }
@@ -220,7 +221,7 @@ async function zipPreview(f, project = '') {
   }
   if (!project && git.remote) box.append(el('p', 'mNote', t('docs.zipGitRemote', { remote: git.remote, branch: git.branch }))) // a new project keeps the ZIP's Git history and remote
   else if (!project && git.history) box.append(el('p', 'mNote', t('docs.zipGitHistory')))
-  return { box, selected: () => checks.filter(c => c.checked).map(c => c.value) }
+  return { box, count: entries.length + others.length, selected: () => checks.filter(c => c.checked).map(c => c.value) }
 }
 async function zipDocuments(f, project = '') { // ticked files become documents, the rest project files (null = cancelled)
   const preview = await zipPreview(f, project)

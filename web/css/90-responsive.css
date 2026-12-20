@@ -463,31 +463,28 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #setPop .shortcutSettings .shortcutKbd { white-space: normal; }
   .navigator { max-height: calc(var(--visible-height, 100dvh) - 24px); margin-block: 12px auto; }
   #mCard { padding: 18px; }
-  #mCard:has(#galGrid) { --gal-height: 334px; }
-  #mCard:has(#galGrid) .mRow button, .galMode { min-height: 44px; }
-  .galMode { font-size: 12.5px; gap: 5px; padding-inline: 4px; }
-  .galDrop { padding: 12px; }
-  .galBrowser { grid-template-columns: clamp(130px, 44%, 190px) 1fr; }
-  #galGrid .pk { flex-basis: 44px; }
+  #mCard:has(#galGrid) .mRow button, .galRemove { min-height: 44px; }
+  .galClose { width: 44px; height: 44px; top: 11px; right: 6px; }
+  .galDrop { padding: 12px; gap: 10px; }
   @media (max-width: 495px) {
-    #galGrid .pk { padding-inline: 8px; font-size: 12px; overflow-wrap: anywhere; }
-    .galPreview .wSheet { padding: 32px 8px; }
+    .galDrop:has(.btn:not([hidden])) { flex-direction: column; text-align: center; }
+    .galDrop .btn { margin: 0; }
+    .galRemove { padding-inline: 10px; }
+    .galOr { margin: 10px 0; }
   }
   @media (max-width: 374px) {
-    .galMode svg { display: none; }
     #mCard:has(#galGrid) .mRow button { padding-inline: 10px; }
   }
-  body.keyboard #mCard:has(#galGrid) { --gal-height: 44px; padding-block: 10px; }
+  body.keyboard #mCard:has(#galGrid) { padding-block: 10px; }
   body.keyboard #mCard:has(#galGrid) #mHead { font-size: 16px; }
-  body.keyboard #mCard:has(#galGrid) :is(.galPane, .mRow, .galModes, #mInp, .galUpload) { margin-top: 6px; }
+  body.keyboard .galClose { top: 0; }
+  body.keyboard #mCard:has(#galGrid) :is(.galPane, .mRow, #mInp, .galUpload) { margin-top: 6px; }
   body.keyboard .galLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  body.keyboard .galPane, body.keyboard .galUpload { min-height: 44px; }
-  body.keyboard .galUpload .galDrop { min-height: 44px; height: auto; padding-block: 6px; }
-  body.keyboard .galDrop svg, body.keyboard .galDrop:not(.picked) span { display: none; }
-  body.keyboard .galBrowser { display: flex; border: 0; }
-  body.keyboard .galPreview { display: none; }
-  body.keyboard #galGrid { flex-direction: row; gap: 6px; overflow-x: auto; padding: 0; }
-  body.keyboard #galGrid .pk { width: auto; flex: none; padding-inline: 12px; }
+  body.keyboard .galPane { min-height: 44px; }
+  body.keyboard .galUpload .galDrop { min-height: 44px; justify-content: center; padding-block: 6px; }
+  body.keyboard :is(.galDrop svg, .galDrop .btn, .galInfo span, .galOr), body.keyboard #galGrid .pk > :is(.wSheet, svg) { display: none; }
+  body.keyboard #galGrid .pk { width: auto; flex: none; justify-content: center; padding: 0 12px; min-height: 44px; }
+  body.keyboard #galGrid .pk[aria-pressed="true"] { background: var(--acc-soft); }
   .mRow { flex-wrap: wrap; }
   #mCard .mRow button, #mInp, #mCard #mExtra input:not([type="checkbox"]), .navRow { min-height: 44px; }
   :is(#setPop, #histPop, #sharePop, #exportPop, #commentsPop, #inboxPop, #symPop, #tplPop) .sTop button,

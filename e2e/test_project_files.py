@@ -106,7 +106,6 @@ def _project_named(page, title):
 def test_new_project_previews_dropped_zip_in_place(page):
     register(page, "gallery_zip")
     page.click("#new")
-    page.get_by_role("button", name="Upload project").click()
     source = _zip({"main.typ": '#include "part.typ"\nHello', "part.typ": "A"})
     page.locator(".galDrop").evaluate("""(drop, bytes) => {
         const dataTransfer = new DataTransfer()
@@ -116,10 +115,25 @@ def test_new_project_previews_dropped_zip_in_place(page):
     expect(page.locator("#mInp")).to_have_value("Book")
     expect(page.locator('.zipList input[value="main.typ"]')).to_be_checked()
     expect(page.locator('.zipList input[value="part.typ"]')).not_to_be_checked()
+    expect(page.locator("#galGrid")).to_be_visible()
+    expect(page.locator(".galDrop")).to_contain_text("2 files")
     page.fill("#mInp", "My book")
     page.click("#mYes")
     expect(page.locator("#wsHead .fhd.project")).to_contain_text("My book")
     assert "part.typ" in file_paths(page.request, _project_named(page, "My book")["id"])
+
+
+def test_selecting_template_discards_zip_and_its_suggested_name(page):
+    register(page, "gallery_switch")
+    page.click("#new")
+    page.locator('#mCard input[type="file"]').set_input_files(
+        {"name": "Book.zip", "mimeType": "application/zip", "buffer": _zip({"main.typ": "My book"})})
+    expect(page.locator(".zipList")).to_be_visible()
+    page.locator("#galGrid").get_by_role("button", name="Paper").click()
+    expect(page.locator(".zipList")).to_have_count(0)
+    expect(page.locator("#mInp")).to_have_value("New project")
+    page.click("#mYes")
+    expect(page.locator("#cm .cm-content")).to_contain_text("A Short Paper")
 
 
 def test_zip_import_ticks_suggested_documents_and_allows_any_choice(page):
