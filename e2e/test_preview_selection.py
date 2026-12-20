@@ -289,20 +289,32 @@ def test_pending_preview_switch_cannot_replace_a_new_draft(page, gesture):
     expect(page.locator("#popNew")).to_have_text("New draft on main")
 
 
-@pytest.mark.parametrize("copy_only", [False, True])
-def test_cancelled_preview_click_cannot_jump_to_heading(page, copy_only):
+@pytest.mark.parametrize("selection", ["direct", "copy", "drag"])
+def test_cancelled_preview_click_cannot_jump_to_heading(page, selection):
     page.route_web_socket("**/ws/file/**", lambda ws: ws.close(code=4403))
+    copy_only = selection != "direct"
     main = '#let echo = [Main text.]\n#echo\n\nMain text.' if copy_only else "Main text."
-    _open(page, f"pv_heading_{copy_only}", f'= Section\n\n{main}\n\n#include "chapter.typ"', "Chapter selection here.")
+    _open(page, f"pv_heading_{selection}", f'= Section\n\n{main}\n\n#include "chapter.typ"', "Chapter selection here.")
     pending = []
     page.route("**/files/chapter.typ", lambda route: pending.append(route), times=1)
     clicks = page.evaluate("window.__pvClicks || 0")
+
+    def finish_click():
+        pending[0].continue_()
+        page.wait_for_function("n => window.__pvClicks > n", arg=clicks)
+
     with page.expect_request("**/files/chapter.typ"):
         page.mouse.click(*_point(page, "Chapter", 3))
-    _drag(page, _point(page, "Main", 0), _point(page, "Main", 4))
+    page.mouse.move(*_point(page, "Main", 0))
+    page.mouse.down()
+    page.mouse.move(*_point(page, "Main", 4), steps=10)
+    if selection == "drag":
+        finish_click()
+    page.mouse.up()
+    expect(page.locator("#pvSelection")).to_be_visible()
     expect(page.locator("#pvComment")).to_be_visible(visible=not copy_only)
-    pending[0].continue_()
-    page.wait_for_function("n => window.__pvClicks > n", arg=clicks)
+    if selection != "drag":
+        finish_click()
     expect(page.locator('#tabs [aria-selected="true"]')).not_to_contain_text("chapter.typ")
     if copy_only:
         assert page.evaluate("getSelection().toString()") == "Main"

@@ -230,6 +230,8 @@ function pvSelectedText({ start, end }) {
     finger = null
     held = false
     if (e.button || !e.isPrimary || window.Present?.isOn()) return
+    if (e.target.tagName !== 'CANVAS' && !e.target.closest('.pvTextLayer')) return
+    ++tabSeq // cancel the previous click before a drag or long press can finish
     if (e.pointerType === 'touch') {
       if (e.target.closest('.pvTextLayer') && Intl.Segmenter) {
         finger = e
@@ -237,7 +239,6 @@ function pvSelectedText({ start, end }) {
       }
       return
     }
-    if (e.target.tagName !== 'CANVAS' && !e.target.closest('.pvTextLayer')) return
     if (e.target.tagName === 'CANVAS' && pvSelectionRange()) getSelection().removeAllRanges()
     // A wheel or edge scroll can move another line under this point before release.
     dragging = { id: e.pointerId, x: e.clientX + pv.scrollLeft, y: e.clientY + pv.scrollTop,

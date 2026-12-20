@@ -160,6 +160,18 @@ test('a generated heading cannot borrow text from conditional content or an inac
   }
 })
 
+test('nested code is not literal content, even without another markup hash', () => {
+  for (const arg of ['if false [Review now] else [#title]', 'block(if false [Review now] else [#title])',
+    'if false [#include "a.typ"] else [#title]', 'if false { include "a.typ" } else { title }']) {
+    const src = `#let title = [Review now]\n#align(center, ${arg})\nAfterwards`
+    useDoc(ctx, src, [[item('Review now'), item('Afterwards', 130)]], [{ key: 'a.typ', text: 'Review now' }])
+    assert.equal(range(point(0, 0), point(0, 10)), null, arg)
+    expect(point(1, 0), point(1, 10), 'Afterwards')
+  }
+  useDoc(ctx, '#block(/* if */ [Review now])', [[item('Review now')]])
+  expect(point(0, 0), point(0, 10), 'Review now')
+})
+
 test('page decorations cannot exchange comment anchors with body text', () => {
   for (const setting of ['footer: [Review now]', 'footer: "Review now"', 'header: [Review now]']) {
     for (const src of [`#set page(${setting})\nReview now`, `#page(${setting})[Review now]`]) {

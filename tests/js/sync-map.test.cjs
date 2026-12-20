@@ -102,6 +102,15 @@ test('an included chapter is spliced in at its #include: its words open the chap
   assert.deepEqual(plain(clickOn(M, 0, 'Main text last.')), { key: '', at: main.indexOf('Main text last') })
 })
 
+test('an include inside a call keeps click and typing sync with its own file', () => {
+  for (const text of ['Summary', 'A longer included paragraph', 'a.typ']) {
+    const src = 'Before\n\n#block(include "a.typ")\n\nAfter'
+    const M = build([[...row(100, 'Before'), ...row(130, text), ...row(160, 'After')]], { '': src, 'a.typ': text })
+    assert.deepEqual(plain(clickOn(M, 0, text, 2)), { key: 'a.typ', at: 2 })
+    assert.equal(ctx.smFind(M, 'a.typ', 1, true)?.ti, 1)
+  }
+})
+
 test('a word hyphenated across lines is one source word', () => {
   const src = 'Die Arbeitsunfähigkeitsbescheinigung kommt morgen an.\n'
   const M = build([[...row(100, 'Die', 'Arbeitsunfä'), ...row(115, 'higkeitsbescheinigung', 'kommt morgen an.')]], { '': src })

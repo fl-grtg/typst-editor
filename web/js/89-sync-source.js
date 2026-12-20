@@ -597,6 +597,16 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
     if (f.range) f.range.to = base + at
   }
   const hidden = () => { for (const f of st) if (f.hide) return true; return false }
+  const codeWord = /[\p{L}_][\p{L}\p{N}_-]*/uy
+  const trackCode = (f, name, at, args) => {
+    // Includes print at the call site, not in a binding. Computed content
+    // can guide navigation but cannot prove a literal comment target.
+    if (name === 'include' && !hidden()) includeSites.add(at)
+    const computed = !name || SRC_BLOCKS.has(name) || name === 'set' || name === 'show' || name === 'hide' || name === 'let' || (name === 'page' && args)
+    if (!computed || st.some(p => p.range)) return
+    f.range = { from: at, to: raw.length, args }
+    dynamic.push(f.range)
+  }
   const inNote = () => { for (const f of st) if (f.fn) return true; return false } // footnote body: printed at the page bottom, not inside the paragraph
   const wordChar = c => !!c && /[\p{L}\p{N}]/u.test(c) // emphasis between two word chars is literal text
   const mathComments = new Map() // raw offsets to skip when collecting the formula's visible glyphs
@@ -752,14 +762,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         }
       }
       const f = { k: 'e', cl: [], kw: SRC_KW.has(name), hide: SRC_HIDE.has(name), fn: name === 'footnote', name, url: null }
-      // A binding may evaluate an include without printing it here. Branches
-      // and loops still help navigation but cannot prove a comment target.
-      if (name === 'include' && !hidden()) includeSites.add(base + j)
-      const computed = SRC_BLOCKS.has(name) || name === 'set' || name === 'show' || name === 'hide' || (!name && line[j] !== '[')
-      if ((computed || name === 'page' && line[j + name.length] === '(') && !st.some(p => p.range)) {
-        f.range = { from: base + at, to: raw.length }
-        dynamic.push(f.range)
-      }
+      if (name || line[j] !== '[') trackCode(f, name, base + j, name === 'page' && line[j + name.length] === '(')
       if (line.startsWith('#math.equation(', at)) f.bounds = { line: li + 1, from: line.slice(0, at).trim() ? at : 0 }
       if (f.fn) emit(' ', at) // the marker is a gap in the paragraph: a click on it or its back-link lands on the call
       st.push(f)
@@ -838,12 +841,24 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
             f.blockAt = null
           }
         }
+        // Within call arguments Typst is already in code mode: no leading #.
+        if (f.cl.length && /[\p{L}_]/u.test(c)) {
+          codeWord.lastIndex = i
+          const name = codeWord.exec(line)[0]
+          if (line[i - 1] !== '.') trackCode(f, name, base + i, true)
+          i = codeWord.lastIndex
+          if (name === 'include') {
+            while (i < n && /\s/.test(line[i])) i++
+            if (line[i] === '"') i = strEnd(i) + 1 // not a printed string argument to the outer call
+          }
+          continue
+        }
         if (c === '$') { i = openMath(i); continue }
         if (c === '(' || c === '{') { f.cl.push(c === '(' ? ')' : '}'); i++; continue }
         if (c === ')' || c === '}') {
           if (f.cl.length) f.cl.pop()
-          // #page(footer: [...])[body]: only the arguments are out of flow.
-          if (!f.cl.length && f.name === 'page' && f.range) { f.range.to = base + i + 1; f.range = null }
+          // A trailing [body] is outside the computed arguments.
+          if (!f.cl.length && f.range?.args) { f.range.to = base + i + 1; f.range = null }
           if (!f.cl.length && f.note) f.note.to = base + i
           if (!f.cl.length && f.bounds) { f.bounds.end = li + 1; f.bounds.to = i + 1 }
           i++
