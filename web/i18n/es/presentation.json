@@ -1,0 +1,11 @@
+{
+  "counter": "{page} de {pages}",
+  "enter": "Iniciar presentación",
+  "exit": "Salir de la presentación",
+  "fileStashFound": "Los cambios anteriores sin guardar siguen aquí",
+  "next": "Página siguiente",
+  "noPages": "Aún no hay nada que presentar. Espera a que aparezca la vista previa.",
+  "prev": "Página anterior",
+  "saveBlocked": "No se pudo guardar {name} ({msg}). Se mantiene la pestaña actual.",
+  "toolbar": "Barra de herramientas de presentación"
+}

@@ -1,0 +1,22 @@
+{
+  "back": "Retour",
+  "busyRetry": "Serveur occupé, nouvelle tentative…",
+  "cancel": "Annuler",
+  "close": "Fermer",
+  "copied": "Copié",
+  "copy": "Copier",
+  "create": "Créer",
+  "delete": "Supprimer",
+  "nameExists": "Ce nom existe déjà",
+  "ok": "OK",
+  "requestFailed": "Échec de la requête",
+  "retry": "Réessayer",
+  "roleAria": "Rôle",
+  "roleEditor": "Éditeur",
+  "roleOwner": "Propriétaire",
+  "roleReviewer": "Réviseur",
+  "save": "Enregistrer",
+  "storageFull": "Espace de stockage saturé. Les plus anciens brouillons non envoyés ont été supprimés. Réessayez d’enregistrer.",
+  "today": "Aujourd’hui",
+  "yesterday": "Hier"
+}

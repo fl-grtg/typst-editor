@@ -1,0 +1,17 @@
+{
+  "gBlank": "Vuoto",
+  "gBlankSub": "Pagina vuota",
+  "gCv": "Curriculum",
+  "gCvSub": "Una pagina, formato compatto",
+  "gLetter": "Lettera",
+  "gLetterSub": "Dati del mittente e testo",
+  "gPaper": "Articolo",
+  "gPaperSub": "A4 con intestazione e formule",
+  "gReport": "Relazione",
+  "gReportSub": "A4 con titolo e introduzione",
+  "gSlides": "Diapositive",
+  "gSlidesSub": "Formato panoramico, 2 pagine",
+  "gThesis": "Tesi",
+  "gThesisSub": "Frontespizio e capitoli",
+  "galLabel": "Modello"
+}

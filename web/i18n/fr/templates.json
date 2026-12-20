@@ -1,0 +1,20 @@
+{
+  "delRes": "Mettre à la corbeille",
+  "emptyEd": "L’éditeur est vide",
+  "insertInto": "Insérer dans le document",
+  "loadTheirs": "Charger l’autre version",
+  "nameAria": "Nom",
+  "namePh": "nom.typ",
+  "newTitle": "Nouveau module",
+  "newTpl": "Enregistrer comme module global",
+  "newTplSub": "Enregistrer le texte de l’éditeur comme module",
+  "noTpls": "Aucun module pour le moment",
+  "previewNa": "Modifiez ce fichier ici et consultez son aperçu dans un document qui l’utilise.",
+  "renameTpl": "Renommer le module : mettez ensuite à jour les références à son ancien nom dans vos documents.",
+  "saveConflict": "Modification ailleurs. Votre texte est conservé.",
+  "saveFail": "Échec de l’enregistrement du module : {msg}",
+  "tip": "Insérer un module global au niveau du curseur.",
+  "title": "Modules",
+  "upOwn": "+ Téléverser un module",
+  "upOwnSub": "Enregistrer un fichier .typ comme module"
+}

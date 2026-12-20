@@ -1,0 +1,21 @@
+{
+  "haveAccount": "Vous avez un compte ? <b>Se connecter</b>",
+  "linkInvalid": "Ce lien de connexion est invalide ou a été révoqué.",
+  "meSelf": "moi - {name}",
+  "noAccount": "Pas encore de compte ? <b>S’inscrire</b>",
+  "oidcAccessDenied": "Votre fournisseur d’identité ou la stratégie de groupe a refusé la connexion.",
+  "oidcFailed": "Échec de l’authentification unique. Réessayez.",
+  "oidcRateLimited": "Trop de tentatives de connexion. Patientez un instant et réessayez.",
+  "oidcRegDisabled": "La création automatique de comptes est désactivée pour le SSO.",
+  "oidcStateInvalid": "La session de connexion a expiré ou n’est pas valide. Réessayez.",
+  "or": "ou",
+  "settingsLink": "Paramètres",
+  "signIn": "Se connecter",
+  "signInSso": "Se connecter via SSO",
+  "signInWith": "Se connecter avec {provider}",
+  "signUp": "S’inscrire",
+  "signingIn": "Connexion…",
+  "signingUp": "Inscription…",
+  "ssoDefault": "SSO",
+  "joinNote": "Vous avez reçu une invitation à un projet. Connectez-vous ou créez un compte pour le rejoindre."
+}

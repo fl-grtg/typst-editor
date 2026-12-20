@@ -1,0 +1,14 @@
+{
+  "added": "nowy",
+  "binAdded": "Dodano plik binarny ({b})",
+  "binChanged": "Zmieniono plik binarny ({a} → {b})",
+  "binDeleted": "Usunięto plik binarny ({a})",
+  "bytes": "{n} B",
+  "deleted": "usunięty",
+  "expand": "Pokaż ukryte wiersze ({n})",
+  "files": "Zmienione pliki: {n}",
+  "lastSeen": "Ostatnie wyświetlenie",
+  "none": "Brak różnic.",
+  "since": "Zmiany od",
+  "title": "Zmiany"
+}

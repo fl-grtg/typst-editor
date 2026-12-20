@@ -1,0 +1,20 @@
+{
+  "delRes": "Sposta nel cestino",
+  "emptyEd": "L’editor è vuoto",
+  "insertInto": "Inserisci nel documento",
+  "loadTheirs": "Carica l’altra versione",
+  "nameAria": "Nome",
+  "namePh": "nome.typ",
+  "newTitle": "Nuovo modulo",
+  "newTpl": "Salva come modulo globale",
+  "newTplSub": "Salva il testo dell’editor come modulo",
+  "noTpls": "Ancora nessun modulo",
+  "previewNa": "Modifica il file qui e visualizzane l’anteprima in un documento che lo usa.",
+  "renameTpl": "Rinomina modulo: aggiorna poi nei documenti i riferimenti al vecchio nome.",
+  "saveConflict": "Modifiche apportate altrove. Il tuo testo è stato conservato.",
+  "saveFail": "Salvataggio del modulo non riuscito: {msg}",
+  "tip": "Inserisci un modulo globale alla posizione del cursore.",
+  "title": "Moduli",
+  "upOwn": "+ Carica il tuo modulo",
+  "upOwnSub": "Salva un file .typ come modulo"
+}

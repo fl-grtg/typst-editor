@@ -962,7 +962,7 @@ function threadCard(th) {
     const proposed = th._proposedDelete ? 'comments.proposedDelete'
       : th._proposedEdit ? (done ? 'comments.proposedEditAndDone' : reopen ? 'comments.proposedEditAndReopen' : 'comments.proposedEdit')
         : done ? 'comments.proposedDone' : reopen && 'comments.proposedReopen'
-    const tag = el('span', 'thTag', t(proposed || (th.resolved ? 'comments.done' : 'comments.newAria')))
+    const tag = el('span', 'thTag', t(proposed || (th.resolved ? 'comments.resolved' : 'comments.newAria')))
     if (th.resolved || proposed) tag.classList.add('resolvedTag')
     meta.appendChild(tag)
     const range = th.quote && th.a != null && th.b > th.a ? threadEditorRange(th) : null // quoteless: anchored to a line, nothing to quote

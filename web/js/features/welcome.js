@@ -56,7 +56,7 @@ function welcomeRow(icon, title, sub, when, open, owner, pinned = false) {
   if (pinned) {
     const pin = el('span', 'wPin')
     pin.innerHTML = navPinIcon
-    pin.setAttribute('role', 'img'); pin.setAttribute('aria-label', t('nav.pinned'))
+    pin.setAttribute('role', 'img'); pin.setAttribute('aria-label', t('nav.pinnedProject'))
     main.append(pin)
   }
   if (sub) main.append(el('span', 'wRowSub', sub))

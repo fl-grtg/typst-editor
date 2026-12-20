@@ -1,0 +1,21 @@
+{
+  "haveAccount": "¿Ya tienes cuenta? <b>Inicia sesión</b>",
+  "linkInvalid": "Este enlace de inicio de sesión no es válido o se ha revocado.",
+  "meSelf": "yo - {name}",
+  "noAccount": "¿No tienes cuenta? <b>Regístrate</b>",
+  "oidcAccessDenied": "Tu proveedor de identidad o la directiva de grupo ha denegado el inicio de sesión.",
+  "oidcFailed": "Error de inicio de sesión único. Inténtalo de nuevo.",
+  "oidcRateLimited": "Demasiados intentos de inicio de sesión. Espera un momento y vuelve a intentarlo.",
+  "oidcRegDisabled": "La creación automática de cuentas está desactivada para SSO.",
+  "oidcStateInvalid": "La sesión ha caducado o no es válida. Inténtalo de nuevo.",
+  "or": "o",
+  "settingsLink": "Configuración",
+  "signIn": "Iniciar sesión",
+  "signInSso": "Iniciar sesión con SSO",
+  "signInWith": "Iniciar sesión con {provider}",
+  "signUp": "Registrarse",
+  "signingIn": "Iniciando sesión…",
+  "signingUp": "Creando cuenta…",
+  "ssoDefault": "SSO",
+  "joinNote": "Has recibido una invitación a un proyecto. Inicia sesión o crea una cuenta para unirte."
+}

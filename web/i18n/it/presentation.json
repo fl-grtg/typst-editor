@@ -1,0 +1,11 @@
+{
+  "counter": "{page} di {pages}",
+  "enter": "Avvia presentazione",
+  "exit": "Termina presentazione",
+  "fileStashFound": "Le modifiche precedenti non salvate sono ancora qui",
+  "next": "Pagina successiva",
+  "noPages": "Ancora nulla da presentare. Attendi l’anteprima.",
+  "prev": "Pagina precedente",
+  "saveBlocked": "Impossibile salvare {name} ({msg}). La scheda rimane attiva.",
+  "toolbar": "Barra degli strumenti di presentazione"
+}

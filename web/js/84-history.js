@@ -250,8 +250,8 @@ async function renderHist(open = false) {
   fade()
 }
 const ICO_SLIDERS = svgI('<path d="M2.5 4.5h2M7.5 4.5h6M2.5 11.5h6.5M12 11.5h1.5"/><circle cx="6" cy="4.5" r="1.5"/><circle cx="10.5" cy="11.5" r="1.5"/>')
-function versionTime(iso) { return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) }
-function versionDateTime(iso) { return new Date(iso).toLocaleString(undefined, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }
+function versionTime(iso) { return new Date(iso).toLocaleTimeString(document.documentElement?.lang || undefined, { hour: '2-digit', minute: '2-digit' }) }
+function versionDateTime(iso) { return new Date(iso).toLocaleString(document.documentElement?.lang || undefined, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }
 function versionName(s) {
   if (s.label) return s.label === 'Before restore' ? t('history.autoRestore') : s.label
   return t(s.kind === 'auto' ? 'history.autoVersion' : s.kind ? 'history.manualVersion' : 'history.version')
@@ -357,7 +357,7 @@ async function versionSettings(project, draft = null) { // owner: rules for auto
   const token = secret(gitBox, 'history.setToken', draft?.token || '', s.has_token && draft?.token !== '', s.has_global_token ? t('history.setTokenGlobal') : '')
   const push = toggle(gitBox, 'history.setPush', s.push)
   if (s.push_status) gitBox.appendChild(el('p', 'sub', t('history.setPushFail', { msg: s.push_status })))
-  else if (s.pushed_at) gitBox.appendChild(el('p', 'sub', t('history.setPushed', { when: new Date(s.pushed_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) })))
+  else if (s.pushed_at) gitBox.appendChild(el('p', 'sub', t('history.setPushed', { when: new Date(s.pushed_at).toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' }) })))
   git.onchange = () => { gitBox.classList.toggle('off', !git.checked); gitBox.querySelectorAll('input, button').forEach(x => { x.disabled = !git.checked }) }
   git.onchange()
   if (!await ask(t('history.settings'), { noInput: true, body, ok: t('common.save') })) return
@@ -372,7 +372,7 @@ async function versionSettings(project, draft = null) { // owner: rules for auto
 function dayLabel(iso) {
   const d = new Date(iso), now = new Date(), start = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
   const diff = Math.round((start(now) - start(d)) / 864e5)
-  return diff <= 0 ? t('common.today') : diff === 1 ? t('common.yesterday') : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })
+  return diff <= 0 ? t('common.today') : diff === 1 ? t('common.yesterday') : d.toLocaleDateString(document.documentElement?.lang || undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })
 }
 function lineDiff(a, b) { // LCS on lines (caps see above), output max DIFF_OUT lines
   const A = a.split('\n').slice(0, DIFF_MAX), B = b.split('\n').slice(0, DIFF_MAX)
