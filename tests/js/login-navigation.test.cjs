@@ -5,7 +5,8 @@ const vm = require('node:vm')
 
 const source = fs.readFileSync('web/js/96-login-actions.js', 'utf8')
 const start = source.indexOf('let tokenInvalid = false') // bootSession + the /api/me boot block
-const restore = source.slice(start, source.indexOf('try { (window.requestIdleCallback', start))
+const restore = source.slice(source.indexOf('function showEditor('), source.indexOf('async function login(')) +
+  source.slice(start, source.indexOf('try { (window.requestIdleCallback', start))
 
 test('boot reopens the document of this tab only when it is still visible to the same user', async () => {
   const cases = [
@@ -255,7 +256,7 @@ test('login and session restore remove #login and enable/clear static non-login 
   }
 
   const loginNodes = mkNodes()
-  const loginFn = source.slice(source.indexOf('async function login('), source.indexOf("$('login').onsubmit"))
+  const loginFn = source.slice(source.indexOf('function showEditor('), source.indexOf("$('login').onsubmit"))
   const ctx = vm.createContext({
     api: async (_m, path) => (path === '/api/me' ? { hasAvatar: false } : { user: 'alice' }),
     loadSpell() {}, paintMe() {}, t: k => k, regMode: false, joinToken: () => '',

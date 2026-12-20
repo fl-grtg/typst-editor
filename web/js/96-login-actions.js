@@ -59,6 +59,13 @@ $('mode').onclick = e => {
   paintRegFields()
   $('err').textContent = ''
 }
+function showEditor() {
+  const loginEl = $('login'); if (loginEl) { loginEl.style.display = 'none'; loginEl.remove?.() }
+  $('app').classList.add('on')
+  for (const id of ['q', 'wsQ', 'modQ', 'reviewQ', 'fQ', 'fR', 'mInp']) { const n = $(id); if (n) { n.disabled = false; n.value = '' } }
+  cm.measure() // built hidden: remeasure before the first cursor or click
+  paintMe()
+}
 async function login(u, p) {
   const go = $('go'), mode = $('mode')
   go.disabled = true; mode.disabled = true; go.textContent = regMode ? t('login.signingUp') : t('login.signingIn')
@@ -68,11 +75,7 @@ async function login(u, p) {
     user = d.user // session via cookie only (HttpOnly)
     $('p').value = ''; $('inv').value = ''; if ($('u')) $('u').value = ''
     try { const who = user, me = await api('GET', '/api/me'); avatarV = me.hasAvatar ? 1 : 0; hasPassword = me.has_password !== false; loadSpell(me.spell_language, who) } catch (e) {} // avatar must show without reload
-    const loginEl = $('login'); if (loginEl) { loginEl.style.display = 'none'; loginEl.remove?.() }
-    $('app').classList.add('on')
-    for (const id of ['q', 'wsQ', 'modQ', 'reviewQ', 'fQ', 'fR', 'mInp']) { const n = $(id); if (n) { n.disabled = false; n.value = '' } }
-    cm.measure() // built hidden (login): remeasure sync now, else cursor/clicks off
-    paintMe()
+    showEditor()
     const hadJoin = !!new URLSearchParams(location.search).get('join')
     try { await sidebar(); } catch (e) {}
     loadInbox().catch(() => {}) // bell + unread count do not wait for the SSE stream
@@ -299,6 +302,8 @@ setInterval(() => {
   if (navigator.onLine === false || window.offlineCopy) return
   loadProjectComments()
   if (!docId) return
+  confirmMain().catch(() => {}) // keep the draft until a poll sees the persisted text
+  confirmFileLive(fileLive).catch(() => {})
   loadComments().catch(e => console.warn('comments poll failed', e))
   if (docProject) {
     const doc = docId, before = lastMedia
@@ -318,6 +323,7 @@ addEventListener('beforeunload', e => { if (unsafeState()) { e.preventDefault();
 addEventListener('pagehide', () => { // stash latest edits, 2s save may still be pending
   stashMain()
   if (!tplDirty && !tabDirty && !fileLive?.dirty) return
+  if (tplName && tplDirty) lsSet(resourceStashKey(tplName), JSON.stringify({ t: Date.now(), c: getT() }))
   try { // file/template tab with unsaved edits: stash a copy (keepalive below may fail, switchTab offers restore)
     if (docId && activeFile && tabDirty) stashTab()
     stashFileLive(fileLive)
@@ -325,7 +331,6 @@ addEventListener('pagehide', () => { // stash latest edits, 2s save may still be
   if (navigator.onLine === false || window.offlineCopy) return
   const head = { 'Content-Type': 'application/json' }
   if (tplName && tplDirty) {
-    lsSet(resourceStashKey(tplName), JSON.stringify({ t: Date.now(), c: getT() }))
     fetch('/api/templates', { method: 'POST', headers: head,
       body: JSON.stringify({ name: tplName, content: getT(), ...(tplVer ? { version: tplVer } : {}) }), keepalive: true })
   } else if (docId && activeFile && tabDirty && tabCanEdit(activeFile)) {
@@ -413,11 +418,7 @@ if (readTok) {
   }
   bootSession().then(async d => { // session via cookie only (HttpOnly)
     user = d.user; avatarV = d.hasAvatar ? 1 : 0; hasPassword = d.has_password !== false; loadSpell(d.spell_language) // persist avatar across reloads
-    const loginEl = $('login'); if (loginEl) { loginEl.style.display = 'none'; loginEl.remove?.() }
-    $('app').classList.add('on')
-    for (const id of ['q', 'wsQ', 'modQ', 'reviewQ', 'fQ', 'fR', 'mInp']) { const n = $(id); if (n) { n.disabled = false; n.value = '' } }
-    cm.measure() // see above: built hidden -> remeasure sync
-    paintMe()
+    showEditor()
     const hadJoin = !!new URLSearchParams(location.search).get('join')
     try { await sidebar(); } catch (e) {}
     loadInbox().catch(() => {}) // bell + unread count do not wait for the SSE stream

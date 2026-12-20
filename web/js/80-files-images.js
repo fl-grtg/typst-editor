@@ -431,23 +431,29 @@ async function flushTab(allowStash = false) {
   }
   clearTimeout(fileT)
   if (navigator.onLine === false || window.offlineCopy) { $('save').textContent = t('docs.offlineRetry'); return false }
-  const dk = docId, key = activeFile, text = getT(), epoch = openN
+  const dk = docId, key = activeFile, text = getT(), room = prov
   tabSaveFlight = (async () => {
   try {
     const result = await putFile(tabReq(key), text)
-    if (docId !== dk || epoch !== openN) return false
+    if (docId !== dk || prov !== room || activeFile !== key) return false
     const bytes = new TextEncoder().encode(text), row = lastFiles.find(f => f.path === key)
     tabVersions.set(key, result.version)
     if (row) { row.version = result.version; row.size = bytes.length }
-    if (activeFile === key && getT() === text) {
+    if (getT() === text) {
       try { localStorage.removeItem(fileStashKey(dk, key)) } catch (e) {}
       tabDirty = false
       fileCache.set(key, { version: result.version, readVersion: result.version, bytes })
       $('save').textContent = t('docs.saved')
-    } else if (activeFile === key && tabDirty) { queueFileSave(); return false }
+    } else if (tabDirty) { queueFileSave(); return false }
     return true
   } catch (e) {
-    if (docId === dk && activeFile === key) { // same tab: error stays visible, dirty stays set (no silent discard)
+    if (docId === dk && prov === room && activeFile === key) { // same tab: error stays visible, dirty stays set (no silent discard)
+      // The online event can precede working requests. Only retry a versioned write, never an HTTP conflict.
+      if (e instanceof TypeError && tabVersions.get(key) && tabDirty && tabCanEdit(key)) {
+        queueFileSave()
+        $('save').textContent = t('docs.offlineRetry')
+        return false
+      }
       $('save').textContent = navigator.onLine === false ? t('docs.offlineRetry') : t('docs.saveError', { msg: e.message })
       if (navigator.onLine !== false) {
         if (e.status === 409) toast(t('templates.saveConflict'), () => loadTabTheirs(dk, key), t('templates.loadTheirs'))

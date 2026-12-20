@@ -56,22 +56,36 @@ def test_preview_selection_tracks_drag_and_direction_before_release(page):
 
 
 def test_offline_restart_compiles_and_rejoins_the_existing_document(page):
-    _open(page, "pv_cold", 'Main text.\n\n#include "chapter.typ"', "Chapter text.")
+    doc = _open(page, "pv_cold", 'Main text.\n\n#include "chapter.typ"', "Chapter text.")
     page.click("#exportBtn")
     page.locator("#menu").get_by_text("Save offline copy").click()
     page.click("#mYes")
     expect(page.locator("#toast")).to_contain_text("Offline copy saved", timeout=60_000)
     assert not page.evaluate("""async () => (await (await caches.open('typst-editor-shell')).keys())
         .some(req => new URL(req.url).pathname.startsWith('/api/'))""")
+    # The saved copy predates this synced edit. Restoring plain text would insert it twice.
+    page.click("#cm .cm-content")
+    page.keyboard.press("ControlOrMeta+Home")
+    page.keyboard.insert_text("New ")
+    page.wait_for_function("""async id => (await (await fetch('/api/docs/' + id)).json()).content.startsWith('New ')""", arg=doc, polling=500)
     ctx = page.context
     fresh = ctx.new_page()
     errors = []
     fresh.on("pageerror", lambda error: errors.append(str(error)))
     ctx.set_offline(True)
     try:
+        page.keyboard.insert_text("draft ")
+        page.evaluate("dispatchEvent(new Event('pagehide'))")
         fresh.goto("/")
         fresh.get_by_text("Open offline copy").click()
+        fresh.locator("#toast").get_by_text("Restore", exact=True).click()
+        expect(fresh.locator("#cm .cm-content")).to_contain_text("New draft Main text.")
         expect(fresh.locator(".pvTextLayer span", has_text="Chapter")).to_be_visible(timeout=60_000)
+        fresh.keyboard.press("ControlOrMeta+f")
+        expect(fresh.locator("#fQ")).to_be_focused()
+        fresh.fill("#fQ", "draft")
+        expect(fresh.locator("#fR")).to_be_enabled()
+        fresh.keyboard.press("Escape")
         fresh.click("#cm .cm-content")
         fresh.keyboard.press("ControlOrMeta+Home")
         fresh.keyboard.insert_text("Offline ")
@@ -82,10 +96,40 @@ def test_offline_restart_compiles_and_rejoins_the_existing_document(page):
     finally:
         ctx.set_offline(False)
     expect(fresh.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
-    expect(page.locator("#cm .cm-content")).to_contain_text("Offline Main text.", timeout=20_000)
-    assert page.locator("#cm .cm-content").inner_text().count("Main text.") == 1
+    expect(page.locator("#cm .cm-content")).to_contain_text("Offline New draft Main text.", timeout=20_000)
+    expect(fresh.locator("#fQ")).to_be_enabled()
+    fresh.wait_for_function("dispatchEvent(new Event('beforeunload', {cancelable:true}))", timeout=20_000)
+    assert page.locator("#cm .cm-content").inner_text().splitlines()[0] == "Offline New draft Main text."
     assert not errors
     fresh.close()
+
+
+def test_offline_demotion_retains_unaccepted_draft(page, browser, base_url):
+    register_api(page, "pv_writer")
+    owner = browser.new_page(base_url=base_url)
+    try:
+        register_api(owner, "pv_owner")
+        doc = owner.request.post("/api/docs/create", data={"title": "Changes", "content": "Original"}).json()["id"]
+        project = owner.request.get(f"/api/docs/{doc}").json()["project_id"]
+        members = f"/api/projects/{project}/members"
+        assert owner.request.post(members, data={"username": "pv_writer", "role": "editor"}).ok
+        page.goto("/")
+        open_project(page, "Changes")
+        expect(page.locator("#cm .cm-content")).to_contain_text("Original")
+        page.context.set_offline(True)
+        page.click("#cm .cm-content")
+        page.keyboard.press("ControlOrMeta+End")
+        page.keyboard.insert_text(" draft")
+        assert owner.request.post(members, data={"username": "pv_writer", "role": "reviewer"}).ok
+        page.context.set_offline(False)
+        expect(page.locator("#roBanner")).to_be_visible()
+        expect(page.locator("#wsTxt")).to_have_text("Live")
+        assert page.evaluate("!dispatchEvent(new Event('beforeunload', {cancelable:true}))")
+        stash = page.evaluate("id => JSON.parse(localStorage.getItem('typst-pending-' + id))", doc)
+        assert stash["c"] == "Original draft" and stash["update"]
+    finally:
+        page.context.set_offline(False)
+        owner.close()
 
 
 def test_offline_main_survives_navigation_to_a_clean_chapter(page):
@@ -106,10 +150,14 @@ def test_offline_main_survives_navigation_to_a_clean_chapter(page):
         page.context.set_offline(False)
 
 
-def test_preview_identical_footnote_and_credit_clicks(page):
-    src = '#std.footnote[Review now]\nReview now\n\n#pagebreak()\n#quote(block: true, attribution: [Same words])[Same words]'
-    _open(page, "pv_note_credit", src)
-    for word, positions in [("Review", [(2, 1), (1, 15)]), ("Same", [(5, 48), (5, 35)])]:
+@pytest.mark.parametrize("later", [False, True])
+def test_preview_identical_footnote_and_credit_clicks(page, later):
+    footnote = "Review" if later else "Review now"
+    quote = "Other body]\n\nSame words" if later else "Same words]"
+    src = f'#std.footnote[{footnote}]\n{footnote}\n\n#pagebreak()\n#quote(block: true, attribution: [Same words])[{quote}'
+    _open(page, f"pv_note_credit_{int(later)}", src)
+    credit = [(5, 35), (7, 1)] if later else [(5, 48), (5, 35)]
+    for word, positions in [("Review", [(2, 1), (1, 15)]), ("Same", credit)]:
         runs = page.locator(".pvTextLayer span", has_text=word)
         expect(runs).to_have_count(2)
         for i, (line, col) in enumerate(positions):

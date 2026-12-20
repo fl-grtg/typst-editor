@@ -245,6 +245,32 @@ test('a discarded include cannot own a footnote, and printed credits follow the 
   }
 })
 
+test('a shadowed layout cannot own a one-word footnote or its comment', () => {
+  for (const name of ['box', 'block', 'custom']) {
+    const src = `#let ${name}(body) = none\n#${name}[#include "a.typ"]\n#std.footnote[Review]`
+    useDoc(ctx, src, [[item('1'), item('Review', 730)]], [{ key: 'a.typ', text: 'Review' }])
+    assert.equal(range(point(1, 0), point(1, 6)), null)
+    assert.deepEqual({ ...ctx.smResolve(ctx.smMap(), 1, 2) }, { key: '', at: src.indexOf('Review') + 2 })
+  }
+})
+
+test('single-word notes and credits before a matching paragraph sync in both directions', () => {
+  const src = '#std.footnote[Review]\nReview'
+  useDoc(ctx, src, [[item('Review'), item('Review', 730)]])
+  assert.equal(ctx.smResolve(ctx.smMap(), 0, 1).at, src.lastIndexOf('Review') + 1)
+  assert.equal(ctx.smResolve(ctx.smMap(), 1, 1).at, src.indexOf('Review') + 1)
+  assert.equal(ctx.smFind(ctx.smMap(), '', src.indexOf('Review') + 1).ti, 1)
+  for (const credit of [[item('\u2014 Review now', 140)], [item('\u2014', 140), item('Review now', 140, 65)]]) {
+    const quote = '#quote(block: true, attribution: [Review now])[Other body]\n\nReview now'
+    useDoc(ctx, quote, [[item('Other body'), ...credit, item('Review now', 190)]])
+    const M = ctx.smMap()
+    assert.equal(ctx.smResolve(M, 2, 2).at, quote.indexOf('Review') + 2)
+    assert.equal(ctx.smResolve(M, 4, 2).at, quote.lastIndexOf('Review') + 2)
+    assert.equal(ctx.smFind(M, '', quote.indexOf('Review') + 2).ti, 2)
+    assert.equal(ctx.smFind(M, '', quote.lastIndexOf('Review') + 2, true).ti, 4)
+  }
+})
+
 test('an include path never becomes printed text in a surrounding layout call', () => {
   for (const gap of ['\n  ', ' /* c */ ', ' // c\n ', '\n/* one /* two */ */\n']) {
     const key = 'a.typ', src = `Before\n\n#block(include${gap}"${key}")\n\nAfter`

@@ -169,19 +169,34 @@ test('a proposal notification stays unread when its proposal did not open', asyn
 test('closing a connected tab stashes text the socket has not sent yet', () => {
   const stash = {}, handlers = {}
   const c = vm.createContext({ handlers, fetch() {}, addEventListener: (ev, fn) => { handlers[ev] = fn },
+    user: 'alice', Y: { encodeStateAsUpdate: () => [1] }, bytesToBase64: () => 'AQ==',
     prov: { wsconnected: true, ws: { bufferedAmount: 12 } }, synced: true, ydoc: {}, ytext: { toString: () => 'last words' }, docId: 'd1', docRole: 'owner', openedTrashed: false,
-    tplName: '', tplDirty: false, tabDirty: false, activeFile: '', fileLive: null, localStorage: { removeItem() {} }, lsSet: (k, v) => { stash[k] = JSON.parse(v).c },
+    tplName: '', tplDirty: false, tabDirty: false, activeFile: '', fileLive: null, localStorage: { removeItem() {} }, lsSet: (k, v) => { stash[k] = JSON.parse(v).c; return true },
     $: () => ({ textContent: 'docs.saved' }), t: k => k })
   vm.runInContext(between(docs, 'let mainDirty', 'let connT') + between(login, 'const unsafeState', 'function oidcErrMsg'), c)
   handlers.pagehide()
   assert.deepEqual(stash, { 'typst-pending-d1': 'last words' })
   c.prov.ws.bufferedAmount = 0
+  c.docRole = 'reviewer'
   c.activeFile = 'chapter.typ'
   c.ytext.toString = () => ''
   vm.runInContext('mainDirty = true', c)
   assert.equal(vm.runInContext('unsafeState()', c), true)
   handlers.pagehide()
   assert.equal(stash['typst-pending-d1'], '') // deleting the whole main document is also an edit
+})
+
+test('only matching persisted text from the same room releases the offline warning', async () => {
+  const c = vm.createContext({ docId: 'd', docRole: 'editor', prov: { synced: true }, ytext: { toString: () => 'ABC' },
+    user: 'alice', paintConn() {}, localStorage: { getItem() { return null } } })
+  vm.runInContext(between(docs, 'let mainDirty', 'let connT') + 'mainDirty = true', c)
+  for (const [role, content, reopen] of [['reviewer', 'ABC'], ['editor', 'AB'], ['editor', 'ABC', true], ['editor', 'ABC']]) {
+    c.api = async () => ({ content, role })
+    const checked = c.confirmMain()
+    if (reopen) c.prov = { synced: true }
+    await checked
+    assert.equal(vm.runInContext('mainDirty', c), !!reopen || role === 'reviewer' || content !== 'ABC')
+  }
 })
 
 const live = read('web/js/features/file-live.js')
@@ -212,11 +227,15 @@ test('typing in a live module while its room is down marks it unsaved and stashe
   assert.deepEqual({ ...stash }, { 'd/a.typ': 'abc offline' })
 })
 
-test('a live module that resyncs after offline typing is clean again and not stashed', async () => {
-  const { c, prov, handlers, save, stash } = liveCtx()
+test('a live module waits for the server to reflect offline typing before releasing its draft', async () => {
+  const { c, prov, handlers, save, stash } = liveCtx({ tabCanEdit: () => true, fileRead: async () => ({ text: 'old' }) })
   const opened = c.openFileLive('a.typ'); handlers.synced(true); c.fileLive = await opened
   prov.wsconnected = false; c.fileLocal(null, 3)
-  handlers.synced(false); prov.wsconnected = true; handlers.synced(true)
+  handlers.synced(false); prov.wsconnected = prov.synced = true; handlers.synced(true)
+  await c.confirmFileLive(c.fileLive)
+  assert.equal(c.fileLive.dirty, true)
+  c.fileRead = async () => ({ text: c.text })
+  await c.confirmFileLive(c.fileLive)
   assert.equal(c.fileLive.dirty, false)
   assert.equal(save.textContent, 'docs.saved')
   c.closeFileLive()

@@ -20,7 +20,7 @@ function context(extra = {}) {
   const elements = new Map()
   const c = vm.createContext({
     window: {},
-    docId: 'document-a', docRole: 'owner', activeFile: 'chapter.typ', openN: 1,
+    docId: 'document-a', docRole: 'owner', activeFile: 'chapter.typ', openN: 1, prov: {},
     tplName: '', tplDirty: false, tabDirty: true, tabSaveFlight: null,
     tabVersions: new Map(), fileCache: new Map(), text: 'Draft', navigator: { onLine: true },
     tabCanEdit: () => true, tabName: k => k, tabReq: key => key, lastFiles: [], TextEncoder,
@@ -44,6 +44,22 @@ test('failed file save preserves the dirty buffer and blocks leaving it', async 
   assert.equal(c.tabDirty, true)
   assert.equal(c.text, 'Draft')
   assert.match(c.$('save').textContent, /conflict/)
+})
+
+test('a navigation waiting for a reconnect PUT uses its acknowledgement only in the same room', async () => {
+  for (const reopened of [false, true]) {
+    const pending = deferred(), c = context({ api: () => pending.promise })
+    vm.runInContext(saveSource, c)
+    const saving = c.flushTab()
+    c.openN++
+    if (reopened) c.prov = {}
+    const leaving = c.flushTab(true)
+    pending.resolve({ version: 'new' })
+    assert.equal(await saving, !reopened)
+    assert.equal(await leaving, !reopened)
+    assert.equal(c.tabVersions.get(c.activeFile), reopened ? undefined : 'new')
+    assert.equal(c.tabDirty, reopened)
+  }
 })
 
 test('typing during a save keeps new text dirty and advances its base version', async () => {
@@ -332,13 +348,15 @@ test('a superseded project file list is dropped, the newest one sets the list an
 test('sidebar role changes disable the main editor in place and preserve drafts and Yjs', () => {
   let editable
   const ytext = { marker: 'original Yjs' }
-  const c = context({ activeFile: '', docRole: 'editor', openedTrashed: false, ytext,
+  let stashed
+  const c = context({ activeFile: '', docRole: 'editor', openedTrashed: false, ytext, mainDirty: true, stashMain: () => { stashed = c.docRole },
     cm: { dispatch: x => { editable = x.effects } }, editableComp: { reconfigure: x => x }, editMode: x => x,
     updCNewTip: () => {}, hidePops: () => {}, refreshHl: () => {}, queueTabs: () => {}, renderMediaChips: () => {}, lastFiles: [], paintCrumb: () => {}, paintFileInfo: () => {},
   })
   c.tabCanEdit = () => c.docRole !== 'reviewer'
   vm.runInContext(part('web/js/60-docs.js', 'function refreshDocRole(', 'function updNavFade('), c)
   c.refreshDocRole({ own: [], shared: [{ id: c.docId, role: 'reviewer' }] })
+  assert.equal(stashed, 'editor')
   assert.equal(editable, false)
   assert.equal(c.docRole, 'reviewer')
   assert.equal(c.text, 'Draft')

@@ -93,10 +93,10 @@ function smPath(dir, p) { // include path -> project file name ("../x.typ" resol
   for (const s of ((p.startsWith('/') ? '' : dir) + p).split('/')) { if (s === '..') parts.pop(); else if (s && s !== '.') parts.push(s) }
   return parts.join('/')
 }
-function smIncludes(srcs, si, all = false) { // #include sites of one source in order: [{at, si}]
+function smIncludes(srcs, si, all = false, images = false) { // #include sites of one source in order: [{at, si}]
   const src = srcs[si], out = [], dir = src.key ? src.key.replace(/[^/]*$/, '') : docFolder ? docFolder + '/' : '' // the document sits in its folder
-  for (const { at, path, line, note, outOfFlow } of src.includeSites || []) {
-    if (outOfFlow && !all) continue
+  for (const { at, path, line, note, outOfFlow, bound } of src.includeSites || []) {
+    if (outOfFlow && !all || bound && !images) continue
     const want = smPath(dir, path)
     const k = srcs.findIndex(s => s.key && s.key === want)
     if (k >= 0) out.push({ at, si: k, line, note })
@@ -112,14 +112,14 @@ function smSrcWords(text) { // visible words of a source with the raw offset of 
     for (const m of smWords(s)) {
       const lm = []
       for (let j = 0; j < m.w.length; j++) lm.push(base + (seg.map[map[m.i + j]] ?? 0))
-      out.push({ w: m.w, raw: lm[0], map: lm, note })
+      out.push({ w: m.w, raw: lm[0], map: lm, note, credit: seg.credit })
     }
   }
   const { lines, includeSites, dynamic = [] } = srcViewOf(text)
   for (const L of lines) { put(body, L, false); put(notes, L.note, true); base += (L.raw != null ? L.raw : L.s).length + 1 }
   return { words: body.concat(notes), includeSites, dynamic }
 }
-function smStream(srcs, printed, { images, all } = {}) { // direct includes in reading order: [[si, wi, dynamic, main include line for images]]
+function smStream(srcs, printed, { images } = {}) { // direct includes in reading order: [[si, wi, dynamic, main include line for images]]
   const streams = new Map(), skipped = new Set()
   // Always keep the first visit. Bound only extra copies: nested inactive
   // includes can multiply exponentially even on a nearly empty page.
@@ -135,7 +135,7 @@ function smStream(srcs, printed, { images, all } = {}) { // direct includes in r
     if (depth > 8) { skipped.add(si); return [] }
     streams.set(si, null)
     const out = []
-    const { dynamic } = srcs[si], inc = smIncludes(srcs, si, all)
+    const { dynamic } = srcs[si], inc = smIncludes(srcs, si, false, images)
     let k = 0, d = 0
     const uncertain = at => {
       while (d < dynamic.length && dynamic[d].to <= at) d++
@@ -244,10 +244,10 @@ function smAlign(A, B, W, C) { // word lists -> m[i]: index in B or -1 (patience
   }
   return m
 }
-function smSlide(m, A, B) { // two equal words on paper, one source word: the copy that continues a matched run owns it (body text, not an outline entry or a footnote)
+function smSlide(m, A, R) { // two equal words on paper, one source word: the copy that continues a matched run owns it (body text, not an outline entry or a footnote)
   const at = []
   for (let i = 0; i < m.length; i++) if (m[i] >= 0) at.push(i)
-  const run = (i, j, p, n) => (p >= 0 && p === i - 1 && m[p] === j - 1 ? 1 : 0) + (n >= 0 && n === i + 1 && m[n] === j + 1 ? 1 : 0)
+  const run = (i, j, p, n) => (p >= 0 && p === i - 1 && R[i] && m[p] === j - 1 ? 1 : 0) + (n >= 0 && n === i + 1 && R[n] && m[n] === j + 1 ? 1 : 0)
   for (let k = 0; k < at.length; k++) {
     const i = at[k], j = m[i], p = k > 0 ? at[k - 1] : -1, n = k + 1 < at.length ? at[k + 1] : -1
     let best = i, score = run(i, j, p, n)
@@ -270,7 +270,7 @@ function smTrim(m, A, B) { // a match that is an island in the source (no matche
   })
   for (const i of drop) m[i] = -1
 }
-function smPass2(M) { // out-of-flow text (footnotes, floats, headers, .bib entries, modules): unique runs of two and more words
+function smPass2(M, notes) { // out-of-flow text: unique runs of two and more words, or a unique note word
   const idx = new Map()
   // A matching phrase in an unrelated project file is not a navigation target.
   M.srcs.forEach((s, si) => {
@@ -300,6 +300,17 @@ function smPass2(M) { // out-of-flow text (footnotes, floats, headers, .bib entr
     for (let j = 0; j < best; j++) own[i + j] = { si: hits[0][0], wi: hits[0][1] + j, p: 2 }
     i += best
   }
+  for (let i = 0; i < toks.length; i++) {
+    const note = notes.get(toks[i].w)
+    if (note && free(i)) own[i] = note
+  }
+}
+function smCreditRow(items, ii) {
+  // Typst may give the em dash its own PDF run.
+  for (let j = ii; j >= 0 && smRow(items[j], items[ii]); j--) {
+    if (/^\s*\u2014/.test(items[j].s)) return true
+  }
+  return false
 }
 function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: [{key, text}] (main.typ has key '')
   const words = text => {
@@ -314,13 +325,14 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
     reachable.add(site.si)
     if (site.note || srcs[si].note) srcs[site.si].note = true
   }
-  const vocab = new Set(), notes = new Set(), notePairs = new Set()
+  const vocab = new Set(), notes = new Map(), credits = new Set(), notePairs = new Set()
   for (const si of reachable) {
     const s = srcs[si]
     for (const [i, w] of s.words.entries()) {
       vocab.add(w.w)
       if (!s.note && !w.note) continue
-      notes.add(w.w)
+      notes.set(w.w, notes.has(w.w) ? null : { si, wi: i, p: 2 })
+      if (w.credit) credits.add(w.w)
       if (i && (s.note || s.words[i - 1].note)) notePairs.add(s.words[i - 1].w + ' ' + w.w)
     }
   }
@@ -329,26 +341,29 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
   const toks = smJoin(C.toks, pages, vocab)
   const stream = smStream(srcs, toks.length)
   const A = toks.map(t => t.w), B = stream.map(([si, wi]) => srcs[si].words[wi].w)
+  // Keep the credit out of body alignment even if a later paragraph repeats it.
+  const flow = credits.size ? toks.map(t => credits.has(t.w) && smCreditRow(pages[t.pi], t.li[0]) ? '' : t.w) : A
   const seen = new Set()
   const W = toks.map((t, i) => {
     if (toks[i - 1]?.pi !== t.pi) seen.clear()
     if (t.link) return 1
-    if (!notes.has(t.w)) return 2
+    if (!notes.has(t.w) || !flow[i]) return 2
     // The footnote or quotation credit follows the body on paper. Its
     // location depends on margins, page size and the length of the note.
     const repeated = seen.has(t.w)
     seen.add(t.w)
     return repeated ? 1 : 2
   })
-  const R = toks.map((t, i) => i && toks[i - 1].pi === t.pi && toks[i - 1].li[toks[i - 1].li.length - 1] === t.li[0] ? 2 : 1) // words of one run on paper are one run in the source
-  const m = smAlign(A, B, W, R)
-  smSlide(m, A, B)
-  smTrim(m, A, B)
+  // A footnote at the bottom of one page cannot continue a run on the next.
+  const R = toks.map((t, i) => toks[i - 1]?.pi !== t.pi ? 0 : toks[i - 1].li.at(-1) === t.li[0] ? 2 : 1)
+  const m = smAlign(flow, B, W, R)
+  smSlide(m, flow, R)
+  smTrim(m, flow, B)
   const own = toks.map((t, i) => {
     if (m[i] < 0) return null
     const [si, wi, dynamic] = stream[m[i]]
     const competing = notes.has(t.w) && (notePairs.has(A[i - 1] + ' ' + t.w) || notePairs.has(t.w + ' ' + A[i + 1]))
-    if (dynamic && competing) return null // let pass 2 prefer the note over a discarded function argument
+    if (dynamic && notes.has(t.w)) return null // let pass 2 prefer the note over a discarded function argument
     return { si, wi, p: 1, dynamic, ambiguous: competing }
   })
   // Inactive includes repeat words in the source; generated copies repeat
@@ -366,7 +381,7 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
     }
   }
   const M = { pages, srcs, reachable, toks, own, gaps: new Map(), byItem: new Map(), byPos: srcs.map(() => []) }
-  smPass2(M)
+  smPass2(M, notes)
   toks.forEach((t, ti) => {
     for (const ii of new Set(t.li)) { const k = t.pi + ':' + ii; if (!M.byItem.has(k)) M.byItem.set(k, []); M.byItem.get(k).push(ti) }
     const o = own[ti]

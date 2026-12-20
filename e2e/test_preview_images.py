@@ -44,9 +44,15 @@ def test_textless_click_uses_pdf_coordinates(page, worker):
         expect(page.locator("#pos")).to_contain_text(f"Line {line},")
 
 
-def test_textless_images_follow_nested_include_order(page):
-    register_api(page, "pv_inner")
-    src = '#include "outer.typ"\n#pagebreak()\n#image("lake.png", width: 100%)'
+@pytest.mark.parametrize("bound", [False, True])
+def test_textless_images_follow_nested_include_order(page, bound):
+    register_api(page, f"pv_inner_{int(bound)}")
+    if bound:
+        src = '#let chapter = include "outer.typ"\n#image("lake.png", width: 100%)\n#pagebreak()\n#chapter'
+        expected = [(1, "Nested", 2), (2, "inner.typ", 1)]
+    else:
+        src = '#include "outer.typ"\n#pagebreak()\n#image("lake.png", width: 100%)'
+        expected = [(1, "inner.typ", 1), (2, "Nested", 3)]
     doc = page.request.post("/api/docs/create", data={"title": "Nested", "content": src}).json()["id"]
     project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
     assert put_file(page.request, project, "outer.typ", '#include "inner.typ"').ok
@@ -55,7 +61,7 @@ def test_textless_images_follow_nested_include_order(page):
     page.goto("/")
     open_project(page, "Nested")
     expect(page.locator(".pvPage")).to_have_count(2, timeout=60_000)
-    for n, name, line in [(1, "inner.typ", 1), (2, "Nested", 3)]:
+    for n, name, line in expected:
         preview_click(page, n, .4, .2)
         expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text(name)
         expect(page.locator("#pos")).to_have_text(f"Line {line}, column 2")
@@ -137,6 +143,9 @@ def test_offline_preview_jumps_edits_and_resumes_versioned_save(page, conflict):
     still(page, n=2)
     requests = []
     page.on("request", lambda r: requests.append(r.url) if "/files" in r.url else None)
+    if conflict:
+        # A browser can fire 'online' before its network stack accepts the first PUT.
+        page.route("**/files/chapter.typ?version=*", lambda route: route.abort("internetdisconnected"), times=1)
     page.context.set_offline(True)
     try:
         preview_click(page, 2, .4, .25)

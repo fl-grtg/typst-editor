@@ -66,17 +66,12 @@ function pvFileAnchor(key, main) { // main line where a text file enters the pag
 function pvSrcImages() { // image() calls that can reach the page, in render order
   // Splice the image calls at the same nested include sites as printed words.
   const srcs = pvSrcList().map(({ key, text }) => {
-    const { includeSites, dynamic = [] } = srcViewOf(text)
+    const { includeSites = [], dynamic = [] } = srcViewOf(text)
     const words = srcObjs(text).images
     return { key, words, includeSites, dynamic }
   })
   const count = pvImgs.reduce((n, page) => n + page.length, 0)
-  let stream = smStream(srcs, count, { images: true })
-  if (stream.length < count) {
-    // A bound include can print later, e.g. #let chapter = include ...; #chapter.
-    const all = smStream(srcs, count, { images: true, all: true })
-    if (all.length === count) stream = all
-  }
+  const stream = smStream(srcs, count, { images: true })
   return stream.map(([si, wi, , site], i) => {
     const { key, words } = srcs[si], { line, col } = words[wi]
     const order = key ? site + (i + 1) / (stream.length + 1) : line
@@ -599,7 +594,7 @@ function srcViewOf(text) { // visible source text with a raw offset per characte
 }
 function srcViewScan(raw) { // one pass over the whole text: a mode stack carries calls, code blocks, [content] and math across lines
   const lines = raw.split('\n'), out = [], mathSpans = [], notes = []
-  const includeSites = [], dynamic = []
+  const includeSites = [], dynamic = [], bindings = new Map()
   const st = [{ k: 'm' }] // m: markup (c: inside [..]), e: code after # (cl: open brackets, kw: statement), x: display math
   let block = 0, fence = 0, base = 0
   const top = () => st[st.length - 1]
@@ -619,12 +614,14 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       const path = literalInclude.exec(mask)
       end.lastIndex = literalInclude.lastIndex
       if (path && (name === 'import' || end.test(mask))) {
-        includeSites.push({ at, line: out.length + 1, path: path[1] || path[2], note: inNote(), outOfFlow: name === 'import' || inNote() || hidden() })
+        const site = { at, line: out.length + 1, path: path[1] || path[2], note: inNote(), outOfFlow: name === 'import' || inNote() || hidden() }
+        if (f.binding && name === 'include' && f.valueAt === at) bindings.set(f.binding, site.path)
+        includeSites.push(site)
       }
     }
     // Computed content can guide navigation but cannot prove a literal comment target.
     const call = raw[at + name.length] === '(' || raw[at + name.length] === '['
-    const unknown = call && !SRC_FLOW.has(name)
+    const unknown = call && (!SRC_FLOW.has(name) || bindings.has(name) && raw[at - 1] !== '.')
     const computed = !name || unknown || SRC_DYNAMIC.has(name) || (args && name === 'page')
     if (!computed || st.some(p => p.range)) return
     f.range = { from: at, to: raw.length, depth: args ? f.cl.length : null }
@@ -666,7 +663,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
   }
   for (let li = 0; li < lines.length; li++) {
     if (li) base += lines[li - 1].length + 1
-    const line = lines[li], n = line.length, body = { s: '', map: [] }, note = { s: '', map: [] }
+    const line = lines[li], n = line.length, body = { s: '', map: [] }, note = { s: '', map: [], credit: st.some(f => f.attributionDepth) }
     const emit = (ch, at) => {
       if (!ch || ch === '\n' || hidden()) return
       const o = inNote() ? note : body
@@ -785,6 +782,16 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         }
       }
       const f = { k: 'e', cl: [], kw: SRC_KW.has(name), hide: SRC_HIDE.has(name), fn: name === 'footnote', name, url: null }
+      if (name === 'let') {
+        const bind = srcMask(raw).slice(base + j).match(/^let\s+([\p{L}_][\p{L}\p{N}_-]*)(?:\s*=\s*)?/u)
+        if (bind) {
+          f.binding = bind[1]; f.valueAt = base + j + bind[0].length
+          bindings.set(f.binding, null) // a local definition can shadow a layout built-in
+        }
+      } else if (bindings.get(name) && !hidden() && !inNote() && line[j + name.length] !== '.') {
+        // #let chapter = include ... draws at #chapter, never at the declaration.
+        includeSites.push({ at: base + j, line: li + 1, path: bindings.get(name), bound: true })
+      }
       if (name || line[j] !== '[') trackCode(f, name, base + j, false)
       if (line.startsWith('#math.equation(', at)) f.bounds = { line: li + 1, from: line.slice(0, at).trim() ? at : 0 }
       if (f.fn) emit(' ', at) // the marker is a gap in the paragraph: a click on it or its back-link lands on the call
@@ -884,7 +891,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
           if (line[i - 1] !== '.' || name !== 'include') trackCode(f, name, base + i, !!f.cl.length)
           i = codeWord.lastIndex
           if (name === 'include') f.includeDepth = f.cl.length
-          if (name === 'attribution' && /^\s*:/.test(line.slice(i))) f.attributionDepth = f.cl.length
+          if (name === 'attribution' && /^\s*:/.test(line.slice(i))) { f.attributionDepth = f.cl.length; note.credit = true }
           if (name === 'footnote' && (line[i] === '[' || line[i] === '(')) {
             emit(' ', i)
             st.push({ k: 'e', cl: [], name, fn: true })
@@ -957,7 +964,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
     while (st.length > 1 && top().k === 'e' && !top().cl.length) endCode(n) // an expression or statement ends with its line
     const trim = o => ({ s: o.s.trim(), map: o.map.slice(o.s.length - o.s.trimStart().length, o.s.length - (o.s.length - o.s.trimEnd().length)) })
     const L = { line: li + 1, ...trim(body), raw: line }
-    if (note.s.trim()) L.note = trim(note) // srcViewNorm places it after the paragraph, where the PDF has it too
+    if (note.s.trim()) L.note = { ...trim(note), credit: note.credit } // srcViewNorm places it after the paragraph, where the PDF has it too
     out.push(L)
   }
   return { lines: out, math: mathSpans, notes, includeSites, dynamic }

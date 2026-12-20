@@ -48,10 +48,17 @@ function openFileLive(path) { // resolves with the synced room, null when it is 
     const timer = setTimeout(() => done(false), FILE_LIVE_WAIT)
     pp.on('synced', s => {
       if (s === true && !f.synced) { f.synced = true; f.shadow = yt.toString(); done(true) }
-      else if (s === true && f.dirty) { f.dirty = false; if (liveTab(f.path) && docId === f.doc) $('save').textContent = t('docs.saved') } // back online: the offline edits went out with the resync
+      else if (s === true && f.dirty) confirmFileLive(f).catch(() => {})
     })
     pp.on('connection-close', e => { if (!f.synced && e?.code === 4403) done(false) })
   })
+}
+async function confirmFileLive(f) {
+  if (!f?.dirty || !f.prov.synced || !tabCanEdit(f.path)) return
+  const { text } = await fileRead(f.path)
+  if (fileLive !== f || !f.prov.synced || text !== f.ytext.toString()) return
+  f.dirty = false
+  $('save').textContent = t('docs.saved')
 }
 function fileLocal(changes, oldLen) { // own typing in the live tab -> its room
   const f = fileLive

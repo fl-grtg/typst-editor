@@ -31,10 +31,8 @@ async function offerOfflineCopy() {
   login.append(open)
   open.onclick = async () => {
     if (user) return
-    login.remove()
     user = copy.user
-    $('app').classList.add('on')
-    cm.measure(); paintMe()
+    showEditor()
     await openDoc(copy.id, { copy })
     if (navigator.onLine && window.offlineCopy) await resumeEditing()
   }
