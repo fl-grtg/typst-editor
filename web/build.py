@@ -85,6 +85,8 @@ def build() -> str:
     out = GLOB_MARK.sub(sub_glob, out)
     out = out.replace("@@typstyle-wasm@@", _vendor_url("typstyle-wasm"))
     out = out.replace("@@typstyle-glue@@", _vendor_url("typstyle-glue"))
+    files = json.loads(_read(WEB.parent / "vendor" / "manifest.json"))["files"]
+    out = out.replace("@@offline-assets@@", json.dumps(["/vendor/" + name for name in files]))
     return I18N_MARK.sub(lambda _: _i18n_tag(), out)
 
 

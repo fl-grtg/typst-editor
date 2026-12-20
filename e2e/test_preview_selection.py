@@ -19,8 +19,8 @@ def _open(page, name, text, chapter=None):
     return doc
 
 
-def _point(page, word, offset):
-    return page.locator(".pvTextLayer span").filter(has_text=word).first.evaluate(
+def _point(page, word, offset, occurrence=0):
+    return page.locator(".pvTextLayer span").filter(has_text=word).nth(occurrence).evaluate(
         """(span, [word, offset]) => {
           const r = document.createRange(), i = span.textContent.indexOf(word) + offset
           r.setStart(span.firstChild, i)
@@ -53,6 +53,71 @@ def test_preview_selection_tracks_drag_and_direction_before_release(page):
     expect(page.locator("#pvCopy")).to_be_visible()
     page.click("#pvComment")
     expect(page.locator("#pop .nwQt")).to_contain_text("irst")
+
+
+def test_offline_restart_compiles_and_rejoins_the_existing_document(page):
+    _open(page, "pv_cold", 'Main text.\n\n#include "chapter.typ"', "Chapter text.")
+    page.click("#exportBtn")
+    page.locator("#menu").get_by_text("Save offline copy").click()
+    page.click("#mYes")
+    expect(page.locator("#toast")).to_contain_text("Offline copy saved", timeout=60_000)
+    assert not page.evaluate("""async () => (await (await caches.open('typst-editor-shell')).keys())
+        .some(req => new URL(req.url).pathname.startsWith('/api/'))""")
+    ctx = page.context
+    fresh = ctx.new_page()
+    errors = []
+    fresh.on("pageerror", lambda error: errors.append(str(error)))
+    ctx.set_offline(True)
+    try:
+        fresh.goto("/")
+        fresh.get_by_text("Open offline copy").click()
+        expect(fresh.locator(".pvTextLayer span", has_text="Chapter")).to_be_visible(timeout=60_000)
+        fresh.click("#cm .cm-content")
+        fresh.keyboard.press("ControlOrMeta+Home")
+        fresh.keyboard.insert_text("Offline ")
+        expect(fresh.locator(".pvTextLayer span", has_text="Offline")).to_be_visible()
+        _drag(fresh, _point(fresh, "Chapter", 0), _point(fresh, "Chapter", 7))
+        expect(fresh.locator('#tabs [aria-selected="true"]')).to_contain_text("chapter.typ")
+        expect(fresh.locator("#pos")).to_have_text("Line 1, column 8")
+    finally:
+        ctx.set_offline(False)
+    expect(fresh.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
+    expect(page.locator("#cm .cm-content")).to_contain_text("Offline Main text.", timeout=20_000)
+    assert page.locator("#cm .cm-content").inner_text().count("Main text.") == 1
+    assert not errors
+    fresh.close()
+
+
+def test_offline_main_survives_navigation_to_a_clean_chapter(page):
+    doc = _open(page, "pv_dirty_main", 'Main text.\n\n#include "chapter.typ"', "Chapter text.")
+    page.context.set_offline(True)
+    try:
+        page.click("#cm .cm-content")
+        page.keyboard.press("ControlOrMeta+Home")
+        page.keyboard.insert_text("Draft ")
+        expect(page.locator(".pvTextLayer span", has_text="Draft")).to_be_visible()
+        page.mouse.click(*_point(page, "Chapter", 3))
+        expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("chapter.typ")
+        assert page.evaluate("!dispatchEvent(new Event('beforeunload', {cancelable:true}))")
+        page.evaluate("dispatchEvent(new Event('pagehide'))")
+        stash = page.evaluate("id => JSON.parse(localStorage.getItem('typst-pending-' + id))", doc)
+        assert stash["c"] == 'Draft Main text.\n\n#include "chapter.typ"'
+    finally:
+        page.context.set_offline(False)
+
+
+def test_preview_identical_footnote_and_credit_clicks(page):
+    src = '#std.footnote[Review now]\nReview now\n\n#pagebreak()\n#quote(block: true, attribution: [Same words])[Same words]'
+    _open(page, "pv_note_credit", src)
+    for word, positions in [("Review", [(2, 1), (1, 15)]), ("Same", [(5, 48), (5, 35)])]:
+        runs = page.locator(".pvTextLayer span", has_text=word)
+        expect(runs).to_have_count(2)
+        for i, (line, col) in enumerate(positions):
+            span = runs.nth(i)
+            span.evaluate("el => el.scrollIntoView({block: 'center'})")
+            still(page, n=1 if word == "Review" else 2)
+            page.mouse.click(*_point(page, word, 2, i))
+            expect(page.locator("#pos")).to_have_text(f"Line {line}, column {col + 2}")
 
 
 def test_preview_drag_opens_include_once_and_uses_latest_endpoint(page):

@@ -152,6 +152,9 @@ test('an earlier conditional include cannot taint later direct or shared copies'
 
 test('binding included content does not print it at the declaration site', () => {
   const text = 'Review now', files = [{ key: 'a.typ', text }]
+  useDoc(ctx, '#let chapter = include "a.typ"\n#chapter', [[item(text)]], files)
+  assert.equal(ctx.smResolve(ctx.smMap(), 0, 2).key, 'a.typ')
+  assert.equal(range(point(0, 0), point(0, 10)), null)
   useDoc(ctx, '#let f() = include "a.typ"\nReview now\n#f()', [[item(text), item(text, 130)]], files)
   for (const ii of [0, 1]) assert.equal(range(point(ii, 0), point(ii, 10)), null)
   for (const binding of ['include "a.typ"', '[#include "a.typ"]']) {
@@ -219,6 +222,27 @@ test('qualified and nested footnotes stay out of the body, including their inclu
   useDoc(ctx, src, [[item('Literal cell'), item('Note body', 750)]])
   expect(point(0, 0), point(0, 12), 'Literal cell')
   assert.equal(ctx.smResolve(ctx.smMap(), 2, 0)?.at, src.indexOf('Note body'))
+})
+
+test('a discarded include cannot own a footnote, and printed credits follow the body', () => {
+  const text = 'Review now', files = [{ key: 'a.typ', text }]
+  const skip = '#let skip(body) = none\n#skip[#include "a.typ"]'
+  useDoc(ctx, `${skip}\n#std.footnote[${text}]`, [[item('1', 100), item(text, 727)]], files)
+  assert.equal(range(point(1, 0), point(1, 10)), null)
+  assert.equal(ctx.smResolve(ctx.smMap(), 1, 0).key, '')
+  for (const [src, label, y] of [
+    ['#std.footnote[Review now]\nReview now', '', 727],
+    ['#block(footnote[Review now])\nReview now', '', 727],
+    ['#quote(block: true, attribution: [Review now])[Review now]', '\u2014 ', 135],
+    ['#std.quote(block: true, attribution: "Review now")[Review now]', '\u2014 ', 135],
+  ]) {
+    useDoc(ctx, src, [[item(text), item(label + text, y)]])
+    const M = ctx.smMap()
+    assert.equal(ctx.smResolve(M, 0, 1).at, src.lastIndexOf(text) + 1, src)
+    assert.equal(ctx.smResolve(M, 2, 1).at, src.indexOf(text) + 1, src)
+    assert.equal(ctx.smFind(M, '', src.lastIndexOf(text) + 1, true)?.ti, 0, src)
+    assert.equal(ctx.smFind(M, '', src.indexOf(text) + 1)?.ti, 2, src)
+  }
 })
 
 test('an include path never becomes printed text in a surrounding layout call', () => {

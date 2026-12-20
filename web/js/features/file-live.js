@@ -57,7 +57,10 @@ function fileLocal(changes, oldLen) { // own typing in the live tab -> its room
   const f = fileLive
   yPush(f.ydoc, f.ytext, f.shadow, changes, oldLen)
   f.shadow = getT()
-  if (!f.prov.wsconnected) { f.dirty = true; $('save').textContent = t('docs.offlineRetry') } // only in this tab's Y.Doc until the room is back
+  if (!f.prov.wsconnected || f.prov.synced === false || globalThis.navigator?.onLine === false) {
+    f.dirty = true
+    $('save').textContent = t('docs.offlineRetry')
+  }
 }
 function fileRemote(f, ev) { // a co-author's typing -> the editor (only while this tab shows that file)
   const v = f.ytext.toString()

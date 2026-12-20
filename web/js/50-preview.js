@@ -487,7 +487,7 @@ async function pvFiles() { // stale list after a co-editor deleted a file: refre
   }
 }
 async function loadProjectFiles(force) { // the project file list (compile root of the open document); false = superseded
-  if (!docId || !docProject || globalThis.navigator?.onLine === false) return true
+  if (!docId || !docProject || globalThis.navigator?.onLine === false || globalThis.offlineCopy) return true
   if (!force && !filesDirty && Date.now() - filesAt < FILES_TTL) return true // list only when changed/stale, not per keystroke
   const id = docId, epoch = openN, n = ++filesLoadN
   let r
@@ -510,7 +510,7 @@ async function pvFilesOnce() { // file list + bytes + bib keys (no compiler mapp
   await Promise.all(files.map(async f => { // parallel: no serial fetch for many files
     seen.add(f.path)
     const c = fileCache.get(f.path)
-    if (globalThis.navigator?.onLine === false) {
+    if (globalThis.navigator?.onLine === false || globalThis.offlineCopy) {
       if (!c) throw new Error(t('docs.offline'))
       return
     }

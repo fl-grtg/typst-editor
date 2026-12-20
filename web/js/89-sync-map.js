@@ -95,11 +95,11 @@ function smPath(dir, p) { // include path -> project file name ("../x.typ" resol
 }
 function smIncludes(srcs, si, all = false) { // #include sites of one source in order: [{at, si}]
   const src = srcs[si], out = [], dir = src.key ? src.key.replace(/[^/]*$/, '') : docFolder ? docFolder + '/' : '' // the document sits in its folder
-  for (const { at, path, outOfFlow } of src.includeSites || []) {
+  for (const { at, path, line, note, outOfFlow } of src.includeSites || []) {
     if (outOfFlow && !all) continue
     const want = smPath(dir, path)
     const k = srcs.findIndex(s => s.key && s.key === want)
-    if (k >= 0) out.push({ at, si: k })
+    if (k >= 0) out.push({ at, si: k, line, note })
   }
   return out
 }
@@ -119,7 +119,7 @@ function smSrcWords(text) { // visible words of a source with the raw offset of 
   for (const L of lines) { put(body, L, false); put(notes, L.note, true); base += (L.raw != null ? L.raw : L.s).length + 1 }
   return { words: body.concat(notes), includeSites, dynamic }
 }
-function smStream(srcs, printed) { // main.typ with direct includes in reading order: [[si, wi, dynamic]]
+function smStream(srcs, printed, { images, all } = {}) { // direct includes in reading order: [[si, wi, dynamic, main include line for images]]
   const streams = new Map(), skipped = new Set()
   // Always keep the first visit. Bound only extra copies: nested inactive
   // includes can multiply exponentially even on a nearly empty page.
@@ -135,7 +135,7 @@ function smStream(srcs, printed) { // main.typ with direct includes in reading o
     if (depth > 8) { skipped.add(si); return [] }
     streams.set(si, null)
     const out = []
-    const { dynamic } = srcs[si], inc = smIncludes(srcs, si)
+    const { dynamic } = srcs[si], inc = smIncludes(srcs, si, all)
     let k = 0, d = 0
     const uncertain = at => {
       while (d < dynamic.length && dynamic[d].to <= at) d++
@@ -144,7 +144,10 @@ function smStream(srcs, printed) { // main.typ with direct includes in reading o
     const include = site => {
       // A condition belongs to this include site, not the cached file.
       const conditional = uncertain(site.at)
-      for (const word of walk(site.si, depth + 1)) out.push(conditional ? [word[0], word[1], true] : word)
+      for (const word of walk(site.si, depth + 1)) {
+        if (images && !depth) out.push([word[0], word[1], false, site.line])
+        else out.push(conditional ? [word[0], word[1], true] : word)
+      }
     }
     srcs[si].words.forEach((w, wi) => {
       if (w.note) return // out of flow: pass 2 finds it at the page bottom
@@ -159,7 +162,7 @@ function smStream(srcs, printed) { // main.typ with direct includes in reading o
   const out = main >= 0 ? walk(main, 0) : []
   // A skipped subtree can compete for its words anywhere in the document.
   // Keep those sync hints but do not use them to establish literal ownership.
-  if (skipped.size) {
+  if (skipped.size && !images) {
     const uncertain = new Set()
     for (const si of skipped) {
       for (const word of srcs[si].words) uncertain.add(word.w)
@@ -270,11 +273,8 @@ function smTrim(m, A, B) { // a match that is an island in the source (no matche
 function smPass2(M) { // out-of-flow text (footnotes, floats, headers, .bib entries, modules): unique runs of two and more words
   const idx = new Map()
   // A matching phrase in an unrelated project file is not a navigation target.
-  const reachable = new Set(), main = M.srcs.findIndex(s => !s.key)
-  if (main >= 0) reachable.add(main)
-  for (const si of reachable) for (const site of smIncludes(M.srcs, si, true)) reachable.add(site.si)
   M.srcs.forEach((s, si) => {
-    if (/\.typ$/i.test(s.key) && !reachable.has(si)) return
+    if (/\.typ$/i.test(s.key) && !M.reachable.has(si)) return
     for (let wi = 0; wi + 1 < s.words.length; wi++) {
       const k = s.words[wi].w + ' ' + s.words[wi + 1].w
       if (!idx.has(k)) idx.set(k, [])
@@ -293,6 +293,9 @@ function smPass2(M) { // out-of-flow text (footnotes, floats, headers, .bib entr
       while (free(i + L) && toks[i + L].pi === toks[i].pi && wi + L < ws.length && ws[wi + L].w === toks[i + L].w) L++
       if (L > best) { best = L; hits = [[si, wi]] } else if (L === best) hits.push([si, wi])
     }
+    // A remaining copy can belong to a footnote or an attribution, not the
+    // identical passage already assigned to the body by the first pass.
+    if (hits.length > 1) hits = hits.filter(([si, wi]) => M.srcs[si].note || M.srcs[si].words[wi].note)
     if (hits.length !== 1) { i++; continue }
     for (let j = 0; j < best; j++) own[i + j] = { si: hits[0][0], wi: hits[0][1] + j, p: 2 }
     i += best
@@ -305,17 +308,37 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
     return w
   }
   const srcs = list.filter(s => s && typeof s.text === 'string').map(s => ({ key: s.key || '', text: s.text, ...words(s.text) }))
-  const vocab = new Set()
-  for (const s of srcs) for (const w of s.words) vocab.add(w.w)
+  const reachable = new Set(), main = srcs.findIndex(s => !s.key)
+  if (main >= 0) reachable.add(main)
+  for (const si of reachable) for (const site of smIncludes(srcs, si, true)) {
+    reachable.add(site.si)
+    if (site.note || srcs[si].note) srcs[site.si].note = true
+  }
+  const vocab = new Set(), notes = new Set(), notePairs = new Set()
+  for (const si of reachable) {
+    const s = srcs[si]
+    for (const [i, w] of s.words.entries()) {
+      vocab.add(w.w)
+      if (!s.note && !w.note) continue
+      notes.add(w.w)
+      if (i && (s.note || s.words[i - 1].note)) notePairs.add(s.words[i - 1].w + ' ' + w.w)
+    }
+  }
   const C = smTokCache
   if (C.pages !== pages || C.links !== links || C.n !== pages.length || C.items.some((p, i) => p !== pages[i])) Object.assign(C, { pages, links, n: pages.length, items: pages.slice(), toks: smPdfTokens(pages, links) })
   const toks = smJoin(C.toks, pages, vocab)
   const stream = smStream(srcs, toks.length)
   const A = toks.map(t => t.w), B = stream.map(([si, wi]) => srcs[si].words[wi].w)
-  const W = toks.map(t => {
-    const it = pages[t.pi][t.li[0]]
-    // Prefer the body over an identical outline link or footnote at the bottom.
-    return t.link || it.y > it.vh * (1 - SM_MARGIN) ? 1 : 2
+  const seen = new Set()
+  const W = toks.map((t, i) => {
+    if (toks[i - 1]?.pi !== t.pi) seen.clear()
+    if (t.link) return 1
+    if (!notes.has(t.w)) return 2
+    // The footnote or quotation credit follows the body on paper. Its
+    // location depends on margins, page size and the length of the note.
+    const repeated = seen.has(t.w)
+    seen.add(t.w)
+    return repeated ? 1 : 2
   })
   const R = toks.map((t, i) => i && toks[i - 1].pi === t.pi && toks[i - 1].li[toks[i - 1].li.length - 1] === t.li[0] ? 2 : 1) // words of one run on paper are one run in the source
   const m = smAlign(A, B, W, R)
@@ -324,7 +347,9 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
   const own = toks.map((t, i) => {
     if (m[i] < 0) return null
     const [si, wi, dynamic] = stream[m[i]]
-    return { si, wi, p: 1, dynamic }
+    const competing = notes.has(t.w) && (notePairs.has(A[i - 1] + ' ' + t.w) || notePairs.has(t.w + ' ' + A[i + 1]))
+    if (dynamic && competing) return null // let pass 2 prefer the note over a discarded function argument
+    return { si, wi, p: 1, dynamic, ambiguous: competing }
   })
   // Inactive includes repeat words in the source; generated copies repeat
   // them on paper. A comment needs the earliest and latest positions of
@@ -340,7 +365,7 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
       source += step
     }
   }
-  const M = { pages, srcs, toks, own, gaps: new Map(), byItem: new Map(), byPos: srcs.map(() => []) }
+  const M = { pages, srcs, reachable, toks, own, gaps: new Map(), byItem: new Map(), byPos: srcs.map(() => []) }
   smPass2(M)
   toks.forEach((t, ti) => {
     for (const ii of new Set(t.li)) { const k = t.pi + ':' + ii; if (!M.byItem.has(k)) M.byItem.set(k, []); M.byItem.get(k).push(ti) }

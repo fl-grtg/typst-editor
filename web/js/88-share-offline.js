@@ -1,11 +1,16 @@
-// --- PWA: offline bar (no service worker since 2026-10-03; plain HTTP caching) ---
-const offBar = $('offline'); const updOff = () => { offBar.style.display = navigator.onLine === false ? 'block' : 'none' }
+// --- Connection status and pending edits ---
+const offBar = $('offline'); const updOff = () => { offBar.style.display = navigator.onLine === false || window.offlineCopy ? 'block' : 'none' }
 addEventListener('online', updOff); addEventListener('offline', updOff); updOff()
-addEventListener('online', () => {
+addEventListener('online', resumeEditing)
+async function resumeEditing() {
+  if (window.offlineCopy && !await resumeOfflineCopy()) return
+  for (const room of [mainDirty && prov, fileLive?.dirty && fileLive.prov]) {
+    if (room?.wsconnected) { room.disconnect(); room.connect() } // some browsers keep the socket open through an offline event
+  }
   updConn()
   flushAnchors()
   if (activeFile && tabDirty) flushTab()
-})
+}
 addEventListener('offline', () => { try { updConn() } catch (e) {} }) // WS drops too: status flips to Offline at once
 // --- Share as popup next to comment button (not sidebar) ---
 let shares = [], shareAgents = [], shareProjectRole = '', shareN = 0

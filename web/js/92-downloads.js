@@ -86,7 +86,8 @@ function openExportDlg(fmt) { // compact popover under Export: server compile, c
   if (!docId) return
   const p = $('exportPop')
   if (!p) return
-  hidePops(); closePop(true)
+  hidePops()
+  if (!pvHasCommentDraft()) closePop(true)
   p.replaceChildren()
   const top = el('div', 'sTop')
   top.appendChild(el('b', null, t('downloads.expTitle') + ' · ' + fmt.toUpperCase()))

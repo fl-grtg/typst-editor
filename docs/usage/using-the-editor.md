@@ -12,7 +12,11 @@ Open the document and wait for the preview to finish before disconnecting. Keep 
 
 The main document syncs when the connection returns. You can also open included files from the preview cache. After editing one offline, stay in that file until it syncs. If its server version changed, your draft stays in the editor instead of overwriting the newer version.
 
-You can read loaded comments and draft a comment on a live document. Send it when back online. Files opened from the cache have no live comment anchors. Reloading, opening another project, fetching new dependencies and server-only export options require a connection to the editor server.
+You can read loaded comments and draft a comment on a live document. Send it when back online. Files opened from the cache have no live comment anchors.
+
+To restart without a connection, open the main document on **HTTPS or localhost**, choose **Export → Save offline copy**, and wait for confirmation. This saves one snapshot, including comments and all project files. Saving another replaces it. Use this only on a trusted device: anyone using this browser profile can open the copy until you sign out. Refresh the copy before your next trip.
+
+While disconnected, visit the editor's root address (without a login link) and choose **Open offline copy**. Reconnection checks the account and document permissions before joining the original sync room. If you closed a tab with unsent changes, review the restore prompt. Opening another project, fetching new dependencies and server-only export options still need a connection. Registry packages not available locally may prevent offline compilation.
 
 ### Typst navigation
 

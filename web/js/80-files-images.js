@@ -18,6 +18,7 @@ async function fileRead(path) { // UTF-8 text of a project file and the version 
 }
 const fileText = async path => (await fileRead(path)).text
 async function putFile(url, body) { // raw PUT of a project file (?version= guards an overwrite); errors carry .status like api()
+  if (window.offlineCopy) throw new Error(t('docs.offline'))
   filesDirty = true
   const r = await fetch(url, { method: 'PUT', body })
   const j = await r.json().catch(() => null)
@@ -342,7 +343,7 @@ async function switchTab(name, nosave, preserveView = false, stillCurrent) { // 
       ? t('files.fontInfo', { name, kb, family: projectFontByPath.get(name)?.join(', ') || t('files.fontUnknown'), usage: mediaInsert(name) })
       : t('files.binaryInfo', { name, kb })
   } else {
-    const offline = navigator.onLine === false
+    const offline = navigator.onLine === false || window.offlineCopy
     room = !offline && canFileLive(name) ? await openFileLive(name) : null
     if (!room) {
       if (stale()) return false
@@ -383,7 +384,11 @@ async function switchTab(name, nosave, preserveView = false, stillCurrent) { // 
   pushPresence(); renderPeers()
   return true
 }
-function offerFileStash(dk, name) { // unsent pagehide copy vs fresh server text: user decides (mirror of the the document text stash flow)
+function stashTab() {
+  const value = { t: Date.now(), c: getT(), version: tabVersions.get(activeFile) }
+  return lsSet(fileStashKey(docId, activeFile), JSON.stringify(value))
+}
+function offerFileStash(dk, name) { // unsent pagehide copy vs fresh server text: user decides
   let o = null
   try {
     const raw = localStorage.getItem(fileStashKey(dk, name))
@@ -394,9 +399,11 @@ function offerFileStash(dk, name) { // unsent pagehide copy vs fresh server text
     try { localStorage.removeItem(fileStashKey(dk, name)) } catch (e) {}
     return
   }
-  if (o.c === getT()) return
+  const shown = getT()
+  if (o.c === shown) return
   toast(t('presentation.fileStashFound'), () => {
     if (activeFile !== name || docId !== dk || window.changeSession || window.suggestionDraft) return
+    if (shown !== getT()) return toast(t('templates.saveConflict'))
     const cur = getT(), { a, b } = diffSpan(cur, o.c)
     cm.dispatch({ changes: { from: a, to: cur.length - b, insert: o.c.slice(a, o.c.length - b) } }) // a normal edit: a live room gets it through its Y.Doc, a plain file through the versioned save
     if (!liveTab(name)) tabDirty = true // a read-only tab keeps it as its local draft
@@ -423,16 +430,15 @@ async function flushTab(allowStash = false) {
     return true
   }
   clearTimeout(fileT)
-  if (navigator.onLine === false) { $('save').textContent = t('docs.offlineRetry'); return false }
+  if (navigator.onLine === false || window.offlineCopy) { $('save').textContent = t('docs.offlineRetry'); return false }
   const dk = docId, key = activeFile, text = getT(), epoch = openN
   tabSaveFlight = (async () => {
   try {
     const result = await putFile(tabReq(key), text)
-    if (docId !== dk) return true // doc switched meanwhile: cache is gone with it
+    if (docId !== dk || epoch !== openN) return false
     const bytes = new TextEncoder().encode(text), row = lastFiles.find(f => f.path === key)
     tabVersions.set(key, result.version)
     if (row) { row.version = result.version; row.size = bytes.length }
-    if (epoch !== openN) return false
     if (activeFile === key && getT() === text) {
       try { localStorage.removeItem(fileStashKey(dk, key)) } catch (e) {}
       tabDirty = false
@@ -473,7 +479,7 @@ function queueFileSave() { // file/template tab: only that text + preview, no Yj
   clearTimeout(fileT)
   if (!tabCanEdit(activeFile)) return // shared read-only: no save timer
   tabDirty = true
-  if (navigator.onLine === false) { $('save').textContent = t('docs.offlineRetry'); return }
+  if (navigator.onLine === false || window.offlineCopy) { $('save').textContent = t('docs.offlineRetry'); return }
   $('save').textContent = t('docs.saving')
   const dk = docId, key = activeFile
   fileT = setTimeout(async () => {

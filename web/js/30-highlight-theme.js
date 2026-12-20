@@ -316,7 +316,7 @@ function dirtyAnchor(th, previousRange) {
   anchorT = setTimeout(flushAnchors, previousRange !== undefined ? 0 : SAVE_MS)
 }
 function flushAnchors() {
-  if (navigator.onLine === false) return
+  if (navigator.onLine === false || window.offlineCopy) return
   for (const [id, s] of anchorDirty) {
     if (s.doc) api('POST', `/api/docs/${s.doc}/comments/${id}/anchor`, { anchor: s.anchor, ...s.range }).catch(e => console.warn('anchor save failed', e))
   }

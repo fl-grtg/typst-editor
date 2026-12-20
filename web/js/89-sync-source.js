@@ -49,7 +49,7 @@ function pvFileAnchor(key, main) { // main line where a text file enters the pag
   if (!key) return 0
   const dir = docFolder ? docFolder + '/' : ''
   const site = srcViewOf(main).includeSites?.find(s => !s.outOfFlow && smPath(dir, s.path) === key)
-  if (site) return main.slice(0, site.at).split('\n').length
+  if (site) return site.line
   const want = tabName(key).replace(/^\.?\//, '').replace(/\.typ$/i, '')
   const mask = srcMask(main).split('\n')
   const base = want.split('/').pop()
@@ -64,14 +64,24 @@ function pvFileAnchor(key, main) { // main line where a text file enters the pag
   return weak || loose
 }
 function pvSrcImages() { // image() calls that can reach the page, in render order
-  const main = pvMainText(), mainN = main.split('\n').length, out = []
-  let loose = 0
-  for (const src of pvSrcList()) {
-    if (!src || !src.text) continue
-    const base = src.key ? (pvFileAnchor(src.key, main) || mainN + (++loose) * 1e5) : 0, n = src.text.split('\n').length + 1
-    for (const o of srcObjs(src.text).images) out.push({ key: src.key || '', ...o, order: src.key ? base + o.line / n : o.line }) // a file line is a fraction of its include line: units stay main-file lines
+  // Splice the image calls at the same nested include sites as printed words.
+  const srcs = pvSrcList().map(({ key, text }) => {
+    const { includeSites, dynamic = [] } = srcViewOf(text)
+    const words = srcObjs(text).images
+    return { key, words, includeSites, dynamic }
+  })
+  const count = pvImgs.reduce((n, page) => n + page.length, 0)
+  let stream = smStream(srcs, count, { images: true })
+  if (stream.length < count) {
+    // A bound include can print later, e.g. #let chapter = include ...; #chapter.
+    const all = smStream(srcs, count, { images: true, all: true })
+    if (all.length === count) stream = all
   }
-  return out.sort((a, b) => a.order - b.order)
+  return stream.map(([si, wi, , site], i) => {
+    const { key, words } = srcs[si], { line, col } = words[wi]
+    const order = key ? site + (i + 1) / (stream.length + 1) : line
+    return { key, line, col, order }
+  })
 }
 function pvImgHint(b) { // the text above the image names the page's own source line best
   const items = pvTexts[b.page] || [], y = (b.y0 + b.y1) / 2
@@ -570,6 +580,7 @@ const SRC_DYNAMIC = new Set([...SRC_BLOCKS, 'set', 'show', 'hide', 'let', 'place
 const SRC_INLINE = new Set(['emph', 'strong', 'text', 'underline', 'overline', 'strike', 'highlight', 'sub', 'super', 'smallcaps', 'upper', 'lower', 'link']) // styling calls: their brackets sit inside a word
 const SRC_HIDE = new Set(['let', 'import', 'include', 'metadata']) // these never render where they stand, not even their [content]
 const SRC_STR_SHOW = new Set(['text', 'strong', 'emph', 'underline', 'overline', 'strike', 'highlight', 'smallcaps', 'upper', 'lower', 'super', 'sub', 'raw', 'heading', 'quote', 'footnote', 'block', 'box', 'align', 'pad', 'par']) // a positional string argument is the shown body
+const SRC_FLOW = new Set([...SRC_INLINE, ...SRC_STR_SHOW, 'page', 'table', 'grid', 'columns', 'stack', 'list', 'enum', 'terms', 'include', 'import'])
 const srcViewCache = new Map() // bounded: pvSrcList alternates between open files, never rescan every call
 function srcPlainView(raw) { // a data file (.bib): every line is text as written, Typst markup rules (// comments, #, $) do not apply
   const out = raw.split('\n').map((line, li) => {
@@ -601,23 +612,25 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
   const literalInclude = /(?:include|import)\s*(?:"([^"\\]+)"|\(\s*"([^"\\]+)"\s*\))/y
   const argEnd = /\s*[,;)}]/y, statementEnd = /[ \t\r]*(?:[;\]\n]|$)/y
   const trackCode = (f, name, at, args) => {
-    if ((name === 'include' || name === 'import') && !hidden()) {
+    if ((name === 'include' || name === 'import') && !st.some(p => p.name === 'metadata')) {
       // Only a complete literal path, never the first string of a computed expression.
       const mask = srcMask(raw), end = args ? argEnd : statementEnd
       literalInclude.lastIndex = at
       const path = literalInclude.exec(mask)
       end.lastIndex = literalInclude.lastIndex
       if (path && (name === 'import' || end.test(mask))) {
-        includeSites.push({ at, path: path[1] || path[2], outOfFlow: name === 'import' || inNote() })
+        includeSites.push({ at, line: out.length + 1, path: path[1] || path[2], note: inNote(), outOfFlow: name === 'import' || inNote() || hidden() })
       }
     }
     // Computed content can guide navigation but cannot prove a literal comment target.
-    const computed = !name || SRC_DYNAMIC.has(name) || (args && (name === 'page' || name === 'attribution'))
+    const call = raw[at + name.length] === '(' || raw[at + name.length] === '['
+    const unknown = call && !SRC_FLOW.has(name)
+    const computed = !name || unknown || SRC_DYNAMIC.has(name) || (args && name === 'page')
     if (!computed || st.some(p => p.range)) return
     f.range = { from: at, to: raw.length, depth: args ? f.cl.length : null }
     dynamic.push(f.range)
   }
-  const inNote = () => { for (const f of st) if (f.fn) return true; return false } // footnote body: printed at the page bottom, not inside the paragraph
+  const inNote = () => st.some(f => f.fn || f.attributionDepth) // printed after the body, regardless of argument order
   const wordChar = c => !!c && /[\p{L}\p{N}]/u.test(c) // emphasis between two word chars is literal text
   const mathComments = new Map() // raw offsets to skip when collecting the formula's visible glyphs
   const mathEnd = from => {
@@ -836,7 +849,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
             f.name = codeWord.exec(line)[0]
             if (f.name === 'footnote') { emit(' ', i); f.fn = true }
             if (f.name === 'metadata') f.hide = true
-            if (SRC_DYNAMIC.has(f.name)) trackCode(f, f.name, base + i, false)
+            if (f.name !== 'include' && f.name !== 'import') trackCode(f, f.name, base + i + 1, false)
             i = codeWord.lastIndex
             continue
           }
@@ -865,12 +878,13 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
           }
         }
         // Within call arguments Typst is already in code mode: no leading #.
-        if (f.cl.length && /[\p{L}_]/u.test(c)) {
+        if ((f.cl.length || f.name === 'let') && /[\p{L}_]/u.test(c)) {
           codeWord.lastIndex = i
           const name = codeWord.exec(line)[0]
-          if (line[i - 1] !== '.' || name !== 'include') trackCode(f, name, base + i, true)
+          if (line[i - 1] !== '.' || name !== 'include') trackCode(f, name, base + i, !!f.cl.length)
           i = codeWord.lastIndex
           if (name === 'include') f.includeDepth = f.cl.length
+          if (name === 'attribution' && /^\s*:/.test(line.slice(i))) f.attributionDepth = f.cl.length
           if (name === 'footnote' && (line[i] === '[' || line[i] === '(')) {
             emit(' ', i)
             st.push({ k: 'e', cl: [], name, fn: true })
@@ -882,6 +896,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         // A branch in a call affects its own argument, not the next table cell.
         if (c === ')' || c === '}' || c === ',' && f.cl.at(-1) === ')' || c === ';') {
           if (f.includeDepth === f.cl.length) f.includeDepth = null
+          if (f.attributionDepth === f.cl.length) f.attributionDepth = null
           if (f.range?.depth === f.cl.length && c !== ';') { f.range.to = base + i; f.range = null }
         }
         if (c === ')' || c === '}') {
@@ -952,6 +967,7 @@ function srcObjs(text) { // source constructs in document order: images and tabl
   if (hit) return hit
   const src = raw, lines = src.split('\n'), mask = srcMask(src).split('\n')
   const images = [], tables = [], aliases = new Set()
+  let base = 0
   for (let i = 0; i < lines.length; i++) {
     const m = mask[i] || ''
     const binding = m.match(/^\s*#let\s+([\p{L}_][\p{L}\p{N}_-]*)\s*(.*)$/u)
@@ -968,9 +984,10 @@ function srcObjs(text) { // source constructs in document order: images and tabl
       if (before && !'#(,:=[{;'.includes(before.slice(-1))) continue // "the image(s) below": a word in prose, not a call
       const path = lines[i].slice(im.index + im[0].length).match(/^\s*"([^"]*)"/) // the string right behind the opening bracket
       if (path && /\.svg$/i.test(path[1])) continue // vector art has no raster box on paper: it must not take a picture's slot
-      images.push({ line: i + 1, col: at })
+      images.push({ line: i + 1, col: at, raw: base + at })
     }
     if (/(?:^|[^\w])table\s*\(/.test(m)) tables.push({ line: i + 1 })
+    base += lines[i].length + 1
   }
   const res = { images, tables }
   srcObjCache.set(raw, res)

@@ -19,6 +19,7 @@ function toast(m, retry, label, ms, kind) { if (!retry && m === lastToastM && Da
 window.toast = toast // classic scripts (ui-layer) surface rejected menu actions through the same row
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 async function api(m, url, body, tries = 3) { // Error carries .status/.detail; GET auto-retries 503 with backoff (idempotent only, never 429: a limit hit must surface, not re-hit the bucket)
+  if (globalThis.offlineCopy && m !== 'GET') throw new Error(t('docs.offline'))
   let lastErr = null
   const n = m === 'GET' ? tries : 1
   if (m !== 'GET' && /\/files(\/|$)/.test(url)) filesDirty = true // any file write: next render refetches the list

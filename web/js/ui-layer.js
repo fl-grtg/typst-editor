@@ -29,12 +29,14 @@
     var label = ext ? '.' + ext : ((download && download.textContent) || '.typ')
     var first = it(t('menu.dlFile', { ext: label }), function () { click('dlTyp') }, { on: shown('dlTyp') })
     if (file) return [first, it(t('menu.dlZip'), function () { click('dlZip') }, { on: shown('dlZip') })]
-    return [first,
+    var items = [first,
       it(t('menu.dlPdf'), function () { click('dlPdf') }, { kbd: scKey('exportPdf'), on: shown('dlPdf') }),
       it(t('menu.dlPng'), function () { click('dlPng') }, { on: shown('dlPng') }),
       it(t('menu.dlSvg'), function () { click('dlSvg') }, { on: shown('dlSvg') }),
       it(t('menu.dlZip'), function () { click('dlZip') }, { on: shown('dlZip') })
     ]
+    if (globalThis.saveOfflineCopy && shown('dlPdf')) items.push(it(t('offline.save'), globalThis.saveOfflineCopy))
+    return items
   }
   function formatItems() {
     return [

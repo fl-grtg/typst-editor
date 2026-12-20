@@ -44,6 +44,23 @@ def test_textless_click_uses_pdf_coordinates(page, worker):
         expect(page.locator("#pos")).to_contain_text(f"Line {line},")
 
 
+def test_textless_images_follow_nested_include_order(page):
+    register_api(page, "pv_inner")
+    src = '#include "outer.typ"\n#pagebreak()\n#image("lake.png", width: 100%)'
+    doc = page.request.post("/api/docs/create", data={"title": "Nested", "content": src}).json()["id"]
+    project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
+    assert put_file(page.request, project, "outer.typ", '#include "inner.typ"').ok
+    assert put_file(page.request, project, "inner.typ", '#image("lake.png", width: 100%)').ok
+    assert put_file(page.request, project, "lake.png", _png((10, 90, 180))).ok
+    page.goto("/")
+    open_project(page, "Nested")
+    expect(page.locator(".pvPage")).to_have_count(2, timeout=60_000)
+    for n, name, line in [(1, "inner.typ", 1), (2, "Nested", 3)]:
+        preview_click(page, n, .4, .2)
+        expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text(name)
+        expect(page.locator("#pos")).to_have_text(f"Line {line}, column 2")
+
+
 def test_preview_background_keeps_text_actions(page):
     register_api(page, "pv_background")
     source = '''#set page(width: 400pt, height: 200pt, margin: 40pt, background: image("bg.png", width: 100%))
@@ -132,6 +149,12 @@ def test_offline_preview_jumps_edits_and_resumes_versioned_save(page, conflict):
         page.fill("#popNew", "When was this?")
         page.keyboard.press("Enter")
         expect(page.locator("#toast")).to_have_text("Offline")
+        expect(page.locator("#popNew")).to_have_text("When was this?")
+        page.click("#exportBtn")
+        page.locator("#menu").get_by_text("PDF").first.click()
+        with page.expect_download() as download:
+            page.click("#exportPop .primary")
+        assert download.value.suggested_filename.endswith(".pdf")
         expect(page.locator("#popNew")).to_have_text("When was this?")
         page.locator("#popNew").fill("")
         page.keyboard.press("Escape")

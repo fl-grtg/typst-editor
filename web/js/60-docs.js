@@ -219,7 +219,7 @@ function watchSidebar() { // live sidebar: external list changes (MCP, other tab
     }
   } catch (e) { console.warn('watchSidebar', e) }
 }
-if (!window.__sideArmed) { window.__sideArmed = true; addEventListener('online', () => { watchSidebar(); sidebar().catch(() => {}) }) } // sleep/offline: re-arm stream + catch up
+if (!window.__sideArmed) { window.__sideArmed = true; addEventListener('online', () => { if (!window.offlineCopy) { watchSidebar(); sidebar().catch(() => {}) } }) } // sleep/offline: re-arm stream + catch up
 let sideResourcesDirty = false
 let projects = []
 let sideN = 0
@@ -916,7 +916,8 @@ function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
   clearTimeout(scrollT)
   saveDocScroll() // previous doc: remember editor + preview spot before the buffers reset
   scrollRestore = null
-  try { if (docId && ytext && docRole !== 'reviewer' && !openedTrashed && (!wsLive() || !synced)) { const c = ytext.toString(); if (c) lsSet('typst-pending-' + docId, JSON.stringify({ t: Date.now(), c })) } } catch (e) {} // offline/unsynced main: Yjs dies with the provider, stash offers restore on reopen (openDoc drops it silently if converged)
+  stashMain()
+  mainDirty = false
   if (window.suggestionDraft && !stopSuggestionDraft(false)) stopSuggestionDraft()
   shownN = ++renderN // invalidate in-flight renders on actual departure, even when reopening the same id
   ++tabSeq; clearTimeout(renderT); window.__pvQueued = false; clearTimeout(syncT); syncT = 0
@@ -929,7 +930,8 @@ function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
   clearTimeout(connT); connT = 0 // stale disconnect paint must not fire in the next doc
   if (activeFile && docId && tabDirty) { // pending file/template save: take along silently (keepalive)
     clearTimeout(fileT)
-    fetch(tabReq(activeFile), { method: 'PUT', body: getT(), keepalive: true }).catch(() => {})
+    stashTab()
+    if (navigator.onLine !== false && !window.offlineCopy && tabCanEdit(activeFile)) fetch(tabReq(activeFile), { method: 'PUT', body: getT(), keepalive: true }).catch(() => {})
   }
   cmpDiags = []; errKey = ''; errLines = []; tabDirty = false; tabState.clear(); tabVersions.clear(); tabSig = ''; clearTimeout(tabT)
   prov?.destroy(); ydoc?.destroy(); prov = ydoc = ytext = null
@@ -1056,6 +1058,14 @@ function queueTplSave() {
 }
 addEventListener('online', () => { if (tplName && tplDirty) flushTpl() })
 let openN = 0, openingDoc = false, synced = false // sync state ready? Else no empty save to DB
+let mainDirty = false // the main room can have unsent edits while a clean file tab is visible
+function stashMain() {
+  if (!docId || !ytext || docRole === 'reviewer' || openedTrashed) return
+  const unsent = mainDirty || prov?.ws?.bufferedAmount
+  if (!unsent) return
+  const c = ytext.toString()
+  lsSet('typst-pending-' + docId, JSON.stringify({ t: Date.now(), c }))
+}
 function wsLive() { return !!(prov && prov.wsconnected) } // Yjs carries the document text; REST autosave would only 409
 let connT = 0 // debounced disconnect paint: brief flaps stay invisible, no flicker
 function paintSaveCloud() { // single source of truth for cloud classes + tooltip (save errors/retry win over connection state)
@@ -1076,7 +1086,7 @@ function paintConn() { // one status: Live / Offline (browser) / Getrennt (WS do
   connT = 0
   const dot = $('wsDot'), wt = $('wsTxt'), sv = $('save')
   if (!dot || !wt || !docId || tplName || openedTrashed) return
-  const off = navigator.onLine === false, live = wsLive()
+  const off = navigator.onLine === false || window.offlineCopy, live = wsLive()
   const key = off ? 'docs.offline' : live ? 'docs.live' : 'docs.disconnected'
   wt.textContent = t(key) // #wsTxt has role=status: announced once, not per keystroke
   dot.classList.toggle('is-off', off || !live); wt.classList.toggle('is-off', off || !live)
@@ -1140,6 +1150,7 @@ function paintCrumb() { // header shows only the name; the crumb remains just fo
   c.title = openedTrashed ? t('docs.clickRestore') : ''; c.onclick = openedTrashed ? restoreOpen : null; c.classList.toggle('restore', openedTrashed)
 }
 async function openDoc(id, opts) {
+  if (window.offlineCopy && !opts?.copy) return toast(t('docs.offline'))
   if (window.suggestionDraft && !await leaveSuggestionDraft()) return
   const n = ++openN, tabAt = tabSeq
   openingDoc = true
@@ -1147,7 +1158,7 @@ async function openDoc(id, opts) {
     if (!(await flushTpl())) return // dirty resource first: failed save keeps the old view, edits preserved
     if (n !== openN || !await flushTab(true) || n !== openN) return
     let d
-    try { d = await api('GET', `/api/docs/${id}`) }
+    try { d = opts?.copy || await api('GET', `/api/docs/${id}`) }
     catch (e) { toast(e.message); sidebar(); return }
     if (n !== openN) return // stale: newer openDoc already running
     if (docId === id && tabSeq !== tabAt) return // a tab clicked meanwhile wins over reopening the shown document
@@ -1158,6 +1169,14 @@ async function openDoc(id, opts) {
     else if (tplName) setView('split')
     if (!opts?.keepMenu) hidePops()
     docId = id; docRole = d.role; tplName = ''; docProject = d.project_id || ''; docFolder = d.folder || ''
+    if (opts?.copy) {
+      window.offlineCopy = true
+      lastFiles = d.files
+      docResReadonly = d.readonly
+      for (const [path, file] of d.cache) fileCache.set(path, file)
+      serverFonts = d.fonts
+      for (const [key, bytes] of d.fontBytes) serverFontBytes.set(key, bytes)
+    }
     try { sessionStorage.setItem(LAST_DOC_KEY, JSON.stringify({ user, id })) } catch (e) {}
     scrollRestore = scrollRead(id)
     if (scrollRestore) scrollRestore.epoch = n
@@ -1190,18 +1209,28 @@ async function openDoc(id, opts) {
     $('dlTyp').style.display = ''; $('dlPdf').style.display = ''; $('dlPng').style.display = ''; $('dlSvg').style.display = ''; $('dlZip').style.display = ''
     if (!opts?.keepMenu) hidePops()
     $('leftCol').style.width = clampSplit(parseFloat($('leftCol').style.width) || 50) + '%'
-    shares = d.shares
+    shares = d.shares || []
     setT(''); shadow = ''
     if (!openedTrashed) {
       const yy = new Y.Doc(), yt = yy.getText('typst') // start empty, server state arrives via sync
       const wsProto = location.protocol === 'https:' ? 'wss' : 'ws'
-      const pp = new WebsocketProvider(`${wsProto}://${location.host}/ws`, id, yy, {}) // cookie is primary (HttpOnly); no ?token= in log
+      if (opts?.copy) {
+        Y.applyUpdate(yy, d.update)
+        shadow = yt.toString(); setT(shadow)
+        synced = true
+        threads = d.comments
+        updOff()
+      }
+      const pp = new WebsocketProvider(`${wsProto}://${location.host}/ws`, id, yy, { connect: !opts?.copy })
       if (n !== openN) { pp.destroy(); yy.destroy(); return } // superseded meanwhile
       ydoc = yy; ytext = yt; prov = pp
-      ytext.observe((e, tx) => { if (tx.origin !== 'local') pullRemote(e) }) // only real remote updates touch editor (delta = exact changes)
+      ytext.observe((e, tx) => {
+        if (tx.local && (!pp.wsconnected || !pp.synced || navigator.onLine === false)) mainDirty = true
+        if (tx.origin !== 'local') pullRemote(e)
+      })
       prov.awareness.on('change', renderPeers)
       pp.on('status', () => { if (prov === pp) updConn() }); pp.on('connection-close', () => { if (prov === pp) updConn() }); pp.on('connection-error', () => { if (prov === pp) updConn() })
-      pp.on('synced', s => { if (s !== true || prov !== pp) return; synced = true; window.__docSynced = true; if (prov === pp) { updConn(); scrollApplyEditor(); if (threads.length && threads.some(x => x.a == null)) { reanchor(); loadComments().catch(() => {}) } } }) // re-hoist: WS sync can beat the comments GET, so an already-synced doc must re-run the range pass; loadComments skips the dedupe-render but still repaints missing ranges (only a real sync opens the gates; the vendor emits synced [false] on disconnect, and a destroyed old provider must not)
+      pp.on('synced', s => { if (s !== true || prov !== pp) return; mainDirty = false; synced = true; window.__docSynced = true; updConn(); scrollApplyEditor(); if (threads.length && threads.some(x => x.a == null)) { reanchor(); loadComments().catch(() => {}) } }) // ignore disconnect and a superseded room; comments can arrive before the first sync
       updConn()
       pushPresence()
     } else {
@@ -1217,24 +1246,25 @@ async function openDoc(id, opts) {
         } catch (e) { pend = raw } // legacy plain text
         if (pend === null) localStorage.removeItem('typst-pending-' + id)
       }
-      if (pend !== null && pend !== (d.content || '') && !openedTrashed && docRole !== 'reviewer') {
+      if (pend !== null && pend !== (opts?.copy ? shadow : d.content || '') && !openedTrashed && docRole !== 'reviewer') {
         const iv = setInterval(() => { // wait for live sync, then restore stashed stand
           if (n !== openN || synced) {
             clearInterval(iv)
             if (n !== openN || !ytext) return
-            if (!synced || pend === ytext.toString()) { localStorage.removeItem('typst-pending-' + id); return } // live WS sync already has it
+            const shown = ytext.toString()
+            if (pend === shown) { localStorage.removeItem('typst-pending-' + id); return }
             toast(t('docs.stashFound'), async () => { // opt-in: others may have edited since, never overwrite silently
               if (n === openN && activeFile && !await switchTab('')) return // the stash is the document text: only into its own editor
               if (n !== openN || !ytext || activeFile || window.changeSession || window.suggestionDraft) return
+              if (ytext.toString() !== shown || docRole === 'reviewer') return toast(t('templates.saveConflict'))
               localStorage.removeItem('typst-pending-' + id)
               setYText(pend); setT(pend); shadow = pend; reanchor(); gutter(); refreshHl(); queueSave(); queueRender(); paintOutline()
               toast(t('docs.stashRestored'))
             }, t('docs.restore'), 15000)
-            setTimeout(() => { if (n === openN) localStorage.removeItem('typst-pending-' + id) }, 15000) // ignored: drop the stash
           }
         }, 400)
         setTimeout(() => clearInterval(iv), 15000)
-      } else if (raw) localStorage.removeItem('typst-pending-' + id)
+      } else if (raw && !opts?.copy) localStorage.removeItem('typst-pending-' + id)
     } catch (e) {}
     gutter()
     $('preview').innerHTML = '<p class="empty" role="status" aria-busy="true"><span class="spin"></span>' + t('docs.preparing') + '</p>' // no stale empty text during first render
@@ -1242,6 +1272,7 @@ async function openDoc(id, opts) {
     paintOutline(); paintTabs()
     const fileDoc = docId
     loadProjectFiles(true).then(() => { if (fileDoc === docId && n === openN) paintTabs() }).catch(console.warn)
+    if (opts?.copy) { reanchor(); refreshHl(); paintBadge(); return }
     sidebar(); loadComments().catch(e => console.warn('comments failed', e)); loadMembers()
   } finally { if (n === openN) openingDoc = false }
 }

@@ -16,7 +16,7 @@ test('closing a live tab never force-saves its Yjs snapshot over the room', () =
     prov: { wsconnected: true }, synced: true, ydoc: {}, ytext: { toString: () => 'live text' }, docId: 'd1', docRole: 'owner', openedTrashed: false,
     tplName: '', tplDirty: false, tabDirty: false, activeFile: '', fileLive: null, localStorage: { removeItem() {} }, lsSet() {},
     $: () => ({ textContent: 'Saving…' }), t: k => k })
-  vm.runInContext(between(login, "addEventListener('pagehide'", 'function oidcErrMsg'), c)
+  vm.runInContext(between(docs, 'let mainDirty', 'let connT') + between(login, "addEventListener('pagehide'", 'function oidcErrMsg'), c)
   handlers.pagehide()
   assert.deepEqual(calls, [])
 })
@@ -172,9 +172,16 @@ test('closing a connected tab stashes text the socket has not sent yet', () => {
     prov: { wsconnected: true, ws: { bufferedAmount: 12 } }, synced: true, ydoc: {}, ytext: { toString: () => 'last words' }, docId: 'd1', docRole: 'owner', openedTrashed: false,
     tplName: '', tplDirty: false, tabDirty: false, activeFile: '', fileLive: null, localStorage: { removeItem() {} }, lsSet: (k, v) => { stash[k] = JSON.parse(v).c },
     $: () => ({ textContent: 'docs.saved' }), t: k => k })
-  vm.runInContext(between(login, "addEventListener('pagehide'", 'function oidcErrMsg'), c)
+  vm.runInContext(between(docs, 'let mainDirty', 'let connT') + between(login, 'const unsafeState', 'function oidcErrMsg'), c)
   handlers.pagehide()
   assert.deepEqual(stash, { 'typst-pending-d1': 'last words' })
+  c.prov.ws.bufferedAmount = 0
+  c.activeFile = 'chapter.typ'
+  c.ytext.toString = () => ''
+  vm.runInContext('mainDirty = true', c)
+  assert.equal(vm.runInContext('unsafeState()', c), true)
+  handlers.pagehide()
+  assert.equal(stash['typst-pending-d1'], '') // deleting the whole main document is also an edit
 })
 
 const live = read('web/js/features/file-live.js')

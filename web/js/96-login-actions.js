@@ -86,7 +86,8 @@ async function login(u, p) {
   } finally { go.disabled = false; mode.disabled = false; go.textContent = regMode ? t('login.signUp') : t('login.signIn') }
 }
 $('login').onsubmit = e => { e.preventDefault(); login($('u').value, $('p').value).catch(err => $('err').textContent = err.message) }
-$('out').onclick = () => api('POST', '/api/logout').then(() => { // a failed logout keeps the session: say so, never reload into it as if signed out
+$('out').onclick = () => api('POST', '/api/logout').then(async () => { // a failed logout keeps the session: say so, never reload into it as if signed out
+  await packageDraft('delete', OFFLINE_KEY).catch(() => {})
   try { clearTimeout(sideESTimer); sideES?.close(); sideES = null } catch (e) {}
   try { sessionStorage.setItem('typst_logged_out', '1') } catch (e) {}
   try { // an explicit logout drops #token (or the legacy ?token) from this tab; a bookmark still has it
@@ -295,7 +296,7 @@ $('del').onclick = async () => {
   }).catch(e => toast(e.message))
 }
 setInterval(() => {
-  if (navigator.onLine === false) return
+  if (navigator.onLine === false || window.offlineCopy) return
   loadProjectComments()
   if (!docId) return
   loadComments().catch(e => console.warn('comments poll failed', e))
@@ -305,7 +306,7 @@ setInterval(() => {
   }
 }, POLL_MS)
 const unsafeState = () => { // edits that may not have reached the server yet
-  if (window.changeSession?.dirty || window.suggestionDraft?.changed || tplDirty || tabDirty || fileLive?.dirty) return true
+  if (mainDirty || prov?.ws?.bufferedAmount || window.changeSession?.dirty || window.suggestionDraft?.changed || tplDirty || tabDirty || fileLive?.dirty) return true
   const s = $('save').textContent || ''
   if (!docId && !tplName) return false
   if (openedTrashed || docRole === 'reviewer') return false
@@ -315,13 +316,13 @@ const unsafeState = () => { // edits that may not have reached the server yet
 }
 addEventListener('beforeunload', e => { if (unsafeState()) { e.preventDefault(); e.returnValue = '' } }) // offline/failed save: browser asks before closing
 addEventListener('pagehide', () => { // stash latest edits, 2s save may still be pending
-  const live = !!(prov && prov.wsconnected), unsent = (prov?.ws?.bufferedAmount || 0) > 0 // typed but still in the socket's buffer: dies with the tab
-  if (!tplDirty && !tabDirty && !fileLive?.dirty && !unsent && $('save').textContent.startsWith(t('docs.saved'))) return // nothing new to stash; an existing copy is cleared by the recovery offer on open (matching text, restore or expiry), never here
-  try { if (docId && ytext && docRole !== 'reviewer' && !openedTrashed && (!live || !synced || unsent)) { const c = ytext.toString(); if (c || unsent) lsSet('typst-pending-' + docId, JSON.stringify({ t: Date.now(), c })) } } catch (e) {} // live-but-unsynced too: WS bytes in flight die with the tab, keepalive below only runs when synced (openDoc offers restore, drops silently if converged)
+  stashMain()
+  if (!tplDirty && !tabDirty && !fileLive?.dirty) return
   try { // file/template tab with unsaved edits: stash a copy (keepalive below may fail, switchTab offers restore)
-    if (docId && activeFile && tabDirty && typeof fileStashKey === 'function') lsSet(fileStashKey(docId, activeFile), JSON.stringify({ t: Date.now(), c: getT() }))
+    if (docId && activeFile && tabDirty) stashTab()
     stashFileLive(fileLive)
   } catch (e) {}
+  if (navigator.onLine === false || window.offlineCopy) return
   const head = { 'Content-Type': 'application/json' }
   if (tplName && tplDirty) {
     lsSet(resourceStashKey(tplName), JSON.stringify({ t: Date.now(), c: getT() }))
@@ -427,7 +428,11 @@ if (readTok) {
       history.replaceState(null, '', location.pathname + location.search)
       $('inboxBtn').click()
     } else if (!docId && !openingDoc && !tplName && !hadJoin && !joined && bootDoc?.user === user && [...lastOwn, ...lastShared].some(x => x.id === bootDoc.id)) openDoc(bootDoc.id, { keepMenu: true })
-  }).catch(e => { console.warn('session restore failed', e); loadAuthConfig(hadOidcErr, hadInvite, undefined, tokenInvalid).then(() => { if (tokenInvalid) $('err').textContent = t('login.linkInvalid') }) })
+  }).catch(e => {
+    if (e instanceof TypeError && !user && !location.search && !location.hash) offerOfflineCopy()
+    console.warn('session restore failed', e)
+    loadAuthConfig(hadOidcErr, hadInvite, undefined, tokenInvalid).then(() => { if (tokenInvalid) $('err').textContent = t('login.linkInvalid') })
+  })
   try { (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(() => { if (typeof matchMedia !== 'function' || matchMedia('(pointer:fine)').matches) ensureTypst().catch(() => {}) }) } catch (e) {} // warm compiler when idle on desktop: iPad avoids duplicate 42 MB bundle + WASM alongside the worker
 }
 window.__booted = true // module alive: login guard in classic script stands down
