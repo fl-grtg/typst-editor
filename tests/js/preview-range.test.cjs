@@ -138,6 +138,8 @@ test('a conditional repeat of the same include cannot exchange anchors with main
 
 test('binding included content does not print it at the declaration site', () => {
   const text = 'Review now', files = [{ key: 'a.typ', text }]
+  useDoc(ctx, '#let f() = include "a.typ"\nReview now\n#f()', [[item(text), item(text, 130)]], files)
+  for (const ii of [0, 1]) assert.equal(range(point(ii, 0), point(ii, 10)), null)
   for (const binding of ['include "a.typ"', '[#include "a.typ"]']) {
     const src = `#let chapter = ${binding}\nReview now\n\n#chapter\n\n#include "a.typ"\n\nAfterwards`
     useDoc(ctx, src, [[item(text), item(text, 130), item(text, 160), item('Afterwards', 190)]], files)
@@ -158,12 +160,48 @@ test('a generated heading cannot borrow text from conditional content or an inac
   }
 })
 
+test('page decorations cannot exchange comment anchors with body text', () => {
+  for (const setting of ['footer: [Review now]', 'footer: "Review now"', 'header: [Review now]']) {
+    for (const src of [`#set page(${setting})\nReview now`, `#page(${setting})[Review now]`]) {
+      useDoc(ctx, src, [[item('Review now'), item('Review now', 750)]])
+      for (const ii of [0, 1]) assert.equal(range(point(ii, 0), point(ii, 10)), null, src)
+    }
+  }
+  useDoc(ctx, '#page(footer: [Review now])[Body text]', [[item('Body text'), item('Review now', 750)]])
+  expect(point(0, 0), point(0, 9), 'Body text')
+})
+
+test('include expansion limits preserve unrelated anchors and typing sync', () => {
+  const key = 'big.typ', words = Array.from({ length: 500 }, (_, i) => 'word' + i)
+  const text = words.join(' '), inc = `#include "${key}"`
+  useDoc(ctx, `#if false [${inc}]\n#if false [${inc}]\nHello world`, [[item('Hello world')]], [{ key, text }])
+  expect(point(0, 0), point(0, 11), 'Hello world')
+  const src = 'Intro paragraph here.\n' + (inc + '\n').repeat(10)
+  const chapter = '#if true [Visible words]\n#if false [' + text + ']'
+  useDoc(ctx, src, [[item('Intro paragraph here.'), item('Visible words '.repeat(10), 140)]], [{ key, text: chapter }])
+  expect(point(0, 0), point(0, 5), 'Intro')
+  assert.equal(ctx.smFind(ctx.smMap(), '', 1, true)?.ti, 0)
+  useDoc(ctx, `${inc}\n${inc}`, [[item(words.slice(0, 125).join(' '))], []], [{ key, text }])
+  ctx.pvTextDone[1] = false
+  assert.equal(ctx.smFind(ctx.smMap(), key, 1, true)?.ti, 0)
+})
+
+test('a deep include competes only for its own words', () => {
+  const files = Array.from({ length: 11 }, (_, i) => ({
+    key: `${i}.typ`, text: i === 10 ? 'Review now' : `#include "${i + 1}.typ"`,
+  }))
+  useDoc(ctx, '#if false [#include "0.typ"]\nReview now\nAfterwards', [[item('Review now'), item('Afterwards', 150)]], files)
+  assert.equal(range(point(0, 0), point(0, 10)), null)
+  expect(point(1, 0), point(1, 10), 'Afterwards')
+})
+
 test('nested repeats never turn a partial expansion into a source anchor', () => {
   const files = Array.from({ length: 6 }, (_, i) => ({
     key: `${i}.typ`, text: i === 5 ? 'Review now' : `#include "${i + 1}.typ"\n`.repeat(20),
   }))
-  useDoc(ctx, '#if false [#include "0.typ"]\nReview now', [[item('Review now')]], files)
+  useDoc(ctx, '#if false [#include "0.typ"]\nReview now\nAfterwards', [[item('Review now'), item('Afterwards', 150)]], files)
   assert.equal(range(point(0, 0), point(0, 10)), null)
+  expect(point(1, 0), point(1, 10), 'Afterwards')
 })
 
 test('a linked outline copy cannot disambiguate two competing source headings', () => {

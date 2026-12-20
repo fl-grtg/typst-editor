@@ -119,25 +119,28 @@ function smSrcWords(text) { // visible words of a source with the raw offset of 
   return { words: body.concat(notes), includeSites, dynamic }
 }
 function smStream(srcs, printed) { // main.typ with direct includes in reading order: [[si, wi, dynamic]]
-  const out = [], spans = new Map()
-  // Nested inactive includes can multiply exponentially. Never trust a
-  // truncated alignment; bound expansion by the source and printed words.
-  const limit = srcs.reduce((n, s) => n + s.words.length, printed)
-  let overflow = false
+  const out = [], spans = new Map(), skipped = new Set()
+  // Always keep the first visit. Bound only extra copies: nested inactive
+  // includes can multiply exponentially even on a nearly empty page.
+  let remaining = printed
+  const sites = si => {
+    const { includeSites } = srcs[si]
+    return includeSites?.size ? smIncludes(srcs, si).filter(site => includeSites.has(site.at)) : []
+  }
   const walk = (si, depth) => {
-    if (overflow) return
     const span = spans.get(si)
     if (span === null) return // cycle on the current include path
     if (span) {
-      if (out.length + span.end - span.start > limit) { overflow = true; return }
+      const size = span.end - span.start
+      if (size > remaining) { skipped.add(si); return }
+      remaining -= size
       for (let i = span.start; i < span.end; i++) out.push(out[i])
       return
     }
-    if (depth > 8) { overflow = true; return }
+    if (depth > 8) { skipped.add(si); return }
     spans.set(si, null)
     const start = out.length
-    const { includeSites, dynamic } = srcs[si]
-    const inc = includeSites?.size ? smIncludes(srcs, si).filter(site => includeSites.has(site.at)) : []
+    const { dynamic } = srcs[si], inc = sites(si)
     let k = 0, d = 0
     const uncertain = at => {
       while (d < dynamic.length && dynamic[d].to <= at) d++
@@ -158,7 +161,17 @@ function smStream(srcs, printed) { // main.typ with direct includes in reading o
   }
   const main = srcs.findIndex(s => !s.key)
   if (main >= 0) walk(main, 0)
-  return overflow ? [] : out
+  // A skipped subtree can compete for its words anywhere in the document.
+  // Keep those sync hints but do not use them to establish literal ownership.
+  if (skipped.size) {
+    const uncertain = new Set()
+    for (const si of skipped) {
+      for (const word of srcs[si].words) uncertain.add(word.w)
+      for (const site of sites(si)) skipped.add(site.si)
+    }
+    for (const entry of out) if (uncertain.has(srcs[entry[0]].words[entry[1]].w)) entry[2] = true
+  }
+  return out
 }
 function smLis(pairs) { // longest chain increasing in both coordinates (pairs sorted by the first)
   const tails = [], prev = new Int32Array(pairs.length)

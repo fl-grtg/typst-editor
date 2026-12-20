@@ -755,8 +755,8 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       // A binding may evaluate an include without printing it here. Branches
       // and loops still help navigation but cannot prove a comment target.
       if (name === 'include' && !hidden()) includeSites.add(base + j)
-      const computed = SRC_BLOCKS.has(name) || name === 'show' || name === 'hide' || (!name && line[j] !== '[')
-      if (computed && !st.some(p => p.range)) {
+      const computed = SRC_BLOCKS.has(name) || name === 'set' || name === 'show' || name === 'hide' || (!name && line[j] !== '[')
+      if ((computed || name === 'page' && line[j + name.length] === '(') && !st.some(p => p.range)) {
         f.range = { from: base + at, to: raw.length }
         dynamic.push(f.range)
       }
@@ -842,6 +842,8 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         if (c === '(' || c === '{') { f.cl.push(c === '(' ? ')' : '}'); i++; continue }
         if (c === ')' || c === '}') {
           if (f.cl.length) f.cl.pop()
+          // #page(footer: [...])[body]: only the arguments are out of flow.
+          if (!f.cl.length && f.name === 'page' && f.range) { f.range.to = base + i + 1; f.range = null }
           if (!f.cl.length && f.note) f.note.to = base + i
           if (!f.cl.length && f.bounds) { f.bounds.end = li + 1; f.bounds.to = i + 1 }
           i++
