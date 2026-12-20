@@ -391,7 +391,7 @@ async function pvJumpSrc(src, col) { // preview object -> its file and line/colu
 async function pvJumpMath(hit) { // clicked formula glyph -> the same line and letter in the source formula
   const map = hit.map || pvAlign(hit.line.s, hit.src.s).map, k = map[hit.i]
   const at = k >= 0 ? hit.src.own[k] : null
-  if (!at) return false // no matching glyph: text anchoring owns the click
+  if (!at) return null // no matching glyph: use the formula itself
   return pvJumpSrc({ ...hit.src, line: at.line }, at.at)
 }
 function pvScrollBox(b, force, typing) { // cursor on an image/formula line -> center its rendered box

@@ -320,7 +320,7 @@ test('cards label comments and keep dismissal in the trash action for editors', 
   const node = (tag, cls, text) => ({ tag, className: cls, textContent: text, style: {}, dataset: {}, children: [], classList: { add() {} },
     append(...items) { this.children.push(...items) }, appendChild(item) { this.children.push(item) }, setAttribute() {} })
   const calls = []
-  const c = vm.createContext({ window: {}, docId: 'doc', openN: 1, docRole: 'editor', openedTrashed: false, user: 'editor',
+  const c = vm.createContext({ window: {}, docId: 'doc', ydoc: {}, docRole: 'editor', openedTrashed: false, user: 'editor',
     el: node, icoBtn: cls => node('button', cls), ICO_TRASH: 'trash', ICO_SEND: 'send', t: value => value,
     ago: () => 'now', colOf: () => 'blue', paintAvatar() {}, tokenSafeSpan: (old, span) => span, richText: text => node('p', 'tx', text), popDrafts: new Map(), wireMentions() {}, refresh() {},
     decideSuggestion: (...args) => { calls.push(args); return Promise.resolve() } })
@@ -345,7 +345,7 @@ test('owner dismisses pending suggestions via reject, reviewer gets no broken de
     append(...items) { this.children.push(...items) }, appendChild(item) { this.children.push(item) }, setAttribute() {} })
   const calls = []
   const mkCtx = (docRole, user) => {
-    const c = vm.createContext({ window: {}, docId: 'doc', openN: 1, docRole, openedTrashed: false, user,
+    const c = vm.createContext({ window: {}, docId: 'doc', ydoc: {}, docRole, openedTrashed: false, user,
       el: node, icoBtn: cls => node('button', cls), ICO_TRASH: 'trash', ICO_SEND: 'send', ICO_EDIT: 'edit', t: value => value,
       ago: () => 'now', colOf: () => 'blue', paintAvatar() {}, tokenSafeSpan: (old, span) => span, richText: text => node('p', 'tx', text), popDrafts: new Map(), wireMentions() {}, refresh() {}, api: () => { throw Error('must not call DELETE') },
       decideSuggestion: (...args) => { calls.push(args); return Promise.resolve() } })

@@ -285,7 +285,7 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
   for (const step of [1, -1]) {
     let paper = step === 1 ? 0 : A.length - 1, source = step === 1 ? 0 : B.length - 1
     for (let i = paper; i >= 0 && i < A.length; i += step) {
-      if (!own[i]) continue
+      if (!own[i] || toks[i].link) continue // an outline copy cannot consume a literal heading
       while (paper !== i && (toks[paper].link || A[paper] !== A[i])) paper += step
       while (source !== m[i] && B[source] !== A[i]) source += step
       if (paper !== i || source !== m[i]) own[i].ambiguous = true
@@ -711,14 +711,17 @@ async function smGo(res) { // jump to {key, at}: switch to the file first when i
   jumpPos(Math.max(0, Math.min(cm.state.doc.length, res.at)))
   return true
 }
-async function smClick(pi, items, x, y, sx, sy, cssW, cssH, cv) { // preview click -> editor; true when it moved
+async function smClick(pi, items, x, y, sx, sy, cssW, cssH, cv) { // null: no target; false: navigation cancelled
   const hit = smPick(pi, items, x, y, sx, sy, cssW, cssH, cv)
-  if (!hit) return false
+  if (!hit) return null
   if (hit.img) return pvJumpSrc(hit.img.src, 0)
-  if (hit.math) { const mh = pvMathAt(pi, hit.x, hit.y, sx, sy); return (mh && await pvJumpMath(mh)) || pvJumpSrc(hit.math.src, 0) } // no glyph pair (a number, a gap): the formula itself
-  if (hit.ii == null || hit.ii < 0) return false
+  if (hit.math) {
+    const mh = pvMathAt(pi, hit.x, hit.y, sx, sy)
+    return (mh ? await pvJumpMath(mh) : null) ?? pvJumpSrc(hit.math.src, 0)
+  }
+  if (hit.ii == null || hit.ii < 0) return null
   const M = smMap(), tk = smTokenAt(M, pi, hit.ii, hit.col), res = tk ? smResolve(M, tk.ti, tk.k) : null
-  return res ? smGo(res) : false
+  return res ? smGo(res) : null
 }
 function smHitAt(pos, typing) { // cursor in the open tab -> {pi, it, items} of its word on paper (null: nothing printed for it)
   const M = smMap(), f = smFind(M, activeFile || '', pos, typing)

@@ -477,7 +477,7 @@ test('decided suggestions leave the comment list and whitespace changes stay rea
 test('a comment card quotes the text its mark covers now, not the text it was written on', () => {
   const card = (tag, cls, text) => ({ tag, className: cls, textContent: text, children: [], dataset: {}, style: {}, classList: { add() {} },
     append(...items) { this.children.push(...items) }, appendChild(item) { this.children.push(item) }, setAttribute() {} })
-  const c = vm.createContext({ mainThreads: null, window: {}, docId: 'd', openN: 1, docRole: 'owner', openedTrashed: false, user: 'u', el: card, icoBtn: tag => card('button', tag), ICO_CHECK: '', ICO_UNDO: '', ICO_EDIT: '', ICO_TRASH: '', ICO_SEND: '',
+  const c = vm.createContext({ mainThreads: null, window: {}, docId: 'd', ydoc: {}, docRole: 'owner', openedTrashed: false, user: 'u', el: card, icoBtn: tag => card('button', tag), ICO_CHECK: '', ICO_UNDO: '', ICO_EDIT: '', ICO_TRASH: '', ICO_SEND: '',
     t: key => key, ago: () => '', colOf: () => '', paintAvatar() {}, wireMentions() {}, popDrafts: new Map(), richText: text => card('p', 'tx', text),
     threadEditorRange: th => ({ from: th.a, to: th.b }), cm: { state: { doc: { sliceString: (a, b) => 'Dies e Zele wird'.slice(a, b) } } } })
   vm.runInContext(source.slice(source.indexOf('function agentLabel'), source.indexOf('function invalidateCommentCache')), c)
@@ -532,7 +532,7 @@ test('a reviewer acts on the live comment under a proposal overlay', () => {
   const card = (tag, cls, text) => ({ tag, className: cls, textContent: text, children: [], dataset: {}, style: {}, classList: { add() {} },
     append(...items) { this.children.push(...items) }, appendChild(item) { this.children.push(item) }, setAttribute() {} })
   const calls = []
-  const c = vm.createContext({ mainThreads: null, docId: 'd', openN: 1, docRole: 'owner', openedTrashed: false, user: 'alice', el: card, icoBtn: (cls, icon) => ({ ...card('button', cls), icon }),
+  const c = vm.createContext({ mainThreads: null, docId: 'd', ydoc: {}, docRole: 'owner', openedTrashed: false, user: 'alice', el: card, icoBtn: (cls, icon) => ({ ...card('button', cls), icon }),
     ICO_CHECK: 'check', ICO_UNDO: 'undo', ICO_RESET: 'reset', ICO_EDIT: 'edit', ICO_TRASH: 'trash', ICO_SEND: '',
     window: { changeSession: { original: false, package: { id: 'p', author: 'bob', open: true } } },
     t: key => key, ago: () => '', colOf: () => '', paintAvatar() {}, wireMentions() {}, popDrafts: new Map(), richText: text => card('p', 'tx', text),
@@ -545,6 +545,9 @@ test('a reviewer acts on the live comment under a proposal overlay', () => {
   assert.equal(buttons[2].icon, 'reset') // withdraw never looks like reopen
   buttons[0].onclick()
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ['POST', '/api/docs/d/comments/c/resolve', { resolved: true }]) // live, from the live state
+  c.ydoc = {} // reopening the same document must invalidate the old card
+  buttons[0].onclick()
+  assert.equal(calls.length, 1)
   c.window.changeSession.package.open = false
   assert.deepEqual(c.threadCard(th).children[0].children[2].children, []) // a completed proposal is a record
 })
@@ -567,7 +570,7 @@ test('agent comments, replies and proposals render the agent icon instead of the
   }
   const painted = []
   const c = vm.createContext({
-    mainThreads: null, window: {}, docId: 'd', openN: 1, docRole: 'owner', openedTrashed: false, user: 'alice',
+    mainThreads: null, window: {}, docId: 'd', ydoc: {}, docRole: 'owner', openedTrashed: false, user: 'alice',
     el: card, icoBtn: tag => card('button', tag), ICO_CHECK: '', ICO_UNDO: '', ICO_EDIT: '', ICO_TRASH: '', ICO_SEND: '',
     t: (k, p) => k === 'settings.agentBy' ? `${p.name} · Agent of ${p.owner}` : k,
     ago: () => '', colOf: () => '#123', paintAvatar: (_n, u) => painted.push(u), wireMentions() {}, popDrafts: new Map(),

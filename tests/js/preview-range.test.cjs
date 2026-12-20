@@ -124,6 +124,18 @@ test('an inactive include cannot steal a matching passage from a different file'
   expect(point(1, 0), point(1, 10), text, 'draft.typ')
 })
 
+test('a linked outline copy cannot disambiguate two competing source headings', () => {
+  const src = '#outline()\n= Review now'
+  const page = () => [[item('Review now', 100), item('Review now', 150)]]
+  for (const suffix of ['', '\n#if false [= Review now]']) {
+    useDoc(ctx, src + suffix, page())
+    ctx.pvLinks[0].push({ dest: 'title', x0: 40, x1: 110, y0: 90, y1: 110 })
+    assert.equal(range(point(0, 0), point(0, 10)), null)
+    if (suffix) assert.equal(range(point(1, 0), point(1, 10)), null)
+    else expect(point(1, 0), point(1, 10), 'Review now')
+  }
+})
+
 test('a partially indexed page cannot be skipped across', () => {
   useDoc(ctx, 'First last', [[item('First')], [], [item('last')]])
   ctx.pvTextDone[1] = false

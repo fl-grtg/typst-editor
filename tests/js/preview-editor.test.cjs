@@ -58,6 +58,20 @@ test('an include that changed while opening, a superseded selection or a reopene
   }
 })
 
+test('a proposal original can only comment on the same passage in the live source', async () => {
+  const c = await setup()
+  c.window.changeSession = { original: true, package: { open: true } }
+  c.cm.state = c.cm.state.update({ changes: { from: 0, to: text.length, insert: 'Alpha red end.' } }).state
+  const range = { key: '', from: 6, to: 9 }
+  c.shadow = 'Alpha blue end.'
+  c.editorToSource = (pos, end) => end ? 10 : 6
+  assert.equal(await c.pvSelectSource(range, () => true), true)
+  assert.equal(c.pvCanComment(range), false)
+  c.shadow = 'New Alpha red end.'
+  c.editorToSource = pos => pos + 4
+  assert.equal(c.pvCanComment(range), true)
+})
+
 test('a proposal without a live anchor must be able to restore the selected occurrence', async () => {
   const c = await setup()
   c.window.changeSession = { package: { open: true } }

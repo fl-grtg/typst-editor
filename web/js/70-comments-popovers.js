@@ -787,7 +787,8 @@ function commentExcerpt(text) {
   return text.slice(0, 500).replace(/[\uD800-\uDBFF]$/, '')
 }
 function newBox() {
-  const doc = docId, epoch = openN, session = window.changeSession, suggestion = window.suggestionDraft
+  // openN changes on attempted navigation; only leaving replaces the live document.
+  const doc = docId, room = ydoc, session = window.changeSession, suggestion = window.suggestionDraft
   const pkg = commentPackage(), draft = pkg ? session : null
   const selection = popFresh ? cm.state.selection.main : null
   const target = selection ? { from: selection.from, to: selection.to } : { from: cm.state.doc.line(popAnchor).from, to: cm.state.doc.line(popAnchor).from }
@@ -810,14 +811,14 @@ function newBox() {
   const ok = icoBtn('ib', ICO_SEND); ok.title = t('comments.send'); ok.setAttribute('aria-label', ok.title)
   const post = async () => {
     inp.commitMentions?.()
-    if (doc !== docId || epoch !== openN || session !== window.changeSession || suggestion !== window.suggestionDraft || pkg !== commentPackage() || commentsReadOnly() || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return
+    if (doc !== docId || room !== ydoc || file !== activeFile || session !== window.changeSession || suggestion !== window.suggestionDraft || pkg !== commentPackage() || commentsReadOnly() || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return
     let line = anchor
     if (paper != null) {
       // A peer can move or delete the passage while the composer stays open.
       // Relative positions may move; never silently post against replacement text.
       const now = live ? shadow : getT()
       const span = anchorRange ? resolveCommentRange(anchorRange) : now === source ? { from, to } : null
-      if (!span || file !== activeFile || now.slice(span.from, span.to) !== source.slice(from, to)) {
+      if (!span || now.slice(span.from, span.to) !== source.slice(from, to)) {
         toast(t('previewSelection.changed'))
         return
       }
@@ -829,7 +830,7 @@ function newBox() {
       const body = { anchor: line, text: inp.value, quote, anchor_quote: anchorQuote.trim() ? anchorQuote : '', anchor_range: anchorRange, package_id: pkg, path: mainThreads !== null ? activeFile : '' }
       const result = draft ? await postReviewComment(draft, doc, body, target) : await api('POST', `/api/docs/${doc}/comments`, body)
       if (draft) { draft.commentRanges.delete(target); draft.commentRanges.set(result.id, target) }
-      if (doc === docId && epoch === openN && pkg === commentPackage()) {
+      if (doc === docId && room === ydoc && file === activeFile && pkg === commentPackage()) {
         if (inp.isConnected) closePop(true)
         await refresh('')
       }
@@ -952,11 +953,11 @@ function keepButton(session, doc, item, done, part) { // part: revert only that,
   return b
 }
 function threadCard(th, preview = false) {
-  const doc = docId, epoch = openN
+  const doc = docId, room = ydoc
   const session = window.changeSession && !window.changeSession.original ? window.changeSession : null
   const proposal = commentProposal() // null: actions on live comments apply live
-  const fresh = () => { if (doc === docId && epoch === openN) return refresh(''); return Promise.resolve() }
-  const current = () => doc === docId && epoch === openN && proposal === commentProposal()
+  const current = () => doc === docId && room === ydoc && proposal === commentProposal()
+  const fresh = () => current() ? refresh('') : Promise.resolve()
   const d = el('div', 'th')
   const hd = el('div', 'hd')
   const author = commentAuthor(th)
@@ -996,11 +997,11 @@ function threadCard(th, preview = false) {
   if (!roC && th._proposedDelete && mayWithdraw(th)) acts.appendChild(keepButton(session, doc, th, fresh))
   else if (canDel && !own._proposedDelete) {
     const del = icoBtn('ib', ICO_TRASH); del.classList.add('danger'); del.title = t('comments.delThread'); del.setAttribute('aria-label', del.title)
-    del.onclick = () => pendingSug ? decideSuggestion(th, 'reject', doc, epoch) : current() && saveCommentChange(proposal, doc, own, null).then(fresh).catch(e => toast(e.message))
+    del.onclick = () => pendingSug ? decideSuggestion(th, 'reject', doc, room) : current() && saveCommentChange(proposal, doc, own, null).then(fresh).catch(e => toast(e.message))
     acts.appendChild(del)
   }
   d.appendChild(hd)
-  if (th.suggestion_status) d.appendChild(suggestionCard(th, fresh, doc, epoch))
+  if (th.suggestion_status) d.appendChild(suggestionCard(th, fresh, doc, room))
   else {
     const done = th._proposedResolve && !!th.resolved, reopen = th._proposedResolve && !th.resolved // an edit and a done state of one comment share one tag
     const proposed = th._proposedDelete ? 'comments.proposedDelete'
@@ -1070,7 +1071,7 @@ function threadCard(th, preview = false) {
       const text = inp.value; inp.value = ''; commentTooLong(inp) // clear first: else loadComments keeps it as draft and skips renderPop
       const body = { anchor: th.anchor, text, parent_id: th.id }
       ;(session ? postReviewComment(session, doc, body) : api('POST', `/api/docs/${doc}/comments`, body))
-        .then(() => { if (doc === docId && epoch === openN) return refresh('r_' + th.id) }).catch(e => { inp.value = text; toast(e.message) }).finally(() => ok.disabled = false) }
+        .then(() => { if (current()) return refresh('r_' + th.id) }).catch(e => { inp.value = text; toast(e.message) }).finally(() => ok.disabled = false) }
     ok.onclick = send; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); send() } else if (e.key === 'Escape') closePop() }
     row.append(inp, ok)
     d.append(row, inp._limitNote)

@@ -1668,8 +1668,8 @@ async function pvClickSync(e) { // preview -> editor: the word, formula or pictu
   const vh = frame?.vh || cv.height || 1
   const top = pv.scrollTop, clickY = top + e.clientY - pv.getBoundingClientRect().top, epoch = openN
   const moved = await smClick(pi, items, x, y, r.width / vw, r.height / vh, r.width, r.height, cv)
-  if (epoch !== openN) return
-  if (!moved) {
+  if (epoch !== openN || moved === false) return
+  if (moved === null) {
     if (activeFile || pvTexts[pi] !== items || pvHasCommentDraft()) return
     const at = pvSecAtY(pi, y / (r.height || 1) * vh)
     if (!at || !at.sec) return

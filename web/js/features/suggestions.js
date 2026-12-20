@@ -1,7 +1,7 @@
 function visibleChange(text) { // whitespace-only changes would render as an empty line
   return text.trim() ? text : text.replace(/ /g, '·').replace(/\t/g, '→').replace(/\n/g, '↵\n')
 }
-function suggestionCard(th, fresh, doc, epoch) {
+function suggestionCard(th, fresh, doc, room) {
   const card = el('div', 'suggestionCard liveSuggestion')
   const status = { pending: t('comments.suggestionpending'), accepted: t('comments.suggestionaccepted'), rejected: t('comments.suggestionrejected') }
   if (th.suggestion_status !== 'pending') card.appendChild(el('span', 'thTag sug-' + th.suggestion_status, status[th.suggestion_status]))
@@ -25,17 +25,17 @@ function suggestionCard(th, fresh, doc, epoch) {
     const actions = el('div', 'sugActs')
     const button = el('button', 'sugAccept', t('comments.accept'))
     button.disabled = th.a == null || !!th.conflict
-    button.onclick = () => decideSuggestion(th, 'accept', doc, epoch)
+    button.onclick = () => decideSuggestion(th, 'accept', doc, room)
     actions.appendChild(button)
     card.appendChild(actions)
   }
   return card
 }
-async function decideSuggestion(th, action, doc = docId, epoch = openN) {
-  if (doc !== docId || epoch !== openN) return
+async function decideSuggestion(th, action, doc = docId, room = ydoc) {
+  if (doc !== docId || room !== ydoc) return
   try {
     await api('POST', `/api/docs/${doc}/suggestions/${th.id}/${action}`, {})
-    if (doc === docId && epoch === openN) { closePop(true); await refresh('') }
+    if (doc === docId && room === ydoc) { closePop(true); await refresh('') }
   } catch (e) { toast(e.status === 409 ? t('comments.suggestionConflict') : e.message) }
 }
 class SuggestionReplacement extends WidgetType {

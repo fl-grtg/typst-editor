@@ -51,8 +51,12 @@ function pvCanComment(range) {
     const line = cm.state.doc.lineAt(m.from), quote = cm.state.sliceDoc(m.from, m.to)
     if (quote.length > 500 || getT().indexOf(quote, line.from) !== m.from) return false
   }
-  // A draft insertion with no live source cannot carry a comment until it is sent.
-  return !window.suggestionDraft || editorToSource(m.from) < editorToSource(m.to, true)
+  // A proposal's original is a snapshot. Its mapped live range may now
+  // contain replacement text rather than the passage shown on paper.
+  if (window.changeSession?.original || window.suggestionDraft) {
+    return shadow.slice(editorToSource(m.from), editorToSource(m.to, true)) === cm.state.sliceDoc(m.from, m.to)
+  }
+  return true
 }
 
 function pvCommentSelection(range, rect, quote) {

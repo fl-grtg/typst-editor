@@ -110,6 +110,57 @@ def test_preview_comment_rejects_replacement_by_collaborator(page):
     peer.close()
 
 
+def test_preview_proposal_original_cannot_comment_on_replacement(page):
+    base = "Alpha red end."
+    doc = _open(page, "pv_original", base)
+    project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
+    response = page.request.post(f"/api/projects/{project}/proposals", data={"title": "Review", "files": [{
+        "kind": "document", "doc_id": doc, "path": "main.typ", "action": "modify",
+        "base": base, "content": "Alpha red finish.", "changes": [{"old_string": "end", "new_string": "finish"}],
+    }]})
+    assert response.ok, response.text()
+    put_source(page, "Alpha blue end.")
+    expect(page.locator(".pvTextLayer")).to_contain_text("blue")
+    page.evaluate("entry => window.openTopPackage(entry)", {"project": project, "id": response.json()["id"]})
+    expect(page.locator(".pvTextLayer")).to_contain_text("finish")
+    page.get_by_role("button", name="Show original", exact=True).click()
+    expect(page.locator(".pvTextLayer")).to_contain_text("red end.")
+    still(page, n=1)
+    _drag(page, _point(page, "red", 0), _point(page, "red", 3))
+    expect(page.locator("#pos")).to_have_text("Line 1, column 10")
+    expect(page.locator("#pvComment")).to_be_hidden()
+    _drag(page, _point(page, "Alpha", 0), _point(page, "Alpha", 5))
+    page.click("#pvComment")
+    with page.expect_response(lambda r: r.url.endswith(f"/api/docs/{doc}/comments") and r.request.method == "POST") as posted:
+        page.fill("#popNew", "Still matches")
+        page.keyboard.press("Enter")
+    assert posted.value.ok
+    body = posted.value.request.post_data_json
+    assert body["anchor_quote"] == body["quote"] == "Alpha" and body["anchor_range"]
+
+
+def test_preview_comment_survives_failed_navigation(page):
+    register_api(page, "pv_nav")
+    doc = page.request.post("/api/docs/create", data={"title": "Selection", "content": "Stay here."}).json()["id"]
+    other = page.request.post("/api/docs/create", data={"title": "Missing", "content": "Other."}).json()["id"]
+    page.goto("/")
+    open_project(page, "Selection")
+    expect(page.locator(".pvTextLayer span").first).to_be_visible(timeout=60_000)
+    still(page, n=1)
+    _drag(page, _point(page, "Stay", 0), _point(page, "Stay", 4))
+    page.click("#pvComment")
+    page.fill("#popNew", "Still here")
+    page.route(f"**/api/docs/{other}", lambda route: route.fulfill(status=404, json={"detail": "Missing document"}))
+    with page.expect_response(f"**/api/docs/{other}") as failed:
+        open_project(page, "Missing")
+    assert failed.value.status == 404
+    expect(page.locator("#popNew")).to_have_text("Still here")
+    with page.expect_response(lambda r: r.url.endswith(f"/api/docs/{doc}/comments") and r.request.method == "POST") as posted:
+        page.locator("#popNew").press("Enter")
+    assert posted.value.ok
+    assert posted.value.request.post_data_json["anchor_quote"] == "Stay"
+
+
 def test_read_view_quote_keeps_reply_and_comment_visible(page):
     _open(page, "pv_reply", "Die Temperatur ist gestiegen." + "\n#pagebreak()\nMore text." * 10)
     page.click("#vRead")
@@ -236,6 +287,23 @@ def test_pending_preview_switch_cannot_replace_a_new_draft(page, gesture):
     expect(page.locator("#cm .cm-content")).to_contain_text("Main text.")
     expect(page.locator("#popNew")).to_be_visible()
     expect(page.locator("#popNew")).to_have_text("New draft on main")
+
+
+def test_cancelled_preview_click_cannot_jump_to_heading(page):
+    page.route_web_socket("**/ws/file/**", lambda ws: ws.close(code=4403))
+    _open(page, "pv_heading", '= Section\n\nMain text.\n\n#include "chapter.typ"', "Chapter selection here.")
+    pending = []
+    page.route("**/files/chapter.typ", lambda route: pending.append(route), times=1)
+    clicks = page.evaluate("window.__pvClicks || 0")
+    with page.expect_request("**/files/chapter.typ"):
+        page.mouse.click(*_point(page, "Chapter", 3))
+    _drag(page, _point(page, "Main", 0), _point(page, "Main", 4))
+    expect(page.locator("#pvComment")).to_be_visible()
+    pending[0].continue_()
+    page.wait_for_function("n => window.__pvClicks > n", arg=clicks)
+    expect(page.locator("#pos")).to_have_text("Line 3, column 5")
+    page.click("#pvComment")
+    expect(page.locator("#pop .nwQt")).to_contain_text('"Main"')
 
 
 def test_preview_across_pages_virtualization_and_recompile(page):
