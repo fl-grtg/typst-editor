@@ -174,7 +174,9 @@ function pvSelectedText({ start, end }) {
   bar.hidden = true
   pv.after(bar)
   let active = null, dragging = null, frame = 0, hold = 0, held = false, finger = null
+  const resize = new ResizeObserver(schedule)
   function reset() {
+    resize.disconnect()
     active = null
     bar.hidden = true
   }
@@ -197,6 +199,9 @@ function pvSelectedText({ start, end }) {
     if (!pick || window.Present?.isOn()) return reset()
     if (pvSameSelection(active, pick)) return place()
     active = pick
+    resize.disconnect()
+    resize.observe(pv)
+    resize.observe(pvSlots[pick.start.pi]) // zoom resizes the page, not the preview pane
     copy.replaceChildren(copy.firstChild, t('common.copy'))
     comment.replaceChildren(comment.firstChild, t('comments.newAria'))
     comment.hidden = true
@@ -233,7 +238,8 @@ function pvSelectedText({ start, end }) {
     }
     if (e.target.tagName !== 'CANVAS' && !e.target.closest('.pvTextLayer')) return
     if (e.target.tagName === 'CANVAS' && pvSelectionRange()) getSelection().removeAllRanges()
-    dragging = e
+    // A wheel or edge scroll can move another line under this point before release.
+    dragging = { id: e.pointerId, x: e.clientX, y: e.clientY, canvas: e.target.tagName === 'CANVAS', caret: pvDragCaret(e) }
     reset()
   })
   pv.addEventListener('pointermove', e => {
@@ -252,10 +258,10 @@ function pvSelectedText({ start, end }) {
     const down = dragging
     if (!down) return
     dragging = null
-    if (event === 'pointerup' && e.pointerId === down.pointerId && (down.target.tagName === 'CANVAS' || e.target.tagName === 'CANVAS')
-      && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 5) {
-      const a = pvDragCaret(down), b = pvDragCaret(e)
-      if (a && b) getSelection().setBaseAndExtent(a.node, a.offset, b.node, b.offset)
+    if (event === 'pointerup' && e.pointerId === down.id && (down.canvas || e.target.tagName === 'CANVAS')
+      && down.caret?.node.isConnected && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) {
+      const b = pvDragCaret(e)
+      if (b) getSelection().setBaseAndExtent(down.caret.node, down.caret.offset, b.node, b.offset)
     }
     schedule()
   })
@@ -277,7 +283,6 @@ function pvSelectedText({ start, end }) {
     if (finger) { clearTimeout(hold); finger = null }
     if (active) schedule()
   }, { passive: true })
-  new ResizeObserver(() => { if (active) schedule() }).observe(pv)
   window.addEventListener('present-enter', reset)
   pv.addEventListener('keydown', e => {
     if (e.defaultPrevented || e.target !== pv || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey

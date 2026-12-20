@@ -286,6 +286,32 @@ def test_preview_margin_drag_triple_click_and_evicted_selections(page):
         expect(page.locator(".pvPage:not([data-done]) .pvTextLayer")).to_have_count(0)
 
 
+def test_preview_zoom_and_scroll_during_margin_drag(page):
+    _open(page, "pv_drag_scroll", "#set page(width: 400pt, height: 1100pt, margin: 65pt)\n"
+          "Starting line.\n#v(80pt)\nMiddle line.\n#v(80pt)\nFinal line.")
+    page.evaluate("window.previewZoom.set(100)")
+    still(page, n=1)
+    _drag(page, _point(page, "Starting", 0), _point(page, "Starting", 8))
+    expect(page.locator("#pvComment")).to_be_visible()
+    page.evaluate("window.previewZoom.set(150)")
+    page.wait_for_function("""() => {
+        const rect = getSelection().getRangeAt(0).getBoundingClientRect()
+        const bar = document.querySelector('#pvSelection').getBoundingClientRect()
+        return Math.abs(rect.top - bar.bottom - 8) < 2
+    }""")
+    page.keyboard.press("Escape")
+    x, y = _point(page, "Starting", 0)
+    _, middle = _point(page, "Middle", 0)
+    page.mouse.move(x - 24, y)
+    page.mouse.down()
+    page.locator("#preview").evaluate("(el, delta) => el.scrollTop += delta", middle - y)
+    page.mouse.move(*_point(page, "Final", 5), steps=8)
+    page.mouse.up()
+    expect(page.locator("#pvComment")).to_be_visible()
+    page.click("#pvComment")
+    expect(page.locator("#pop .nwQt")).to_contain_text("Starting line. Middle line. Final")
+
+
 def test_preview_touch_long_press(browser, base_url):
     with browser.new_context(base_url=base_url, locale="en-US", is_mobile=True, has_touch=True,
                              viewport={"width": 390, "height": 844}) as context:

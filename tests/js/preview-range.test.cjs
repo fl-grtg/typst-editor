@@ -156,6 +156,16 @@ test('a generated duplicate cannot borrow a literal anchor, but two literal occu
   expect(point(0, 0, 1), point(0, 10, 1), copy, '', src.lastIndexOf(copy))
 })
 
+test('a generated phrase between literal copies cannot borrow individual word anchors', () => {
+  const src = '#let echo = [Review now]\nStart.\n\nReview now\n\n#echo\n\nMiddle.\n\nReview now'
+  useDoc(ctx, src, [[item('Start.'), item('Review now', 120), item('Review now', 140), item('Middle.', 160), item('Review now', 180)]])
+  for (const ii of [1, 2]) {
+    assert.equal(range(point(ii, 0), point(ii, 6)), null)
+    assert.equal(range(point(ii, 7), point(ii, 10)), null)
+  }
+  expect(point(4, 0), point(4, 10), 'Review now', '', src.lastIndexOf('Review now'))
+})
+
 test('a single generated word cannot take the anchor of an identical neighbour', () => {
   for (const body of ['Review\n\n#echo', '#echo\n\nReview']) {
     useDoc(ctx, '#let echo = [Review]\n' + body, [[item('Review'), item('Review', 130)]])

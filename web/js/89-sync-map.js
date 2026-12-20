@@ -279,16 +279,18 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
   smSlide(m, A, B)
   smTrim(m, A, B)
   const own = toks.map((t, i) => m[i] >= 0 ? { si: stream[m[i]][0], wi: stream[m[i]][1], p: 1 } : null)
-  // An inactive include can contain the same words as the printed one.
-  // Only a match forced by both the earliest and latest alignment is safe
-  // for a comment. Keep the normal navigation hint either way.
+  // Inactive includes repeat words in the source; generated copies repeat
+  // them on paper. A comment needs the earliest and latest positions of
+  // the matched subsequence to agree on both sides. Clicks retain the hint.
   for (const step of [1, -1]) {
-    let j = step === 1 ? 0 : B.length - 1
-    for (let i = step === 1 ? 0 : A.length - 1; i >= 0 && i < A.length; i += step) {
+    let paper = step === 1 ? 0 : A.length - 1, source = step === 1 ? 0 : B.length - 1
+    for (let i = paper; i >= 0 && i < A.length; i += step) {
       if (!own[i]) continue
-      while (j !== m[i] && B[j] !== A[i]) j += step
-      if (j !== m[i]) own[i].ambiguous = true
-      j += step
+      while (paper !== i && (toks[paper].link || A[paper] !== A[i])) paper += step
+      while (source !== m[i] && B[source] !== A[i]) source += step
+      if (paper !== i || source !== m[i]) own[i].ambiguous = true
+      paper += step
+      source += step
     }
   }
   const M = { pages, srcs, toks, own, gaps: new Map(), byItem: new Map(), byPos: srcs.map(() => []) }

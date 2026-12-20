@@ -50,18 +50,6 @@ function pvAmbiguous(M, ti) {
       M.duplicates.add(words[i - 1][1])
       M.duplicates.add(words[i][1])
     }
-    // A single unmatched word never enters the sync map's two-word fallback.
-    // If it could replace either neighbour, neither alignment is unique.
-    let left = -1
-    for (let right = 0; right <= M.toks.length; right++) {
-      if (right < M.toks.length && !M.own[right]) continue
-      for (let i = left + 1; i < right; i++) {
-        if (M.toks[i].link) continue
-        if (M.toks[i].w === M.toks[left]?.w) M.duplicates.add(left)
-        if (M.toks[i].w === M.toks[right]?.w) M.duplicates.add(right)
-      }
-      left = right
-    }
   }
   // Pass 2 also searches unrelated project files. That is a navigation hint,
   // not proof that a passage came from this document or a literal include.
