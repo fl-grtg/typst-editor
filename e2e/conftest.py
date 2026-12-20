@@ -84,8 +84,10 @@ def base_url(tmp_path_factory):
     # never blocks and keeps the log for the failure tail below.
     logf = open(_SERVER_LOG_PATH, "wb")
     # 600k PBKDF2 rounds cost ~0.3s per register/login; the browser suite tests no hashing.
+    # Playwright reuses its API socket across UI actions. Under load a check
+    # after setup can race uvicorn closing the idle connection at five seconds.
     boot = ("import uvicorn, backend.auth as a; a.CURRENT_ROUNDS = 10_000; "
-            f"uvicorn.run('backend.main:app', host='127.0.0.1', port={port})")
+            f"uvicorn.run('backend.main:app', host='127.0.0.1', port={port}, timeout_keep_alive=60)")
     proc = subprocess.Popen(
         [sys.executable, "-c", boot],
         cwd=ROOT, env=env, stdout=logf, stderr=subprocess.STDOUT,
