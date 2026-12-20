@@ -1952,7 +1952,8 @@ function pvModeApply() { // width/page zoom follows layout (render + resize); % 
   const prev = pvZoom
   if (pvZoomMode === 'width') {
     const avail = pv.clientWidth - 32
-    if (avail > 0) pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.floor(avail / pvPageSize.width * 100)))
+    const round = mobileLayout.matches ? Math.floor : Math.round // avoid horizontal overflow on phones
+    if (avail > 0) pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, round(avail / pvPageSize.width * 100)))
   } else {
     const avail = pv.clientHeight - 92, width = pv.clientWidth - 32 // page fills the space above the zoom pill
     if (avail > 0 && width > 0) pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.floor(Math.min(avail / pvPageSize.height, width / pvPageSize.width) * 100)))

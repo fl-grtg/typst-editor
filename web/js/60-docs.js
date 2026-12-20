@@ -416,9 +416,9 @@ function syncWs() { // an open project gets its own panel: the slot shows either
     document.querySelector('.sbRail [data-rail="docs"]')?.setAttribute('aria-pressed', String(view === 'all'))
     const current = document.querySelector('.sbRail [data-rail="ws"]')
     for (const [button, available, name] of [[current, project, 'ws'], [$('reviewRail'), review, 'review']]) {
-      button.disabled = !available
+      button.disabled = mobile && !available
       button.setAttribute('aria-pressed', String(view === name))
-      if (project) button.removeAttribute('aria-description')
+      if (!mobile || project) button.removeAttribute('aria-description')
       else button.setAttribute('aria-description', t('shell.wsNone'))
     }
     document.querySelector('.sbRail [data-rail="modules"]')?.setAttribute('aria-pressed', String(view === 'modules'))
