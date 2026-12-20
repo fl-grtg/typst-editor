@@ -251,7 +251,7 @@ test('a tab switch keeps the old room until it commits, and a click back on the 
   let release
   const room = { path: 'b.typ', ytext: { toString: () => 'B live' }, shadow: '' }
   const c = vm.createContext({ window: {}, docId: 'd', openN: 1, tabSeq: 0, activeFile: 'a.typ', tabDirty: false, fileT: 0, lastFiles: [{ path: 'b.typ' }],
-    TEXT_EXT: /\.typ$/, fileLive: { path: 'a.typ' }, clearTimeout() {}, flushTab: async () => true, tabSaveState() {}, saveDocScroll() {},
+    TEXT_EXT: /\.typ$/, fileLive: { path: 'a.typ' }, lastMedia: '', clearTimeout() {}, flushTab: async () => true, tabSaveState() {}, saveDocScroll() {},
     loadProjectFiles: async () => {}, canFileLive: () => true, openFileLive: () => new Promise(r => { release = () => r(room) }),
     closeFileLive: () => order.push('close'), dropFileLive: r => order.push('drop ' + r.path), setT() { order.push('setT') } })
   vm.runInContext(src, c)
@@ -274,4 +274,18 @@ test('a tab switch keeps the old room until it commits, and a click back on the 
   assert.deepEqual(order, ['drop b.typ', 'drop b.typ'])
   assert.equal(c.fileLive.path, 'a.typ')
   assert.equal(c.activeFile, 'a.typ')
+
+  const map = read('web/js/89-sync-map.js'), source = read('web/js/89-sync-source.js')
+  vm.runInContext(fn(map, 'async function smGo(') + '\n' + fn(source, 'async function pvJumpSrc('), c)
+  for (const jump of [c.smGo, c.pvJumpSrc]) {
+    let reply = ''
+    c.pvHasCommentDraft = () => !!reply
+    const click = jump({ key: 'b.typ', at: 0, line: 1 })
+    await new Promise(r => setImmediate(r))
+    reply = 'Keep this'
+    release()
+    assert.equal(await click, false)
+    assert.equal(c.fileLive.path, 'a.typ')
+    assert.equal(order.at(-1), 'drop b.typ')
+  }
 })

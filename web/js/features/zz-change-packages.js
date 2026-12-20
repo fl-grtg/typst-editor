@@ -220,7 +220,7 @@ function sessionRecord(changes, oldLen) {
   queueRender(); sessionStash()
   queueMicrotask(() => { if (window.changeSession === s) { sessionPaint(); paintSuggestionControls(); paintSessionSidebar() } })
 }
-async function sessionActivate(preserveView = false) {
+async function sessionActivate(preserveView = false, fromPreview = false) {
   const s = window.changeSession
   if (!s || s.project !== docProject) return
   const identity = sessionCurrent(), key = sessionKey(identity)
@@ -241,7 +241,8 @@ async function sessionActivate(preserveView = false) {
   if (zlink) toast(t(zlink.direction === 'both' ? 'zotero.proposalPushes' : 'zotero.mirrorReadonly', { name: zlink.linked_by }), null, null, 6000)
   tabDirty = false
   if ((s.package || s.draftComments) && !activeFile) loadComments().catch(() => {})
-  paintFileExtras(); paintCsv(); fmtSync(); sessionPaint(); paintSuggestionControls(); paintSessionSidebar(); queueRender()
+  paintFileExtras(); paintCsv(); fmtSync(); sessionPaint(); paintSuggestionControls(); paintSessionSidebar()
+  if (!fromPreview || !pvPaperMatches()) queueRender()
 }
 const zoteroMirror = identity => identity?.kind === 'file' && window.projectZoteroLink?.(docProject, identity.path)?.direction === 'pull' // the change belongs into Zotero
 window.zoteroMirror = zoteroMirror
@@ -951,7 +952,7 @@ switchTab = async (name, nosave, preserveView = false, stillCurrent) => {
     const switched = await sessionOriginalSwitchTab(name, nosave, preserveView, stillCurrent)
     if (!switched || window.changeSession !== s) return false
   } else { tabSaveState(activeFile); activeFile = name; tabDirty = false; tabSig = '' }
-  await sessionActivate(preserveView); paintTabs(); return true
+  await sessionActivate(preserveView, !!stillCurrent); paintTabs(); return true
 }
 const sessionOriginalOpenDoc = openDoc
 let sessionNav = 0 // the latest click wins, not the fastest preflight

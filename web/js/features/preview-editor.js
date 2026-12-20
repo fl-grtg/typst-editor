@@ -46,6 +46,11 @@ function pvCanComment(range) {
   if (activeFile && (mainThreads === null || !liveTab(activeFile) || !fileCommentsOk())) return false
   const m = cm.state.selection.main
   if (m.empty || m.from !== range.from || m.to !== range.to) return false
+  // Proposals reload by line and quote, without a Yjs relative position.
+  if (window.changeSession && !window.changeSession.original) {
+    const line = cm.state.doc.lineAt(m.from), quote = cm.state.sliceDoc(m.from, m.to)
+    if (quote.length > 500 || getT().indexOf(quote, line.from) !== m.from) return false
+  }
   // A draft insertion with no live source cannot carry a comment until it is sent.
   return !window.suggestionDraft || editorToSource(m.from) < editorToSource(m.to, true)
 }

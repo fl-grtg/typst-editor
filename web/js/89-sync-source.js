@@ -381,7 +381,7 @@ function pvMathLineHit(line, col) { // cursor inside a block formula -> its rend
 async function pvJumpSrc(src, col) { // preview object -> its file and line/column (switch tabs only when needed)
   const doc = docId, epoch = openN, key = (src && src.key) || ''
   if (key !== activeFile) {
-    try { if (!await switchTab(key)) return false } catch (e) { return false }
+    try { if (!await switchTab(key, false, false, () => !pvHasCommentDraft())) return false } catch (e) { return false }
     if (doc !== docId || epoch !== openN || (activeFile || '') !== key) return false // a tab clicked meanwhile owns the editor now
   }
   const line = Math.max(1, Math.min(cm.state.doc.lines || 1, src.line))

@@ -319,6 +319,10 @@ async function switchTab(name, nosave, preserveView = false, stillCurrent) { // 
   if (name === activeFile || !docId) { tabSeq++; return true } // a click back on the shown tab cancels a pending switch
   const my = ++tabSeq, dk = docId, epoch = openN
   const stale = () => my !== tabSeq || dk !== docId || epoch !== openN || (stillCurrent && !stillCurrent())
+  // Replacing identical pages would destroy the browser selection in the
+  // fallback renderer and in documents that bypass the worker cache.
+  const media = stillCurrent && lastMedia
+  const renderTab = () => { if (!stillCurrent || media !== lastMedia || !pvPaperMatches()) queueRender() }
   if (!nosave && !await flushTab(true)) return false // save failed: stay on the dirty tab, nothing discarded
   if (stale()) return false
   clearTimeout(fileT) // old tab's pending timer must not fire into the new tab
@@ -328,7 +332,7 @@ async function switchTab(name, nosave, preserveView = false, stillCurrent) { // 
   if (!activeFile) saveDocScroll() // leaving the document text: keep its spot before the file buffer replaces it
   if (name && TEXT_EXT.test(name) || name && !lastFiles.some(f => f.path === name)) { try { await loadProjectFiles(true) } catch (e) {} } // fresh list: a new upload must not be dropped as 'deleted', a text tab starts from the current version
   if (stale()) return false
-  if (!name) { closeFileLive(); activeFile = ''; setT(shadow); cm.dispatch({ effects: editableComp.reconfigure(editMode(tabCanEdit(''))) }); $('cNew').style.display = openedTrashed ? 'none' : ''; $('save').title = ''; paintTabs(); paintOwn(); paintShared(lastShared); gutter(); closePop(); paintOutline(); reanchor(); refreshHl(); tabRestoreState(''); scrollApplyEditor(); paintErr(); queueRender(); pushPresence(); renderPeers(); return true }
+  if (!name) { closeFileLive(); activeFile = ''; setT(shadow); cm.dispatch({ effects: editableComp.reconfigure(editMode(tabCanEdit(''))) }); $('cNew').style.display = openedTrashed ? 'none' : ''; $('save').title = ''; paintTabs(); paintOwn(); paintShared(lastShared); gutter(); closePop(); paintOutline(); reanchor(); refreshHl(); tabRestoreState(''); scrollApplyEditor(); paintErr(); renderTab(); pushPresence(); renderPeers(); return true }
   let text, room = null // the old tab keeps its room until this switch commits
   const file = lastFiles.find(f => f.path === name)
   if (!TEXT_EXT.test(name)) {
@@ -367,7 +371,7 @@ async function switchTab(name, nosave, preserveView = false, stillCurrent) { // 
   if (!preserveView) tabRestoreState(activeFile)
   if (TEXT_EXT.test(name)) offerFileStash(dk, name) // pagehide stash differs from server: opt-in restore, never silent
   paintErr()
-  queueRender()
+  renderTab()
   pushPresence(); renderPeers()
   return true
 }

@@ -1,5 +1,6 @@
 """Exercise real browser selections over the rendered PDF, not synthetic clicks."""
 
+import pytest
 from playwright.sync_api import expect
 
 from e2e.helpers import open_project, put_file, put_source, register_api, still
@@ -187,7 +188,8 @@ def test_preview_word_and_backwards_selection_in_read_view(page):
 
 
 def test_preview_include_and_sync_switch(page):
-    _open(page, "pv_chapter", 'Main text.\n\n#include "chapter.typ"', "Chapter selection here.")
+    # "today" bypasses the worker cache: an unnecessary render would lose the selection.
+    _open(page, "pv_chapter", 'Main text today.\n\n#include "chapter.typ"', "Chapter selection here.")
     page.click("#syncBtn")
     _drag(page, _point(page, "Chapter", 1), _point(page, "selection", 4))
     expect(page.locator("#pvComment")).to_be_hidden()
@@ -195,6 +197,7 @@ def test_preview_include_and_sync_switch(page):
     page.click("#syncBtn")
     _drag(page, _point(page, "Chapter", 0), _point(page, "selection", 4))
     expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("chapter.typ")
+    still(page, n=1)
     expect(page.locator("#pvComment")).to_be_visible()
     page.click("#pvComment")
     expect(page.locator("#pop .nwQt")).to_contain_text("Chapter sele")
@@ -206,20 +209,28 @@ def test_preview_include_and_sync_switch(page):
     expect(page.locator("#pop .nwQt")).to_contain_text("Chapter sele")
 
 
-def test_cancelled_preview_selection_cannot_replace_a_new_draft(page):
+@pytest.mark.parametrize("gesture", ["click", "drag"])
+def test_pending_preview_switch_cannot_replace_a_new_draft(page, gesture):
     page.route_web_socket("**/ws/file/**", lambda ws: ws.close(code=4403))
-    _open(page, "pv_late", 'Main text.\n\n#include "chapter.typ"', "Chapter selection here.")
+    _open(page, f"pv_late_{gesture}", 'Main text.\n\n#include "chapter.typ"', "Chapter selection here.")
     pending = []
     page.route("**/files/chapter.typ", lambda route: pending.append(route), times=1)
+    clicks = page.evaluate("window.__pvClicks || 0")
     with page.expect_request("**/files/chapter.typ"):
-        _drag(page, _point(page, "Chapter", 0), _point(page, "selection", 4))
-    page.keyboard.press("Escape")
-    expect(page.locator("#pvSelection")).to_be_hidden()
+        if gesture == "click":
+            page.mouse.click(*_point(page, "Chapter", 3))
+        else:
+            _drag(page, _point(page, "Chapter", 0), _point(page, "selection", 4))
+    if gesture == "drag":
+        page.keyboard.press("Escape")
+        expect(page.locator("#pvSelection")).to_be_hidden()
     page.click("#cNew")
     page.fill("#popNew", "New draft on main")
     with page.expect_response("**/files/chapter.typ") as late:
         pending[0].continue_()
     assert late.value.text() == "Chapter selection here."
+    if gesture == "click":
+        page.wait_for_function("n => window.__pvClicks > n", arg=clicks)
     still(page, n=1)
     expect(page.locator('#tabs [aria-selected="true"]')).not_to_contain_text("chapter.typ")
     expect(page.locator("#cm .cm-content")).to_contain_text("Main text.")

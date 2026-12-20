@@ -279,6 +279,18 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
   smSlide(m, A, B)
   smTrim(m, A, B)
   const own = toks.map((t, i) => m[i] >= 0 ? { si: stream[m[i]][0], wi: stream[m[i]][1], p: 1 } : null)
+  // An inactive include can contain the same words as the printed one.
+  // Only a match forced by both the earliest and latest alignment is safe
+  // for a comment. Keep the normal navigation hint either way.
+  for (const step of [1, -1]) {
+    let j = step === 1 ? 0 : B.length - 1
+    for (let i = step === 1 ? 0 : A.length - 1; i >= 0 && i < A.length; i += step) {
+      if (!own[i]) continue
+      while (j !== m[i] && B[j] !== A[i]) j += step
+      if (j !== m[i]) own[i].ambiguous = true
+      j += step
+    }
+  }
   const M = { pages, srcs, toks, own, gaps: new Map(), byItem: new Map(), byPos: srcs.map(() => []) }
   smPass2(M)
   toks.forEach((t, ti) => {
@@ -691,7 +703,7 @@ function smPick(pi, items, x, y, sx, sy, cssW, cssH, cv) { // click -> {ii, col}
 async function smGo(res) { // jump to {key, at}: switch to the file first when it is another tab
   const doc = docId, epoch = openN, key = res.key || ''
   if (key !== (activeFile || '')) {
-    try { if (!await switchTab(key)) return false } catch (e) { return false }
+    try { if (!await switchTab(key, false, false, () => !pvHasCommentDraft())) return false } catch (e) { return false }
     if (doc !== docId || epoch !== openN || (activeFile || '') !== key) return false // a tab clicked meanwhile owns the editor now
   }
   jumpPos(Math.max(0, Math.min(cm.state.doc.length, res.at)))

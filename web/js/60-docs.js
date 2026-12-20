@@ -918,7 +918,8 @@ function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
   scrollRestore = null
   try { if (docId && ytext && docRole !== 'reviewer' && !openedTrashed && (!wsLive() || !synced)) { const c = ytext.toString(); if (c) lsSet('typst-pending-' + docId, JSON.stringify({ t: Date.now(), c })) } } catch (e) {} // offline/unsynced main: Yjs dies with the provider, stash offers restore on reopen (openDoc drops it silently if converged)
   if (window.suggestionDraft && !stopSuggestionDraft(false)) stopSuggestionDraft()
-  ++renderN; ++tabSeq; clearTimeout(renderT); window.__pvQueued = false; clearTimeout(syncT); syncT = 0
+  shownN = ++renderN // invalidate in-flight renders on actual departure, even when reopening the same id
+  ++tabSeq; clearTimeout(renderT); window.__pvQueued = false; clearTimeout(syncT); syncT = 0
   pvObs?.disconnect(); pvObs = null; pvSlots = []; pvTexts = []; pvPaper = null; pvTextDone = []; pvPageSize = null; pvLinks = []; pvOutline = []; pvOutlineGen = -1 // old PDF layer must never badge/link the next doc
   pvNear.clear(); pvPinnedText.clear(); pvImgs = []
   CSS.highlights?.delete('pv-comments')

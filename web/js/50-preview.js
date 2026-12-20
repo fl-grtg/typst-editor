@@ -603,7 +603,7 @@ function pvMainText() {
 }
 function pvPaperMatches() {
   const paper = pvPaper
-  if (!paper || paper.doc !== docId || paper.epoch !== openN || paper.inputs.length !== fileCache.size) return false
+  if (!paper || paper.doc !== docId || paper.inputs.length !== fileCache.size) return false
   if (paper.main !== pvMainText()) return false
   for (const { name, bytes } of paper.inputs) {
     const live = fileCache.get(name)?.bytes
@@ -787,7 +787,7 @@ async function renderNow(id) {
     const tSwap = pNow()
     const anchor = pvAnchorRead(preview) // at swap time: the awaits above take seconds, an early anchor goes stale
     shownN = id // a compiled result newer than the screen wins, even when another render is still queued
-    pvPaper = { doc: myDoc, epoch: myEpoch, main, inputs: pf.inputs }
+    pvPaper = { doc: myDoc, main, inputs: pf.inputs }
     pvShownKey = renderKey; pvShownDoc = myDoc
     pvSlots = nextSlots; pvTexts = nextTexts; pvTextDone = nextTextDone; pvLinks = nextLinks; pvImgs = nextImgs
     preview.replaceChildren(...pvSlots)
@@ -1724,7 +1724,7 @@ async function renderDirect(id, preview) { // fallback: no worker (exotic browse
     const st = preview.scrollTop // read at swap time: follow-scroll during render is kept
     if (!pvMetaClaim(id)) { try { doc.destroy() } catch (e) {} return } // an older fallback run that finishes late must never take the page state back from a newer one
     shownN = id
-    pvPaper = { doc: myDoc, epoch, main, inputs: pf.inputs }
+    pvPaper = { doc: myDoc, main, inputs: pf.inputs }
     pvShownKey = ''; pvShownDoc = ''
     pvSlots = slots
     preview.replaceChildren(...slots)

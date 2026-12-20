@@ -1670,7 +1670,7 @@ async function pvClickSync(e) { // preview -> editor: the word, formula or pictu
   const moved = await smClick(pi, items, x, y, r.width / vw, r.height / vh, r.width, r.height, cv)
   if (epoch !== openN) return
   if (!moved) {
-    if (activeFile || pvTexts[pi] !== items) return
+    if (activeFile || pvTexts[pi] !== items || pvHasCommentDraft()) return
     const at = pvSecAtY(pi, y / (r.height || 1) * vh)
     if (!at || !at.sec) return
     jumpPos(posOfLine(getT(), at.sec.line))

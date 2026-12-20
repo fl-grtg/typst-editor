@@ -65,7 +65,7 @@ function pvAmbiguous(M, ti) {
   }
   // Pass 2 also searches unrelated project files. That is a navigation hint,
   // not proof that a passage came from this document or a literal include.
-  return M.own[ti].p !== 1 || M.duplicates.has(ti)
+  return M.own[ti].p !== 1 || M.own[ti].ambiguous || M.duplicates.has(ti)
 }
 
 function pvRangeMatch(M, paper, a, b, first, last) {

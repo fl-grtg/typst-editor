@@ -258,6 +258,10 @@ test('paper identity checks active edits, binary replacements and file membershi
   assert.equal(c.pvPaperMatches(), false)
   c.fileCache.delete('extra.png')
   assert.equal(c.pvPaperMatches(), true)
+  c.openN++ // a failed navigation attempt leaves the same paper on screen
+  assert.equal(c.pvPaperMatches(), true)
+  c.docId = 'other'
+  assert.equal(c.pvPaperMatches(), false)
 })
 
 test('fallback retries a superseded file load only in the same document and render', async () => {

@@ -112,6 +112,18 @@ test('wrapped lines and pages in a single included file return its own offsets',
   assert.equal(range(point(0, 0), point(1, 6, 1)), null) // both ends in main, chapter in the middle
 })
 
+test('an inactive include cannot steal a matching passage from a different file', () => {
+  const text = 'Review now', files = [{ key: 'final.typ', text }, { key: 'draft.typ', text }]
+  for (const main of ['#include "final.typ"\n#if false [#include "draft.typ"]', '#if false [#include "draft.typ"]\n#include "final.typ"']) {
+    useDoc(ctx, main, [[item(text)]], files)
+    assert.equal(range(point(0, 0), point(0, 10)), null)
+    assert.equal(range(point(0, 7), point(0, 10)), null)
+  }
+  useDoc(ctx, '#include "final.typ"\n#include "draft.typ"', [[item(text), item(text, 130)]], files)
+  expect(point(0, 0), point(0, 10), text, 'final.typ')
+  expect(point(1, 0), point(1, 10), text, 'draft.typ')
+})
+
 test('a partially indexed page cannot be skipped across', () => {
   useDoc(ctx, 'First last', [[item('First')], [], [item('last')]])
   ctx.pvTextDone[1] = false

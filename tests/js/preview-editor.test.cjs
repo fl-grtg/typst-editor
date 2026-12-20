@@ -58,6 +58,18 @@ test('an include that changed while opening, a superseded selection or a reopene
   }
 })
 
+test('a proposal without a live anchor must be able to restore the selected occurrence', async () => {
+  const c = await setup()
+  c.window.changeSession = { package: { open: true } }
+  const src = 'Review now, Review now.\nReview now'
+  c.cm.state = c.cm.state.update({ changes: { from: 0, to: text.length, insert: src } }).state
+  for (const from of [0, 12, 24]) {
+    const range = { key: '', from, to: from + 10 }
+    await c.pvSelectSource(range, () => true)
+    assert.equal(c.pvCanComment(range), from !== 12)
+  }
+})
+
 test('module comments require the active live comment scope, project membership and the same selection', async () => {
   const c = await setup()
   assert.equal(await c.pvSelectSource(chapter, () => true), true)
