@@ -19,8 +19,8 @@ function deferred() {
 function context(extra = {}) {
   const elements = new Map()
   const c = vm.createContext({
-    window: {},
-    docId: 'document-a', docRole: 'owner', activeFile: 'chapter.typ', openN: 1, prov: {},
+    window: {}, user: 'alice',
+    docId: 'document-a', docRole: 'owner', activeFile: 'chapter.typ', openN: 1, tabSeq: 0, prov: {},
     tplName: '', tplDirty: false, tabDirty: true, tabSaveFlight: null,
     tabVersions: new Map(), fileCache: new Map(), text: 'Draft', navigator: { onLine: true },
     tabCanEdit: () => true, tabName: k => k, tabReq: key => key, lastFiles: [], TextEncoder,
@@ -33,9 +33,10 @@ function context(extra = {}) {
     ...extra,
   })
   c.getT = () => c.text
+  c.lsSet = (key, value) => { try { c.localStorage.setItem(key, value); return true } catch { return false } }
   return c
 }
-const saveSource = part('web/js/80-files-images.js', 'async function flushTab(', 'function tabLive()')
+const saveSource = part('web/js/80-files-images.js', 'function stashTab(', 'function tabLive()')
 
 test('failed file save preserves the dirty buffer and blocks leaving it', async () => {
   const c = context({ api: async () => { throw new Error('conflict') } })
@@ -44,6 +45,50 @@ test('failed file save preserves the dirty buffer and blocks leaving it', async 
   assert.equal(c.tabDirty, true)
   assert.equal(c.text, 'Draft')
   assert.match(c.$('save').textContent, /conflict/)
+})
+
+test('loading a conflicting file never discards typing or a reopened tab during the read', async () => {
+  for (const change of ['typing', 'reopen', 'other tab', 'none']) {
+    let load
+    const read = deferred()
+    const c = context({
+      api: async () => { throw Object.assign(new Error('changed'), { status: 409 }) },
+      toast: (_, fn) => { load = fn }, fileRead: () => read.promise,
+      setT: text => { c.text = text }, gutter() {}, paintOutline() {}, paintErr() {}, queueRender() {},
+    })
+    vm.runInContext(saveSource, c)
+    assert.equal(await c.flushTab(), false)
+    const loading = load()
+    if (change === 'typing') c.text = 'Newer draft'
+    if (change === 'reopen') c.tabSeq++
+    if (change === 'other tab') c.activeFile = 'other.typ'
+    read.resolve({ text: 'Server', version: 'peer' })
+    await loading
+    assert.equal(c.text, change === 'none' ? 'Server' : change === 'typing' ? 'Newer draft' : 'Draft')
+    assert.equal(c.tabDirty, change !== 'none')
+    assert.equal(c.tabVersions.get('chapter.typ'), change === 'none' ? 'peer' : undefined)
+    assert.equal(c.fileCache.has('chapter.typ'), change === 'none')
+  }
+})
+
+test('an offline tab opened from Yjs only uses a fresh HTTP version for the exact cached base', async () => {
+  for (const server of ['Synced', 'Peer change']) {
+    const puts = []
+    const c = context({
+      fileRead: async () => ({ text: server, version: 'v2' }),
+      putFile: async (_, text) => { puts.push([c.tabVersions.get(c.activeFile), text]); return { version: 'v3' } },
+    })
+    vm.runInContext(part('web/js/80-files-images.js', 'function stashTab(', 'function queueFileSave('), c)
+    c.tabVersions.set(c.activeFile, 'v1')
+    c.queueRender = c.queueTabs = () => {}
+    c.liveTab = () => true
+    c.text = 'Synced'; c.tabLive()
+    c.liveTab = () => false
+    c.text = 'Synced plus offline'; c.tabLive()
+    assert.equal(await c.flushTab(), server === 'Synced')
+    assert.deepEqual(puts, server === 'Synced' ? [['v2', c.text]] : [])
+    assert.equal(c.tabDirty, server !== 'Synced')
+  }
 })
 
 test('a navigation waiting for a reconnect PUT uses its acknowledgement only in the same room', async () => {
@@ -60,6 +105,20 @@ test('a navigation waiting for a reconnect PUT uses its acknowledgement only in 
     assert.equal(c.tabVersions.get(c.activeFile), reopened ? undefined : 'new')
     assert.equal(c.tabDirty, reopened)
   }
+})
+
+test('a PUT acknowledgement cannot erase a different draft from another tab', async () => {
+  let raw
+  const pending = deferred()
+  const c = context({ api: () => pending.promise, localStorage: {
+    getItem: () => raw, removeItem: () => { raw = null },
+  } })
+  vm.runInContext(saveSource, c)
+  const saving = c.flushTab()
+  raw = JSON.stringify({ user: 'alice', c: 'Another tab' })
+  pending.resolve({ version: 'saved' })
+  assert.equal(await saving, true)
+  assert.equal(JSON.parse(raw).c, 'Another tab')
 })
 
 test('typing during a save keeps new text dirty and advances its base version', async () => {
@@ -393,6 +452,37 @@ test('readonly navigation keeps latest draft locally only with consent and worki
   }
 })
 
+
+test('a versioned draft cannot replace a newer file, in a REST tab or a live room', async () => {
+  for (const live of [false, true]) {
+    let action, copied, writes = 0
+    const raw = JSON.stringify({ t: Date.now(), c: 'Offline draft', version: 'v1' })
+    const c = context({ text: 'Peer edit', tabDirty: false, localStorage: { getItem: () => raw },
+      toast: (_, fn) => { action = fn }, copyTxt: text => { copied = text },
+      liveTab: () => live, fileRead: async () => ({ text: 'Peer edit', version: 'v2' }), cm: { dispatch() { writes++ } },
+    })
+    c.tabVersions.set(c.activeFile, 'v2')
+    vm.runInContext(saveSource, c)
+    c.offerFileStash(c.docId, c.activeFile)
+    await action()
+    action()
+    assert.equal(copied, 'Offline draft')
+    assert.equal(writes, 0)
+    assert.equal(c.tabDirty, false)
+  }
+})
+
+test('a demoted live file can leave only after a confirmed successful local save', async () => {
+  for (const saved of [true, false]) {
+    const fileLive = { dirty: true }
+    const c = context({ fileLive, tabDirty: false, tabCanEdit: () => false, askPick: async () => 0,
+      stashFileLive: f => { assert.equal(f, fileLive); return saved } })
+    vm.runInContext(saveSource, c)
+    assert.equal(await c.flushTab(), false)
+    assert.equal(await c.flushTab(true), saved)
+    assert.equal(fileLive.dirty, !saved)
+  }
+})
 
 test('file draft recovery retains the local copy until a successful save', () => {
   for (const text of ['Draft', 'Server text']) {

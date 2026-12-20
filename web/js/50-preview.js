@@ -1037,7 +1037,7 @@ function pvImgSig(page, id) { // decoded pixels sampled into a short identity: a
   if (!o) for (const store of [page.objs, page.commonObjs]) {
     try { o = store && store.get(String(id)); if (o) break } catch (e) {} // large images live in commonObjs, not page.objs
   }
-  if (!o) return '' // image object not resolved: geometry stays the only hint
+  if (!o) return '' // unresolved PDF.js objects are not evidence of a repeated image
   let d = o.data
   const head = (o.width || 0) + 'x' + (o.height || 0)
   if (!d?.length && o.bitmap) {
@@ -1097,22 +1097,30 @@ async function pvPageImgs(page, v) { // image boxes from the content stream: ima
   return out
 }
 function pvHasImages() { // include aliases such as #let photo = image, not just literal calls
-  return pvSrcList().some(s => /(?:^|[^\w])image(?:\.decode)?\s*\(|[=:(,]\s*image\b/.test(s.text))
+  return pvSrcList().some(s => /(?:^|[^\w])image(?:\.decode)?\s*\(|[=:(,]\s*(?:std\.)?image\b/.test(s.text))
 }
 function pvImgBoxes(sourceCount) { // stable images in reading order: extra copies may be running decorations
   const out = []
-  const extra = pvImgs.reduce((n, page) => n + (page?.length || 0), 0) > sourceCount
   for (let pi = 0; pi < pvImgs.length; pi++) for (const b of pvImgs[pi] || []) {
-    if (!b.id || extra && pvImgRepeat(pi, b)) continue
-    out.push({ ...b, page: pi })
+    if (b.id) out.push({ ...b, page: pi })
   }
-  out.sort((a, b) => a.page - b.page || a.y0 - b.y0 || a.x0 - b.x0)
-  return out
+  const excess = out.length - sourceCount
+  if (excess <= 0) return out
+  // A header can repeat *alongside* a deliberately repeated body image.
+  // Drop at most the surplus, preferring page fills and running margins.
+  const margin = b => b.y1 <= b.vh * .15 || b.y0 >= b.vh * .85 || b.w >= b.vw * .98 && b.h >= b.vh * .98
+  const candidates = out.filter(margin)
+  if (candidates.length < excess) {
+    for (const b of out) if (!margin(b) && pvImgRepeat(b.page, b)) candidates.push(b)
+  }
+  const skip = new Set(candidates.slice(0, excess))
+  return out.filter(b => !skip.has(b))
 }
-function pvImgRepeat(pi, b) { // same size and spot on another page: header/footer decoration (ids differ per page)
+function pvImgRepeat(pi, b) { // ids differ per page; geometry alone cannot identify a logo
+  if (!b.sig) return false
   for (let k = 0; k < pvImgs.length; k++) {
     if (k === pi) continue
-    const hit = (pvImgs[k] || []).some(o => (!b.sig || !o.sig || b.sig === o.sig) // content equal; no fingerprint: geometry only
+    const hit = (pvImgs[k] || []).some(o => b.sig === o.sig
       && Math.abs(o.x0 - b.x0) <= 2 && Math.abs(o.y0 - b.y0) <= 2 && Math.abs(o.w - b.w) <= 2 && Math.abs(o.h - b.h) <= 2)
     if (hit) return true
   }

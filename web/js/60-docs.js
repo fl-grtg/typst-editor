@@ -931,7 +931,7 @@ function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
   CSS.highlights?.delete('pv-comments')
   if (window.Present?.isOn()) window.Present.exit()
   openedTrashed = false
-  clearTimeout(saveT); clearTimeout(tplT); clearTimeout(anchorT); anchorDirty.clear() // no zombie save into next doc
+  clearTimeout(saveT); clearTimeout(tplT) // pending anchors carry their original document and user
   clearTimeout(connT); connT = 0 // stale disconnect paint must not fire in the next doc
   if (activeFile && docId && tabDirty) { // pending file/template save: take along silently (keepalive)
     clearTimeout(fileT)
@@ -1272,8 +1272,12 @@ async function openDoc(id, opts) {
             if (n !== openN || !ytext) return
             const shown = ytext.toString()
             if (localStorage.getItem(key) !== raw) return
-            if (draft.c === shown) { if (!opts?.copy) localStorage.removeItem(key); return }
             if (opts?.copy && !draft.update) return // a plaintext restore needs the current server text
+            // An offline deletion can leave exactly the text of an older copy.
+            if (draft.c === shown && (!opts?.copy || draft.update === bytesToBase64(Y.encodeStateAsUpdate(ydoc)))) {
+              if (!opts?.copy) localStorage.removeItem(key)
+              return
+            }
             toast(t('docs.stashFound'), async () => { // opt-in: others may have edited since, never overwrite silently
               if (n === openN && activeFile && !await switchTab('')) return // the stash is the document text: only into its own editor
               if (n !== openN || !ytext || activeFile || window.changeSession || window.suggestionDraft) return

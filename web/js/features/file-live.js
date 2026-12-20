@@ -13,7 +13,10 @@ function closeFileLive() {
   renderPeers()
 }
 function dropFileLive(f) { f.prov.destroy(); f.ydoc.destroy() }
-function stashFileLive(f) { if (f?.dirty) lsSet(fileStashKey(f.doc, f.path), JSON.stringify({ t: Date.now(), c: f.ytext.toString() })) } // typed while the room was down: the room dies with the tab, the copy waits for the restore offer
+function stashFileLive(f) {
+  if (!f?.dirty) return
+  return lsSet(fileStashKey(f.doc, f.path), JSON.stringify({ t: Date.now(), user, c: f.ytext.toString(), base: f.base }))
+}
 function fileCommentsOk() { const p = typeof projects !== 'undefined' && projects.find(x => x.id === docProject); return !!p && p.role !== 'guest' } // module comments are for project members
 function enterFileComments() { // the module's comments take over the editor; the document's wait in mainThreads
   if (mainThreads === null) mainThreads = threads
@@ -56,15 +59,19 @@ function openFileLive(path) { // resolves with the synced room, null when it is 
 async function confirmFileLive(f) {
   if (!f?.dirty || !f.prov.synced || !tabCanEdit(f.path)) return
   const { text } = await fileRead(f.path)
-  if (fileLive !== f || !f.prov.synced || text !== f.ytext.toString()) return
+  if (fileLive !== f || !f.dirty || !f.prov.synced || !tabCanEdit(f.path) || text !== f.ytext.toString()) return
+  clearFileStash(f.doc, f.path, text)
   f.dirty = false
+  f.base = null
   $('save').textContent = t('docs.saved')
 }
 function fileLocal(changes, oldLen) { // own typing in the live tab -> its room
   const f = fileLive
+  const before = f.shadow
   yPush(f.ydoc, f.ytext, f.shadow, changes, oldLen)
   f.shadow = getT()
   if (!f.prov.wsconnected || f.prov.synced === false || globalThis.navigator?.onLine === false) {
+    if (!f.dirty) f.base = before
     f.dirty = true
     $('save').textContent = t('docs.offlineRetry')
   }

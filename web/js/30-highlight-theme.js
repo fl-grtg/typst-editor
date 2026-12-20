@@ -306,10 +306,11 @@ function onEdit(mapPos, changes, oldLen) {
 }
 let anchorT = 0
 const anchorDirty = new Map()
+const anchorSending = new Set()
 function dirtyAnchor(th, previousRange) {
   if (th.suggestion_status === 'pending' || (previousRange === undefined && th.username && th.username !== user)) return
   const pending = anchorDirty.get(th.id)
-  anchorDirty.set(th.id, { doc: docId, anchor: th.anchor, ...(pending?.range || previousRange !== undefined ? {
+  anchorDirty.set(th.id, { doc: docId, user, anchor: th.anchor, ...(pending?.range || previousRange !== undefined ? {
     range: { anchor_range: th.anchor_range, previous_range: pending?.range ? pending.range.previous_range : previousRange },
   } : {}) })
   clearTimeout(anchorT)
@@ -318,9 +319,18 @@ function dirtyAnchor(th, previousRange) {
 function flushAnchors() {
   if (navigator.onLine === false || window.offlineCopy) return
   for (const [id, s] of anchorDirty) {
-    if (s.doc) api('POST', `/api/docs/${s.doc}/comments/${id}/anchor`, { anchor: s.anchor, ...s.range }).catch(e => console.warn('anchor save failed', e))
+    if (anchorSending.has(id) || !s.doc || s.user !== user) continue
+    anchorSending.add(id)
+    api('POST', `/api/docs/${s.doc}/comments/${id}/anchor`, { anchor: s.anchor, ...s.range }).then(() => {
+      const next = anchorDirty.get(id)
+      if (next === s) anchorDirty.delete(id)
+      else if (next?.range && s.range) next.range.previous_range = s.range.anchor_range
+    }).catch(e => {
+      // A network failure during reconnect leaves the latest shift queued for the next poll.
+      if ([400, 403, 404, 422].includes(e.status) && anchorDirty.get(id) === s) anchorDirty.delete(id)
+      console.warn('anchor save failed', e)
+    }).finally(() => anchorSending.delete(id))
   }
-  anchorDirty.clear()
 }
 function commentReplacement(changes, from, to) {
   let replacement

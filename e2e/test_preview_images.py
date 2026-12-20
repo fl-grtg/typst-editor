@@ -44,11 +44,13 @@ def test_textless_click_uses_pdf_coordinates(page, worker):
         expect(page.locator("#pos")).to_contain_text(f"Line {line},")
 
 
-@pytest.mark.parametrize("bound", [False, True])
+@pytest.mark.parametrize("bound", ["inline", "direct", "wrapped", "argument"])
 def test_textless_images_follow_nested_include_order(page, bound):
-    register_api(page, f"pv_inner_{int(bound)}")
-    if bound:
-        src = '#let chapter = include "outer.typ"\n#image("lake.png", width: 100%)\n#pagebreak()\n#chapter'
+    register_api(page, f"pv_inner_{bound}")
+    if bound != "inline":
+        value = '[#include "outer.typ"]' if bound == "wrapped" else 'include "outer.typ"'
+        use = "#align(center, chapter)" if bound == "argument" else "#chapter"
+        src = f'#let chapter = {value}\n#image("lake.png", width: 100%)\n#pagebreak()\n{use}'
         expected = [(1, "Nested", 2), (2, "inner.typ", 1)]
     else:
         src = '#include "outer.typ"\n#pagebreak()\n#image("lake.png", width: 100%)'
@@ -65,6 +67,28 @@ def test_textless_images_follow_nested_include_order(page, bound):
         preview_click(page, n, .4, .2)
         expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text(name)
         expect(page.locator("#pos")).to_have_text(f"Line {line}, column 2")
+
+
+@pytest.mark.parametrize("repeat", [True, False])
+def test_header_logo_never_steals_a_body_image(page, repeat):
+    register_api(page, f"pv_logo_{int(repeat)}")
+    src = '''#set page(header: image("logo.png", width: 20pt))
+First section.
+#std.image("chart.png", width: 100%)
+#pagebreak()
+Second section.
+#let foto = image.with(width: 100%); #foto("other.png")'''
+    doc = page.request.post("/api/docs/create", data={"title": "Chart", "content": src}).json()["id"]
+    project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
+    for name, color in [("logo", "red"), ("chart", "blue"), ("other", "blue" if repeat else "green")]:
+        assert put_file(page.request, project, name + ".png", _png(color)).ok
+    page.goto("/")
+    open_project(page, "Chart")
+    expect(page.locator(".pvPage")).to_have_count(2, timeout=60_000)
+    for n, line, name in [(1, 3, "image"), (2, 6, "foto"), (1, 3, "image")]:
+        preview_click(page, n, .45, .25)
+        col = src.splitlines()[line - 1].rindex(name) + 1
+        expect(page.locator("#pos")).to_have_text(f"Line {line}, column {col}")
 
 
 def test_preview_background_keeps_text_actions(page):
@@ -187,6 +211,9 @@ def test_offline_preview_jumps_edits_and_resumes_versioned_save(page, conflict):
         expect(page.locator("#save")).to_contain_text("File exists or changed")
         expect(page.locator("#cm .cm-content")).to_contain_text("Sunset")
         assert page.request.get(f"/api/projects/{project}/files/chapter.typ").text() == "Peer version"
+        page.locator("#toast").get_by_text("Load theirs", exact=True).click()
+        expect(page.locator("#cm .cm-content")).to_have_text("Peer version")
+        expect(page.locator(".pvTextLayer span", has_text="Peer version")).to_be_visible()
         return
     expect(page.locator("#save")).to_have_text("Saved")
     assert page.request.get(f"/api/projects/{project}/files/chapter.typ").text() == chapter + "\n\nSunset"

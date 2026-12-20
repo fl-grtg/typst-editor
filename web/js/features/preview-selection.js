@@ -259,7 +259,8 @@ function pvSelectedText({ start, end }) {
       const ok = await pvOpenSource(key, () => opening === request && current())
       if (opening !== request) return
       opening = null
-      if (!ok) return
+      // A newer pointer position can still be waiting for the paper index.
+      if (!ok || active?.source?.key !== key) return
     }
     if (pvSelectSource(active.source, active.backwards)) active.mirrored = cm.state.selection.main
     place()
@@ -366,10 +367,13 @@ function pvSelectedText({ start, end }) {
     if (!pick) return
     const text = pvSelectedText(pick)
     if (text == null) toast(t('preview.stillLoading'))
-    // On LAN HTTP the Clipboard API is unavailable. Reuse the selected range
-    // and our copy event instead of moving focus to a temporary textarea.
-    else if (!navigator.clipboard && document.execCommand('copy')) toast(t('common.copied'))
-    else copyTxt(text)
+    else {
+      // Keep the native range even when clipboard access is denied or absent on LAN HTTP.
+      const copied = () => toast(t('common.copied'))
+      const fallback = () => { if (pvSameSelection(pick) && document.execCommand('copy')) copied() }
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(copied, fallback)
+      else fallback()
+    }
   }
   comment.onclick = () => {
     if (dragging || !active?.mirrored || !pvSameSelection(active) || !pvPaperMatches() || !pvCanComment(active.source)) { comment.hidden = true; return }

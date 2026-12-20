@@ -58,6 +58,32 @@ test('an include that changed while opening, a superseded selection or a reopene
   }
 })
 
+test('a file open finishing during indexing waits for the new drag endpoints', async () => {
+  const c = await setup()
+  const selection = fs.readFileSync('web/js/features/preview-selection.js', 'utf8')
+  let opened, indexed
+  const button = { setAttribute() {} }
+  Object.assign(c, {
+    active: null, opening: null, dragging: {}, copy: button, comment: button, t: k => k,
+    pv: {}, place() {}, pvJumpSeq: 0, syncOn: true, pvTextDone: [true], pick: { r: {}, start: main.from },
+    pvSelectionRange: () => c.pick, pvSameSelection: (a, b = c.pick) => a === b, pvPaperMatches: () => true,
+    pvSourceRange: from => ({ ...chapter, from }), pvIndexing: new Promise(r => { indexed = r }),
+    switchTab: key => new Promise(resolve => { opened = () => { c.activeFile = key; resolve(true) } }),
+  })
+  vm.runInContext(selection.slice(selection.indexOf('  function clearMirror('), selection.indexOf('  function schedule(')), c)
+  const first = c.update()
+  c.pvTextDone = [false]
+  c.pick = { r: {}, start: 1, backwards: true }
+  const latest = c.update()
+  opened()
+  await first
+  assert.equal(c.cm.state.selection.main.empty, true)
+  indexed()
+  await latest
+  assert.equal(c.cm.state.selection.main.head, 1)
+  assert.equal(c.cm.state.selection.main.anchor, chapter.to)
+})
+
 test('a proposal original can only comment on the same passage in the live source', async () => {
   const c = await setup()
   c.window.changeSession = { original: true, package: { open: true } }

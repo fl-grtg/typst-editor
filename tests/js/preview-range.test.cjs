@@ -254,6 +254,25 @@ test('a shadowed layout cannot own a one-word footnote or its comment', () => {
   }
 })
 
+test('local and imported layouts cannot shift a repeated paragraph onto its footnote', () => {
+  const files = [{ key: 'a.typ', text: 'Review' }, { key: 'helpers.typ', text: '#let box(body) = none' }]
+  for (const binding of ['#let box(body) = none', '#import "helpers.typ": box', '#import "helpers.typ": *',
+    '#import "helpers.typ": (box,)', '#import "helpers.typ": other as box']) {
+    const src = `${binding}\n#box[#include "a.typ"]\n#std.footnote[Review]`
+    useDoc(ctx, src, [[item('1'), item('Review', 730)]], files)
+    assert.equal(range(point(1, 0), point(1, 6)), null, binding)
+    assert.deepEqual({ ...ctx.smResolve(ctx.smMap(), 1, 1) }, { key: '', at: src.indexOf('Review') + 1 }, binding)
+    const both = src + '\nReview'
+    useDoc(ctx, both, [[item('Review'), item('Review', 730)]], files)
+    const M = ctx.smMap()
+    for (const [ti, at] of [[0, both.lastIndexOf('Review')], [1, both.indexOf('Review')]]) {
+      assert.deepEqual({ ...ctx.smResolve(M, ti, 1) }, { key: '', at: at + 1 }, binding)
+      assert.equal(ctx.smFind(M, '', at + 1)?.ti, ti, binding)
+      assert.equal(range(point(ti, 0), point(ti, 6)), null, binding)
+    }
+  }
+})
+
 test('single-word notes and credits before a matching paragraph sync in both directions', () => {
   const src = '#std.footnote[Review]\nReview'
   useDoc(ctx, src, [[item('Review'), item('Review', 730)]])
@@ -281,6 +300,25 @@ test('an include path never becomes printed text in a surrounding layout call', 
     assert.equal(ctx.smFind(M, key, 1, true)?.ti, 1)
     expect(point(1, 0), point(1, key.length), key, key)
   }
+})
+
+test('a code block can end a literal include with a newline, without exposing import paths', () => {
+  const files = [{ key: 'chapter.typ', text: 'Chapter words' }]
+  for (const end of ['\n', ' // note\n', ';\n']) {
+    useDoc(ctx, `Before\n#{\n include "chapter.typ"${end} [After]\n}`, [[item('Before'), item('Chapter words', 130), item('After', 160)]], files)
+    expect(point(1, 0), point(1, 13), 'Chapter words', 'chapter.typ')
+    assert.equal(ctx.smFind(ctx.smMap(), 'chapter.typ', 1, true)?.ti, 1)
+    assert.deepEqual({ ...ctx.smResolve(ctx.smMap(), 1, 2) }, { key: 'chapter.typ', at: 2 })
+  }
+  useDoc(ctx, '#{ if false { include "chapter.typ" } }\n#let title = [Chapter words]\n#title', [[item('Chapter words')]], files)
+  assert.equal(range(point(0, 0), point(0, 13)), null)
+  assert.equal(ctx.srcViewScan('#block(import "chapter.typ": *; After)').lines[0].s, '')
+})
+
+test('a long attribution never displaces the literal quote body', () => {
+  const src = 'Intro text.\n\n#quote(block: true, attribution: [Aristotle of Stagira])[Know thyself]\n\nEnding text.'
+  useDoc(ctx, src, [[item('Intro text.'), item('Know thyself', 140), item('\u2014 Aristotle of Stagira', 170), item('Ending text.', 220)]])
+  expect(point(1, 0), point(1, 12), 'Know thyself')
 })
 
 test('a computed path or unprinted include cannot claim a literal file', () => {

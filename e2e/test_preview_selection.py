@@ -1,5 +1,8 @@
 """Exercise real browser selections over the rendered PDF, not synthetic clicks."""
 
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 import pytest
 from playwright.sync_api import expect
 
@@ -25,8 +28,13 @@ def _point(page, word, offset, occurrence=0):
           const r = document.createRange(), i = span.textContent.indexOf(word) + offset
           r.setStart(span.firstChild, i)
           r.collapse(true)
-          const b = r.getBoundingClientRect()
-          return [b.left, b.top + b.height / 2]
+          const b = r.getBoundingClientRect(), y = b.top + b.height / 2
+          // WebKit rounds transformed caret boxes differently from pointer hit testing.
+          for (const dx of [0, 1, -1, 2, -2]) {
+            const hit = document.caretRangeFromPoint?.(b.left + dx, y)
+            if (hit?.startContainer === span.firstChild && hit.startOffset === i) return [b.left + dx, y]
+          }
+          return [b.left, y]
         }""", [word, offset])
 
 
@@ -55,8 +63,8 @@ def test_preview_selection_tracks_drag_and_direction_before_release(page):
     expect(page.locator("#pop .nwQt")).to_contain_text("irst")
 
 
-def test_offline_restart_compiles_and_rejoins_the_existing_document(page):
-    doc = _open(page, "pv_cold", 'Main text.\n\n#include "chapter.typ"', "Chapter text.")
+def _save_offline_copy(page, delete):
+    doc = _open(page, f"pv_cold_{int(delete)}", 'Main text.\n\n#include "chapter.typ"', "Chapter text.")
     page.click("#exportBtn")
     page.locator("#menu").get_by_text("Save offline copy").click()
     page.click("#mYes")
@@ -68,18 +76,42 @@ def test_offline_restart_compiles_and_rejoins_the_existing_document(page):
     page.keyboard.press("ControlOrMeta+Home")
     page.keyboard.insert_text("New ")
     page.wait_for_function("""async id => (await (await fetch('/api/docs/' + id)).json()).content.startsWith('New ')""", arg=doc, polling=500)
-    ctx = page.context
-    fresh = ctx.new_page()
-    errors = []
-    fresh.on("pageerror", lambda error: errors.append(str(error)))
-    ctx.set_offline(True)
-    try:
-        page.keyboard.insert_text("draft ")
-        page.evaluate("dispatchEvent(new Event('pagehide'))")
+    return doc
+
+
+@pytest.fixture
+def offline_profile():
+    # WebKit drops private Cache Storage on last-tab close. Chromium on the Pi's
+    # small /tmp tmpfs rejects the large compiler assets in a persistent profile.
+    results = Path(__file__).resolve().parents[1] / "test-results"
+    results.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=results) as profile:
+        yield profile
+
+
+@pytest.mark.parametrize("delete", [False, True])
+def test_offline_restart_compiles_and_rejoins_the_existing_document(browser, base_url, offline_profile, delete):
+    launch = browser.browser_type.launch_persistent_context
+    with launch(offline_profile, base_url=base_url, locale="en-US") as ctx:
+        page = ctx.pages[0]
+        doc = _save_offline_copy(page, delete)
+        ctx.set_offline(True)
+        if delete:
+            page.keyboard.press("Shift+Home")
+            page.keyboard.press("Backspace")
+        else:
+            page.keyboard.insert_text("draft ")
+        expected = "Main text." if delete else "New draft Main text."
+        assert page.locator("#cm .cm-content").inner_text().splitlines()[0] == expected
+        page.goto("about:blank")  # real pagehide; only the restarted browser can send the deletion
+    with launch(offline_profile, base_url=base_url, locale="en-US", offline=True) as ctx:
+        fresh = ctx.pages[0]
+        errors = []
+        fresh.on("pageerror", lambda error: errors.append(str(error)))
         fresh.goto("/")
         fresh.get_by_text("Open offline copy").click()
         fresh.locator("#toast").get_by_text("Restore", exact=True).click()
-        expect(fresh.locator("#cm .cm-content")).to_contain_text("New draft Main text.")
+        assert fresh.locator("#cm .cm-content").inner_text().splitlines()[0] == expected
         expect(fresh.locator(".pvTextLayer span", has_text="Chapter")).to_be_visible(timeout=60_000)
         fresh.keyboard.press("ControlOrMeta+f")
         expect(fresh.locator("#fQ")).to_be_focused()
@@ -93,43 +125,95 @@ def test_offline_restart_compiles_and_rejoins_the_existing_document(page):
         _drag(fresh, _point(fresh, "Chapter", 0), _point(fresh, "Chapter", 7))
         expect(fresh.locator('#tabs [aria-selected="true"]')).to_contain_text("chapter.typ")
         expect(fresh.locator("#pos")).to_have_text("Line 1, column 8")
-    finally:
         ctx.set_offline(False)
-    expect(fresh.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
-    expect(page.locator("#cm .cm-content")).to_contain_text("Offline New draft Main text.", timeout=20_000)
-    expect(fresh.locator("#fQ")).to_be_enabled()
-    fresh.wait_for_function("dispatchEvent(new Event('beforeunload', {cancelable:true}))", timeout=20_000)
-    assert page.locator("#cm .cm-content").inner_text().splitlines()[0] == "Offline New draft Main text."
-    assert not errors
-    fresh.close()
+        expect(fresh.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
+        expect(fresh.locator("#fQ")).to_be_enabled()
+        fresh.wait_for_function("dispatchEvent(new Event('beforeunload', {cancelable:true}))", timeout=20_000)
+        fresh.wait_for_function("""async ([id, expected]) =>
+            (await (await fetch('/api/docs/' + id)).json()).content.split('\\n')[0] === expected""",
+            arg=[doc, "Offline " + expected], polling=500, timeout=20_000)
+        assert not errors
 
 
-def test_offline_demotion_retains_unaccepted_draft(page, browser, base_url):
-    register_api(page, "pv_writer")
+@pytest.mark.parametrize("chapter", [False, True])
+def test_offline_demotion_retains_unaccepted_draft(page, browser, base_url, chapter):
+    writer = f"pv_writer_{int(chapter)}"
+    register_api(page, writer)
     owner = browser.new_page(base_url=base_url)
     try:
-        register_api(owner, "pv_owner")
-        doc = owner.request.post("/api/docs/create", data={"title": "Changes", "content": "Original"}).json()["id"]
+        register_api(owner, f"pv_owner_{int(chapter)}")
+        content = 'Main\n\n#include "chapter.typ"' if chapter else "Original"
+        doc = owner.request.post("/api/docs/create", data={"title": "Changes", "content": content}).json()["id"]
         project = owner.request.get(f"/api/docs/{doc}").json()["project_id"]
+        if chapter:
+            assert put_file(owner.request, project, "chapter.typ", "Original").ok
         members = f"/api/projects/{project}/members"
-        assert owner.request.post(members, data={"username": "pv_writer", "role": "editor"}).ok
+        assert owner.request.post(members, data={"username": writer, "role": "editor"}).ok
         page.goto("/")
         open_project(page, "Changes")
+        if chapter:
+            expect(page.locator(".pvTextLayer span", has_text="Original")).to_be_visible(timeout=60_000)
+            still(page, n=1)
+            page.mouse.click(*_point(page, "Original", 3))
         expect(page.locator("#cm .cm-content")).to_contain_text("Original")
         page.context.set_offline(True)
         page.click("#cm .cm-content")
         page.keyboard.press("ControlOrMeta+End")
         page.keyboard.insert_text(" draft")
-        assert owner.request.post(members, data={"username": "pv_writer", "role": "reviewer"}).ok
+        assert owner.request.post(members, data={"username": writer, "role": "reviewer"}).ok
         page.context.set_offline(False)
         expect(page.locator("#roBanner")).to_be_visible()
         expect(page.locator("#wsTxt")).to_have_text("Live")
         assert page.evaluate("!dispatchEvent(new Event('beforeunload', {cancelable:true}))")
-        stash = page.evaluate("id => JSON.parse(localStorage.getItem('typst-pending-' + id))", doc)
-        assert stash["c"] == "Original draft" and stash["update"]
+        if chapter:
+            page.locator("#tabs .tab", has_text="Changes").first.click()
+            page.get_by_text("Keep local draft and leave", exact=True).click()
+            expect(page.locator("#cm .cm-content")).to_contain_text("Main")
+            stash = page.evaluate("id => JSON.parse(localStorage.getItem('typst-filestash-' + id + '-chapter.typ'))", doc)
+            assert stash["base"] == "Original"
+        else:
+            stash = page.evaluate("id => JSON.parse(localStorage.getItem('typst-pending-' + id))", doc)
+            assert stash["update"]
+        assert stash["c"] == "Original draft"
     finally:
         page.context.set_offline(False)
         owner.close()
+
+
+@pytest.mark.parametrize("live", [False, True])
+@pytest.mark.parametrize("peer", [False, True])
+def test_chapter_restore_respects_the_original_version(page, live, peer):
+    if not live:
+        page.route_web_socket("**/ws/file/**", lambda ws: ws.close(code=4403))
+    doc = _open(page, f"pv_recover_{int(live)}_{int(peer)}", 'Main\n\n#include "chapter.typ"', "Original")
+    project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
+    url = f"/api/projects/{project}/files/chapter.typ"
+    version = page.request.get(url).headers["x-file-version"]
+    page.context.set_offline(True)
+    try:
+        page.mouse.click(*_point(page, "Original", 2))
+        expect(page.locator("#cm .cm-content")).to_have_text("Original")
+        page.click("#cm .cm-content")
+        page.keyboard.press("ControlOrMeta+End")
+        page.keyboard.insert_text(" draft")
+        page.goto("about:blank")
+        if peer:
+            assert put_file(page.request, project, "chapter.typ", "Peer version", version).ok
+    finally:
+        page.context.set_offline(False)
+    page.goto("/")
+    shown = "Peer version" if peer else "Original"
+    expect(page.locator(".pvTextLayer span", has_text=shown)).to_be_visible(timeout=60_000)
+    still(page, n=1)
+    page.mouse.click(*_point(page, shown, 2))
+    page.locator("#toast").get_by_text("Restore", exact=True).click()
+    if peer:
+        expect(page.locator("#toast")).to_contain_text("Changed elsewhere")
+        expect(page.locator("#cm .cm-content")).to_have_text("Peer version")
+        assert page.request.get(url).text() == "Peer version"
+    else:
+        expect(page.locator("#cm .cm-content")).to_have_text("Original draft")
+        page.wait_for_function("async url => (await (await fetch(url)).text()) === 'Original draft'", arg=url, polling=500)
 
 
 def test_offline_main_survives_navigation_to_a_clean_chapter(page):
@@ -150,6 +234,28 @@ def test_offline_main_survives_navigation_to_a_clean_chapter(page):
         page.context.set_offline(False)
 
 
+def test_imported_layout_cannot_steal_the_footnote_or_body(page):
+    register_api(page, "pv_imported_box")
+    src = '#import "helpers.typ": box\n#box[#include "a.typ"]\n#std.footnote[Review]\nReview'
+    doc = page.request.post("/api/docs/create", data={"title": "Notes", "content": src}).json()["id"]
+    project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
+    assert put_file(page.request, project, "helpers.typ", "#let box(body) = none").ok
+    assert put_file(page.request, project, "a.typ", "Review").ok
+    page.goto("/")
+    open_project(page, "Notes")
+    runs = page.locator(".pvTextLayer span", has_text="Review")
+    expect(runs).to_have_count(2, timeout=60_000)
+    for i, (line, col) in enumerate([(4, 3), (3, 17)]):
+        runs.nth(i).evaluate("el => el.scrollIntoView({block: 'center'})")
+        still(page, n=1)
+        page.mouse.click(*_point(page, "Review", 2, i))
+        expect(page.locator("#pos")).to_have_text(f"Line {line}, column {col}")
+    _drag(page, _point(page, "Review", 0, 1), _point(page, "Review", 6, 1))
+    expect(page.locator("#pvCopy")).to_be_visible()
+    expect(page.locator("#pvComment")).to_be_hidden()
+    expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("Notes")
+
+
 @pytest.mark.parametrize("later", [False, True])
 def test_preview_identical_footnote_and_credit_clicks(page, later):
     footnote = "Review" if later else "Review now"
@@ -168,9 +274,11 @@ def test_preview_identical_footnote_and_credit_clicks(page, later):
             expect(page.locator("#pos")).to_have_text(f"Line {line}, column {col + 2}")
 
 
-def test_preview_drag_opens_include_once_and_uses_latest_endpoint(page):
+@pytest.mark.parametrize("block", [False, True])
+def test_preview_drag_opens_include_once_and_uses_latest_endpoint(page, block):
     page.route_web_socket("**/ws/file/**", lambda ws: ws.close(code=4403))
-    _open(page, "pv_live_include", 'Main text.\n\n#include "chapter.typ"', "Chapter selection here.")
+    include = '#{\n  include "chapter.typ"\n  [After]\n}' if block else '#include "chapter.typ"'
+    _open(page, f"pv_live_include_{int(block)}", "Main text.\n\n" + include, "Chapter selection here.")
     pending = []
     page.route("**/files/chapter.typ", lambda route: pending.append(route))
     start = _point(page, "Chapter", 2)
@@ -205,6 +313,13 @@ def test_preview_drag_copy_comment_and_click(page):
     expect(page.locator("#pvCopy")).to_have_accessible_name("Copy")
     page.click("#pvCopy")
     page.wait_for_function("async () => await navigator.clipboard.readText() === 'ith bold and fin'")
+    page.evaluate("""async () => {
+        await navigator.clipboard.writeText('reset')
+        navigator.clipboard.writeText = () => Promise.reject(new DOMException('Not allowed', 'NotAllowedError'))
+    }""")
+    page.click("#pvCopy")
+    page.wait_for_function("async () => await navigator.clipboard.readText() === 'ith bold and fin'")
+    assert page.evaluate("!getSelection().isCollapsed")
     page.click("#pvComment")
     expect(page.locator("#popNew")).to_be_focused()
     expect(page.locator("#pop .nwQt")).to_contain_text("ith bold and fin")

@@ -34,7 +34,21 @@ test('an image only counts as repeated when its content matches', () => {
   ctx.pvImgs[1][0].sig = 'same'
   assert.equal(ctx.pvImgRepeat(0, ctx.pvImgs[0][0]), true) // the logo itself repeats
   ctx.pvImgs = [[{ ...box('', 'a'), sig: undefined }], [{ ...box('', 'b'), sig: undefined }]]
-  assert.equal(ctx.pvImgRepeat(0, ctx.pvImgs[0][0]), true) // no fingerprint: keep the old geometry rule
+  assert.equal(ctx.pvImgRepeat(0, ctx.pvImgs[0][0]), false) // unresolved PDF.js objects cannot identify a logo
+})
+
+test('running decorations do not consume repeated photos with or without decoded pixels', () => {
+  const c = vm.createContext({})
+  vm.runInContext(preview.slice(preview.indexOf('function pvImgBoxes'), preview.indexOf('const PV_LINK_SCHEME')), c)
+  for (const sig of ['same', '']) {
+    c.pvImgs = [1, 2].map(n => [
+      { ...box(sig, 'photo' + n), y0: 210, y1: 260, vh: 800 },
+      { ...box(sig, 'logo' + n), vh: 800 },
+    ])
+    assert.deepEqual(Array.from(c.pvImgBoxes(2), b => b.id), ['photo1', 'photo2'])
+    assert.equal(c.pvImgBoxes(3).length, 3)
+    assert.equal(c.pvImgBoxes(4).length, 4)
+  }
 })
 
 test('a decoration box without a source cannot steal the first image line', () => {

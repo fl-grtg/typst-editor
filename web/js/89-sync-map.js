@@ -95,11 +95,11 @@ function smPath(dir, p) { // include path -> project file name ("../x.typ" resol
 }
 function smIncludes(srcs, si, all = false, images = false) { // #include sites of one source in order: [{at, si}]
   const src = srcs[si], out = [], dir = src.key ? src.key.replace(/[^/]*$/, '') : docFolder ? docFolder + '/' : '' // the document sits in its folder
-  for (const { at, path, line, note, outOfFlow, bound } of src.includeSites || []) {
+  for (const { at, path, line, note, outOfFlow, bound, direct } of src.includeSites || []) {
     if (outOfFlow && !all || bound && !images) continue
     const want = smPath(dir, path)
     const k = srcs.findIndex(s => s.key && s.key === want)
-    if (k >= 0) out.push({ at, si: k, line, note })
+    if (k >= 0) out.push({ at, si: k, line, note, direct })
   }
   return out
 }
@@ -143,7 +143,7 @@ function smStream(srcs, printed, { images } = {}) { // direct includes in readin
     }
     const include = site => {
       // A condition belongs to this include site, not the cached file.
-      const conditional = uncertain(site.at)
+      const conditional = !site.direct && uncertain(site.at)
       for (const word of walk(site.si, depth + 1)) {
         if (images && !depth) out.push([word[0], word[1], false, site.line])
         else out.push(conditional ? [word[0], word[1], true] : word)
@@ -356,14 +356,16 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
   })
   // A footnote at the bottom of one page cannot continue a run on the next.
   const R = toks.map((t, i) => toks[i - 1]?.pi !== t.pi ? 0 : toks[i - 1].li.at(-1) === t.li[0] ? 2 : 1)
-  const m = smAlign(flow, B, W, R)
+  // A discarded argument must not push the literal body onto a later footnote.
+  // Keep the original B for the ambiguity check even when ignoring it for alignment.
+  const body = notes.size ? B.map((w, i) => stream[i][2] && notes.has(w) ? null : w) : B
+  const m = smAlign(flow, body, W, R)
   smSlide(m, flow, R)
-  smTrim(m, flow, B)
+  smTrim(m, flow, body)
   const own = toks.map((t, i) => {
     if (m[i] < 0) return null
     const [si, wi, dynamic] = stream[m[i]]
     const competing = notes.has(t.w) && (notePairs.has(A[i - 1] + ' ' + t.w) || notePairs.has(t.w + ' ' + A[i + 1]))
-    if (dynamic && notes.has(t.w)) return null // let pass 2 prefer the note over a discarded function argument
     return { si, wi, p: 1, dynamic, ambiguous: competing }
   })
   // Inactive includes repeat words in the source; generated copies repeat

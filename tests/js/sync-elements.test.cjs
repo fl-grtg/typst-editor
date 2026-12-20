@@ -66,6 +66,7 @@ test('a numbered display formula is still a display formula', () => {
 function viewCtx() {
   const c = vm.createContext({ posOfLine, tabName: k => k, srcMask: null, docFolder: '' })
   vm.runInContext(slice(read('89-sync-map.js'), 'function smPath', 'function smIncludes'), c)
+  vm.runInContext(slice(read('89-sync-map.js'), 'function smGroup', 'function smCons'), c)
   vm.runInContext(slice(preview, 'function srcMask', 'function srcHeadings'), c)
   vm.runInContext(slice(settings, 'const SRC_MATH', 'function srcObjs'), c)
   vm.runInContext('const srcObjCache = new Map();' + slice(settings, 'function srcObjs', 'const srcObjCache'), c)
@@ -87,6 +88,8 @@ test('image sources are real calls: several per line, no config, no vector art, 
   assert.deepEqual(Array.from(objs.images, o => o.line), [2, 2, 4])
   const aliases = c.srcObjs('#let foto = image\n#foto("see.png")\n#grid(foto("abend.png"), image("lake.png"))\n#let foto = box\n#foto([Text])')
   assert.deepEqual(Array.from(aliases.images, o => [o.line, o.col]), [[2, 1], [3, 6], [3, 25]])
+  const decorated = c.srcObjs('#set page(\n header: align(right, image("logo.png")),\n footer: image("footer.png"))\n#std.image("a.png")\n#let foto = std.image; #foto("b.png")\n#let small = image.with(width: 1cm)\n#small("c.png")\n#{ let pic = image; pic("d.png") }')
+  assert.deepEqual(Array.from(decorated.images, o => [o.line, o.col]), [[4, 5], [5, 24], [7, 1], [8, 20]])
 })
 
 test('a listing as a call argument and named strings are visible text', () => {

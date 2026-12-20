@@ -132,7 +132,7 @@ test('the document stash restore only writes into the document editor', () => {
 
 test('a module stash never lands in a proposal that shows the same path', () => {
   const toasts = [], saves = []
-  const c = vm.createContext({ activeFile: 'a.typ', docId: 'd', window: { changeSession: {} }, tabDirty: false, Date, getT: () => 'server',
+  const c = vm.createContext({ activeFile: 'a.typ', docId: 'd', tabSeq: 1, openN: 1, window: { changeSession: {} }, tabDirty: false, Date, getT: () => 'server',
     localStorage: { getItem: () => JSON.stringify({ t: Date.now(), c: 'server plus' }), removeItem() {} }, toast: (m, fn) => toasts.push(fn), t: k => k,
     fileStashKey: (d, k) => d + k, setT() { saves.push('setT') }, queueFileSave() { saves.push('save') }, queueRender() {} })
   vm.runInContext(fn(files, 'function offerFileStash('), c)
@@ -203,12 +203,12 @@ const live = read('web/js/features/file-live.js')
 const liveCtx = extra => {
   const stash = {}, handlers = {}, save = { textContent: '' }
   const prov = { wsconnected: true, on: (ev, fn) => { handlers[ev] = fn }, awareness: { on() {} }, destroy() {} }
-  const c = vm.createContext({ stash, handlers, save, TEXT_EXT: /\.typ$/, docProject: 'p', docId: 'd', activeFile: 'a.typ', window: {}, fileLive: null, mainThreads: null,
+  const c = vm.createContext({ stash, handlers, save, user: 'alice', TEXT_EXT: /\.typ$/, docProject: 'p', docId: 'd', activeFile: 'a.typ', window: {}, fileLive: null, mainThreads: null,
     location: { protocol: 'http:', host: 'h' }, setTimeout: () => 0, clearTimeout() {}, t: k => k, $: () => save, text: 'abc',
     Y: { Doc: class { getText() { return { observe() {}, toString: () => c.text } } destroy() {} } }, WebsocketProvider: function () { return prov },
     yPush() {}, getT: () => c.text, renderPeers() {}, closePop() {}, loadComments: async () => {}, lsSet: (k, v) => { stash[k] = JSON.parse(v).c },
     fileStashKey: (d, k) => d + '/' + k, ...extra })
-  vm.runInContext(live, c)
+  vm.runInContext(fn(files, 'function clearFileStash(') + live, c)
   return { c, prov, handlers, save, stash }
 }
 
@@ -242,20 +242,52 @@ test('a live module waits for the server to reflect offline typing before releas
   assert.deepEqual({ ...stash }, {})
 })
 
-test('restoring a module stash is a normal editor edit (the live room gets it), never a REST save around the room', () => {
+test('restoring a module stash is a normal editor edit (the live room gets it), never a REST save around the room', async () => {
   const dispatched = [], toasts = []
-  const c = vm.createContext({ activeFile: 'a.typ', docId: 'd', window: {}, tabDirty: false, text: 'server', Date,
-    localStorage: { getItem: () => JSON.stringify({ t: Date.now(), c: 'server plus' }), removeItem() {} },
+  const raw = JSON.stringify({ t: Date.now(), c: 'server plus', base: 'server' })
+  const c = vm.createContext({ activeFile: 'a.typ', docId: 'd', window: {}, tabDirty: false, text: 'server', Date, tabSeq: 1, openN: 1, tabCanEdit: () => true,
+    fileLive: {}, $: () => ({}),
+    localStorage: { getItem: () => raw, removeItem() {} },
     getT: () => c.text, liveTab: () => true, toast: (m, fn) => toasts.push(fn), t: k => k, fileStashKey: (d, k) => d + k,
     cm: { dispatch: tr => dispatched.push(tr) }, queueFileSave: () => { throw new Error('no REST save for a live tab') } })
   vm.runInContext(read('web/js/40-editor-sync.js').split('const deltaMap')[0] + fn(files, 'function offerFileStash('), c)
   c.offerFileStash('d', 'a.typ')
-  toasts[0]()
+  await toasts[0]()
   assert.deepEqual(JSON.parse(JSON.stringify(dispatched)), [{ changes: { from: 6, to: 6, insert: ' plus' } }])
   assert.equal(c.tabDirty, false)
   c.window.changeSession = {} // a proposal shows this path now: the stash must not land in it
-  toasts[0]()
+  await toasts[0]()
   assert.equal(dispatched.length, 1)
+})
+
+test('anchor shifts retry on reconnect and a late acknowledgement keeps the latest move', async () => {
+  const posts = [], tick = () => new Promise(resolve => setImmediate(resolve))
+  const c = vm.createContext({ docId: 'A', user: 'alice', navigator: { onLine: false }, window: {},
+    setTimeout() {}, clearTimeout() {}, console: { warn() {} },
+    api: (_, url, body) => new Promise((resolve, reject) => posts.push({ url, body, resolve, reject })),
+  })
+  vm.runInContext(between(read('web/js/30-highlight-theme.js'), 'let anchorT', 'function commentReplacement'), c)
+  c.dirtyAnchor({ id: 'one', anchor: 2, anchor_range: 'b' }, 'a')
+  c.flushAnchors()
+  assert.equal(posts.length, 0)
+  c.navigator.onLine = true
+  c.flushAnchors()
+  posts[0].reject(new TypeError('offline'))
+  await tick()
+  c.flushAnchors()
+  c.dirtyAnchor({ id: 'one', anchor: 3, anchor_range: 'c' }, 'b')
+  c.flushAnchors()
+  assert.equal(posts.length, 2)
+  posts[1].resolve()
+  await tick()
+  c.docId = 'B'
+  c.flushAnchors()
+  assert.equal(posts[2].url, '/api/docs/A/comments/one/anchor')
+  assert.deepEqual({ ...posts[2].body }, { anchor: 3, anchor_range: 'c', previous_range: 'b' })
+  posts[2].resolve()
+  await tick()
+  c.flushAnchors()
+  assert.equal(posts.length, 3)
 })
 
 const sync = read('web/js/40-editor-sync.js')

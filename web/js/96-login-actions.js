@@ -301,6 +301,7 @@ $('del').onclick = async () => {
 setInterval(() => {
   if (navigator.onLine === false || window.offlineCopy) return
   loadProjectComments()
+  flushAnchors()
   if (!docId) return
   confirmMain().catch(() => {}) // keep the draft until a poll sees the persisted text
   confirmFileLive(fileLive).catch(() => {})
