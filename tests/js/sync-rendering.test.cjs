@@ -231,6 +231,49 @@ test('selection maps the compiled proposal rather than the live main while a mod
   assert.equal(c.pvPaperMatches(), false)
 })
 
+test('paper identity checks active edits, binary replacements and file membership', async () => {
+  const env = renderContext(), { c } = env
+  const chapter = { name: 'chapter.typ', bytes: new TextEncoder().encode('Chapter') }
+  const photo = { name: 'photo.png', bytes: new Uint8Array([1]) }
+  for (const input of [chapter, photo]) c.fileCache.set(input.name, input)
+  Object.assign(c, { TextDecoder, TEXT_EXT: /\.typ$/, pvFiles: async () => ({ sig: 'files', inputs: [chapter, photo] }) })
+  const render = env.render()
+  await env.queued(1)
+  env.resolve(1, 'files')
+  await render
+  c.activeFile = chapter.name
+  c.shadow = 'main'
+  c.getT = () => 'Chapter'
+  assert.equal(c.pvPaperMatches(), true)
+  c.getT = () => 'Changed'
+  assert.equal(c.pvPaperMatches(), false)
+  c.getT = () => 'Chapter'
+  c.fileCache.set(photo.name, { bytes: new Uint8Array([2]) })
+  assert.equal(c.pvPaperMatches(), false)
+  c.fileCache.delete(photo.name)
+  assert.equal(c.pvPaperMatches(), false)
+  c.fileCache.set('extra.png', photo)
+  assert.equal(c.pvPaperMatches(), false)
+  c.fileCache.set(photo.name, photo)
+  assert.equal(c.pvPaperMatches(), false)
+  c.fileCache.delete('extra.png')
+  assert.equal(c.pvPaperMatches(), true)
+})
+
+test('fallback retries a superseded file load only in the same document and render', async () => {
+  const { c, previewEl } = renderContext()
+  let retries = 0
+  Object.assign(c, { typstReady: () => true, queueRender: () => retries++, shadowAll: async () => false })
+  vm.runInContext(preview.slice(preview.indexOf('async function renderDirect('), preview.indexOf('let lastErrToast')), c)
+  await c.renderDirect(0, previewEl)
+  assert.equal(retries, 1)
+  c.shadowAll = async () => { c.openN++; return false }
+  await c.renderDirect(0, previewEl)
+  c.shadowAll = async () => { c.renderN++; return false }
+  await c.renderDirect(0, previewEl)
+  assert.equal(retries, 1)
+})
+
 test('background indexing keeps boxes already used by a foreground download', async () => {
   const { c } = renderContext()
   let finish

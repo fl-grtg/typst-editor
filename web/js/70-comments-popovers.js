@@ -584,6 +584,7 @@ function closePop(force) { if (!force && $('pop').classList.contains('errs') && 
     pop._previewRect = null
     pop._previewQuote = null
     pop.style.position = ''
+    pop.style.maxHeight = ''
     $('editWrap').appendChild(pop)
   } else if (pop.contains(document.activeElement)) try { cm.focus() } catch (e) {}
   popAnchor = null; popThreadId = popHomeId = popUp = null; popDrafts.clear(); window.suggestionPopup = null; cm.contentDOM.style.paddingTop = ''; pop.style.display = 'none'; const c = $('cNew'); if (c) c.setAttribute('aria-expanded', 'false'); const eb = $('eBadge'); if (eb) eb.setAttribute('aria-expanded', 'false'); paintCardView() }

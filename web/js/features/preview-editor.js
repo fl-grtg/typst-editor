@@ -72,6 +72,14 @@ function pvPlaceComment(pop) {
 let pvCommentTimer = 0
 const pvCommentIds = new WeakMap()
 function pvRevealComment(th) {
+  // Never reopen the card: it may contain an unsent reply.
+  if (th.a == null) return toast(t('comments.detached'))
+  const { from, to } = threadEditorRange(th)
+  if (cm.scrollDOM.clientHeight) {
+    cm.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true })
+    cancelSyncPv()
+  }
+  if (!pvPaperMatches() || pvTextDone.includes(false)) return toast(t('preview.stillLoading'))
   const pop = $('pop')
   for (const r of CSS.highlights?.get('pv-comments') || []) {
     if (pvCommentIds.get(r) !== th.id || !r.startContainer.isConnected) continue
@@ -80,6 +88,11 @@ function pvRevealComment(th) {
     movePop()
     return
   }
+  // Evicted pages have no DOM ranges. The sync index still has their coordinates.
+  const hit = smHitAt(from), slot = hit && pvSlots[hit.pi]
+  if (!slot) return toast(t('comments.detached'))
+  const height = +slot.dataset.w * +slot.dataset.r
+  pvGotoTarget({ page: hit.pi, top: height * (1 - hit.it.y / hit.it.vh) })
 }
 function pvQueueComments() {
   if (!CSS.highlights) return

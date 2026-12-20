@@ -5,7 +5,7 @@
   let hover = null, touch = null
 
   function hit(e) {
-    if (window.Present?.isOn() || (e.target.tagName !== 'CANVAS' && !e.target.closest('.pvTextLayer'))) return
+    if (window.Present?.isOn() || e.target.tagName !== 'CANVAS') return
     const slot = e.target.closest('.pvPage')
     if (!slot?.dataset.done) return
     const page = +slot.dataset.page - 1
@@ -100,7 +100,7 @@
     if (!current(target)) return
     const file = await original(target).catch(() => null)
     if (!current(target)) return
-    if (file) { dlBlob(file.blob, file.name); return }
+    if (file && pvPaperMatches()) { dlBlob(file.blob, file.name); return }
     // A zoom may swap the raster while the bitmap is being verified.
     const { slot, box, page, index } = target, canvas = slot.firstChild
     // The raster rounds page dimensions up. Use the actual drawing scale, not those rounded edges.
@@ -128,7 +128,10 @@
     node.style.top = y + 'px'
     slot.insertBefore(node, slot.querySelector('.pvLinks')) // above text, below links
   }
-  function hide() { hover?.button.remove(); hover = null }
+  const resize = new ResizeObserver(() => {
+    if (hover && hover.slot.getBoundingClientRect().width !== hover.rect.width) hide()
+  })
+  function hide() { resize.disconnect(); hover?.button.remove(); hover = null }
   preview.addEventListener('pointermove', e => {
     if (e.pointerType === 'touch' || hover?.button.contains(e.target)) return
     const target = !e.buttons && hit(e)
@@ -148,6 +151,7 @@
     const outside = small && right + 30 <= Math.min(rect.width, view.right - rect.left)
     place(button, target, Math.max(0, outside ? right - 1 : right - 30), Math.min(top, rect.height - 30))
     hover = { ...target, button }
+    resize.observe(target.slot)
   })
   preview.addEventListener('pointerleave', hide)
   preview.addEventListener('scroll', hide, { passive: true })

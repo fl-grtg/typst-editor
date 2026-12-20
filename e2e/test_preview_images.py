@@ -6,6 +6,8 @@ from helpers import create_doc, open_project, put_file, put_source, register, re
 from PIL import Image
 from playwright.sync_api import expect
 
+from e2e.test_preview_selection import _drag, _point
+
 SOURCE = '''#set page(width: 400pt, height: 400pt, margin: 40pt)
 #let picture = image
 #place(top + left, image("art/first.png", width: 160pt))
@@ -52,6 +54,38 @@ def test_textless_click_uses_pdf_coordinates(page, worker):
     with page.expect_download() as download:
         page.get_by_role("menuitem", name="Download image 2 on page 1").press("Enter")
     assert download.value.suggested_filename == "blue.png"
+
+
+def test_preview_background_keeps_text_actions_and_stale_download_uses_crop(page):
+    register_api(page, "pv_background")
+    source = '''#set page(width: 400pt, height: 200pt, margin: 40pt, background: image("bg.png", width: 100%))
+Printed sentence.'''
+    doc = page.request.post("/api/docs/create", data={"title": "Paper", "content": source}).json()["id"]
+    project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
+    for name in ("bg.png", "copy.png"):
+        assert put_file(page.request, project, name, _png((240, 240, 200))).ok
+    page.goto("/")
+    open_project(page, "Paper")
+    expect(page.locator(".pvTextLayer span").first).to_be_visible(timeout=60_000)
+    still(page, n=1)
+    page.mouse.click(*_point(page, "Printed", 3), button="right")
+    expect(page.locator("#menu")).to_be_hidden()
+    x, y = _point(page, "Printed", 0)
+    _drag(page, (x - 22, y), _point(page, "sentence", 8))
+    page.click("#pvComment")
+    expect(page.locator("#pop .nwQt")).to_contain_text("Printed sentence")
+    page.keyboard.press("Escape")
+    canvas = page.locator(".pvPage canvas")
+    canvas.hover(position={"x": 12, "y": 12})
+    expect(page.locator(".pvImageDownload")).to_be_visible()
+    page.evaluate("window.previewZoom.set(150)")
+    expect(page.locator(".pvImageDownload")).to_have_count(0)
+    put_source(page, source.replace("bg.png", "copy.png") + "\n#unknown-call()")
+    expect(page.locator("#eBadge")).to_be_visible()
+    canvas.click(button="right", position={"x": 12, "y": 12})
+    with page.expect_download() as download:
+        page.get_by_role("menuitem", name="Download image").click()
+    assert download.value.suggested_filename.endswith("-p1-1.png")
 
 
 def test_preview_image_downloads(page):

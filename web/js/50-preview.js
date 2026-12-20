@@ -1686,7 +1686,8 @@ async function renderDirect(id, preview) { // fallback: no worker (exotic browse
       settled = synced || openedTrashed
       main = pvMainText()
       pf = await shadowAll(main)
-      if (!pf || epoch !== openN || pvStale(id, myDoc, myTplName)) return
+      if (epoch !== openN || pvStale(id, myDoc, myTplName)) return
+      if (!pf) { if (id === renderN) queueRender(); return }
       const compiler = await $typst.getCompiler()
       cmp = await compiler.compile({ mainFilePath: docMain(), format: 1, diagnostics: 'full' }) // 1 = pdf: bytes + diagnostics in one compile
     } finally { release() }
@@ -1957,6 +1958,8 @@ function updErrBadge() { // error counter in header: touch-friendly, hover not n
 }
 function showErrList() { // click badge: list errors, click row jumps to the exact spot
   if (!errLines.length) return
+  if (pvHasCommentDraft()) return toast($('eBadge').title)
+  if (popAnchor != null) closePop(true)
   if (mobileLayout.matches && document.body.classList.contains('read')) setView('editor')
   hidePops(); errTipHide() // only one error surface at a time
   const eb = $('eBadge'); if (eb) { eb.setAttribute('aria-expanded', 'true'); if (!eb.getAttribute('aria-controls')) eb.setAttribute('aria-controls', 'pop') }

@@ -16,15 +16,14 @@ function pvRangeChars(text) {
 }
 
 function pvRangeItem(M, pi, ii) {
-  const it = M.pages[pi][ii], chars = pvRangeChars(it.raw ?? it.s)
+  const it = M.pages[pi][ii], chars = pvRangeChars(it.s)
   // PDF list labels are separate runs. Only match them against a real
   // markup prefix between literal words, never as a standalone number.
   if (/^(?:\u2022|\d+\.)$/.test(it.s) && (!ii || !smRow(M.pages[pi][ii - 1], it))) {
     const tokens = M.byItem.get(pi + ':' + ii) || []
     if (!tokens.some(ti => M.own[ti])) return [{ ch: it.s === '\u2022' ? '-' : '+', at: 0, label: true }]
   }
-  // Match normalized letters in order, not by column: s can be trimmed or
-  // have an expanded ligature, and one word can span several PDF items.
+  // Normalization expands ligatures, and one word can span several PDF items.
   let j = 0
   for (const ti of M.byItem.get(pi + ':' + ii) || []) {
     const t = M.toks[ti]
@@ -73,7 +72,11 @@ function pvRangeMatch(M, paper, a, b, first, last) {
   const anchor = paper[first], owner = M.own[anchor.ti], final = M.own[paper[last].ti]
   if (!owner || !final || final.si !== owner.si) return null
   const src = M.srcs[owner.si], word = src.words[owner.wi], pos = word.map[anchor.k]
-  const lo = pos - Math.max(0, first - a), hi = src.words[final.wi].map[paper[last].k] + Math.max(0, b - last)
+  // Punctuation can be separated from a word by entire lines of markup.
+  // The neighbouring words bound the search, not the printed character count.
+  const prev = src.words[owner.wi - 1], nextWord = src.words[final.wi + 1]
+  const lo = first <= a ? pos : prev?.note === word.note ? prev.raw : 0
+  const hi = b <= last + 1 ? src.words[final.wi].map[paper[last].k] : nextWord?.note === word.note ? nextWord.raw : src.text.length
 
   // Compare the visible source at the owned letters, including punctuation
   // that smMap deliberately omits. Only normalize lines around this range.
@@ -162,7 +165,7 @@ function pvSourceRange(start, end) { // PDF order, UTF-16 offsets, end exclusive
   if (pvTextDone.includes(false)) return null
   const textAt = p => {
     if (!p || !Number.isInteger(p.pi) || !Number.isInteger(p.ii) || !Number.isInteger(p.offset)) return null
-    const it = pvTexts[p.pi]?.[p.ii], text = it?.raw ?? it?.s
+    const text = pvTexts[p.pi]?.[p.ii]?.s
     return text != null && p.offset >= 0 && p.offset <= text.length ? text : null
   }
   const left = textAt(start), right = textAt(end)

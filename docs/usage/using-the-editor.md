@@ -16,7 +16,7 @@ Use Ctrl+Space for suggestions, including imported functions and their named arg
 
 ### Reviewing the PDF preview
 
-Drag across text, double-click a word or press and hold on a touchscreen. **Copy** uses the printed text, not the Typst markup. Press Esc to clear the selection.
+Drag across text, double-click a word or press and hold on a touchscreen. **Copy** uses the printed text, not the Typst markup. With the preview focused, Ctrl+A (Cmd+A on macOS) selects the text of all pages for copying, including pages out of view. Press Esc to clear the selection.
 
 With click sync enabled, selecting text also selects its source, opening an included file if necessary. Choose **Comment** (Alt+Shift+C) to start a discussion. This also works in preview-only mode without turning click sync on. Click a highlighted passage to reopen an active discussion in the current file.
 

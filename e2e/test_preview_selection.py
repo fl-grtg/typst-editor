@@ -97,8 +97,11 @@ def test_preview_comment_rejects_replacement_by_collaborator(page):
     _drag(page, _point(page, "Original", 0), _point(page, "passage", 7))
     page.click("#pvComment")
     page.fill("#popNew", "My pending comment")
-    put_source(peer, "Different passage here.")
+    put_source(peer, "Different passage here.\n#unknown-call()")
     expect(page.locator("#cm .cm-content")).to_contain_text("Different")
+    page.click("#eBadge")
+    expect(page.locator("#toast")).to_contain_text("Show errors")
+    expect(page.locator("#popNew")).to_have_text("My pending comment")
     page.locator("#popNew").press("Enter")
     expect(page.locator("#toast")).to_contain_text("selected passage changed")
     expect(page.locator("#popNew")).to_have_text("My pending comment")
@@ -107,7 +110,7 @@ def test_preview_comment_rejects_replacement_by_collaborator(page):
 
 
 def test_read_view_quote_keeps_reply_and_comment_visible(page):
-    _open(page, "pv_reply", "Die Temperatur ist gestiegen.")
+    _open(page, "pv_reply", "Die Temperatur ist gestiegen." + "\n#pagebreak()\nMore text." * 10)
     page.click("#vRead")
     still(page, n=1)
     _drag(page, _point(page, "Temperatur", 0), _point(page, "Temperatur", 10))
@@ -119,10 +122,33 @@ def test_read_view_quote_keeps_reply_and_comment_visible(page):
     page.mouse.click(*_point(page, "Temperatur", 3))
     reply = page.locator("#pop [data-comment-draft]")
     reply.fill("Unsent reply")
+    page.locator("#preview").evaluate("el => el.scrollTop = el.scrollHeight")
+    expect(page.locator('.pvPage[data-page="11"] .pvTextLayer')).to_be_visible()
+    page.evaluate("CSS.highlights.delete('pv-comments')")
     page.click("#pop .qt")
+    expect(page.locator(".pvTextLayer span", has_text="Temperatur")).to_be_in_viewport()
     expect(reply).to_be_in_viewport()
     expect(reply).to_have_text("Unsent reply")
     expect(page.locator("#leftCol")).to_be_hidden()
+
+
+def test_preview_element_boundaries_and_select_all(page):
+    _open(page, "pv_boundaries", "First *printed* line." + "\n#pagebreak()\nNext line." * 10)
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    preview = page.locator("#preview")
+    preview.focus()
+    page.locator(".pvTextLayer").first.evaluate("layer => getSelection().selectAllChildren(layer)")
+    expect(page.locator("#pvComment")).to_be_visible()
+    # A press on the scrollbar should not restart the selection or hide the toolbar.
+    preview.dispatch_event("pointerdown", {"isPrimary": True, "pointerType": "mouse"})
+    assert not page.locator("#pvSelection").evaluate("bar => bar.hidden")
+    preview.dispatch_event("pointerup", {"isPrimary": True, "pointerType": "mouse"})
+    page.keyboard.press("ControlOrMeta+c")
+    page.wait_for_function("async () => await navigator.clipboard.readText() === 'First printed line.'")
+    preview.press("ControlOrMeta+a")
+    expect(page.locator("#pvComment")).to_be_hidden()
+    page.keyboard.press("ControlOrMeta+c")
+    page.wait_for_function("async () => await navigator.clipboard.readText() === 'First printed line.' + '\\nNext line.'.repeat(10)")
 
 
 def test_ambiguous_or_stale_preview_cannot_anchor_comments(page):
@@ -156,6 +182,8 @@ def test_preview_word_and_backwards_selection_in_read_view(page):
     expect(page.locator("#pop .nwQt")).to_contain_text('"irst passage. Another"')
     page.keyboard.press("Escape")
     expect(page.locator("#pop")).to_be_hidden()
+    expect(page.locator("#editWrap #pop")).to_have_count(1)
+    assert not page.locator("#pop").evaluate("pop => pop.style.maxHeight")
 
 
 def test_preview_include_and_sync_switch(page):
@@ -266,6 +294,7 @@ def test_preview_touch_long_press(browser, base_url):
             page.wait_for_function("!getSelection().isCollapsed", timeout=3000)
             cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
             expect(page.locator("#pvComment")).to_be_in_viewport()
+            assert page.locator("#pvSelection").bounding_box()["y"] > y
             if not attempt:
                 page.touchscreen.tap(page.locator(".pvPage").first.bounding_box()["x"] + 15, y)
                 expect(page.locator("#pvSelection")).to_be_hidden()

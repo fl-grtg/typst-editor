@@ -54,10 +54,35 @@ function pvPaintText(slot) {
   slot.firstChild.after(layer) // links keep their native hit targets above text
   pvQueueComments()
 }
-function pvSelectionPoint(node, offset) {
-  if (node?.nodeType !== Node.TEXT_NODE) return null
-  const span = node.parentElement
+function pvSelectionPoint(node, offset, end = false) {
+  // A selection ending in the gap between pages can stop before a span
+  // rather than at offset zero in its text node.
+  if (node === $('preview') || node?.classList?.contains('pvPage')) {
+    let pi = offset - Number(end)
+    if (node !== $('preview')) {
+      pi = +node.dataset.page - 1
+      if (pvSlots[pi] !== node) return null
+      const layer = node.querySelector('.pvTextLayer')
+      const after = layer ? offset > Array.prototype.indexOf.call(node.children, layer) : offset > 0
+      pi += Number(after) - Number(end)
+    }
+    for (; pvSlots[pi]; pi += end ? -1 : 1) {
+      const items = pvTexts[pi]
+      if (!pvTextDone[pi]) return null
+      if (!items?.length) continue
+      const ii = end ? items.length - 1 : 0
+      return { pi, ii, offset: end ? items[ii].s.length : 0 }
+    }
+    return null
+  }
+  if (node?.classList?.contains('pvTextLayer')) {
+    const after = offset > 0 && (end || offset === node.children.length)
+    node = node.children[offset - Number(after)]
+    offset = after ? 1 : 0
+  }
+  const span = node?.nodeType === Node.TEXT_NODE ? node.parentElement : node
   if (!span?.parentElement?.classList.contains('pvTextLayer')) return null
+  if (span === node) offset = offset ? span.textContent.length : 0
   const slot = span.closest('.pvPage'), pi = +slot.dataset.page - 1
   return pvSlots[pi] === slot ? { pi, ii: +span.dataset.run, offset } : null
 }
@@ -66,8 +91,9 @@ function pvSelectionRange() {
   if (!sel?.rangeCount || sel.isCollapsed) return null
   const r = sel.getRangeAt(0)
   const start = pvSelectionPoint(r.startContainer, r.startOffset)
-  const end = pvSelectionPoint(r.endContainer, r.endOffset)
-  return start && end ? { start, end, r } : null
+  const end = pvSelectionPoint(r.endContainer, r.endOffset, true)
+  if (!start || !end || (end.pi - start.pi || end.ii - start.ii || end.offset - start.offset) <= 0) return null
+  return { start, end, r }
 }
 function pvSameSelection(pick, next = pvSelectionRange()) {
   // Native handles can move either endpoint without replacing the Range.
@@ -93,7 +119,8 @@ function pvDragCaret(e) {
   const pi = +slot.dataset.page - 1, items = pvTexts[pi], rect = slot.getBoundingClientRect()
   if (!items?.length || !rect.width || !rect.height) return
   const px = (x - rect.left) * items[0].vw / rect.width, py = (y - rect.top) * items[0].vh / rect.height
-  if (pvImgs[pi]?.some(b => px >= b.x0 && px < b.x1 && py >= b.y0 && py < b.y1)) return
+  if (pvImgs[pi]?.some(b => px >= b.x0 && px < b.x1 && py >= b.y0 && py < b.y1
+    && (b.w < b.vw * .98 || b.h < b.vh * .98))) return
   let ii = -1, distance = Infinity
   items.forEach((it, i) => {
     if (it.rot || !it.s.trim() || Math.abs(py - it.y) > it.h) return
@@ -159,7 +186,9 @@ function pvSelectedText({ start, end }) {
     const x = (Math.max(view.left, rect.left) + Math.min(view.right, rect.right) - bar.offsetWidth) / 2
     const above = rect.top - bar.offsetHeight - 8
     bar.style.left = Math.max(view.left + 4, Math.min(x, view.right - bar.offsetWidth - 4)) + 'px'
-    bar.style.top = (above >= view.top ? above : Math.min(rect.bottom + 8, view.bottom - bar.offsetHeight - 4)) + 'px'
+    const touch = matchMedia('(pointer: coarse)').matches
+    const below = rect.bottom + (touch ? 24 : 8), limit = view.bottom - bar.offsetHeight - 4
+    bar.style.top = (above >= view.top && (!touch || below > limit) ? above : Math.min(below, limit)) + 'px'
   }
   async function finish() {
     frame = 0
@@ -172,7 +201,7 @@ function pvSelectedText({ start, end }) {
     comment.replaceChildren(comment.firstChild, t('comments.newAria'))
     comment.hidden = true
     place()
-    if (!docId || tplName) return
+    if (!docId || tplName || pick.r.startContainer === pv && pick.r.endContainer === pv) return
     const current = () => (syncOn || document.body.classList.contains('read')) && active === pick
       && pvSameSelection(pick) && pvPaperMatches()
     if (pvTextDone.includes(false)) await pvIndexing
@@ -202,6 +231,7 @@ function pvSelectedText({ start, end }) {
       }
       return
     }
+    if (e.target.tagName !== 'CANVAS' && !e.target.closest('.pvTextLayer')) return
     if (e.target.tagName === 'CANVAS' && pvSelectionRange()) getSelection().removeAllRanges()
     dragging = e
     reset()
@@ -249,6 +279,14 @@ function pvSelectedText({ start, end }) {
   }, { passive: true })
   new ResizeObserver(() => { if (active) schedule() }).observe(pv)
   window.addEventListener('present-enter', reset)
+  pv.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.target !== pv || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey
+      || e.key.toLowerCase() !== 'a' || !pvSlots.length || window.Present?.isOn()) return
+    e.preventDefault()
+    if (pvTextDone.includes(false)) return toast(t('preview.stillLoading'))
+    // Select the paper, not the editor UI. Copy also includes unmounted pages.
+    getSelection().selectAllChildren(pv)
+  })
   for (const target of [pv, bar]) target.addEventListener('keydown', e => {
     if (e.key === 'Escape' && active) { getSelection().removeAllRanges(); reset() }
   })

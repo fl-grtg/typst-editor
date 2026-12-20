@@ -67,13 +67,23 @@ test('touching runs and hyphenated lines can own different parts of a word', () 
 test('raw UTF-16 offsets survive trimmed runs, ligatures, combining marks and smart quotes', () => {
   const src = 'A "coffee" cafe\u0301 \u{10400}bc.'
   const raw = '  A \u201cco\ufb00ee\u201d caf\u00e9 \u{10400}bc.  '
-  useDoc(ctx, src, [[{ ...item(raw.trim().normalize('NFKC')), raw }]])
+  useDoc(ctx, src, [[item(raw)]])
   const select = (s, text) => expect(point(0, raw.indexOf(s)), point(0, raw.indexOf(s) + s.length), text)
   select('\u201cco\ufb00ee\u201d', '"coffee"')
   select('\ufb00', 'ff')
   select('caf\u00e9', 'cafe\u0301')
   select('\u{10400}', '\u{10400}')
   select('bc.', 'bc.')
+})
+
+test('punctuation across blank source space, markup and comments stays in the range', () => {
+  const parens = '(\n  Hello\n  )'
+  useDoc(ctx, parens, [[item('( Hello )')]])
+  expect(point(0, 0), point(0, 9), parens)
+  const src = '#strong[\n  Hello\n  // hidden\n]!\nNext'
+  useDoc(ctx, src, [[item('Hello!'), item('Next', 125)]])
+  expect(point(0, 0), point(0, 6), 'Hello\n  // hidden\n]!')
+  expect(point(0, 5), point(0, 6), '!')
 })
 
 test('localized quotes and a nonbreaking space preserve literal source offsets', () => {
