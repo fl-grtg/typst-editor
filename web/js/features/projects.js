@@ -134,6 +134,7 @@ function sidebarInlineRename(host, label, value, opts = {}) { // rename in place
     input.ondragstart = e => e.preventDefault() // dragging the auto-selected text must extend the selection, not start a text drag
     input.onmousedown = () => { if (input.selectionStart !== input.selectionEnd) input.setSelectionRange(input.selectionStart, input.selectionStart) } // drop the auto-selection before the browser starts a text drag
     input.onkeydown = e => {
+      if (e.isComposing) return
       if (e.key === 'Enter') { e.preventDefault(); finish(true, true) }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false, true) }
     }

@@ -81,12 +81,11 @@ function zoteroBuildCollectionTree(collections) {
   return out
 }
 
-function zoteroSettingsView() {
-  const wrap = el('div', 'grp'), head = el('h4', 'setHead', t('zotero.title'))
-  head.appendChild(settingHelp('zoteroHelpCard', t('zotero.about'), 'https://www.zotero.org/', t('zotero.homeLink'), t('zotero.aboutText'), t('zotero.unofficial')))
-  wrap.appendChild(head)
+let zoteroConnecting = false
+function zoteroSettingsView(draft = '') {
+  const help = settingHelp('zoteroHelpCard', t('zotero.about'), 'https://www.zotero.org/', t('zotero.homeLink'), t('zotero.aboutText'), t('zotero.unofficial'))
   const sec = el('div', 'sec')
-  wrap.appendChild(sec)
+  const wrap = integrationGroup(t('zotero.title'), help, t('zotero.description'), sec)
 
   if (zoteroStatus === null) {
     sec.appendChild(el('div', 'val', t('settings.loading')))
@@ -129,7 +128,7 @@ function zoteroSettingsView() {
     return wrap
   }
 
-  const form = el('form', 'zoteroKeyForm'), row = el('div', 'setKeyRow')
+  const form = el('form', 'zoteroKeyForm')
   form.autocomplete = 'off'; form.onsubmit = e => e.preventDefault()
   const label = el('label', 'zoteroKeyLabel', t('zotero.apiKeyLabel'))
   const link = el('a', 'ibtn zoteroKeyLink')
@@ -143,20 +142,29 @@ function zoteroSettingsView() {
   inp.id = label.htmlFor = 'zoteroApiKey'
   inp.placeholder = t('zotero.apiKeyPh')
   inp.dataset.settingField = 'zoteroApiKey'
+  inp.value = draft
   const eye = icoBtn('vsEye', ICO_EYE), clear = icoBtn('vsClear', ICO_X); eye.type = clear.type = 'button'
   clear.title = t('zotero.clearKey'); clear.setAttribute('aria-label', clear.title)
   const show = tokenVisibility(inp, eye, 'zotero.showKey', 'zotero.hideKey')
-  clear.onclick = e => { e.stopPropagation(); inp.value = ''; show(false); inp.focus() }
-  tools.append(eye, clear); field.append(inp, tools)
-  const btn = el('button', null, t('zotero.connect'))
+  const btn = el('button', 'save primary')
   btn.type = 'button'
+  const paint = () => {
+    clear.hidden = !inp.value
+    inp.readOnly = clear.disabled = zoteroConnecting
+    btn.disabled = zoteroConnecting || !inp.value.trim()
+    btn.setAttribute('aria-busy', String(zoteroConnecting))
+    btn.textContent = t(zoteroConnecting ? 'zotero.connecting' : 'zotero.connect')
+  }
+  inp._paint = inp.oninput = paint
+  paint()
+  clear.onclick = e => { e.stopPropagation(); inp.value = ''; show(false); paint(); inp.focus() }
+  tools.append(eye, clear); field.append(inp, tools)
   const submit = async e => {
-    if (e) e.stopPropagation()
-    if (btn.disabled) return
+    e.stopPropagation()
     const key = inp.value.trim()
-    if (!key) { settingsError(t('zotero.needApiKey')); inp.focus(); return }
-    btn.disabled = true
-    btn.textContent = t('zotero.connecting')
+    if (zoteroConnecting || !key) return
+    zoteroConnecting = true
+    paint()
     try {
       const res = await api('POST', '/api/zotero/connect', { api_key: key })
       inp.value = ''
@@ -166,15 +174,15 @@ function zoteroSettingsView() {
       renderSettings()
     } catch (err) {
       settingsError(err.message)
-      btn.disabled = false
-      btn.textContent = t('zotero.connect')
+    } finally {
+      zoteroConnecting = false
+      $('zoteroApiKey')?._paint()
     }
   }
   btn.onclick = submit
   inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit(e) } }
   label.appendChild(link)
-  row.append(field, btn)
-  form.append(label, row)
+  form.append(label, field, btn)
   sec.appendChild(form)
   return wrap
 }
