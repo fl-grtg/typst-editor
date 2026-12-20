@@ -74,6 +74,11 @@ def test_name_checkpoint_rename_compare_and_delete(page):
     row.locator(".nm").hover()
     details = page.locator(".verCard")
     expect(details).to_contain_text("details.typ")
+    card, box = details.bounding_box(), row.bounding_box()
+    assert card["x"] < box["x"] < card["x"] + card["width"], (card, box)  # down and to the left, reaching into the row
+    assert abs(card["y"] - (box["y"] + box["height"] - 4)) < 1, (card, box)
+    sq = row.locator(".histMore").bounding_box()
+    assert sq["width"] == sq["height"], sq
     page.locator("#histPop .sTop").hover()
     expect(details).to_have_count(0)
     row.locator(".histMore").click()

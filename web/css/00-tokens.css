@@ -39,6 +39,7 @@
   --suggestion: light-dark(#7945ae, #cba1fa);
   --addition: light-dark(#176e46, #8bdab1);
   --menu-row: 27px;
+  --hdr-pop-w: 340px; /* Versions, Export and Share panels */
   --danger: #d92d20;
   --danger-soft: rgba(217, 45, 32, .10);
   --zotero: #cc2936; /* Zotero brand red, same in both themes */

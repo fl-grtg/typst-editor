@@ -264,3 +264,21 @@ def list_members(doc_id: str, req: Request, user: str = Depends(deps.me)) -> dic
                 "agents": [a for a in agents.members(con, project_id) if a["owner"] == user] if project_id else []}
     finally:
         con.close()
+
+
+@router.get("/api/contacts")
+def contacts(req: Request, user: str = Depends(deps.me)) -> dict:
+    """People the caller already works with (shared documents and projects): suggestions for the share field, never the whole user list."""
+    deps.limited(req, "files_list")
+    con = db.connect()
+    try:
+        rows = con.execute(
+            "SELECT username FROM shares WHERE doc_id IN (SELECT id FROM docs WHERE owner=? UNION SELECT doc_id FROM shares WHERE username=?) "
+            "UNION SELECT owner FROM docs WHERE id IN (SELECT doc_id FROM shares WHERE username=?) "
+            "UNION SELECT username FROM project_members WHERE project_id IN "
+            "(SELECT id FROM projects WHERE owner=? UNION SELECT project_id FROM project_members WHERE username=?) "
+            "UNION SELECT owner FROM projects WHERE id IN (SELECT project_id FROM project_members WHERE username=?)",
+            (user,) * 6).fetchall()
+        return {"users": sorted({r[0] for r in rows} - {user}, key=str.lower)[:200]}
+    finally:
+        con.close()

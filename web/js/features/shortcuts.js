@@ -853,6 +853,7 @@ document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return // plain keys are text and caret input, never shortcuts
   }
   if (e.key === 'Escape' && e.target.closest?.('.histDraft')) return // cancel the draft before closing history
+  if (e.key === 'Escape' && e.target.closest?.('#sharePop') && document.querySelector('.shareSuggest')) return // close the name suggestions before the share popover
   if (scPlain(e) && e.key === 'Escape' && scCloseLayer()) { // Esc is the fixed escape hatch
     e.preventDefault(); e.stopPropagation()
     return

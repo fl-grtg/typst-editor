@@ -142,3 +142,21 @@ def test_trashed_doc_link_admits_no_account(c, monkeypatch):
     monkeypatch.setenv("REGISTRATION_INVITE_LINKS", "true")
     assert c.post("/api/register", json={"username": "carol", "password": "pass1234", "invite": tok}).status_code == 403
     assert c.post("/api/login", json={"username": "carol", "password": "pass1234"}).status_code == 401
+
+
+def test_contacts_lists_only_people_you_work_with(c):
+    for name in ("alice", "bob", "carol", "dave", "erin"):
+        register_user(c, name)
+    login(c, "alice")
+    did = make_doc(c, "Kontakte")
+    assert c.post(f"/api/docs/{did}/share", json={"username": "bob", "role": "editor"}).status_code == 200
+    login(c, "dave")
+    pid = c.post("/api/projects", json={"title": "Gemeinsam"}).json()["id"]
+    assert c.post(f"/api/projects/{pid}/members", json={"username": "alice", "role": "reviewer"}).status_code == 200
+    assert c.post(f"/api/projects/{pid}/members", json={"username": "carol", "role": "editor"}).status_code == 200
+    login(c, "alice")
+    assert c.get("/api/contacts").json()["users"] == ["bob", "carol", "dave"]  # erin shares nothing with alice
+    login(c, "bob")
+    assert c.get("/api/contacts").json()["users"] == ["alice"]
+    login(c, "erin")
+    assert c.get("/api/contacts").json()["users"] == []

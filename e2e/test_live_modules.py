@@ -18,7 +18,7 @@ def _wait_source(page, text):
 
 
 def test_invite_link_then_live_module(browser, base_url):
-    a = browser.new_context(base_url=base_url, locale="en-US")
+    a = browser.new_context(base_url=base_url, locale="en-US", permissions=["clipboard-read", "clipboard-write"])
     b = browser.new_context(base_url=base_url, locale="en-US")
     try:
         alice, bob = a.new_page(), b.new_page()
@@ -33,13 +33,13 @@ def test_invite_link_then_live_module(browser, base_url):
         expect(alice.locator("#title")).to_have_text("Main")
 
         alice.click("#shareBtn")
-        invite = alice.locator("#sharePop .readCreateRow").first
-        invite.locator("select").select_option("editor")
-        invite.locator("button").click()
-        link = alice.locator("#sharePop .readLinkUrl").first
-        expect(link).to_contain_text("/?join=")
-        url = link.inner_text()
-        expect(alice.locator("#invList > div")).to_have_count(1)
+        alice.click("#sharePop .linkKind")
+        alice.locator("#menu").get_by_role("menuitemcheckbox", name="Invite as Editor").click()
+        alice.click("#sharePop .linkCopy")
+        expect(alice.locator("#sharePop .linkCopy")).to_have_text("Copied")
+        url = alice.evaluate("navigator.clipboard.readText()")
+        assert "/?join=" in url, url
+        expect(alice.locator("#sharePop .linkItem")).to_have_count(1)
 
         bob.goto(url)
         bob.wait_for_function("window.__booted === true")

@@ -280,18 +280,19 @@ function versionDetails(s, git) {
 }
 const VER_CARD_DELAY = 500
 let verCard = null, verCardTimer = 0
+const VER_CARD_OVERLAP = 28 // px the card reaches into the row from the left
 function hideVerCard() { clearTimeout(verCardTimer); verCardTimer = 0; verCard?.remove(); verCard = null }
 function queueVerCard(row, s, git) { hideVerCard(); verCardTimer = setTimeout(() => { verCardTimer = 0; showVerCard(row, s, git) }, VER_CARD_DELAY) }
-function showVerCard(row, s, git) { // hover card left of the popover, below the row when there is no room
+function showVerCard(row, s, git) { // hover card below and left of the row, overlapping its start; above it when there is no room below
   hideVerCard()
   const hist = $('histPop')
   if (!row.isConnected || !hist || hist.style.display === 'none') return
   const c = versionDetails(s, git); c.setAttribute('role', 'tooltip')
   document.body.appendChild(c)
-  const pop = hist.getBoundingClientRect(), r = row.getBoundingClientRect(), w = c.offsetWidth, h = c.offsetHeight
-  let left = pop.left - w - 10, top = (r.top + r.bottom - h) / 2
-  if (left < 8) { left = Math.min(Math.max(8, r.left), innerWidth - w - 8); top = r.bottom + 6 }
-  c.style.left = left + 'px'; c.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + 'px'
+  const r = row.getBoundingClientRect(), w = c.offsetWidth, h = c.offsetHeight
+  const left = Math.max(8, Math.min(r.left + VER_CARD_OVERLAP - w, innerWidth - w - 8))
+  const top = r.bottom - 4 + h > innerHeight - 8 ? r.top + 4 - h : r.bottom - 4
+  c.style.left = left + 'px'; c.style.top = Math.max(8, top) + 'px'
   verCard = c
 }
 document.addEventListener('pointerdown', hideVerCard, true)

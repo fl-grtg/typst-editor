@@ -88,47 +88,26 @@ function openExportDlg(fmt) { // compact popover under Export: server compile, c
   if (!p) return
   hidePops(); closePop(true)
   p.replaceChildren()
-  const top = el('div', 'sTop')
+  const top = el('div', 'sTop'), body = el('div', 'popBody')
   top.appendChild(el('b', null, t('downloads.expTitle') + ' · ' + fmt.toUpperCase()))
-  const close = icoBtn(null, ICO_X); close.type = 'button'; close.title = t('common.close'); close.setAttribute('aria-label', t('common.close'))
   const done = () => { p.style.display = 'none'; popTriggers('exportPop').forEach(x => x.setAttribute('aria-expanded', 'false')) }
-  close.onclick = done
-  top.appendChild(close)
-  p.appendChild(top)
+  p.append(top, body)
   let std = 'none', ppi = 0, pages = ''
-  const lbFor = (key, id) => { const lb = el('label', null, t(key)); lb.htmlFor = id; p.appendChild(lb) }
-  if (fmt === 'pdf') {
-    lbFor('downloads.expStandard', 'expStd')
-    const sel = document.createElement('select')
-    sel.id = 'expStd'
-    sel.setAttribute('aria-label', t('downloads.expStandard'))
-    for (const v of ['none', '1.7', '2.0', 'a-1b', 'a-2b', 'a-3b', 'a-2u', 'a-3u', 'ua-1']) {
-      const o = document.createElement('option')
-      o.value = v; o.textContent = v === 'none' ? t('downloads.expNone') : v
-      sel.appendChild(o)
-    }
-    sel.onchange = () => { std = sel.value }
-    p.appendChild(sel)
+  const lbFor = (key, id) => { const lb = el('label', null, t(key)); lb.htmlFor = id; body.appendChild(lb) }
+  const choice = (key, id, values, pick) => { // same app menu as the share dropdowns
+    lbFor(key, id)
+    const b = ddBtn(values.map(v => [v, v === values[0] ? t('downloads.expNone') : v]), values[0], v => { pick(v) })
+    b.id = id; b.setAttribute('aria-label', t(key))
+    body.appendChild(b)
   }
-  if (fmt === 'png') {
-    lbFor('downloads.expPpi', 'expPpi')
-    const sel = document.createElement('select')
-    sel.id = 'expPpi'
-    sel.setAttribute('aria-label', t('downloads.expPpi'))
-    for (const v of ['', '72', '144', '200', '300']) {
-      const o = document.createElement('option')
-      o.value = v; o.textContent = v === '' ? t('downloads.expNone') : v
-      sel.appendChild(o)
-    }
-    sel.onchange = () => { ppi = +sel.value || 0 }
-    p.appendChild(sel)
-  }
+  if (fmt === 'pdf') choice('downloads.expStandard', 'expStd', ['none', '1.7', '2.0', 'a-1b', 'a-2b', 'a-3b', 'a-2u', 'a-3u', 'ua-1'], v => { std = v })
+  if (fmt === 'png') choice('downloads.expPpi', 'expPpi', ['', '72', '144', '200', '300'], v => { ppi = +v || 0 })
   lbFor('downloads.expPages', 'expPages')
   const pg = document.createElement('input')
   pg.id = 'expPages'
   pg.type = 'text'; pg.placeholder = t('downloads.expPagesPh'); pg.setAttribute('aria-label', t('downloads.expPages')); pg.maxLength = 40
   pg.oninput = () => { pages = pg.value.trim() }
-  p.appendChild(pg)
+  body.appendChild(pg)
   const act = el('div', 'expAct')
   const yes = el('button', 'primary', t('downloads.expGo')); yes.type = 'button'
   const fallback = { pdf: dlPdfClient, png: dlPngClient, svg: dlSvgClient }[fmt]
@@ -147,7 +126,7 @@ function openExportDlg(fmt) { // compact popover under Export: server compile, c
   }
   pg.onkeydown = e => { if (e.key === 'Enter') yes.onclick() }
   act.append(yes)
-  p.appendChild(act)
+  body.appendChild(act)
   p.style.display = ''
   const expBtn = $('exportBtn')
   if (expBtn) { expBtn.setAttribute('aria-controls', 'exportPop'); expBtn.setAttribute('aria-expanded', 'true') }

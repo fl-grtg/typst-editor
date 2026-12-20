@@ -67,7 +67,7 @@ def test_agent_mention_only_offers_own_agent(page):
     assert page.request.post(f"/api/projects/{pid}/members", data={"username": "qw_peer", "role": "reviewer"}).ok
     assert page.request.post("/api/keys", data={"name": "other", "agent_name": "Math helper"}).ok
     page.click("#shareBtn")
-    expect(page.locator("#shares .shareAgent")).to_have_text(["Math helper · Agent of qw_owner", "Math helper · Agent of qw_peer"])
+    expect(page.locator("#shares .shareAgent .who")).to_have_text(["Math helper · Agent of qw_owner", "Math helper · Agent of qw_peer"])
     page.keyboard.press("Escape")
     page.click("#cm .cm-content")
     page.click("#cNew")

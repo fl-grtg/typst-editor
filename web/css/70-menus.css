@@ -53,6 +53,9 @@
 :is(#menu, #submenu) .mRange input:focus-visible::-moz-range-thumb { border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
 :is(#menu, #submenu) .mRange .val { flex: none; min-width: 36px; text-align: right; font: 12px var(--ui); font-variant-numeric: tabular-nums; color: var(--sub); }
 #menu[data-name="rail-account"] { min-width: 176px; }
+#menu[data-name="export"] { width: var(--hdr-pop-w); padding: 0 0 8px; border: 0; border-radius: var(--r-lg); } /* same panel as Versions and Share (75-popovers.css) */
+#menu[data-name="export"] .mh { display: flex; align-items: center; min-height: 48px; margin-bottom: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 13.5px; font-weight: 650; letter-spacing: normal; text-transform: none; color: var(--text); }
+#menu[data-name="export"] button { width: calc(100% - 16px); min-height: 34px; margin: 0 8px; padding: 0 8px; border-radius: var(--r-sm); }
 #menu[data-name="rail-account"] .mh { display: flex; align-items: center; gap: 9px; padding: 6px 8px; font-size: 13px; text-transform: none; letter-spacing: normal; color: var(--text); }
 #menu[data-name="rail-account"] .dot { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; font-size: 10px; color: #fff; }
 #menu .mIco, #submenu .mIco { display: inline-flex; flex: none; width: 14px; height: 14px; align-items: center; justify-content: center; color: var(--faint); }

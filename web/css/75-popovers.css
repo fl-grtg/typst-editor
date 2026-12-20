@@ -7,13 +7,17 @@
   padding: 14px; font-size: 13px; line-height: 1.5;
   background: var(--card); border-radius: var(--r-lg); box-shadow: var(--sh-pop); color: var(--text);
 }
-#exportPop { width: 280px; padding: 12px; }
-#exportPop .sTop button { min-width: 24px; height: 24px; }
-#exportPop label { display: block; margin-top: 8px; font-size: 11.5px; font-weight: 600; color: var(--sub); }
-#exportPop select, #exportPop input[type=text] { width: 100%; margin-top: 3px; min-height: 30px; padding: 4px 8px; font-size: 12.5px; color: var(--text); background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r-xs); }
+/* Header panels (Versions, Export, Share): one width, one header, one inset */
+#histPop, #sharePop, #exportPop { width: var(--hdr-pop-w); padding: 0; }
+:is(#histPop, #sharePop, #exportPop) .sTop { flex: none; min-height: 48px; margin: 0; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--line); }
+:is(#histPop, #sharePop, #exportPop) .popBody { padding: 12px 16px 16px; }
+#exportPop label { display: block; margin-top: 12px; font-size: 11.5px; font-weight: 600; color: var(--sub); }
+#exportPop label:first-child { margin-top: 0; }
+#exportPop .ddBtn { width: 100%; margin-top: 4px; }
+#exportPop input[type=text] { width: 100%; margin-top: 4px; min-height: 32px; padding: 4px 8px; font-size: 12.5px; color: var(--text); background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r-xs); }
 #exportPop .sub { margin: 8px 0 0; font-size: 11px; color: var(--faint); line-height: 1.35; }
-#exportPop .expAct { margin-top: 10px; }
-#exportPop .expAct button { width: 100%; min-height: 30px; padding: 5px 12px; font-size: 12.5px; font-weight: 600; border: 0; border-radius: var(--r-sm); background: var(--ink); color: var(--on-ink); box-shadow: none; }
+#exportPop .expAct { margin-top: 16px; }
+#exportPop .expAct button { width: 100%; min-height: 32px; padding: 5px 12px; font-size: 12.5px; font-weight: 600; border: 0; border-radius: var(--r-sm); background: var(--ink); color: var(--on-ink); box-shadow: none; }
 #exportPop .expAct button:hover:not(:disabled) { filter: opacity(.86); }
 #pickPop {
   width: max-content; min-width: 176px; max-width: min(276px, calc(100vw - 16px)); max-height: min(60vh, 380px, calc(var(--visible-height, 100dvh) - 24px));
@@ -76,33 +80,54 @@
 #projPop .ppEmpty { display: flex; align-items: center; min-height: 30px; padding: 3px 8px; font-size: 12.5px; color: var(--faint); }
 #projPop .ppMore { margin-left: 3px; font-size: 10.5px; font-weight: 600; color: var(--faint); }
 #histPop .srow .renameInput { width: 100%; height: 26px; min-height: 26px; padding: 0 6px; font-size: 12.5px; border-radius: 6px; }
-#tplPop, #histPop, #symPop { padding: 8px; }
+#tplPop, #symPop { padding: 8px; }
 .sTop { display: flex; align-items: center; gap: 6px; padding: 2px 4px 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
 .sTop b { flex: 1; font-size: 13.5px; font-weight: 650; }
 .sTop button { min-width: 28px; height: 28px; padding: 0; }
 .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .row input, .row select { flex: 1; min-width: 0; width: auto; }
-#sharePop { width: 360px; padding: 12px; }
-#sharePop b { font-size: 11.5px; }
-#sharePop b.shareSec { display: block; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11px; font-weight: 600; color: var(--sub); cursor: help; }
-#sharePop .shareGo { flex: none; width: 32px; min-height: 32px; padding: 0; background: var(--ink); color: var(--on-ink); border-color: transparent; }
-#sharePop > .row > input { flex: 1 1 110px; }
-#sharePop > .row > select { flex: 0 0 auto; }
-#sharePop .readCreateRow, #sharePop .readLinkBox { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: center; gap: 6px; margin-top: 6px; }
-#sharePop .readCreateRow button, #sharePop .readLinkBox button { min-height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
-#sharePop .readCreateRow select, #sharePop .readCreateRow button, #sharePop .readLinkBox button { width: 100%; }
-#sharePop #shares, #sharePop #readList, #sharePop #invList { margin-top: 4px; display: flex; flex-direction: column; gap: 2px; }
-#sharePop #shares > div, #sharePop .readRow { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: var(--r-sm); }
-#sharePop .readRow { flex-wrap: wrap; padding: 6px 8px; gap: 6px 8px; }
-#sharePop .readRow .readLinkBox { flex: 0 0 100%; min-width: 0; margin: 0; }
-#sharePop #readList > div:hover, #sharePop #invList > div:hover { background: var(--hover); }
-#sharePop #shares .who, #sharePop #readList .who, #sharePop #invList .who { flex: 1; min-width: 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#sharePop #readList .who, #sharePop #invList .who { color: var(--sub); }
-#sharePop .readRowIco { display: inline-flex; color: var(--faint); flex: none; }
-#sharePop #shares select { flex: none; width: auto; min-height: 28px; font-size: 12.5px; }
-#sharePop #shares button, #sharePop #readList button, #sharePop #invList button { background: none; border: 0; border-radius: var(--r-xs); padding: 0 6px; color: var(--sub); min-height: 26px; box-shadow: none; }
-#sharePop #shares button:hover, #sharePop #readList button:hover, #sharePop #invList button:hover { background: var(--hover); color: var(--text); }
-#sharePop .readLinkUrl { display: block; min-width: 0; min-height: 32px; padding: 5px 10px; background: var(--hover); border-radius: var(--r-sm); font: 11.5px/22px var(--mono); color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -webkit-user-select: all; user-select: all; cursor: pointer; }
+#sharePop b.shareSec { display: block; margin: 16px 0 4px; font-size: 11.5px; font-weight: 600; color: var(--sub); }
+#sharePop .popBody input { min-height: 32px; }
+#sharePop .popBody > .row { flex-wrap: nowrap; margin-top: 0; }
+#sharePop .shareGo { flex: none; min-height: 32px; padding: 0 14px; background: var(--ink); color: var(--on-ink); border-color: transparent; }
+#sharePop .popBody > .row > input { flex: 1 1 110px; }
+:is(#sharePop, #exportPop) .ddBtn { flex: none; display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; min-height: 32px; padding: 0 10px; font: 400 13px/1 var(--ui); color: var(--text); background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r-xs); box-shadow: none; filter: none; white-space: nowrap; }
+:is(#sharePop, #exportPop) .ddBtn::after { content: ''; flex: none; width: 5px; height: 5px; margin: -3px 1px 0 0; border: solid var(--sub); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+:is(#sharePop, #exportPop) .ddBtn:is(:not(:disabled):hover, [aria-expanded="true"]) { background: var(--hover); color: var(--text); filter: none; }
+#sharePop .ddBtn.quiet { min-height: 28px; padding: 0 8px; font-size: 12.5px; color: var(--sub); background: transparent; border-color: transparent; }
+#sharePop .ddBtn.quiet:not(:disabled):hover, #sharePop .ddBtn.quiet[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+#sharePop #shares { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
+#sharePop .shareRow { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 8px; border-radius: var(--r-sm); }
+#sharePop :is(.shAv, .linkIco) { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; overflow: hidden; font-size: 10.5px; font-weight: 700; color: #fff; }
+#sharePop :is(.shAv.agentAv, .linkIco) { background: var(--press); color: var(--sub); }
+#sharePop .linkIco svg { width: 14px; height: 14px; }
+#sharePop .shTx { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+#sharePop .shTx .who { font-size: 13px; font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sharePop .shMe { color: var(--sub); font-weight: 400; }
+#sharePop .shSub { font-size: 11.5px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sharePop .shRoleTxt { flex: none; padding-right: 21px; font-size: 12.5px; color: var(--sub); } /* text ends where the role menus' labels end */
+#sharePop .shX { flex: none; width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; color: var(--faint); }
+#sharePop .shX:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
+#sharePop .shX svg { width: 13px; height: 13px; }
+#sharePop .linkCreate { display: flex; gap: 6px; margin-top: 4px; }
+#sharePop .linkCreate .ddBtn { flex: 1; }
+#sharePop .linkCopy { flex: none; min-height: 32px; padding: 0 12px; font-size: 12.5px; font-weight: 600; color: var(--on-ink); background: var(--ink); border: 0; border-radius: var(--r-sm); box-shadow: none; white-space: nowrap; }
+#sharePop .linkCopy:hover:not(:disabled) { filter: opacity(.86); }
+#sharePop .linkHint { margin-top: 6px; font-size: 11.5px; line-height: 1.4; color: var(--faint); }
+#sharePop .popBody input.linkUrlBox { width: 100%; min-height: 30px; margin-top: 6px; font: 11.5px var(--mono); color: var(--sub); }
+#sharePop .linkActive { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+#sharePop .linkToggle { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: var(--r-xs); background: none; box-shadow: none; font-size: 12px; color: var(--sub); }
+#sharePop .linkToggle::after { content: ''; width: 5px; height: 5px; margin-top: -3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .15s; }
+#sharePop .linkToggle[aria-expanded="true"]::after { margin-top: 2px; transform: rotate(-135deg); }
+#sharePop .linkToggle:hover { background: var(--hover); color: var(--text); }
+#sharePop .linkList { max-height: 172px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin: 4px -8px 0; }
+#sharePop .linkItem { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 2px 4px 2px 8px; border-radius: var(--r-sm); }
+#sharePop .linkItem:hover { background: var(--hover); }
+#sharePop .linkItem .linkIco { width: 22px; height: 22px; background: none; }
+#sharePop .linkItem .linkIco svg { width: 13px; height: 13px; }
+#sharePop .linkItem .who { flex: 1; min-width: 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sharePop .linkItem .shSub { flex: none; }
+.shareSuggest .mboxIco.shAv { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 9.5px; font-weight: 700; line-height: 1; color: #fff; }
 #readView { display: flex; flex-direction: column; min-height: 100vh; background: var(--bg); color: var(--text); }
 #readView[hidden] { display: none; }
 #readView .readHead { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
@@ -123,8 +148,6 @@
 #readView .readFallback { width: 100%; max-width: 780px; }
 #readView .readFallback p { color: var(--sub); font-size: 13px; margin: 0 0 10px; }
 #readView .readSrc { padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); font: 13px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-#sharePop .hintline { font-size: 12px; color: var(--sub); line-height: 1.45; margin: 4px 0 8px; }
-#sharePop input[readonly] { background: transparent; border-style: dashed; color: var(--sub); }
 #setPop .val { color: var(--sub); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 #setPop .avatarRow { display: flex; align-items: center; gap: 10px; }
 #setPop .sessRow { flex-wrap: nowrap; align-items: center; }
@@ -144,11 +167,11 @@
 #tplPop .fh { margin: 8px 10px 2px; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); }
 #tplPop .x { flex: none; width: auto; color: var(--sub); }
 #tplPop .x:hover { background: var(--danger-soft); color: var(--danger); }
-#histPop { display: flex; flex-direction: column; width: 380px; padding: 0; overflow: hidden; font-size: 12.5px; }
-#histPop .sTop { flex: none; padding: 14px 16px 10px; margin: 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+#histPop { display: flex; flex-direction: column; overflow: hidden; font-size: 12.5px; }
+#histPop .sTop { flex-wrap: wrap; }
 #histPop .histList {
   flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
-  padding: 4px 10px 12px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent;
+  padding: 8px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent;
 }
 #histPop .histList::-webkit-scrollbar { width: 6px; background: transparent; }
 #histPop .histList::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 6px; }
@@ -174,18 +197,17 @@
 #histPop :nth-child(1 of .srow:not(.histDraft)) .histMarker svg { color: var(--sub); fill: currentColor; }
 #histPop .srow button { padding: 0; border: 0; box-shadow: none; background: transparent; }
 #histPop .srow .histCompare {
-  flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px;
-  height: auto; min-height: 34px; padding: 5px 4px; text-align: left; line-height: 1.3;
+  flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; gap: 1px;
+  height: auto; min-height: 42px; padding: 5px 4px; text-align: left; line-height: 1.3;
 }
-#histPop .histDraft .histCompare { grid-template-columns: minmax(0, 1fr); }
 #histPop .srow .histCompare:not(:disabled):hover { background: transparent; }
 #histPop .srow .histCompare:is(:hover, :focus-visible) .nm { color: var(--acc); }
-#histPop .srow .nm { font-size: 12.5px; font-weight: 550; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#histPop .srow .nm { font-size: 13px; font-weight: 550; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #histPop .srow time { font-size: 11.5px; font-weight: 400; color: var(--sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #histPop pre.diff { margin: 4px 8px 8px; padding: 10px 12px; max-height: 220px; overflow: auto; background: var(--panel); color: var(--text); border-radius: var(--r-md); font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 #histPop pre.diff .a { color: var(--danger); }
 #histPop pre.diff .b { color: var(--addition); }
-#histPop .srow :is(.histMore, .histInfo) { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: var(--r-sm); color: var(--sub); }
+#histPop .srow :is(.histMore, .histInfo) { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; border-radius: var(--r-sm); color: var(--sub); }
 #histPop:has(.histDraft) .save:not(:disabled) { visibility: hidden; }
 #histPop:has(.histDraft) .histEmpty { display: none; }
 #histPop .histDraft input { min-width: 0; min-height: 28px; padding: 3px 8px; }

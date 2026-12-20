@@ -133,7 +133,7 @@ test('project share uses project membership and omits document invites', async (
   c.docProject = ''; await c.loadShares()
   assert.equal(calls[2], '/api/docs/d')
   assert.match(share, /const shareUrl = project \? `\/api\/projects\/\$\{project\}\/members`/)
-  assert.ok(share.indexOf('if (project) return') < share.indexOf("t('share.inviteTitle')"))
+  assert.match(share, /renderLinks\(body, doc, project \? `\/api\/projects\/\$\{project\}` : `\/api\/docs\/\$\{doc\}`/) // project invites, never document invites
 })
 test('project actions use standard icons and never expose drawer membership', () => {
   const paint = source.slice(source.indexOf('function paintProjects'), source.indexOf('async function newProjectDoc'))

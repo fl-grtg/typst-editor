@@ -70,7 +70,7 @@ html.touch-input #pvTools button.on:hover:not(:active) { background: var(--activ
 html.touch-input header #viewSeg button.on:hover:not(:active) { background: var(--card); color: var(--text); }
 html.touch-input .pvLinks a:hover:not(:focus-visible) { background: transparent; }
 html.touch-input aside :is(h3, .fhd, .doc):not(.cur):not(.sel):not(.menu-open):hover { background: transparent; }
-html.touch-input :is(.wsName, .qClear, .qFilter, .hitN, #ol .olFold, #userMain, #out, .fold, .mhBtn, #fToggle, #tabs .tabw:not(.on), #tabs button:not(.on), #sugBar button, .wItem, .sfItem, .reviewOption, #pickPop .pkRow, #pickPop .pkBack, #sharePop #shares button, #sharePop #readList button, #sharePop #invList button, #histPop .save, #histPop .srow:not(.histDraft), #histPop .srow button, #tplPop button, #symPop button, .mbox button, #commentsPop .cRow, #commentsPop .cTab:not(.on), #pop button.er, .reviewFile, #setPop .setNavItem:not(.active), #setPop .setOut, #setPop .shortcutResetAll, #keySecret .keySecretClose, .chgItem, .inItem, .bibList button.bibEntry:not(.on), .bibRemoveField, .mTop .zoteroClose):hover:not(:active):not(:focus-visible) { background: transparent; box-shadow: none; }
+html.touch-input :is(.wsName, .qClear, .qFilter, .hitN, #ol .olFold, #userMain, #out, .fold, .mhBtn, #fToggle, #tabs .tabw:not(.on), #tabs button:not(.on), #sugBar button, .wItem, .sfItem, .reviewOption, #pickPop .pkRow, #pickPop .pkBack, #sharePop .shX, #histPop .save, #histPop .srow:not(.histDraft), #histPop .srow button, #tplPop button, #symPop button, .mbox button, #commentsPop .cRow, #commentsPop .cTab:not(.on), #pop button.er, .reviewFile, #setPop .setNavItem:not(.active), #setPop .setOut, #setPop .shortcutResetAll, #keySecret .keySecretClose, .chgItem, .inItem, .bibList button.bibEntry:not(.on), .bibRemoveField, .mTop .zoteroClose):hover:not(:active):not(:focus-visible) { background: transparent; box-shadow: none; }
 html.touch-input #menu :is(button, a):hover:not(:focus-visible):not(.sub-open),
 html.touch-input #submenu :is(button, a):hover:not(:focus-visible):not(.sub-open) { background: none; }
 html.touch-input #tabs .tabw.on button.tx { opacity: 1; pointer-events: auto; width: 34px; height: 34px; left: 0; }
@@ -477,15 +477,14 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #mCard .mRow button, #mInp, #mCard #mExtra input:not([type="checkbox"]), .navRow { min-height: 44px; }
   :is(#setPop, #histPop, #sharePop, #exportPop, #commentsPop, #inboxPop, #symPop, #tplPop) .sTop button,
   #pop .rr .ib, #pop .bar .ib { min-width: 40px; min-height: 40px; }
-  #exportPop :is(select, input[type=text]), #exportPop .expAct button, #sharePop > .row > * { min-height: 42px; }
-  #sharePop .shareGo { width: 42px; }
+  #exportPop :is(.ddBtn, input[type=text]), #exportPop .expAct button, #sharePop .popBody > .row > *, #sharePop .linkCreate > * { min-height: 42px; }
   #find { left: 4px; top: 4px; width: min(calc(100% - 8px), 456px); }
   #find .findRow .ibtn { width: 36px; }
   #find #fToggle { width: auto; }
   #fN { max-width: 56px; overflow: hidden; text-overflow: ellipsis; }
   #setPop button, #sharePop button, #histPop button, #symPop button, #pop button { min-height: 40px; }
-  #histPop .histSet, #histPop .srow :is(.histMore, .histInfo) { width: 40px; height: 40px; }
-  #menu button, #submenu button { min-height: 40px; }
+  #histPop .histSet, #histPop .srow :is(.histMore, .histInfo), #sharePop .shX { width: 40px; min-width: 40px; height: 40px; }
+  #menu button, #submenu button, #menu[data-name="export"] button { min-height: 40px; }
   #tabs .tn { max-width: 118px; } /* small screens: labels ellipsize instead of pushing tabs off */
   #tabs button.tab { min-height: 42px; padding-left: 10px; padding-right: 10px; }
   #tabs:has(.tab[data-k=""]):not(:has(.tabw ~ .tabw)) { display: none; }

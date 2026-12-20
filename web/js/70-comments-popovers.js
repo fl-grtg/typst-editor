@@ -592,6 +592,7 @@ window.closeFloatPanels = function (keep, inside) { // one floating panel at a t
   closeHeaderPops(inside)
 }
 const POP_BTN = { sharePop: 'shareBtn', tplPop: 'insertMore', histPop: 'histBtn', symPop: 'insertMore', setPop: 'userMain', inboxPop: 'inboxBtn', exportPop: 'exportBtn', commentsPop: 'cBadge' }
+const RIGHT_POPS = new Set(['histPop', 'sharePop', 'exportPop']) // header panels right of the toolbar: same edge and gap as the Export menu
 function showPop(id) { // toggle one popup, close rest (one helper not 5 blocks)
   const p = $(id), open = p.style.display === 'none'
   hidePops(); closePop(true) // only one popover at a time (header or comment card)
@@ -602,7 +603,7 @@ function showPop(id) { // toggle one popup, close rest (one helper not 5 blocks)
   if (open) {
     p.setAttribute('role', 'dialog')
     if (!p.getAttribute('aria-label')) p.setAttribute('aria-label', { sharePop: t('share.title'), tplPop: t('templates.title'), histPop: t('history.title'), symPop: t('symbols.title'), setPop: t('settings.title'), inboxPop: t('inbox.title'), exportPop: t('downloads.expTitle'), commentsPop: t('comments.listTitle') }[id] || id)
-    anchorPop(p, id === 'setPop' ? $('who') : btn, id === 'commentsPop' ? -50 : 'left') // settings stays anchored to the name; commentsPop shifts slightly left of the badge
+    anchorPop(p, id === 'setPop' ? $('who') : btn, id === 'commentsPop' ? -50 : RIGHT_POPS.has(id) ? 'right' : 'left') // settings stays anchored to the name; commentsPop shifts slightly left of the badge
     const f = mobileLayout.matches ? p.querySelector('button') : p.querySelector('input,select,textarea') || p.querySelector('button')
     if (f) setTimeout(() => { try { f.focus() } catch (e) {} }, 30)
   }
@@ -616,6 +617,7 @@ function anchorPop(p, btn, align = 'left') { // popover under its trigger: getBo
     const raw = align === 'right' ? r.right - pr.left - w : typeof align === 'number' ? r.left - pr.left + align : r.left - pr.left
     const left = Math.max(8, Math.min(raw, pr.width - w - 8))
     p.style.left = left + 'px'
+    if (align === 'right') p.style.top = r.bottom - pr.top + 6 + 'px'
     if (p.id !== 'setPop') p.style.maxHeight = 'min(70vh, calc(var(--visible-height, 100dvh) - 64px))' // settings never scrolls: card grows with content
   } catch (e) {}
 }
