@@ -1,7 +1,6 @@
 // The canvas stays responsible for all ink. Build selectable runs from the
 // existing sync index only after paint, and only inside the raster window.
 const pvTextPending = new WeakSet()
-const pvPinnedText = new Set()
 const PV_MEASURE_EM = 100
 let pvMeasure = null
 function pvQueueText(slot) {
@@ -69,6 +68,11 @@ function pvSelectionRange() {
   const start = pvSelectionPoint(r.startContainer, r.startOffset)
   const end = pvSelectionPoint(r.endContainer, r.endOffset)
   return start && end ? { start, end, r } : null
+}
+function pvSameSelection(pick, next = pvSelectionRange()) {
+  // Native handles can move either endpoint without replacing the Range.
+  const same = (a, b) => a.pi === b.pi && a.ii === b.ii && a.offset === b.offset
+  return !!pick && !!next && pick.r === next.r && same(pick.start, next.start) && same(pick.end, next.end)
 }
 function pvTextCaret(x, y) {
   const caret = document.caretPositionFromPoint?.(x, y) || document.caretRangeFromPoint?.(x, y)
@@ -162,7 +166,7 @@ function pvSelectedText({ start, end }) {
     if (dragging) return
     const pick = pvSelectionRange()
     if (!pick || window.Present?.isOn()) return reset()
-    if (active?.r === pick.r) return place()
+    if (pvSameSelection(active, pick)) return place()
     active = pick
     copy.replaceChildren(copy.firstChild, t('common.copy'))
     comment.replaceChildren(comment.firstChild, t('comments.newAria'))
@@ -170,7 +174,7 @@ function pvSelectedText({ start, end }) {
     place()
     if (!docId || tplName) return
     const current = () => (syncOn || document.body.classList.contains('read')) && active === pick
-      && pick.r.startContainer.isConnected && pvSelectionRange()?.r === pick.r && pvPaperMatches()
+      && pvSameSelection(pick) && pvPaperMatches()
     if (pvTextDone.includes(false)) await pvIndexing
     if (!current()) return
     const source = pvSourceRange(pick.start, pick.end)
@@ -266,7 +270,7 @@ function pvSelectedText({ start, end }) {
     else copyTxt(text)
   }
   comment.onclick = () => {
-    if (!active?.source || pvSelectionRange()?.r !== active.r || !pvPaperMatches() || !pvCanComment(active.source)) { comment.hidden = true; return }
+    if (!active?.source || !pvSameSelection(active) || !pvPaperMatches() || !pvCanComment(active.source)) { comment.hidden = true; return }
     const { r, source } = active, quote = pvSelectedText(active)
     if (quote == null) return
     reset()

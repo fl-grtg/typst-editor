@@ -569,7 +569,7 @@ function openPop(anchor, fresh, suggestion = null, focusId = null, previewRect =
   const pp = $('pop'); pp.replaceChildren(); pp.classList.remove('errs'); pp.style.display = ''; pp.tabIndex = -1; pp.setAttribute('role', 'dialog'); pp.setAttribute('aria-labelledby', 'commentPopTitle'); paintCardView()
   if (previewRect) { // read view hides the entire editor column, including the card's usual host
     pp._previewRect = previewRect
-    pp._previewQuote = previewQuote?.slice(0, 500)
+    pp._previewQuote = previewQuote == null ? null : commentExcerpt(previewQuote)
     pp.style.position = 'fixed'
     $('app').appendChild(pp)
   }
@@ -721,7 +721,14 @@ function renderPop() {
   const pop = $('pop')
   // Rebuilding a fresh draft would also replace its original Yjs anchor.
   const input = popFresh && pop.querySelector('#popNew')
-  if (input && (pop._previewRect || input.value)) return
+  if (input && (pop._previewRect || input.value)) {
+    if (commentsReadOnly()) {
+      if (!input.value) return closePop(true)
+      input.contentEditable = 'false'
+      input.closest('.rr').querySelector('button').disabled = true
+    }
+    return
+  }
   for (const input of pop.querySelectorAll('[data-comment-draft]')) {
     if (input.value) popDrafts.set(input.id, input.value)
     else popDrafts.delete(input.id)
@@ -756,7 +763,7 @@ function renderPop() {
 }
 function visibleSelectionQuote(from, to) { // reflect proposed text in quotes: deleted draft spans stay out, live pending suggestions use their replacement
   const txt = getT()
-  if (window.changeSession || window.suggestionDraft) return txt.slice(from, to).slice(0, 500)
+  if (window.changeSession || window.suggestionDraft) return commentExcerpt(txt.slice(from, to))
   const pending = threads.filter(th => th.suggestion_status === 'pending' && !th.conflict && th.a != null && th.b != null)
     .map(th => {
       const span = tokenSafeSpan(th.suggestion_old, diffSpan(th.suggestion_old, th.replacement))
@@ -765,14 +772,18 @@ function visibleSelectionQuote(from, to) { // reflect proposed text in quotes: d
     })
     .filter(s => s.a >= from && s.b <= to)
     .sort((x, y) => x.a - y.a)
-  if (!pending.length) return txt.slice(from, to).slice(0, 500)
+  if (!pending.length) return commentExcerpt(txt.slice(from, to))
   let out = '', cur = from
   for (const s of pending) {
     if (s.a < cur) continue
     out += txt.slice(cur, s.a) + s.next
     cur = s.b
   }
-  return (out + txt.slice(cur, to)).slice(0, 500)
+  return commentExcerpt(out + txt.slice(cur, to))
+}
+function commentExcerpt(text) {
+  // A quote ending halfway through a surrogate pair cannot be posted as UTF-8.
+  return text.slice(0, 500).replace(/[\uD800-\uDBFF]$/, '')
 }
 function newBox() {
   const doc = docId, epoch = openN, session = window.changeSession, suggestion = window.suggestionDraft
@@ -786,7 +797,7 @@ function newBox() {
   const anchor = source.slice(0, from).split('\n').length
   const paper = $('pop')._previewQuote, file = activeFile
   const quote = selection ? paper ?? visibleSelectionQuote(target.from, target.to) : ''
-  const anchorQuote = source.slice(from, to).slice(0, 500)
+  const anchorQuote = commentExcerpt(source.slice(from, to))
   const anchorRange = !pkg && anchorQuote.trim() ? saveCommentRange(from, to) : null
   const box = el('div', 'nw'), row = el('div', 'rr')
   if (live && !session?.original && target.to > target.from && from === to) {
@@ -798,7 +809,7 @@ function newBox() {
   const ok = icoBtn('ib', ICO_SEND); ok.title = t('comments.send'); ok.setAttribute('aria-label', ok.title)
   const post = async () => {
     inp.commitMentions?.()
-    if (doc !== docId || epoch !== openN || session !== window.changeSession || suggestion !== window.suggestionDraft || pkg !== commentPackage() || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return
+    if (doc !== docId || epoch !== openN || session !== window.changeSession || suggestion !== window.suggestionDraft || pkg !== commentPackage() || commentsReadOnly() || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return
     let line = anchor
     if (paper != null) {
       // A peer can move or delete the passage while the composer stays open.
@@ -1105,8 +1116,10 @@ async function loadComments(force) {
   ])
   if (doc !== docId || epoch !== openN || session !== window.changeSession || pkg !== commentPackage() || scope !== (mainThreads !== null ? activeFile : '')) return
   const paintPop = () => {
+    if (popAnchor == null) return
+    if (popFresh && commentsReadOnly()) return renderPop()
     const draft = [...$('pop').querySelectorAll('input,textarea,[data-comment-input]')].some(i => i.value.trim())
-    if (popAnchor != null && !draft && (force || !$('pop').contains(document.activeElement))) renderPop()
+    if (!draft && (force || !$('pop').contains(document.activeElement))) renderPop()
   }
   if (seq < commentsShown) { if (force) paintPop(); return }
   commentsShown = seq

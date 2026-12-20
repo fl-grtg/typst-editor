@@ -94,12 +94,12 @@ function pvQueueComments() {
     const timer = pvCommentTimer, paper = pvTexts
     await pvIndexing
     if (timer !== pvCommentTimer || paper !== pvTexts || !docId || tplName || !$('preview').querySelector('.pvTextLayer')) return
-    if (!pvPaperMatches()) { CSS.highlights.delete('pv-comments'); return }
+    if (pvTextDone.includes(false) || !pvPaperMatches()) { CSS.highlights.delete('pv-comments'); return }
     const marks = new Highlight()
     let map
     for (const th of threads) {
       if (th.resolved || th.suggestion_status || !th.quote || th.a == null || th.b <= th.a) continue
-      map ??= smMapQuick()
+      map ??= smMap()
       pvMarkThread(marks, th, map)
     }
     CSS.highlights.set('pv-comments', marks)
@@ -135,13 +135,13 @@ function pvMarkThread(marks, th, M) {
 }
 function pvOpenMark(e) {
   const marks = CSS.highlights?.get('pv-comments')
-  if (!marks?.size || !e.target.closest('.pvTextLayer') || pvSelectionRange() || pvHasCommentDraft()) return
+  if (!marks?.size || !e.target.closest('.pvTextLayer') || pvSelectionRange() || pvHasCommentDraft() || !pvPaperMatches()) return
   const caret = pvTextCaret(e.clientX, e.clientY)
   if (!caret) return
   for (const r of marks) {
     if (r.startContainer !== caret.node || !r.isPointInRange(caret.node, caret.offset)) continue
     const th = threads.find(t => t.id === pvCommentIds.get(r))
-    if (th && !th.resolved) {
+    if (th && !th.resolved && th.a != null && th.b > th.a) {
       openPop(cm.state.doc.lineAt(threadEditorRange(th).from).number, false, null, th.id, r.getBoundingClientRect())
       return true
     }

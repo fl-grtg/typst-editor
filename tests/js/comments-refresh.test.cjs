@@ -8,7 +8,7 @@ function setup() { // focus sits in the card (the clicked button), like right af
   const answers = []
   const c = vm.createContext({ mainThreads: null,
     docId: 'd', openN: 1, window: { changeSession: null }, threads: [], lastC: '', activeFile: 'x', shadow: '', getT: () => '', renders: 0, document: { activeElement: null },
-    popAnchor: 1, paintBadge() {}, repaintCommentRanges() {}, proposalComments: live => live,
+    popAnchor: 1, popFresh: false, paintBadge() {}, repaintCommentRanges() {}, proposalComments: live => live,
     api: () => new Promise(resolve => answers.push(resolve)),
     $: () => ({ querySelectorAll: () => [], contains: () => true }),
     renderPop() { c.renders++ },
@@ -17,6 +17,18 @@ function setup() { // focus sits in the card (the clicked button), like right af
   return { c, answers }
 }
 const flush = () => new Promise(r => setImmediate(r))
+
+test('a closed proposal stops edits without discarding a pending preview comment', () => {
+  const button = { disabled: false }
+  const input = { value: 'Keep this', contentEditable: 'true', closest: () => ({ querySelector: () => button }) }
+  const pop = { _previewRect: {}, querySelector: () => input }
+  const c = vm.createContext({ $: () => pop, popFresh: true, commentsReadOnly: () => true })
+  vm.runInContext(source.slice(source.indexOf('function renderPop()'), source.indexOf('function visibleSelectionQuote')), c)
+  c.renderPop()
+  assert.equal(input.value, 'Keep this')
+  assert.equal(input.contentEditable, 'false')
+  assert.equal(button.disabled, true)
+})
 
 test('an own refresh repaints the card even when a live event already loaded the same comments', async () => {
   const { c, answers } = setup()

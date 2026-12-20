@@ -111,7 +111,7 @@ test('a file opened before the file list knows it saves against the version it w
     flushTab: async () => true, tabSaveState: () => {}, setT: text => { shown = text },
     cm: { dispatch: () => {} }, editableComp: { reconfigure: () => {} }, editMode: () => {},
     paintTabs: () => {}, paintOwn: () => {}, paintShared: () => {}, lastShared: [], gutter: () => {}, closePop: () => {}, paintOutline: () => {},
-    tabRestoreState: () => {}, scrollApplyEditor: () => {}, paintErr: () => {}, queueRender: () => {}, reanchor: () => {}, refreshHl: () => {},
+    tabRestoreState: () => {}, scrollApplyEditor: () => {}, paintErr: () => {}, queueRender: () => {}, reanchor: () => {}, refreshHl: () => {}, pvQueueComments() {},
     offerFileStash: async () => {}, tabSig: '', RangeSet: { of: () => {} }, setHl: { of: () => {} },
   })
   vm.runInContext(part('web/js/80-files-images.js', 'async function switchTab(', 'function offerFileStash('), c)
@@ -264,7 +264,7 @@ test('late fallback diagnostics cannot paint a different document', async () => 
   const pending = deferred()
   let painted = false
   const c = context({ activeFile: '', renderN: 1, pvObs: null, window: { pdfjsLib: {} }, synced: true, openedTrashed: false,
-    typstReady: () => true, cmpDiags: [], errDiags: () => pending.promise,
+    typstReady: () => true, pvMainText: () => c.text, cmpDiags: [], errDiags: () => pending.promise,
     publishDiagnostics: () => { painted = true }, shadowAll: async () => { throw new Error('compile unavailable') },
   })
   c.pvStale = (id, doc, tpl) => id !== c.renderN || doc !== c.docId || tpl !== c.tplName

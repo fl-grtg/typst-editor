@@ -279,6 +279,7 @@ async function collectRenderFonts(main) { // active server fonts (fetched + cach
   return { serverFonts: sFonts, projectFonts: pFonts, fontSig }
 }
 let pvTextDone = [] // per-page text index state: raster fills it early, pvTextAll fills the rest
+const pvPinnedText = new Set() // selected endpoints stay mounted when their raster is evicted
 // fileCache replaces byte arrays on edits. Identity detects even same-size unsaved changes.
 const pvByteIds = new WeakMap()
 let pvNextByteId = 0
@@ -597,6 +598,9 @@ async function shadowAll(main) { // project files as shadow, the document at doc
 const pvStale = (id, myDoc, myTplName) => id < shownN || myDoc !== docId || myTplName !== tplName // a newer result is on screen: drop older work
 let pvIndexing // the displayed PDF keeps its text index, including when the next compile hits the cache
 let pvPaper = null // inputs of the displayed PDF, not the latest attempted compile
+function pvMainText() {
+  return window.changeSession ? sessionMainText() : activeFile ? shadow : getT()
+}
 function pvPaperMatches() {
   const paper = pvPaper
   if (!paper || paper.doc !== docId || paper.epoch !== openN || paper.inputs.length !== fileCache.size) return false
@@ -629,7 +633,7 @@ const pvDecoded = new WeakMap() // bytes -> decoded text
 function pvSrcList() { // live source texts for honest cross-file anchors: [{key, text}]
   const out = []
   try {
-    out.push({ key: '', text: activeFile ? shadow : getT() })
+    out.push({ key: '', text: pvMainText() })
     const dec = new TextDecoder()
     for (const [n, c] of fileCache) {
       if (!/\.(typ|bib|csv)$/i.test(n) || n === activeFile) continue
@@ -689,7 +693,7 @@ async function renderNow(id) {
   const tStart = pNow()
   let wDiags = null, doc = null // worker diags of this render: empty-pdf failures tag along (compile resolves, pdf.js throws)
   try {
-    const main = window.changeSession ? sessionMainText() : activeFile ? shadow : getT() // file tab: preview still compiles the document text
+    const main = pvMainText()
     const settled = synced || openedTrashed // before the first live sync the buffer is empty: its one blank page must not use up the saved scroll spot
     const tFiles = pNow()
     const pf = await pvFiles()
@@ -874,16 +878,17 @@ async function pvDraw(slot, doc, id, detached, rescale, meta) { // rasterize one
     if (id < shownN || id !== pvMetaGen || (!detached && !slot.isConnected)) return
     pvFitCanvas(out) // CSS size only, not canvas.width
     if (rescale && c && c.parentNode === slot) slot.replaceChild(out, c) // swap only once painted: no white flash on zoom
-    if (metaP && !td[p - 1]) {
+    if (metaP) {
       const res = await metaP
-      if (!res || id < shownN || id !== pvMetaGen) return
-      const [tc, links, imgs] = res
-      const boxes = pvBoxes(tc, v, page)
-      ;(meta ? meta.texts : pvTexts)[p - 1] = boxes // both anchors land after the last await: a newer render starts empty
-      ;(meta ? meta.links : pvLinks)[p - 1] = links
-      ;(meta ? meta.imgs : pvImgs)[p - 1] = imgs
-      pvPaintLinks(slot, p - 1, links)
-      try { td[p - 1] = true } catch (e) {}
+      if (id < shownN || id !== pvMetaGen) return
+      if (!td[p - 1] && res) {
+        const [tc, links, imgs] = res
+        ;(meta ? meta.texts : pvTexts)[p - 1] = pvBoxes(tc, v, page)
+        ;(meta ? meta.links : pvLinks)[p - 1] = links
+        ;(meta ? meta.imgs : pvImgs)[p - 1] = imgs
+        pvPaintLinks(slot, p - 1, links)
+        td[p - 1] = true
+      }
     }
     slot.dataset.done = '1'
     if (!detached && !rescale) pvQueueText(slot)
@@ -1064,11 +1069,20 @@ async function pvPageImgs(page, v) { // image boxes from the content stream: ima
     else if (op === OPS.paintFormXObjectBegin) { stack.push(ctm); if (a && Array.isArray(a[0]) && a[0].length >= 6) ctm = pvMat(ctm, a[0]) }
     else if (op === OPS.paintFormXObjectEnd) { if (stack.length) ctm = stack.pop() }
     else if (op === OPS.paintImageXObject || op === OPS.paintJpegXObject || op === OPS.paintInlineImageXObject || op === OPS.paintImageMaskXObject) add(a && a[0], ctm)
+    else if (op === OPS.paintImageXObjectRepeat || op === OPS.paintImageMaskXObjectRepeat) {
+      // PDF.js batches repeated draws into a shared transform and x/y pairs.
+      const matrix = op === OPS.paintImageXObjectRepeat ? [a[1], 0, 0, a[2]] : a.slice(1, 5)
+      const xy = a.at(-1)
+      for (let j = 0; j < xy.length; j += 2) add(a[0], pvMat(ctm, [...matrix, xy[j], xy[j + 1]]))
+    } else if (op === OPS.paintInlineImageXObjectGroup || op === OPS.paintImageMaskXObjectGroup) {
+      const group = op === OPS.paintInlineImageXObjectGroup ? a[1] : a[0]
+      for (const part of group) add(part, pvMat(ctm, part.transform))
+    }
   }
   return out
 }
-function pvHasImages() { // cheap source scan: operator lists cost real time on long documents without any image
-  try { return pvSrcList().some(s => s.text && /(?:^|[^\w.])image(?:\.decode)?\s*\(/.test(s.text)) } catch (e) { return true }
+function pvHasImages() { // include aliases such as #let photo = image, not just literal calls
+  return pvSrcList().some(s => /(?:^|[^\w])image(?:\.decode)?\s*\(|[=:(,]\s*image\b/.test(s.text))
 }
 function pvImgBoxes() { // stable images in reading order: a logo repeated at the same spot on many pages is decoration
   const out = []
@@ -1529,12 +1543,15 @@ async function pvTextAll(doc, id, myDoc, myTplName, startPage) { // every page g
         if (pvStale(id, myDoc, myTplName) || id !== pvMetaGen) return
         try { meta = await pvPageMeta(doc, pi + 1, pvScale) } catch (e2) { return }
       }
-      if (pvStale(id, myDoc, myTplName) || id !== pvMetaGen) return
+      // A foreground raster may have published these boxes while we awaited
+      // the worker. Keep their identity for pending downloads and selections.
+      if (pvStale(id, myDoc, myTplName) || id !== pvMetaGen || pvTextDone[pi]) return
       pvTexts[pi] = meta.items
       pvLinks[pi] = meta.links
       pvImgs[pi] = meta.imgs
       pvPaintLinks(pvSlots[pi], pi)
-      try { pvTextDone[pi] = true } catch (e) {}
+      pvTextDone[pi] = true
+      if (pvSlots[pi]?.dataset.done) pvQueueText(pvSlots[pi])
     }
     const pending = order.filter(pi => !pvTextDone[pi])
     for (let i = 0; i < pending.length; i += 3) {
@@ -1667,7 +1684,7 @@ async function renderDirect(id, preview) { // fallback: no worker (exotic browse
     await prev
     try {
       settled = synced || openedTrashed
-      main = window.changeSession ? sessionMainText() : activeFile ? shadow : getT()
+      main = pvMainText()
       pf = await shadowAll(main)
       if (!pf || epoch !== openN || pvStale(id, myDoc, myTplName)) return
       const compiler = await $typst.getCompiler()

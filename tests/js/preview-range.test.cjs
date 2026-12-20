@@ -134,6 +134,18 @@ test('a generated duplicate cannot borrow a literal anchor, but two literal occu
   expect(point(0, 0, 1), point(0, 10, 1), copy, '', src.lastIndexOf(copy))
 })
 
+test('a single generated word cannot take the anchor of an identical neighbour', () => {
+  for (const body of ['Review\n\n#echo', '#echo\n\nReview']) {
+    useDoc(ctx, '#let echo = [Review]\n' + body, [[item('Review'), item('Review', 130)]])
+    for (const ii of [0, 1]) assert.equal(range(point(ii, 0), point(ii, 6)), null)
+  }
+})
+
+test('a sync hint in an unused file is not evidence for a comment or a tab switch', () => {
+  useDoc(ctx, '#lorem(2)', [[item('Lorem ipsum')]], [{ key: 'scratch.typ', text: 'Lorem ipsum' }])
+  assert.equal(range(point(0, 0), point(0, 11)), null)
+})
+
 test('generated words and link copies are not selectable source, including inside a range', () => {
   useDoc(ctx, 'Start #lorem(2) end.', [[item('Start Lorem ipsum end.')]])
   assert.equal(range(point(0, 6), point(0, 11)), null)

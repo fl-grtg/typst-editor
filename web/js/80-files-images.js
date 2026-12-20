@@ -363,6 +363,7 @@ async function switchTab(name, nosave, preserveView = false, stillCurrent) { // 
   $('save').title = tabCanEdit(name) ? '' : t('shell.readOnly')
   tabSig = ''; paintTabs(); paintOwn(); paintShared(lastShared); gutter(); closePop(); paintOutline()
   cm.dispatch({ effects: setHl.of(RangeSet.of([])) }) // file tab: no main highlights as ghosts
+  if (mainThreads === null) pvQueueComments() // a cached PDF can outlive the switch to a non-live file
   if (!preserveView) tabRestoreState(activeFile)
   if (TEXT_EXT.test(name)) offerFileStash(dk, name) // pagehide stash differs from server: opt-in restore, never silent
   paintErr()

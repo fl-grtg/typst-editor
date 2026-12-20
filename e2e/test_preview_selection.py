@@ -146,10 +146,14 @@ def test_preview_word_and_backwards_selection_in_read_view(page):
     expect(page.locator("#pvComment")).to_be_visible()
     assert page.evaluate("getSelection().toString().trim()") == "passage"
     _drag(page, _point(page, "example", 4), _point(page, "First", 1))
+    expect(page.locator("#pvComment")).to_be_visible()
+    # Moving a selection handle can mutate the existing DOM Range in place.
+    page.evaluate("() => { const r = getSelection().getRangeAt(0); r.setEnd(r.endContainer, 7) }")
+    expect(page.locator("#pos")).to_have_text("Line 3, column 8")
     page.keyboard.press("Alt+Shift+c")
     expect(page.locator("#popNew")).to_be_visible()
     expect(page.locator("#leftCol")).to_be_hidden()
-    expect(page.locator("#pop .nwQt")).to_contain_text("irst passage. Another exam")
+    expect(page.locator("#pop .nwQt")).to_contain_text('"irst passage. Another"')
     page.keyboard.press("Escape")
     expect(page.locator("#pop")).to_be_hidden()
 

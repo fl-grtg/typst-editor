@@ -55,8 +55,9 @@
 
   async function original({ page, box }) {
     // Sync supplies a candidate, not proof. Never fetch a path from source or save a guessed file.
+    if (box.id === 'inline' || !pvPaperMatches()) return
     const match = pvImgMatch().find(b => b.page === page && b.id === box.id && b.x0 === box.x0 && b.y0 === box.y0)
-    if (!match || box.id === 'inline') return
+    if (!match) return
     const { key, line } = match.src
     const text = pvSrcList().find(s => s.key === key)?.text
     if (!text) return
@@ -158,7 +159,7 @@
     if (e.target !== preview || window.Present?.isOn() || pvSelectionRange()) return
     if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
     const view = preview.getBoundingClientRect(), list = []
-    for (const slot of pvNear) {
+    for (const slot of [...pvNear].sort((a, b) => a.dataset.page - b.dataset.page)) {
       if (!slot.dataset.done) continue
       const page = +slot.dataset.page - 1, rect = slot.getBoundingClientRect()
       if (rect.bottom < view.top || rect.top > view.bottom) continue

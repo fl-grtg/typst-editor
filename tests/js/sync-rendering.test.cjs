@@ -217,6 +217,38 @@ test('failed and skipped compiles release cursor navigation without following th
   }
 })
 
+test('selection maps the compiled proposal rather than the live main while a module is open', async () => {
+  const env = renderContext(), { c } = env
+  c.window.changeSession = {}
+  Object.assign(c, { activeFile: 'chapter.typ', shadow: 'Live', sessionMainText: () => 'Draft', TextDecoder })
+  const render = env.render()
+  await env.queued(1)
+  env.resolve(1, 'draft')
+  await render
+  assert.equal(c.pvSrcList()[0].text, 'Draft')
+  assert.equal(c.pvPaperMatches(), true)
+  c.window.changeSession = null
+  assert.equal(c.pvPaperMatches(), false)
+})
+
+test('background indexing keeps boxes already used by a foreground download', async () => {
+  const { c } = renderContext()
+  let finish
+  Object.assign(c, {
+    pvTexts: [[]], pvLinks: [[]], pvImgs: [[]], pvTextDone: [false],
+    pvPageMeta: () => new Promise(resolve => { finish = resolve }),
+    syncMiss: false, syncEdMiss: false, pvPaintLinks() {},
+  })
+  vm.runInContext(preview.slice(preview.indexOf('async function pvTextAll'), preview.indexOf('function pvAnchorRead')), c)
+  const indexing = c.pvTextAll({}, 0, 'doc', '')
+  const box = { id: 'photo' }
+  c.pvImgs[0] = [box]
+  c.pvTextDone[0] = true
+  finish({ items: [], links: [], imgs: [{ ...box }] })
+  await indexing
+  assert.equal(c.pvImgs[0][0], box)
+})
+
 test('a cache hit waits for both the text and outline of the PDF still on screen', async () => {
   const env = renderContext()
   const followed = []

@@ -45,7 +45,6 @@ function pvNormWords(s) { // syncText words with their raw span: "don’t" -> do
   }
   return out
 }
-function pvMainText() { return activeFile ? shadow : getT() } // the document text, also while a text tab is open
 function pvFileAnchor(key, main) { // main line where a text file enters the page (include first, import as weak hint)
   if (!key) return 0
   const want = tabName(key).replace(/^\.?\//, '').replace(/\.typ$/i, '')

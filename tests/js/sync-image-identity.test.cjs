@@ -11,6 +11,23 @@ vm.runInContext(repeatSlice, ctx)
 
 const box = (sig, id) => ({ x0: 20, y0: 40, x1: 120, y1: 90, w: 100, h: 50, id, sig })
 
+test('aliased and batched images retain each placement in the transformed page', async () => {
+  const OPS = { transform: 1, paintImageXObjectRepeat: 2, paintInlineImageXObjectGroup: 3 }
+  const c = vm.createContext({ window: { pdfjsLib: { OPS } }, pdfjsLib: { OPS },
+    pvSrcList: () => [{ text: '#let photo = image\n#photo("a.png")' }] })
+  vm.runInContext(preview.slice(preview.indexOf('function pvMat'), preview.indexOf('function pvImgBoxes')), c)
+  assert.equal(c.pvHasImages(), true)
+  const page = { getOperatorList: async () => ({
+    fnArray: [OPS.transform, OPS.paintImageXObjectRepeat, OPS.paintInlineImageXObjectGroup],
+    argsArray: [[2, 0, 0, 2, 5, 6], ['photo', 10, 20, new Float32Array([1, 2, 30, 40])],
+      [{}, [{ transform: [15, 0, 0, 10, 11, 12] }]]],
+  }) }
+  const boxes = await c.pvPageImgs(page, { transform: [1, 0, 0, 1, 0, 0], width: 200, height: 200 })
+  assert.deepEqual(Array.from(boxes, b => [b.id, b.x0, b.y0, b.w, b.h]), [
+    ['photo', 7, 10, 20, 40], ['photo', 65, 86, 20, 40], ['inline', 27, 30, 30, 20],
+  ])
+})
+
 test('an image only counts as repeated when its content matches', () => {
   ctx.pvImgs = [[box('same', 'a')], [box('other', 'b')]]
   assert.equal(ctx.pvImgRepeat(0, ctx.pvImgs[0][0]), false) // two different images at the same spot

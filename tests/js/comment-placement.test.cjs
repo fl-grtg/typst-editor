@@ -378,6 +378,10 @@ test('visibleSelectionQuote excludes deleted draft text and reflects live pendin
   vm.runInContext(comp.slice(comp.indexOf('function tokenCut'), comp.indexOf('function refreshHl')), c)
   vm.runInContext(source.slice(source.indexOf('function visibleSelectionQuote'), source.indexOf('function newBox()')), c)
   assert.equal(c.visibleSelectionQuote(0, 6), 'Sa man') // draft buffer already excludes deleted text
+  const prefix = 'a'.repeat(499)
+  c.getT = () => prefix + '\u{1f30d}'
+  assert.equal(c.visibleSelectionQuote(0, 501), prefix)
+  assert.equal(c.commentExcerpt(prefix.slice(1) + '\u{1f30d}'), prefix.slice(1) + '\u{1f30d}')
   // Live doc with pending inline suggestion
   c.window.changeSession = null
   c.getT = () => 'im Modus aendern kann.'
