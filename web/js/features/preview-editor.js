@@ -1,35 +1,39 @@
+async function pvOpenSource(key, stillCurrent) {
+  if (window.suggestionDraft || key.startsWith('@doc/')) return false // never leave a draft or open a different document
+  const doc = docId, epoch = openN, session = window.changeSession
+  const current = () => doc === docId && epoch === openN && session === window.changeSession
+    && !window.suggestionDraft && stillCurrent() && !pvHasCommentDraft()
+  const source = pvSrcList().find(s => s.key === key)?.text
+  if (source == null || !current()) return false
+  try { if (!await switchTab(key, false, false, current)) return false } catch (e) { return false }
+  if (key !== activeFile || !current()) return false
+  cancelSyncPv() // tabRestoreState selected the old cursor and queued a follow
+  const seq = tabSeq
+  await new Promise(requestAnimationFrame) // let the tab restore its scroll before revealing the latest range
+  return seq === tabSeq && key === activeFile && current() && source === getT()
+}
+
 // Mirror a paper selection without taking the browser selection away from the preview.
-async function pvSelectSource(range, stillCurrent) {
-  if (!docId || tplName || !range || !stillCurrent() || pvHasCommentDraft()) return false
-  const { key, from, to } = range
-  if (typeof key !== 'string' || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to <= from) return false
-  if (key !== activeFile) {
-    if (window.suggestionDraft || key.startsWith('@doc/')) return false // never leave a draft or open a different document
-    const doc = docId, epoch = openN, session = window.changeSession
-    const current = () => doc === docId && epoch === openN && session === window.changeSession
-      && !window.suggestionDraft && stillCurrent() && !pvHasCommentDraft()
-    const source = pvSrcList().find(s => s.key === key)?.text
-    if (source == null || to > source.length) return false
-    try { if (!await switchTab(key, false, false, current)) return false } catch (e) { return false }
-    if (key !== activeFile || !current()) return false
-    cancelSyncPv() // tabRestoreState selected the old cursor and queued a follow
-    const seq = tabSeq
-    await new Promise(requestAnimationFrame) // let the tab restore its scroll before revealing this range
-    if (seq !== tabSeq || key !== activeFile || !current() || source !== getT()) return false
-  } else if (to > cm.state.doc.length) return false
+function pvSelectSource({ key, from, to }, backwards) {
+  if (!docId || tplName || key !== activeFile || pvHasCommentDraft()) return false
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to <= from || to > cm.state.doc.length) return false
   if ($('cmWrap').hidden) {
     if (/\.bib$/i.test(key)) bibSwitch.click()
     else if (/\.(csv|tsv)$/i.test(key)) gridSwitch.click()
   }
   cancelSyncPv(); cancelSyncEd(); leadBy('pv')
   smoothStop($('preview')); smoothStop(cm.scrollDOM)
+  pvSetSelection(backwards ? { anchor: to, head: from } : { anchor: from, head: to })
+  return true
+}
+
+function pvSetSelection(selection) {
   const skip = syncSkip
   syncSkip = true
   try {
     // drawSelection paints unfocused ranges too. Only reveal it when the editor is visible.
-    cm.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: !!cm.scrollDOM.clientHeight })
+    cm.dispatch({ selection, scrollIntoView: selection.head != null && !!cm.scrollDOM.clientHeight })
   } finally { syncSkip = skip }
-  return true
 }
 
 function pvHasCommentDraft() {

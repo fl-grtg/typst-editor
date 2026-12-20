@@ -295,10 +295,11 @@ $('del').onclick = async () => {
   }).catch(e => toast(e.message))
 }
 setInterval(() => {
+  if (navigator.onLine === false) return
   loadProjectComments()
   if (!docId) return
   loadComments().catch(e => console.warn('comments poll failed', e))
-  if (docProject && navigator.onLine !== false) {
+  if (docProject) {
     const doc = docId, before = lastMedia
     loadProjectFiles(true).then(ok => { if (ok && doc === docId && before !== lastMedia) queueRender() }).catch(() => {})
   }

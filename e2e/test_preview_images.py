@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
-from e2e.helpers import open_project, put_file, register_api, still
+from e2e.helpers import open_project, preview_click, put_file, register_api, still
 from e2e.test_preview_selection import _drag, _point
 
 
@@ -69,8 +69,9 @@ Printed sentence.'''
     expect(page.locator("#menu")).to_be_hidden()
 
 
-def test_preview_image_click_follows_alias_in_included_file(page):
-    register_api(page, "pv_pictures")
+@pytest.mark.parametrize("same_photo", [True, False])
+def test_preview_image_click_follows_alias_in_included_file(page, same_photo):
+    register_api(page, f"pv_pictures_{int(same_photo)}")
     src = '''#set page(width: 400pt, height: 400pt, margin: 40pt)
 Lake report.
 
@@ -81,14 +82,14 @@ Lake report.
 Evening observations.
 
 #let foto = image
-#foto("night.png", width: 75%)
+#foto("night.png", width: 100%)
 
 #link("https://example.org", image("lake.png", width: 20%))'''
     doc = page.request.post("/api/docs/create", data={"title": "Pictures", "content": src}).json()["id"]
     project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
     assert put_file(page.request, project, "chapter.typ", chapter).ok
     assert put_file(page.request, project, "lake.png", _png((10, 90, 180))).ok
-    assert put_file(page.request, project, "night.png", _png((160, 40, 20))).ok
+    assert put_file(page.request, project, "night.png", _png((10, 90, 180) if same_photo else (160, 40, 20))).ok
     page.goto("/")
     open_project(page, "Pictures")
     link = page.locator('#preview .pvLinks a[href^="https://example.org"]')
@@ -102,3 +103,58 @@ Evening observations.
         expect(page.locator("#pos")).to_have_text(f"Line {line}, column 2")
     link.click(button="right")
     expect(page.locator("#menu")).to_be_hidden()
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_offline_preview_jumps_edits_and_resumes_versioned_save(page, conflict):
+    register_api(page, f"pv_offline_{int(conflict)}")
+    src = 'Lake report.\n\n#pagebreak()\n#block(include /* chapter */\n  "chapter.typ")'
+    chapter = '= Birds\nGrey heron.\n\n#let foto = image\n#foto("lake.png", width: 100%)'
+    doc = page.request.post("/api/docs/create", data={"title": "Lake", "content": src}).json()["id"]
+    project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
+    version = put_file(page.request, project, "chapter.typ", chapter).json()["version"]
+    assert put_file(page.request, project, "lake.png", _png((10, 90, 180))).ok
+    page.goto("/")
+    open_project(page, "Lake")
+    expect(page.locator(".pvTextLayer span", has_text="heron")).to_be_visible(timeout=60_000)
+    still(page, n=2)
+    requests = []
+    page.on("request", lambda r: requests.append(r.url) if "/files" in r.url else None)
+    page.context.set_offline(True)
+    try:
+        preview_click(page, 2, .4, .25)
+        expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("chapter.typ")
+        expect(page.locator("#pos")).to_have_text("Line 5, column 2")
+        page.locator(".pvPage").first.scroll_into_view_if_needed()
+        still(page, n=1)
+        _drag(page, _point(page, "Lake", 0), _point(page, "Lake", 4))
+        page.click("#pvComment")
+        page.fill("#popNew", "When was this?")
+        page.keyboard.press("Enter")
+        expect(page.locator("#toast")).to_have_text("Offline")
+        expect(page.locator("#popNew")).to_have_text("When was this?")
+        page.locator("#popNew").fill("")
+        page.keyboard.press("Escape")
+        page.locator(".pvPage").nth(1).scroll_into_view_if_needed()
+        still(page, n=2)
+        _drag(page, _point(page, "Grey", 0), _point(page, "heron", 5))
+        expect(page.locator("#pos")).to_have_text("Line 2, column 11")
+        expect(page.locator("#pvCopy")).to_be_visible()
+        expect(page.locator("#pvComment")).to_be_hidden()
+        page.click("#cm .cm-content")
+        page.keyboard.press("ControlOrMeta+End")
+        page.keyboard.insert_text("\n\nSunset")
+        expect(page.locator(".pvTextLayer span", has_text="Sunset")).to_be_visible()
+        expect(page.locator("#save")).to_contain_text("Offline")
+        assert not requests
+        if conflict:
+            assert put_file(page.request, project, "chapter.typ", "Peer version", version).ok
+    finally:
+        page.context.set_offline(False)
+    if conflict:
+        expect(page.locator("#save")).to_contain_text("File exists or changed")
+        expect(page.locator("#cm .cm-content")).to_contain_text("Sunset")
+        assert page.request.get(f"/api/projects/{project}/files/chapter.typ").text() == "Peer version"
+        return
+    expect(page.locator("#save")).to_have_text("Saved")
+    assert page.request.get(f"/api/projects/{project}/files/chapter.typ").text() == chapter + "\n\nSunset"

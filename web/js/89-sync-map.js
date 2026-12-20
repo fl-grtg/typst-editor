@@ -93,9 +93,10 @@ function smPath(dir, p) { // include path -> project file name ("../x.typ" resol
   for (const s of ((p.startsWith('/') ? '' : dir) + p).split('/')) { if (s === '..') parts.pop(); else if (s && s !== '.') parts.push(s) }
   return parts.join('/')
 }
-function smIncludes(srcs, si) { // #include sites of one source in order: [{at, si}]
+function smIncludes(srcs, si, all = false) { // #include sites of one source in order: [{at, si}]
   const src = srcs[si], out = [], dir = src.key ? src.key.replace(/[^/]*$/, '') : docFolder ? docFolder + '/' : '' // the document sits in its folder
-  for (const { at, path } of src.includeSites || []) {
+  for (const { at, path, outOfFlow } of src.includeSites || []) {
+    if (outOfFlow && !all) continue
     const want = smPath(dir, path)
     const k = srcs.findIndex(s => s.key && s.key === want)
     if (k >= 0) out.push({ at, si: k })
@@ -268,7 +269,12 @@ function smTrim(m, A, B) { // a match that is an island in the source (no matche
 }
 function smPass2(M) { // out-of-flow text (footnotes, floats, headers, .bib entries, modules): unique runs of two and more words
   const idx = new Map()
+  // A matching phrase in an unrelated project file is not a navigation target.
+  const reachable = new Set(), main = M.srcs.findIndex(s => !s.key)
+  if (main >= 0) reachable.add(main)
+  for (const si of reachable) for (const site of smIncludes(M.srcs, si, true)) reachable.add(site.si)
   M.srcs.forEach((s, si) => {
+    if (/\.typ$/i.test(s.key) && !reachable.has(si)) return
     for (let wi = 0; wi + 1 < s.words.length; wi++) {
       const k = s.words[wi].w + ' ' + s.words[wi + 1].w
       if (!idx.has(k)) idx.set(k, [])
@@ -306,7 +312,11 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
   const toks = smJoin(C.toks, pages, vocab)
   const stream = smStream(srcs, toks.length)
   const A = toks.map(t => t.w), B = stream.map(([si, wi]) => srcs[si].words[wi].w)
-  const W = toks.map(t => t.link ? 1 : 2) // a link text (outline entry, reference) is the weaker copy
+  const W = toks.map(t => {
+    const it = pages[t.pi][t.li[0]]
+    // Prefer the body over an identical outline link or footnote at the bottom.
+    return t.link || it.y > it.vh * (1 - SM_MARGIN) ? 1 : 2
+  })
   const R = toks.map((t, i) => i && toks[i - 1].pi === t.pi && toks[i - 1].li[toks[i - 1].li.length - 1] === t.li[0] ? 2 : 1) // words of one run on paper are one run in the source
   const m = smAlign(A, B, W, R)
   smSlide(m, A, B)

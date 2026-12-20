@@ -313,12 +313,14 @@ function dirtyAnchor(th, previousRange) {
     range: { anchor_range: th.anchor_range, previous_range: pending?.range ? pending.range.previous_range : previousRange },
   } : {}) })
   clearTimeout(anchorT)
-  anchorT = setTimeout(() => {
-    for (const [id, s] of anchorDirty) {
-      if (s.doc) api('POST', `/api/docs/${s.doc}/comments/${id}/anchor`, { anchor: s.anchor, ...s.range }).catch(e => console.warn('anchor save failed', e))
-    }
-    anchorDirty.clear()
-  }, previousRange !== undefined ? 0 : SAVE_MS)
+  anchorT = setTimeout(flushAnchors, previousRange !== undefined ? 0 : SAVE_MS)
+}
+function flushAnchors() {
+  if (navigator.onLine === false) return
+  for (const [id, s] of anchorDirty) {
+    if (s.doc) api('POST', `/api/docs/${s.doc}/comments/${id}/anchor`, { anchor: s.anchor, ...s.range }).catch(e => console.warn('anchor save failed', e))
+  }
+  anchorDirty.clear()
 }
 function commentReplacement(changes, from, to) {
   let replacement

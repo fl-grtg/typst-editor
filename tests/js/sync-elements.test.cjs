@@ -102,6 +102,7 @@ test('an include resolves by full path first and in every common form', () => {
   assert.equal(c.pvFileAnchor('chapters/intro.typ', main), 3) // same file name in another folder never wins
   assert.equal(c.pvFileAnchor('chapters/two.typ', main), 4)
   assert.equal(c.pvFileAnchor('appendix/intro.typ', main), 2)
+  assert.equal(c.pvFileAnchor('chapters/two.typ', '= A\n#block(include /* c */\n "chapters/two.typ")'), 2)
   c.docFolder = 'chapters' // a document in a folder includes relative to it
   assert.equal(c.pvFileAnchor('appendix/intro.typ', '= A\n#include "../appendix/intro.typ"'), 2)
   assert.equal(c.pvFileAnchor('chapters/two.typ', '= A\n#include "two.typ"'), 2)

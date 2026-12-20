@@ -219,7 +219,7 @@ test('folder tree preflight catches nested entries that would exceed the depth c
 function tabsCtx(extra = {}) {
   const store = {}
   const c = vm.createContext({ wsShown: '', docId: 'd', docProject: 'p', activeFile: '', lastFiles: [], localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v } },
-    tabName: k => k, projectEntries: p => p.entries, tabSig: 'x', window: {}, paintTabs: () => {}, ...extra })
+    tabName: k => k, projectEntries: p => p.entries, tabSig: 'x', tabDirty: false, fileLive: null, window: {}, paintTabs: () => {}, ...extra })
   vm.runInContext(tabsCode, c)
   return c
 }
@@ -234,6 +234,17 @@ test('open tab keys are stable across documents', () => {
   assert.equal(c.tabRel('d:o'), '')
   assert.equal(c.tabRel('d:d'), '@doc/d')
   assert.equal(c.tabRel('f:img/x.png'), 'img/x.png') // project files keep their tab whichever document is open
+})
+
+test('a file removed elsewhere keeps its tab while it has unsent edits', () => {
+  const c = tabsCtx({ activeFile: 'a.typ', tabDirty: true })
+  c.tabEnsureOpen()
+  assert.deepEqual(Array.from(c.tabItems()), ['a.typ'])
+  c.tabDirty = false
+  c.fileLive = { dirty: true }
+  assert.deepEqual(Array.from(c.tabItems()), ['a.typ'])
+  c.fileLive.dirty = false
+  assert.deepEqual(Array.from(c.tabItems()), [])
 })
 
 test('closing a tab hides it and activates the left neighbour; the last tab closes the view', async () => {

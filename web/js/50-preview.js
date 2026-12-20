@@ -262,7 +262,7 @@ function selectServerFontCatalog(main) {
 async function collectRenderFonts(main) { // active server fonts (fetched + cached) + valid project fonts + stable fontSig
   const picked = selectServerFontCatalog(main)
   await Promise.all(picked.map(async f => {
-    if (serverFontBytes.has(f.id)) return
+    if (serverFontBytes.has(f.id) || globalThis.navigator?.onLine === false) return
     try {
       const r = await fetch(f.url)
       if (!r.ok) return
@@ -487,7 +487,7 @@ async function pvFiles() { // stale list after a co-editor deleted a file: refre
   }
 }
 async function loadProjectFiles(force) { // the project file list (compile root of the open document); false = superseded
-  if (!docId || !docProject) return true
+  if (!docId || !docProject || globalThis.navigator?.onLine === false) return true
   if (!force && !filesDirty && Date.now() - filesAt < FILES_TTL) return true // list only when changed/stale, not per keystroke
   const id = docId, epoch = openN, n = ++filesLoadN
   let r
@@ -510,6 +510,10 @@ async function pvFilesOnce() { // file list + bytes + bib keys (no compiler mapp
   await Promise.all(files.map(async f => { // parallel: no serial fetch for many files
     seen.add(f.path)
     const c = fileCache.get(f.path)
+    if (globalThis.navigator?.onLine === false) {
+      if (!c) throw new Error(t('docs.offline'))
+      return
+    }
     if (!(c && f.path === activeFile && (tabDirty || liveTab(f.path))) && (!c || c.version !== f.version)) { // an unsaved draft is cached by its live text: no refetch per keystroke
       let rr
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -529,7 +533,8 @@ async function pvFilesOnce() { // file list + bytes + bib keys (no compiler mapp
       if (myDoc !== docId || epoch !== openN) return
       const now = fileCache.get(f.path)
       if (now && now !== c || f.path === activeFile && (tabDirty || (c && liveTab(f.path)))) return // server bytes must not replace the live draft, nor bytes written while this fetch ran
-      fileCache.set(f.path, { version: f.version, bytes })
+      // The list can predate a peer's edit. Offline saves must use the version of these bytes.
+      fileCache.set(f.path, { version: f.version, readVersion: rr.headers?.get('X-File-Version'), bytes })
       // All current inputs must survive until compilation; prune removed files below.
     }
   }))
@@ -1033,11 +1038,21 @@ function pvImgSig(page, id) { // decoded pixels sampled into a short identity: a
     try { o = store && store.get(String(id)); if (o) break } catch (e) {} // large images live in commonObjs, not page.objs
   }
   if (!o) return '' // image object not resolved: geometry stays the only hint
-  const d = o.data
+  let d = o.data
   const head = (o.width || 0) + 'x' + (o.height || 0)
-  if (!d || !d.length) return head
+  if (!d?.length && o.bitmap) {
+    // PDF.js can transfer an ImageBitmap instead of a pixel buffer. Read only a thumbnail.
+    try {
+      const sample = document.createElement('canvas')
+      sample.width = sample.height = 16
+      const ctx = sample.getContext('2d')
+      ctx.drawImage(o.bitmap, 0, 0, 16, 16)
+      d = ctx.getImageData(0, 0, 16, 16).data
+    } catch (e) { return '' }
+  }
+  if (!d?.length) return ''
   let h = 2166136261
-  const step = Math.max(1, Math.floor(d.length / 512)) // bounded work for full-page raster images
+  const step = Math.floor(d.length / 512) | 1 // odd stride: sample all RGBA channels, even on large rasters
   for (let i = 0; i < d.length; i += step) h = Math.imul(h ^ d[i], 16777619)
   return head + ':' + d.length + ':' + (h >>> 0).toString(36)
 }
@@ -1084,10 +1099,11 @@ async function pvPageImgs(page, v) { // image boxes from the content stream: ima
 function pvHasImages() { // include aliases such as #let photo = image, not just literal calls
   return pvSrcList().some(s => /(?:^|[^\w])image(?:\.decode)?\s*\(|[=:(,]\s*image\b/.test(s.text))
 }
-function pvImgBoxes() { // stable images in reading order: a logo repeated at the same spot on many pages is decoration
+function pvImgBoxes(sourceCount) { // stable images in reading order: extra copies may be running decorations
   const out = []
+  const extra = pvImgs.reduce((n, page) => n + (page?.length || 0), 0) > sourceCount
   for (let pi = 0; pi < pvImgs.length; pi++) for (const b of pvImgs[pi] || []) {
-    if (!b.id || pvImgRepeat(pi, b)) continue
+    if (!b.id || extra && pvImgRepeat(pi, b)) continue
     out.push({ ...b, page: pi })
   }
   out.sort((a, b) => a.page - b.page || a.y0 - b.y0 || a.x0 - b.x0)
@@ -1367,7 +1383,7 @@ function srcMask(t) { // document with raw blocks, URLs and comments blanked (ne
   const s = String(t), cache = srcMask._c || (srcMask._c = new Map())
   const hit = cache.get(s)
   if (hit !== undefined) return hit
-  const n = s.length, out = [], urlRe = /https?:\/\/[^\s`<]*/y // one pass, left to right: whatever opens first wins (a "/*" inside `raw` or a URL is no comment)
+  const n = s.length, out = [], urlRe = /https?:\/\/[^\s`<"]*/y // a quoted URL ends before the next argument of #link
   const blank = (a, b) => s.slice(a, b).replace(/[^\n]/g, ' ')
   let from = 0, i = 0
   const cut = (a, b, text) => { out.push(s.slice(from, a), text); from = i = b }

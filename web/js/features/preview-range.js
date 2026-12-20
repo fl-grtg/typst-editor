@@ -51,8 +51,7 @@ function pvAmbiguous(M, ti) {
       M.duplicates.add(words[i][1])
     }
   }
-  // Pass 2 also searches unrelated project files. That is a navigation hint,
-  // not proof that a passage came from this document or a literal include.
+  // An out-of-flow match is a navigation hint, not proof of literal ownership.
   const owner = M.own[ti]
   return owner.p !== 1 || owner.dynamic || owner.ambiguous || M.duplicates.has(ti)
 }

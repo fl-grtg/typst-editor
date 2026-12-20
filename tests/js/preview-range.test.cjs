@@ -195,6 +195,8 @@ test('a caption, positioned text or qualified footer cannot trade places with th
     ['#place(bottom)[Review now]\nReview now', ''],
     ['#std.page(footer: [Review now])[Review now]', ''],
     ['#std.place(bottom)[Review now]\nReview now', ''],
+    ['#quote(block: true, attribution: [Review now])[Review now]', '\u2014 '],
+    ['#std.quote(block: true, attribution: "Review now")[Review now]', '\u2014 '],
   ]) {
     useDoc(ctx, src, [[item(text), item(label + text, 750)]])
     assert.equal(range(point(0, 0), point(0, text.length)), null, src)
@@ -202,6 +204,33 @@ test('a caption, positioned text or qualified footer cannot trade places with th
   }
   useDoc(ctx, '#std.page(footer: [Footer])[Body text]', [[item('Body text'), item('Footer', 750)]])
   expect(point(0, 0), point(0, 9), 'Body text')
+})
+
+test('qualified and nested footnotes stay out of the body, including their includes', () => {
+  const text = 'Review now'
+  for (const note of ['#footnote[Review now]', '#std.footnote[Review now]', '#block(footnote[Review now])',
+    '#box(std.footnote("Review now"))', '#footnote[#include "a.typ"]']) {
+    const src = `${note}\n${text}`
+    useDoc(ctx, src, [[item(text), item(text, 750)]], [{ key: 'a.typ', text }])
+    for (const ii of [0, 1]) assert.equal(range(point(ii, 0), point(ii, text.length)), null, note)
+    assert.equal(ctx.smFind(ctx.smMap(), '', 1 + src.lastIndexOf(text), true)?.ti, 0, note)
+  }
+  const src = '#table(columns: 2, footnote[Note body], [Literal cell])'
+  useDoc(ctx, src, [[item('Literal cell'), item('Note body', 750)]])
+  expect(point(0, 0), point(0, 12), 'Literal cell')
+  assert.equal(ctx.smResolve(ctx.smMap(), 2, 0)?.at, src.indexOf('Note body'))
+})
+
+test('an include path never becomes printed text in a surrounding layout call', () => {
+  for (const gap of ['\n  ', ' /* c */ ', ' // c\n ', '\n/* one /* two */ */\n']) {
+    const key = 'a.typ', src = `Before\n\n#block(include${gap}"${key}")\n\nAfter`
+    useDoc(ctx, src, [[item('Before'), item(key, 130), item('After', 160)]], [{ key, text: key }])
+    const M = ctx.smMap()
+    assert.deepEqual(Array.from(M.srcs[0].words, w => w.w), ['before', 'after'])
+    assert.deepEqual({ ...ctx.smResolve(M, 1, 0) }, { key, at: 0 })
+    assert.equal(ctx.smFind(M, key, 1, true)?.ti, 1)
+    expect(point(1, 0), point(1, key.length), key, key)
+  }
 })
 
 test('a computed path or unprinted include cannot claim a literal file', () => {
@@ -336,6 +365,7 @@ test('a single generated word cannot take the anchor of an identical neighbour',
 test('a sync hint in an unused file is not evidence for a comment or a tab switch', () => {
   useDoc(ctx, '#lorem(2)', [[item('Lorem ipsum')]], [{ key: 'scratch.typ', text: 'Lorem ipsum' }])
   assert.equal(range(point(0, 0), point(0, 11)), null)
+  assert.equal(ctx.smResolve(ctx.smMap(), 0, 0)?.key, '')
 })
 
 test('generated words and link copies are not selectable source, including inside a range', () => {

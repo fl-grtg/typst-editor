@@ -812,6 +812,7 @@ function newBox() {
   const post = async () => {
     inp.commitMentions?.()
     if (doc !== docId || room !== ydoc || file !== activeFile || session !== window.changeSession || suggestion !== window.suggestionDraft || pkg !== commentPackage() || commentsReadOnly() || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return
+    if (!draft && navigator.onLine === false) { toast(t('docs.offline')); return }
     let line = anchor
     if (paper != null) {
       // A peer can move or delete the passage while the composer stays open.

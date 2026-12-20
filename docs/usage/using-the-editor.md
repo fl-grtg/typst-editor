@@ -6,6 +6,14 @@
 
 The editor shows the Typst source on one side and the compiled PDF on the other. Changes sync live between everyone in the project, and presence indicators show who is working where. The live preview compiles in each user's browser with Typst as WebAssembly. To see where rendering time goes, open the command palette (Ctrl+Shift+P) and choose **Render performance profiler**. The timings start when rendering begins, not at the keystroke.
 
+### Working offline
+
+Open the document and wait for the preview to finish before disconnecting. Keep the tab open. The compiler, fonts, PDF viewer and project files already loaded in the browser work without a connection. You can edit, follow text and images between panes, copy printed text and export the preview as a PDF.
+
+The main document syncs when the connection returns. You can also open included files from the preview cache. After editing one offline, stay in that file until it syncs. If its server version changed, your draft stays in the editor instead of overwriting the newer version.
+
+You can read loaded comments and draft a comment on a live document. Send it when back online. Files opened from the cache have no live comment anchors. Reloading, opening another project, fetching new dependencies and server-only export options require a connection to the editor server.
+
 ### Typst navigation
 
 Use Ctrl+Space for suggestions, including imported functions and their named arguments. Signature help appears inside a call. Escape dismisses the suggestions and signature help.
@@ -16,7 +24,7 @@ Use Ctrl+Space for suggestions, including imported functions and their named arg
 
 ### Reviewing the PDF preview
 
-Drag across text, double-click a word or press and hold on a touchscreen. Ctrl+C (Cmd+C on macOS) copies the printed text, not the Typst markup. With the preview focused, Ctrl+A (Cmd+A on macOS) selects the text of all pages for copying, including pages out of view. Press Esc to clear the selection.
+Drag across text, double-click a word or press and hold on a touchscreen. With sync on, the matching source selection follows your drag in the editor. Use the copy icon or Ctrl+C (Cmd+C on macOS) to copy the printed text, not the Typst markup. With the preview focused, Ctrl+A (Cmd+A on macOS) selects the text of all pages for copying, including pages out of view. Press Esc to clear the selection.
 
 With click sync enabled, selecting text also selects its source, opening an included file if necessary. Click the comment icon (Alt+Shift+C) to start a discussion. This also works in preview-only mode without turning click sync on. In the editor or the preview, hover over a highlighted passage to read the comment or click it to reopen the discussion.
 

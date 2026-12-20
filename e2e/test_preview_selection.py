@@ -38,6 +38,46 @@ def _drag(page, start, end):
     page.wait_for_function("!getSelection().isCollapsed")
 
 
+def test_preview_selection_tracks_drag_and_direction_before_release(page):
+    _open(page, "pv_live", "First middle last.\n\nAnother line.")
+    pos = page.locator("#pos")
+    start = _point(page, "middle", 0)
+    page.mouse.move(*start)
+    page.mouse.down()
+    for word, offset, column in [("last", 4, 18), ("middle", 3, 10), ("First", 1, 2)]:
+        page.mouse.move(*_point(page, word, offset), steps=5)
+        expect(pos).to_have_text(f"Line 1, column {column}")
+        expect(page.locator("#cm .cm-selectionBackground").first).to_be_visible()
+        expect(page.locator("#pvSelection")).to_be_hidden()
+    page.mouse.up()
+    expect(page.locator("#pvCopy")).to_be_visible()
+    page.click("#pvComment")
+    expect(page.locator("#pop .nwQt")).to_contain_text("irst")
+
+
+def test_preview_drag_opens_include_once_and_uses_latest_endpoint(page):
+    page.route_web_socket("**/ws/file/**", lambda ws: ws.close(code=4403))
+    _open(page, "pv_live_include", 'Main text.\n\n#include "chapter.typ"', "Chapter selection here.")
+    pending = []
+    page.route("**/files/chapter.typ", lambda route: pending.append(route))
+    start = _point(page, "Chapter", 2)
+    page.mouse.move(*start)
+    page.mouse.down()
+    with page.expect_request("**/files/chapter.typ"):
+        page.mouse.move(*_point(page, "Chapter", 5), steps=4)
+    page.mouse.move(*_point(page, "selection", 6), steps=6)
+    pending[0].continue_()
+    expect(page.locator("#pos")).to_have_text("Line 1, column 15")
+    expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("chapter.typ")
+    assert _point(page, "Chapter", 2) == start
+    assert len(pending) == 1
+    page.mouse.move(*_point(page, "Main", 0), steps=8)
+    expect(page.locator("#cm .cm-selectionBackground")).to_have_count(0)
+    page.mouse.up()
+    expect(page.locator("#pvCopy")).to_be_visible()
+    expect(page.locator("#pvComment")).to_be_hidden()
+
+
 def test_preview_drag_copy_comment_and_click(page):
     doc = _open(page, "pv_select", "= Review\n\nStart with *bold* and finish here.")
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
@@ -48,6 +88,10 @@ def test_preview_drag_copy_comment_and_click(page):
     assert page.locator("#preview").evaluate("el => el.scrollTop") == before
     page.keyboard.press("ControlOrMeta+c")
     assert page.evaluate("navigator.clipboard.readText()") == "ith bold and fin"
+    page.evaluate("navigator.clipboard.writeText('reset')")
+    expect(page.locator("#pvCopy")).to_have_accessible_name("Copy")
+    page.click("#pvCopy")
+    page.wait_for_function("async () => await navigator.clipboard.readText() === 'ith bold and fin'")
     page.click("#pvComment")
     expect(page.locator("#popNew")).to_be_focused()
     expect(page.locator("#pop .nwQt")).to_contain_text("ith bold and fin")
@@ -233,7 +277,10 @@ def test_preview_element_boundaries_and_select_all(page):
 
 def test_ambiguous_or_stale_preview_cannot_anchor_comments(page):
     _open(page, "pv_ambiguous", "#let echo = [Review now]\n#echo\n\nReview now\n\nLiteral passage.")
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
     _drag(page, _point(page, "Review", 0), _point(page, "now", 3))
+    page.click("#pvCopy")
+    page.wait_for_function("async () => await navigator.clipboard.readText() === 'Review now'")
     expect(page.locator("#pvComment")).to_be_hidden()
     _drag(page, _point(page, "Literal", 0), _point(page, "passage", 7))
     expect(page.locator("#pvComment")).to_be_visible()
@@ -441,6 +488,7 @@ def test_preview_zoom_and_scroll_during_margin_drag(page):
     page.mouse.down()
     page.locator("#preview").evaluate("(el, delta) => el.scrollTop += delta", middle - y)
     page.mouse.move(*_point(page, "Final", 5), steps=8)
+    expect(page.locator("#pos")).to_have_text("Line 6, column 6")
     page.mouse.up()
     expect(page.locator("#pvComment")).to_be_visible()
     page.click("#pvComment")
@@ -486,6 +534,7 @@ def test_preview_touch_long_press(browser, base_url):
             page.wait_for_function("!getSelection().isCollapsed", timeout=3000)
             cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
             expect(page.locator("#pvComment")).to_be_in_viewport()
+            expect(page.locator("#pvCopy")).to_be_in_viewport()
             assert page.locator("#pvComment").bounding_box()["y"] > y
             if not attempt:
                 page.touchscreen.tap(page.locator(".pvPage").first.bounding_box()["x"] + 15, y)

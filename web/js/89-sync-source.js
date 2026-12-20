@@ -47,6 +47,9 @@ function pvNormWords(s) { // syncText words with their raw span: "don’t" -> do
 }
 function pvFileAnchor(key, main) { // main line where a text file enters the page (include first, import as weak hint)
   if (!key) return 0
+  const dir = docFolder ? docFolder + '/' : ''
+  const site = srcViewOf(main).includeSites?.find(s => !s.outOfFlow && smPath(dir, s.path) === key)
+  if (site) return main.slice(0, site.at).split('\n').length
   const want = tabName(key).replace(/^\.?\//, '').replace(/\.typ$/i, '')
   const mask = srcMask(main).split('\n')
   const base = want.split('/').pop()
@@ -54,7 +57,7 @@ function pvFileAnchor(key, main) { // main line where a text file enters the pag
   for (let i = 0; i < mask.length; i++) {
     const m = mask[i].match(/(?:^|[#=({,;]|\blet\s+\w+\s*=)\s*(include|import)\s*\(?\s*(?:<([^>]+)>|"([^"]+)"|([^\s:,)]+))/) // #include "a.typ", #include("a.typ"), #let x = include "a.typ", #{ include "a.typ" }
     if (!m) continue
-    const path = smPath(docFolder ? docFolder + '/' : '', String(m[2] || m[3] || m[4] || '')).replace(/\.typ$/i, '') // the document's relative paths start in its folder
+    const path = smPath(dir, String(m[2] || m[3] || m[4] || '')).replace(/\.typ$/i, '') // the document's relative paths start in its folder
     if (path === want) { if (m[1] === 'include') return i + 1; if (!weak) weak = i + 1 }
     else if (path.split('/').pop() === base && !loose) loose = m[1] === 'include' ? i + 1 : 0
   }
@@ -101,11 +104,10 @@ function pvImgMatch() { // PDF image boxes -> image() lines: the closest pair wi
   const sig = pvSrcSig(), total = cm.state.doc.lines || 1, memo = pvImgMemo
   if (memo && memo.sig === sig && memo.outline === pvOutlineGen && memo.shown === shownN && memo.active === (activeFile || '') && memo.total === total
     && pvImgSame(memo.imgs, pvImgs) && pvImgSame(memo.texts, pvTexts)) return memo.out // cursor follows reuse the pairing of the same screen
-  const boxes = pvImgBoxes(), srcs = pvSrcImages(), out = [], hints = []
-  // Without text, nearby boxes can round to the same line hint and swap
-  // sources. For a one-to-one graphic sheet use the PDF drawing order.
-  if (pvTexts.length === 1 && !pvTexts[0].length && pvImgs[0]?.length === srcs.length && boxes.length === srcs.length) {
-    pvImgs[0].forEach((b, i) => out.push({ ...b, page: 0, src: srcs[i] }))
+  const srcs = pvSrcImages(), boxes = pvImgBoxes(srcs.length), out = [], hints = []
+  // On graphic sheets there is no nearby text. Use drawing order, even across pages.
+  if (pvTexts.every(page => !page.length) && pvImgs.flat().length === srcs.length && boxes.length === srcs.length) {
+    for (const [page, images] of pvImgs.entries()) for (const b of images) out.push({ ...b, page, src: srcs[out.length] })
   } else if (boxes.length && srcs.length) {
     for (let bi = 0; bi < boxes.length; bi++) {
       const b = boxes[bi], y = b.y0 + b.h / 2
@@ -596,19 +598,21 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
   }
   const hidden = () => { for (const f of st) if (f.hide) return true; return false }
   const codeWord = /[\p{L}_][\p{L}\p{N}_-]*/uy
-  const literalInclude = /include\s*(?:"([^"\\]+)"|\(\s*"([^"\\]+)"\s*\))/y
+  const literalInclude = /(?:include|import)\s*(?:"([^"\\]+)"|\(\s*"([^"\\]+)"\s*\))/y
   const argEnd = /\s*[,;)}]/y, statementEnd = /[ \t\r]*(?:[;\]\n]|$)/y
   const trackCode = (f, name, at, args) => {
-    if (name === 'include' && !hidden()) {
+    if ((name === 'include' || name === 'import') && !hidden()) {
       // Only a complete literal path, never the first string of a computed expression.
       const mask = srcMask(raw), end = args ? argEnd : statementEnd
       literalInclude.lastIndex = at
       const path = literalInclude.exec(mask)
       end.lastIndex = literalInclude.lastIndex
-      if (path && end.test(mask)) includeSites.push({ at, path: path[1] || path[2] })
+      if (path && (name === 'import' || end.test(mask))) {
+        includeSites.push({ at, path: path[1] || path[2], outOfFlow: name === 'import' || inNote() })
+      }
     }
     // Computed content can guide navigation but cannot prove a literal comment target.
-    const computed = !name || SRC_DYNAMIC.has(name) || (args && name === 'page')
+    const computed = !name || SRC_DYNAMIC.has(name) || (args && (name === 'page' || name === 'attribution'))
     if (!computed || st.some(p => p.range)) return
     f.range = { from: at, to: raw.length, depth: args ? f.cl.length : null }
     dynamic.push(f.range)
@@ -830,6 +834,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
           if (c === '.' && /[\p{L}_]/u.test(c2 || '')) {
             codeWord.lastIndex = i + 1
             f.name = codeWord.exec(line)[0]
+            if (f.name === 'footnote') { emit(' ', i); f.fn = true }
             if (f.name === 'metadata') f.hide = true
             if (SRC_DYNAMIC.has(f.name)) trackCode(f, f.name, base + i, false)
             i = codeWord.lastIndex
@@ -839,6 +844,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         }
         if (c === '"') {
           const e = strEnd(i)
+          if (f.includeDepth) { i = e + 1; continue } // path, not a positional string of the enclosing call
           const key = (line.slice(Math.max(0, i - 40), i).match(/([\p{L}\p{N}_-]+)\s*:\s*$/u) || [])[1] // "caption: " in front of the string
           const pos = f.cl.length === 1 && f.cl[0] === ')' && !key // positional, not "fill: …"
           if (f.name === 'link' && pos && !f.url) f.url = { from: i + 1, to: e, li } // #link("https://…") without body shows the address
@@ -864,18 +870,19 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
           const name = codeWord.exec(line)[0]
           if (line[i - 1] !== '.' || name !== 'include') trackCode(f, name, base + i, true)
           i = codeWord.lastIndex
-          if (name === 'include') {
-            while (i < n && /\s/.test(line[i])) i++
-            if (line[i] === '"') i = strEnd(i) + 1 // not a printed string argument to the outer call
+          if (name === 'include') f.includeDepth = f.cl.length
+          if (name === 'footnote' && (line[i] === '[' || line[i] === '(')) {
+            emit(' ', i)
+            st.push({ k: 'e', cl: [], name, fn: true })
           }
           continue
         }
         if (c === '$') { i = openMath(i); continue }
         if (c === '(' || c === '{') { f.cl.push(c === '(' ? ')' : '}'); i++; continue }
         // A branch in a call affects its own argument, not the next table cell.
-        if (f.range?.depth === f.cl.length && (c === ')' || c === '}' || c === ',' && f.cl.at(-1) === ')')) {
-          f.range.to = base + i
-          f.range = null
+        if (c === ')' || c === '}' || c === ',' && f.cl.at(-1) === ')' || c === ';') {
+          if (f.includeDepth === f.cl.length) f.includeDepth = null
+          if (f.range?.depth === f.cl.length && c !== ';') { f.range.to = base + i; f.range = null }
         }
         if (c === ')' || c === '}') {
           if (f.cl.length) f.cl.pop()

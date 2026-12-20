@@ -167,11 +167,11 @@ def test_text_and_image_clicks_hit_the_exact_source_line_and_letter(page):
     assert 20 <= _col(page) <= 22 and LINES[23][_col(page)] in 'int', _col(page)
 
     _click(page, 2, 0.287, 0.128)  # the image-only page: the image call
-    assert _line(page) == 11 and _col(page) == 0
+    assert _line(page) == 11 and _col(page) == LINES[10].index('image')
 
     _click(page, 6, 0.22, 0.157)  # image inside the included file
     expect(page.locator('#tabs button.tab[aria-selected="true"]')).to_have_text(re.compile('part\\.typ'))
-    assert _line(page) == 5 and _col(page) == 0
+    assert _line(page) == 5 and _col(page) == PART.splitlines()[4].index('image')
 
 def test_a_click_in_blank_space_reaches_the_section_start(page):
     _setup(page, 'e2e_sync_section', 'Section fallback doc', BLANK_PAGE, pages=3, extra_typ='extra.typ')

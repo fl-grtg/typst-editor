@@ -34,7 +34,7 @@ async function setup() {
 
 test('paper selection uses UTF-16 offsets without focusing CM or sending the preview to the selected line', async () => {
   const c = await setup()
-  assert.equal(await c.pvSelectSource(main, () => true), true)
+  assert.equal(c.pvSelectSource(main), true)
   assert.equal(c.cm.state.sliceDoc(c.cm.state.selection.main.from, c.cm.state.selection.main.to), '\u{1f30d} two')
   assert.equal(c.$('preview').scrollTop, 400)
   assert.equal(c.syncSkip, false)
@@ -53,7 +53,7 @@ test('an include that changed while opening, a superseded selection or a reopene
       if (cause === 'reopened') c.openN++
       done()
     }
-    assert.equal(await c.pvSelectSource(chapter, () => current), false, cause)
+    assert.equal(await c.pvOpenSource(chapter.key, () => current), false, cause)
     assert.equal(c.cm.state.selection.main.empty, true, cause)
   }
 })
@@ -65,7 +65,7 @@ test('a proposal original can only comment on the same passage in the live sourc
   const range = { key: '', from: 6, to: 9 }
   c.shadow = 'Alpha blue end.'
   c.editorToSource = (pos, end) => end ? 10 : 6
-  assert.equal(await c.pvSelectSource(range, () => true), true)
+  assert.equal(c.pvSelectSource(range), true)
   assert.equal(c.pvCanComment(range), false)
   c.shadow = 'New Alpha red end.'
   c.editorToSource = pos => pos + 4
@@ -79,14 +79,15 @@ test('a proposal without a live anchor must be able to restore the selected occu
   c.cm.state = c.cm.state.update({ changes: { from: 0, to: text.length, insert: src } }).state
   for (const from of [0, 12, 24]) {
     const range = { key: '', from, to: from + 10 }
-    await c.pvSelectSource(range, () => true)
+    c.pvSelectSource(range)
     assert.equal(c.pvCanComment(range), from !== 12)
   }
 })
 
 test('module comments require the active live comment scope, project membership and the same selection', async () => {
   const c = await setup()
-  assert.equal(await c.pvSelectSource(chapter, () => true), true)
+  assert.equal(await c.pvOpenSource(chapter.key, () => true), true)
+  assert.equal(c.pvSelectSource(chapter), true)
   assert.equal(c.pvCanComment(chapter), false)
   c.mainThreads = []
   assert.equal(c.pvCanComment(main), false)

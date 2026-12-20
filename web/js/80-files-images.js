@@ -156,6 +156,7 @@ function tabExists(a, entries) {
   if (a.startsWith('x:')) return !!window.changeSession
   const v = a.slice(2)
   if (a.startsWith('d:')) return !entries || entries.documents.some(d => d.id === v)
+  if (v === activeFile && (tabDirty || fileLive?.dirty)) return true // keep the draft even if a peer removed the file offline
   return a.startsWith('f:') && [...(entries?.files || []), ...lastFiles].some(f => f.path === v)
 }
 function tabItems() {
@@ -323,7 +324,7 @@ async function switchTab(name, nosave, preserveView = false, stillCurrent) { // 
   // fallback renderer and in documents that bypass the worker cache.
   const media = stillCurrent && lastMedia
   const renderTab = () => { if (!stillCurrent || media !== lastMedia || !pvPaperMatches()) queueRender() }
-  if (!nosave && !await flushTab(true)) return false // save failed: stay on the dirty tab, nothing discarded
+  if (!nosave && (fileLive?.dirty || !await flushTab(true))) return false // keep an unsynced room alive until reconnect
   if (stale()) return false
   clearTimeout(fileT) // old tab's pending timer must not fire into the new tab
   if (typeof cancelSyncPv === 'function') { syncEdOff = 0; syncEdX = -1; cancelSyncPv(); cancelSyncEd(); smoothStop(cm.scrollDOM) } // drop old tab's reading offset and in-flight glide
@@ -341,17 +342,24 @@ async function switchTab(name, nosave, preserveView = false, stillCurrent) { // 
       ? t('files.fontInfo', { name, kb, family: projectFontByPath.get(name)?.join(', ') || t('files.fontUnknown'), usage: mediaInsert(name) })
       : t('files.binaryInfo', { name, kb })
   } else {
-    room = canFileLive(name) ? await openFileLive(name) : null // null: offline or no room, the plain file with versioned saves
+    const offline = navigator.onLine === false
+    room = !offline && canFileLive(name) ? await openFileLive(name) : null
     if (!room) {
       if (stale()) return false
-      let version
-      try { ({ text, version } = await fileRead(name)) }
-      catch (e) { if (!stale()) toast(e.message); return false }
+      let result
+      try { if (!offline) result = await fileRead(name) }
+      catch (e) { if (!(e instanceof TypeError)) { if (!stale()) toast(e.message); return false } }
       if (stale()) return false // late response: must not write into the newer tab
-      tabVersions.set(name, version) // from the read itself: a file list refresh racing the open may still miss a new file
+      if (!result) {
+        const version = fileCache.get(name)?.readVersion
+        if (!file || !version) { toast(t('docs.offline')); return false }
+        result = { text: cachedText(name), version }
+      }
+      text = result.text
+      tabVersions.set(name, result.version)
     }
   }
-  if (stale() || tabDirty) { if (room) dropFileLive(room); return false }
+  if (stale() || tabDirty || fileLive?.dirty) { if (room) dropFileLive(room); return false }
   closeFileLive(); fileLive = room
   if (room) text = room.shadow = room.ytext.toString() // peers may have typed since the sync
   activeFile = name; tabDirty = false; setT(text, preserveView)
@@ -415,6 +423,7 @@ async function flushTab(allowStash = false) {
     return true
   }
   clearTimeout(fileT)
+  if (navigator.onLine === false) { $('save').textContent = t('docs.offlineRetry'); return false }
   const dk = docId, key = activeFile, text = getT(), epoch = openN
   tabSaveFlight = (async () => {
   try {
@@ -427,7 +436,7 @@ async function flushTab(allowStash = false) {
     if (activeFile === key && getT() === text) {
       try { localStorage.removeItem(fileStashKey(dk, key)) } catch (e) {}
       tabDirty = false
-      fileCache.set(key, { version: result.version, bytes }) // the saved text is the server state: no refetch
+      fileCache.set(key, { version: result.version, readVersion: result.version, bytes })
       $('save').textContent = t('docs.saved')
     } else if (activeFile === key && tabDirty) { queueFileSave(); return false }
     return true
@@ -456,13 +465,15 @@ async function loadTabTheirs(dk, key) { // 409 escape: take the server text into
   } catch (e) { toast(e.message) }
 }
 function tabLive() { // compiler copy follows typing: the preview updates before the save lands
-  fileCache.set(activeFile, { version: fileCache.get(activeFile)?.version ?? '', bytes: new TextEncoder().encode(getT()) })
+  const cached = fileCache.get(activeFile)
+  fileCache.set(activeFile, { version: cached?.version ?? '', readVersion: cached?.readVersion, bytes: new TextEncoder().encode(getT()) })
   queueRender(); queueTabs()
 }
 function queueFileSave() { // file/template tab: only that text + preview, no Yjs
   clearTimeout(fileT)
   if (!tabCanEdit(activeFile)) return // shared read-only: no save timer
   tabDirty = true
+  if (navigator.onLine === false) { $('save').textContent = t('docs.offlineRetry'); return }
   $('save').textContent = t('docs.saving')
   const dk = docId, key = activeFile
   fileT = setTimeout(async () => {

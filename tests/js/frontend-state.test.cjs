@@ -250,7 +250,7 @@ test('a tab switch keeps the old room until it commits, and a click back on the 
   const order = []
   let release
   const room = { path: 'b.typ', ytext: { toString: () => 'B live' }, shadow: '' }
-  const c = vm.createContext({ window: {}, docId: 'd', openN: 1, tabSeq: 0, activeFile: 'a.typ', tabDirty: false, fileT: 0, lastFiles: [{ path: 'b.typ' }],
+  const c = vm.createContext({ window: {}, navigator: { onLine: true }, docId: 'd', openN: 1, tabSeq: 0, activeFile: 'a.typ', tabDirty: false, fileT: 0, lastFiles: [{ path: 'b.typ' }],
     TEXT_EXT: /\.typ$/, fileLive: { path: 'a.typ' }, lastMedia: '', clearTimeout() {}, flushTab: async () => true, tabSaveState() {}, saveDocScroll() {},
     loadProjectFiles: async () => {}, canFileLive: () => true, openFileLive: () => new Promise(r => { release = () => r(room) }),
     closeFileLive: () => order.push('close'), dropFileLive: r => order.push('drop ' + r.path), setT() { order.push('setT') } })
