@@ -10,13 +10,13 @@ $('userMain').onclick = e => {
 }
 kb($('userMain'), () => $('userMain').click())
 let apiKeys = null, apiKeysLoading = false, lastKeySecret = ''
-let gitSaving = false, gitHasToken = false, gitTokenForget = false, gitRevision = 0
-const gitEmail = { saved: '', draft: null, timer: 0, saving: false, error: '' }
+let gitSaving = false, gitHasToken = false, gitTokenForget = false, gitTokenRevision = 0
+const gitEmail = { saved: '', draft: null, timer: 0, saving: false, pending: null, error: '', revision: 0 }
 let settingsCategory = 'account'
 const SETTINGS_CATS = [
   ['account', 'settings.navAccount'], ['sessions', 'settings.navSessions'], ['notifications', 'inbox.watchMenu'],
   ['appearance', 'menu.appearance'], ['editor', 'settings.navEditor'], ['shortcuts', 'settings.navShortcuts'],
-  ['storage', 'settings.navStorage'], ['integrations', 'settings.navIntegrations'], ['api', 'settings.navApi']
+  ['integrations', 'settings.navIntegrations'], ['api', 'settings.navApi'], ['storage', 'settings.navStorage']
 ]
 const settingsIcons = {
   appearance: '<circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/>',
@@ -32,12 +32,12 @@ function settingsOverview(rail, buttons, views, query) {
   const mobile = mobileLayout.matches, nav = rail.querySelector('nav')
   const field = el('div', 'setSearch'), search = el('input'), clear = icoBtn('qClear', ICO_X)
   field.innerHTML = svgI('<circle cx="7" cy="7" r="4.8"/><path d="m10.5 10.5 3.5 3.5"/>')
-  search.type = 'search'; search.id = 'setSearch'; search.placeholder = t('shell.find')
+  search.type = 'search'; search.id = 'setSearch'; search.placeholder = t('settings.search')
   search.spellcheck = false
-  search.setAttribute('aria-label', t('settings.title') + ': ' + search.placeholder)
+  search.setAttribute('aria-label', search.placeholder)
   clear.type = 'button'; clear.title = t('docs.clearSearch'); clear.setAttribute('aria-label', clear.title)
   clear.onclick = () => { search.value = ''; filter(); search.focus() }
-  field.append(search, clear); rail.prepend(field)
+  field.append(search, clear)
   const empty = el('div', 'setEmpty', t('docs.noHits')); empty.setAttribute('role', 'status')
   const entries = SETTINGS_CATS.map(([id, key]) => {
     const b = buttons[id], label = t(key), name = el('span', 'setName')
@@ -50,7 +50,7 @@ function settingsOverview(rail, buttons, views, query) {
     } else b.append(name)
     // Only index label text, never form values, help popovers or session data.
     const terms = []
-    for (const node of views[id].querySelectorAll('h4, label, .avatarEdit, .paletteRow > span:first-child, .accountField > span:first-child, .shortcutLabel')) {
+    for (const node of views[id].querySelectorAll('h4, label, .paletteRow > span:first-child, .accountField > span:first-child, .shortcutLabel')) {
       if (node.firstChild?.nodeType === Node.TEXT_NODE) terms.push({ node, text: node.firstChild.data })
     }
     return { b, label, terms, name, id }
@@ -58,6 +58,7 @@ function settingsOverview(rail, buttons, views, query) {
   const first = () => nav.querySelector('button:not([hidden])')
   const filter = (navigate = false) => {
     const q = search.value.trim().toLowerCase()
+    const focused = nav.contains(document.activeElement) ? document.activeElement : null
     clear.hidden = !search.value
     const titles = [], details = []
     for (const { b, label, terms, name, id } of entries) {
@@ -65,7 +66,7 @@ function settingsOverview(rail, buttons, views, query) {
       if (match) titles.push(b)
       else details.push(b)
       for (const { node, text } of terms) {
-        if (q && text.toLowerCase().includes(q) && !node.closest('[hidden]')) {
+        if (q && text.toLowerCase().includes(q) && (id === 'shortcuts' || !node.closest('[hidden]'))) {
           match ||= text
           // Keep siblings such as help buttons intact, even in flex headings.
           const span = el('span')
@@ -83,6 +84,7 @@ function settingsOverview(rail, buttons, views, query) {
     empty.hidden = !!first()
     rail.querySelector('.setOut').hidden = !!q
     rail.scrollTop = 0
+    if (focused && !focused.hidden) focused.focus()
     if (navigate && !mobile && q && !window.scHasPendingState?.()) first()?.click()
   }
   search.value = query; search.oninput = () => filter(true); filter()
@@ -91,6 +93,7 @@ function settingsOverview(rail, buttons, views, query) {
     e.preventDefault()
     first()?.click()
   }
+  return field
 }
 const settingsError = message => toast(message || t('common.requestFailed'), null, null, 5000, 'error')
 function paintGitEmail() {
@@ -99,36 +102,40 @@ function paintGitEmail() {
   const value = gitEmail.draft ?? gitEmail.saved
   if (input.value !== value) input.value = value
   input.setAttribute('aria-invalid', String(!!gitEmail.error))
-  status.textContent = gitEmail.error
+  status.textContent = gitEmail.error ? t(gitEmail.error) : ''
 }
 async function saveGitEmail() {
   clearTimeout(gitEmail.timer); gitEmail.timer = 0
-  if (gitEmail.saving || gitEmail.draft === null) return
+  if (gitEmail.draft === null) return
   const value = gitEmail.draft.trim()
   if (value && !/^[^@\s<>,]+@[^@\s<>,]+$/.test(value)) {
-    gitEmail.error = t('settings.gitEmailInvalid'); paintGitEmail()
+    gitEmail.error = 'settings.gitEmailInvalid'; paintGitEmail()
     return
   }
   gitEmail.error = ''
-  gitEmail.saving = true; paintGitEmail()
-  try {
-    const d = await api('POST', '/api/me/git-email', { git_email: value })
-    gitRevision++
-    gitEmail.saved = d.git_email
-    if (gitEmail.draft.trim() === value) {
-      clearTimeout(gitEmail.timer); gitEmail.timer = 0; gitEmail.draft = null
+  // Keep the latest validated write separate from the draft, which ends on close.
+  gitEmail.pending = value
+  if (gitEmail.saving) return
+  gitEmail.saving = true
+  while (gitEmail.pending !== null) {
+    const email = gitEmail.pending
+    gitEmail.pending = null
+    try {
+      const d = await api('POST', '/api/me/git-email', { git_email: email })
+      gitEmail.revision++
+      gitEmail.saved = d.git_email
+      if (gitEmail.draft?.trim() === email && gitEmail.pending === null) {
+        clearTimeout(gitEmail.timer); gitEmail.timer = 0; gitEmail.draft = null
+      }
+    } catch (e) {
+      if (gitEmail.pending === null) {
+        if (gitEmail.draft?.trim() === email) gitEmail.error = 'settings.gitEmailFailed'
+        settingsError(e.message)
+      }
     }
-  } catch (e) {
-    if (gitEmail.draft.trim() === value) {
-      gitEmail.error = t('settings.gitEmailFailed')
-      settingsError(e.message)
-    }
-  } finally {
-    gitEmail.saving = false
     paintGitEmail()
-    // A newer edit may have finished debouncing while the previous write was in flight.
-    if (gitEmail.draft !== null && !gitEmail.timer && !gitEmail.error) saveGitEmail()
   }
+  gitEmail.saving = false
 }
 const AGENT_PROMPT = `This setup prompt was copied from Typst Editor, a web app for Typst documents. The user may not have read it. Explain in their language what access the API key grants, then set up MCP for them.
 1. Read this skill first and install it if supported: https://raw.githubusercontent.com/fl-grtg/typst-editor/main/skills/typst-editor/SKILL.md
@@ -230,11 +237,17 @@ function setPaletteMode(p) {
   } catch (e) {}
   try { paintThemeBtn() } catch (e) {}
 }
-let sessList = null, sessLoading = false
-function loadSess() {
-  if (sessLoading) return; sessLoading = true
-  api('GET', '/api/sessions').then(d => { sessList = d.sessions || [] })
-    .catch(e => { settingsError(e.message); sessList = [] }).finally(() => { sessLoading = false; renderSettings() })
+let sessList = null, sessLoading = null
+async function loadSess() {
+  const request = sessLoading = api('GET', '/api/sessions')
+  try {
+    const d = await request
+    if (sessLoading === request) sessList = d.sessions || []
+  } catch (e) {
+    if (sessLoading === request) { settingsError(e.message); sessList = [] }
+  } finally {
+    if (sessLoading === request) { sessLoading = null; renderSettings() }
+  }
 }
 window.setLang = setLang
 window.curLang = () => langCur
@@ -376,21 +389,32 @@ function showKeyWebhook(k, anchor) {
   scroller?.addEventListener('scroll', onClose, { passive: true })
   inp.focus()
 }
-function settingSegments(label, value, options, change) {
-  const row = el('div', 'row settingRow'), group = el('div', 'settingSegments')
+function appearanceChoices(label, value, options, change) {
+  const row = el('div', 'paletteRow'), current = el('span', 'paletteName'), group = el('div', 'paletteGrid')
   group.setAttribute('role', 'group'); group.setAttribute('aria-label', label)
   for (const [mode, title, icon] of options) {
-    const button = icoBtn('ghost', icon)
-    button.type = 'button'; button.dataset.mode = mode
+    const button = el('button', 'paletteChoice')
+    if (icon) {
+      button.dataset.mode = mode
+      const tile = el('span', 'themePreview')
+      tile.innerHTML = icon
+      button.append(tile)
+    } else {
+      button.dataset.palette = mode
+      button.classList.add('palettePreview')
+    }
+    if (mode === value) current.textContent = title
+    button.type = 'button'
     button.title = title; button.setAttribute('aria-label', title)
     button.setAttribute('aria-pressed', String(mode === value))
     button.onclick = () => {
       change(mode)
+      current.textContent = title
       for (const item of group.children) item.setAttribute('aria-pressed', String(item === button))
     }
     group.append(button)
   }
-  row.append(el('label', null, label), group)
+  row.append(el('span', null, label), current, group)
   return row
 }
 function settingPicker(label, value, options, change) {
@@ -513,13 +537,6 @@ function renderSettings() {
     }
     return form
   }
-  const accountField = (input, text) => {
-    const label = el('label', 'accountField')
-    input.placeholder = text
-    input.setAttribute('aria-label', text)
-    label.append(el('span', null, text), input)
-    return label
-  }
   const fieldValues = new Map([...p.querySelectorAll('[data-setting-field]')].map(input => [input.dataset.settingField, input.value]))
   const prevContent = p.querySelector('.setContent')
   const prevRail = p.querySelector('.setRail'), prevSearch = $('setSearch')
@@ -583,19 +600,26 @@ function renderSettings() {
   }
   categories.forEach(([id]) => {
     const b = el('button', 'setNavItem'); b.type = 'button'; b.dataset.category = id
-    if (id === 'appearance' || id === 'storage') b.classList.add('setGroupStart')
+    if (id === 'appearance' || id === 'integrations') b.classList.add('setGroupStart')
     b.onclick = e => {
       e.stopPropagation()
       closeSettingsMenu()
       activateSettingsCategory(id)
       if (mobile) { showDetail(true); content.scrollTop = 0 }
-      views[id].querySelector('mark.qhit')?.scrollIntoView({ block: 'nearest' })
+      const match = views[id].querySelector('mark.qhit')
+      if (id === 'shortcuts' && match?.closest('[hidden]')) {
+        const local = views[id].querySelector('[data-shortcut-search]')
+        local.value = ''
+        local.dispatchEvent(new Event('input'))
+      }
+      match?.scrollIntoView({ block: 'nearest' })
     }
     buttons[id] = b; content.appendChild(views[id])
   })
   const outBtn = el('button', 'setNavItem setOut'); outBtn.type = 'button'
   if (mobile) outBtn.classList.add('setGroupStart')
-  outBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 2.5H4A1.5 1.5 0 0 0 2.5 4v8A1.5 1.5 0 0 0 4 13.5h2.5"/><path d="M10 5.2L12.8 8 10 10.8M12.8 8H6"/></svg>'
+  const signOutIcon = svgI('<path d="M6.5 2.5H4A1.5 1.5 0 0 0 2.5 4v8A1.5 1.5 0 0 0 4 13.5h2.5"/><path d="M10 5.2L12.8 8 10 10.8M12.8 8H6"/>')
+  outBtn.innerHTML = signOutIcon
   outBtn.appendChild(el('span', null, t('shell.signOut')))
   outBtn.onclick = e => { e.stopPropagation(); p.style.display = 'none'; document.body.classList.remove('settings-open'); $('out').click() }
   rail.append(nav, outBtn); layout.append(rail, content); p.appendChild(layout)
@@ -628,7 +652,7 @@ function renderSettings() {
     const saved = gitHasToken && !gitTokenForget
     gClear.hidden = !gt.value && !saved
     gt.placeholder = saved ? t('history.setTokenKept') : t('settings.gitTokenPh')
-    gt.disabled = gClear.disabled = gitSaving
+    gt.readOnly = gClear.disabled = gitSaving
     gok.disabled = gitSaving || (!gt.value.trim() && !gitTokenForget)
   }
   gt._paint = paintGit
@@ -639,7 +663,7 @@ function renderSettings() {
     gitSaving = true; paintGit()
     try {
       const d = await api('POST', '/api/me/git-token', { git_token: gt.value.trim() })
-      gitRevision++
+      gitTokenRevision++
       gitHasToken = !!d.has_git_token; gitTokenForget = false
       if ($('gitToken')) $('gitToken').value = ''
       showGitTok(false); toast(t('settings.gitSaved'))
@@ -688,30 +712,13 @@ function renderSettings() {
   const ls = settingPicker(language.textContent, langCur, [['de', t('settings.langDe')], ['en', t('settings.langEn')]], setLang)
   language.htmlFor = ls.id = 'langSel'
   lr.append(language, ls)
-  const hr = settingSegments(t('settings.theme'), themeMode(), [
+  const hr = appearanceChoices(t('settings.theme'), themeMode(), [
     ['system', t('settings.themeSystem'), themeIcons.system],
     ['light', t('settings.themeLight'), themeIcons.light],
     ['dark', t('settings.themeDark'), themeIcons.dark]
   ], setThemeMode)
-  const palettes = el('div', 'paletteGrid')
-  const currentPalette = el('span', 'paletteName')
-  palettes.setAttribute('role', 'group'); palettes.setAttribute('aria-label', t('settings.palette'))
   const names = [t('settings.paletteDefault'), t('settings.palettePaper'), t('settings.paletteSage'), t('settings.paletteSlate'), t('settings.paletteTeal'), t('settings.paletteInk')]
-  for (const [i, name] of ['default', ...PALETTES].entries()) {
-    const button = el('button', 'paletteChoice palettePreview')
-    button.title = names[i]; button.setAttribute('aria-label', names[i])
-    if (name === paletteMode()) currentPalette.textContent = names[i]
-    button.dataset.palette = name
-    button.type = 'button'; button.setAttribute('aria-pressed', String(name === paletteMode()))
-    button.onclick = () => {
-      setPaletteMode(name)
-      currentPalette.textContent = names[i]
-      for (const item of palettes.children) item.setAttribute('aria-pressed', String(item === button))
-    }
-    palettes.append(button)
-  }
-  const paletteRow = el('div', 'paletteRow')
-  paletteRow.append(el('span', null, t('settings.palette')), currentPalette, palettes)
+  const paletteRow = appearanceChoices(t('settings.palette'), paletteMode(), ['default', ...PALETTES].map((name, i) => [name, names[i]]), setPaletteMode)
   put('appearance', grp(t('settings.preferences'), sec(lr)))
   put('appearance', grp(t('menu.appearance'), sec(hr, paletteRow)))
   const tr = settingRange('settings.tabWidth', 'tabWidthSet', 0, TAB_WIDTHS.length - 1, 0, 1, () => TAB_WIDTHS.indexOf(tabW), '', index => {
@@ -725,20 +732,16 @@ function renderSettings() {
   wc.setAttribute('aria-label', t('settings.lineWrap')); wc.title = t('settings.lineWrapHint')
   wc.onchange = () => setWrap(wc.checked)
   wr.append(wl, wc)
-  const edSec = sec(fr, tr, wr)
-  for (const s of [formatSettingsSec(), spellSettingsSec()]) while (s.firstChild) edSec.appendChild(s.firstChild)
+  const edSec = sec(wr, ...formatSettingsSec().children, ...spellSettingsSec().children, fr, tr)
   put('editor', grp(t('settings.editorGroup'), edSec))
   put('editor', grp(t('shortcuts.catPreview'), sec(zr)))
   const pushHelp = settingHelp('pushHelpCard', t('push.about'), null, null, t('push.unsupported'))
   put('notifications', grp(t('inbox.watchMenu'), pushHelp, pushSettings()))
-  const avatarActions = el('div', 'avatarRow')
-  const pick = el('button', 'avatarPick')
-  pick.type = 'button'; pick.setAttribute('aria-label', t('settings.changeAvatar'))
-  const face = el('span', 'avatarFace'), editAvatar = el('span', 'avatarEdit', t('settings.changeAvatar'))
-  editAvatar.classList.add('btnSecondary')
-  paintAvatar(face, user, colOf(user))
-  pick.append(face, el('strong', null, user), editAvatar)
-  pick.onclick = e => {
+  const avatarActions = el('div', 'row avatarRow')
+  const avatar = el('span', 'accountAvatar')
+  avatar.setAttribute('role', 'img'); avatar.setAttribute('aria-label', t('settings.avatarAlt'))
+  paintAvatar(avatar, user, colOf(user))
+  const pick = el('button', null, t('settings.changeAvatar')); pick.onclick = e => {
     e.stopPropagation()
     const pop = $('setPop')
     $('avPick').click()
@@ -746,23 +749,21 @@ function renderSettings() {
       if (pop.style.display === 'none') pop.style.display = ''
     }, 120), { once: true })
   }
-  const rm = el('button', 'btnSecondary', t('settings.resetAvatar'))
-  rm.hidden = true
-  if (avatarV) avProbe(user).then(ok => { rm.hidden = !ok })
+  const rm = icoBtn('settingReset', ICO_UNDO); rm.type = 'button'
+  rm.title = t('settings.resetAvatar'); rm.setAttribute('aria-label', rm.title)
+  rm.disabled = !avatarV
   rm.onclick = () => api('DELETE', '/api/me/avatar')
-    .then(() => { avatarV++; paintMe(); renderPeers(); renderSettings() })
+    .then(() => { avatarV = 0; paintMe(); renderPeers(); renderSettings() })
     .catch(e => settingsError(e.message))
-  avatarActions.append(pick, rm)
-  put('account', avatarActions)
+  avatarActions.append(avatar, pick, rm); put('account', grp(t('settings.changeAvatar'), sec(avatarActions)))
   const storage = el('div', 'storageUsage')
   put('storage', grp(t('settings.storageTitle'), sec(storage)))
-  const revision = gitRevision
+  const emailRevision = gitEmail.revision, tokenRevision = gitTokenRevision
   api('GET', '/api/me').then(d => {
     if (!storage.isConnected) return
-    if (revision === gitRevision) {
-      gitEmail.saved = d.git_email || ''; gitHasToken = !!d.has_git_token
-      paintGitEmail(); paintGit()
-    }
+    if (emailRevision === gitEmail.revision) gitEmail.saved = d.git_email || ''
+    if (tokenRevision === gitTokenRevision) gitHasToken = !!d.has_git_token
+    paintGitEmail(); paintGit()
     if (!d.storage) return
     const used = Math.max(0, Number(d.storage.used) || 0), limit = Math.max(0, Number(d.storage.limit) || 0)
     const ratio = limit ? Math.min(100, used / limit * 100) : 0
@@ -777,29 +778,37 @@ function renderSettings() {
     if (d.storage.migration_allowance) storage.appendChild(el('div', 'storageMeta', t('settings.storageAllowance', { amount: storageSize(d.storage.migration_allowance) })))
   }).catch(e => { if (storage.isConnected) settingsError(e.message) })
   const nr = accountForm()
-  const nn = keepField(el('input'), 'newName'); nn.name = 'profile-label'; nn.autocomplete = 'off'; nn.readOnly = true; nn.onfocus = () => { nn.readOnly = false }
+  const nn = keepField(el('input'), 'newName'); nn.name = 'profile-label'; nn.autocomplete = 'off'; nn.readOnly = true; nn.onfocus = () => { nn.readOnly = false }; nn.placeholder = t('settings.namePlaceholder'); nn.setAttribute('aria-label', t('settings.newName'))
   nn.onpointerdown = nn.onfocus
-  const npw = allowPwFill(keepField(el('input'), 'nameCurrentPassword')); npw.type = 'password'; npw.name = 'current-password-name-change'; npw.autocomplete = 'current-password'
-  const nok = el('button', 'save primary', t('common.save')); nok.type = 'button'; nok.title = t('settings.changeName')
+  const npw = allowPwFill(keepField(el('input'), 'nameCurrentPassword')); npw.type = 'password'; npw.name = 'current-password-name-change'; npw.autocomplete = 'current-password'; npw.placeholder = t('settings.currentPasswordPlaceholder'); npw.setAttribute('aria-label', t('settings.confirmWithPassword'))
+  const nameField = el('label', 'accountField'); nameField.append(el('span', null, t('settings.newName')), nn)
+  const namePasswordField = el('label', 'accountField'); namePasswordField.append(el('span', null, t('settings.confirmWithPassword')), npw)
+  const nok = el('button', null, t('settings.changeName')); nok.type = 'button'
   nok.onclick = () => { if (nok.disabled) return; if (!nn.value.trim() || (hasPassword && !npw.value)) { settingsError(t(hasPassword ? 'settings.needNamePw' : 'settings.needName')); return } nok.disabled = true; api('POST', '/api/me/name',
     { name: nn.value.trim(), password: hasPassword ? npw.value : '' })
     .then(d => { const spelling = spellStored(); nn.value = ''; npw.value = ''; user = d.user; loadSpell(spelling); paintMe(); sidebar(); renderSettings() })
     .catch(e => settingsError(e.message)).finally(() => nok.disabled = false) }
-  nr.append(accountField(nn, t('settings.newName')))
-  if (hasPassword) nr.append(accountField(npw, t('settings.currentPasswordPlaceholder')))
-  nr.append(nok)
-  put('account', grp(t('settings.changeName'), sec(nr)))
+  if (hasPassword) nr.append(nameField, namePasswordField, nok); else nr.append(nameField, nok)
+  put('account', grp(t('settings.nameGroup'), sec(nr)))
   if (hasPassword) {
     const pr = accountForm()
-    const po = allowPwFill(keepField(el('input'), 'passwordCurrentPassword')); po.type = 'password'; po.name = 'current-password-change'; po.autocomplete = 'current-password'
-    const pn = keepField(el('input'), 'newPassword'); pn.type = 'password'; pn.name = 'account-next-secret'; pn.autocomplete = 'new-password'; pn.readOnly = true; pn.onfocus = () => { pn.readOnly = false }
+    const po = allowPwFill(keepField(el('input'), 'passwordCurrentPassword')); po.type = 'password'; po.name = 'current-password-change'; po.autocomplete = 'current-password'; po.placeholder = t('settings.currentPasswordPlaceholder'); po.setAttribute('aria-label', t('settings.confirmCurrentPassword'))
+    const pn = keepField(el('input'), 'newPassword'); pn.type = 'password'; pn.name = 'account-next-secret'; pn.autocomplete = 'new-password'; pn.readOnly = true; pn.onfocus = () => { pn.readOnly = false }; pn.placeholder = t('settings.newPw'); pn.setAttribute('aria-label', t('settings.newPw'))
     pn.onpointerdown = pn.onfocus
-    const pok = el('button', 'save primary', t('common.save')); pok.type = 'button'; pok.title = t('settings.changePassword')
+    const oldPasswordField = el('label', 'accountField'); oldPasswordField.append(el('span', null, t('settings.confirmCurrentPassword')), po)
+    const newPasswordField = el('label', 'accountField'); newPasswordField.append(el('span', null, t('settings.newPw')), pn)
+    const pok = el('button', null, t('settings.changePassword')); pok.type = 'button'
     pok.onclick = () => { if (pok.disabled) return; if (!po.value || !pn.value) { settingsError(t('settings.needOldNew')); return } pok.disabled = true; api('POST', '/api/me/password', { old: po.value, new: pn.value })
-      .then(() => { po.value = pn.value = ''; toast(t('settings.pwChanged')) })
+      .then(() => {
+        for (const field of [pn, po]) {
+          const current = p.querySelector(`[data-setting-field="${field.dataset.settingField}"]`)
+          if (current?.value === field.value) current.value = ''
+        }
+        toast(t('settings.pwChanged'))
+        sessList = null; loadSess() // password changes rotate the current session and revoke the others
+      })
       .catch(e => settingsError(e.message)).finally(() => pok.disabled = false) }
-    pr.append(accountField(pn, t('settings.newPw')), accountField(po, t('settings.currentPasswordPlaceholder')), pok)
-    put('account', grp(t('settings.changePassword'), sec(pr)))
+    pr.append(newPasswordField, oldPasswordField, pok); put('account', grp(t('settings.pwGroup'), sec(pr)))
   }
   const bk = el('div', 'row')
   const bb = el('button', 'btnSecondary', t('settings.backupBtn'))
@@ -811,7 +820,7 @@ function renderSettings() {
   agCp.onclick = () => copyTxt(AGENT_PROMPT)
   const agHelp = settingHelp('agentHelpCard', t('settings.agentAbout'), null, null, t('settings.agentAboutText'))
   const agHint = el('span', 'agentHint', t('settings.agentHint'))
-  if (!mobile) agHint.append(' ', agHelp)
+  if (!mobile) agHint.append(agHelp)
   const agRow = el('div', 'row agentRow'); agRow.append(agHint, agCp)
   const agentSection = sec(agRow)
   put('api', mobile ? grp(t('settings.agent'), agHelp, agentSection) : grp(t('settings.agent'), agentSection))
@@ -883,7 +892,6 @@ function renderSettings() {
       label.htmlFor = field.id = 'set-' + field.dataset.settingField
       line.append(label, field)
     }
-    cb.textContent = cb.title
   } else {
     const fields = { name: kn, role: rs, scope: sc, expiry: es }
     t('settings.keyLine1').split(/\{(\w+)\}/).forEach((part, i) => { if (i % 2) line.append(fields[part]); else if (part.trim()) line.append(el('span', null, part.trim())) })
@@ -949,9 +957,12 @@ function renderSettings() {
       const r = el('div', 'sessRow'), left = el('div', 'sessLeft'), heading = el('div', 'sessHeading')
       const hash = s.id.slice(0, 8)
       const nm = el('span', 'sessName')
-      const edit = icoBtn('sessRename', ICO_EDIT); edit.classList.add('btnSecondary')
+      const edit = icoBtn('sessRename', ICO_EDIT)
+      edit.prepend(nm)
       edit.type = 'button'; edit.title = t('settings.renameDevice')
-      const rb = el('button', 'btnSecondary', t('settings.endSession'))
+      const rb = icoBtn('sessOut', signOutIcon)
+      rb.classList.add('btnSecondary')
+      rb.append(t('settings.endSession'))
       rb.type = 'button'
       const paintName = () => {
         nm.textContent = nm.title = s.name || hash
@@ -959,24 +970,61 @@ function renderSettings() {
         rb.setAttribute('aria-label', `${rb.textContent}: ${nm.textContent}`)
       }
       paintName()
-      edit.onclick = async () => {
-        if (edit.hasAttribute('aria-disabled') || heading.classList.contains('renaming')) return
-        const name = await sidebarInlineRename(heading, nm, nm.textContent, {
-          label: edit.title, maxLen: 64, allowEmpty: true, trigger: edit
-        })
-        if (name === null || name === s.name) return
-        edit.setAttribute('aria-disabled', 'true')
-        try {
-          const saved = await api('PATCH', '/api/sessions/' + encodeURIComponent(s.id), { name })
-          s.name = saved.name
-          if (r.isConnected) paintName()
-          else if (sessList?.includes(s)) renderSettings()
-        } catch (e) { settingsError(e.message) } finally { edit.removeAttribute('aria-disabled') }
+      heading.append(edit)
+      const field = 'deviceName-' + s.id
+      const startRename = e => {
+        e?.stopPropagation() // replacing the clicked button would look like an outside click
+        const form = mkForm('sessEdit'), input = keepField(el('input'), field)
+        input.setAttribute('aria-label', edit.title)
+        input.placeholder = hash; input.maxLength = 64; input.enterKeyHint = 'done'
+        if (!fieldValues.has(field)) input.value = s.retryName ?? s.name
+        delete s.retryName
+        const save = icoBtn('ghost', ICO_CHECK), cancel = icoBtn('ghost', ICO_X)
+        save.type = 'submit'; save.title = t('common.save'); save.setAttribute('aria-label', save.title)
+        cancel.type = 'button'; cancel.title = t('common.cancel'); cancel.setAttribute('aria-label', cancel.title)
+        const ownsFocus = () => document.activeElement === document.body || form.contains(document.activeElement)
+        const finish = () => {
+          const focus = ownsFocus()
+          form.replaceWith(edit)
+          fieldValues.delete(field)
+          if (focus) edit.focus({ preventScroll: true })
+        }
+        cancel.onclick = e => { e.stopPropagation(); finish() }
+        form.onkeydown = e => {
+          if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); cancel.click() }
+        }
+        form.onsubmit = async e => {
+          e.preventDefault()
+          if (save.disabled) return
+          const name = input.value.trim()
+          if (name === s.name) return finish()
+          s.saving = save.disabled = cancel.disabled = input.disabled = true
+          try {
+            const saved = await api('PATCH', '/api/sessions/' + encodeURIComponent(s.id), { name })
+            s.name = saved.name; s.saving = false
+            if (r.isConnected) { paintName(); finish() }
+            else if (sessList?.includes(s)) renderSettings()
+          } catch (err) {
+            settingsError(err.message)
+            s.saving = save.disabled = cancel.disabled = input.disabled = false
+            if (r.isConnected) {
+              if (ownsFocus()) input.focus({ preventScroll: true })
+            } else if (sessList?.includes(s)) {
+              s.retryName = input.value
+              renderSettings()
+            }
+          }
+        }
+        form.append(input, save, cancel)
+        edit.replaceWith(form)
+        if (e) { input.focus(); input.select() }
       }
-      heading.append(nm)
-      if (s.current) heading.append(el('span', 'sessCurrent', t('settings.thisDevice')))
+      edit.onclick = startRename
+      if (s.saving) edit.disabled = rb.disabled = true
+      else if (fieldValues.has(field) || s.retryName != null) startRename()
       const os = s.os || t('settings.osUnknown')
       const ex = el('span', 'val')
+      if (s.current) ex.append(el('span', 'sessCurrent', t('settings.thisDevice')), ' · ')
       const id = el('code', null, hash); id.title = s.id
       ex.append(os, ' · ', id, ' · ', t('settings.expires', { date: shortD(s.expires) }))
       ex.title = s.expires || t('settings.never')
@@ -988,15 +1036,15 @@ function renderSettings() {
           .then(() => { sessList = (sessList || []).filter(x => x.id !== s.id) })
           .catch(e => settingsError(e.message)).finally(() => renderSettings())
       }
-      r.append(left, edit, rb)
+      r.append(left, rb)
       return r
     })
     sSecs.push(sec(...srows))
   }
   put('sessions', grp(t('settings.sessions'), ...sSecs))
   const dr = accountForm(); dr.classList.add('accountDeleteForm')
-  const dpw = allowPwFill(keepField(el('input'), 'deleteCurrentPassword')); dpw.type = 'password'; dpw.name = 'current-password-delete-account'; dpw.autocomplete = 'current-password'
-  dpw.title = t('settings.confirmWithPassword')
+  const dpw = allowPwFill(keepField(el('input'), 'deleteCurrentPassword')); dpw.type = 'password'; dpw.name = 'current-password-delete-account'; dpw.autocomplete = 'current-password'; dpw.placeholder = t('settings.currentPasswordPlaceholder'); dpw.setAttribute('aria-label', t('settings.confirmWithPassword'))
+  const deletePasswordField = el('label', 'accountField'); deletePasswordField.append(el('span', null, t('settings.confirmWithPassword')), dpw)
   const db = el('button', 'btnDanger', t('settings.deleteAccount')); db.type = 'button'
   db.onclick = async () => {
     if (db.disabled) return
@@ -1008,28 +1056,30 @@ function renderSettings() {
       .then(() => { location.reload() })
       .catch(e => settingsError(e.message)).finally(() => db.disabled = false)
   }
-  if (hasPassword) dr.append(accountField(dpw, t('settings.currentPasswordPlaceholder')))
-  dr.append(db)
+  if (hasPassword) dr.append(deletePasswordField, db); else dr.append(db)
   put('account', grp(t('settings.deleteAccount'), sec(dr)))
-  settingsOverview(rail, buttons, views, prevSearch?.value || '')
+  const searchField = settingsOverview(rail, buttons, views, prevSearch?.value || '')
+  if (mobile) rail.prepend(searchField)
+  else close.before(searchField)
   if (mobile) {
     // Keep expanded explanations in the flow, outside the heading and its hover target.
     for (const card of p.querySelectorAll('.setHead .setHelpCard')) card.closest('.setHead').after(card)
     for (const id of expandedHelp) $(id)?.click()
     const detail = p.classList.contains('setDetail')
     showDetail(detail, false)
-    if (focused || !prevContent) {
-      const field = focused?.dataset.settingField
-      const restore = field ? p.querySelector(`[data-setting-field="${field}"]`) : focused?.id && $(focused.id)
-      const category = !detail && buttons[focused?.dataset.category]
-      const target = restore?.offsetWidth ? restore : category || title
-      target.focus({ preventScroll: true })
-    }
   } else p.setAttribute('aria-label', t('settings.title'))
-  if (prevSearch && focused === prevSearch && !p.classList.contains('setDetail')) {
-    const search = $('setSearch')
-    search.focus({ preventScroll: true })
-    search.setSelectionRange(prevSearch.selectionStart, prevSearch.selectionEnd)
+  // Background loads can rebuild the form mid-keystroke, including during a rename.
+  if (focused || (mobile && !prevContent)) {
+    const field = focused?.dataset.settingField
+    const restore = field ? p.querySelector(`[data-setting-field="${field}"]`) : focused?.id && $(focused.id)
+    const category = !p.classList.contains('setDetail') && buttons[focused?.dataset.category]
+    const target = restore?.offsetWidth ? restore : category || (mobile && title)
+    if (target) {
+      target.focus({ preventScroll: true })
+      if (target === restore && focused.selectionStart != null && target.value === focused.value) {
+        target.setSelectionRange(focused.selectionStart, focused.selectionEnd, focused.selectionDirection)
+      }
+    }
   }
   content.scrollTop = keepScroll
 }
@@ -1067,6 +1117,8 @@ new MutationObserver(() => {
       trigger.focus({ preventScroll: true })
     }
     gitTokenForget = false
+    if (gitEmail.timer) saveGitEmail()
+    gitEmail.draft = null; gitEmail.error = ''
   }
 }).observe($('setPop'), { attributes: true, attributeFilter: ['style'] })
 $('avPick').onclick = e => e.stopPropagation()
@@ -1079,7 +1131,7 @@ $('avPick').onchange = () => { // square, AV_SIZE, center
     const s = Math.min(im.width, im.height)
     c.getContext('2d').drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, AV_SIZE, AV_SIZE)
     api('POST', '/api/me/avatar', { img: c.toDataURL('image/png') })
-      .then(() => { avatarV++; paintMe(); renderPeers(); renderSettings() })
+      .then(() => { avatarV = Date.now(); paintMe(); renderPeers(); renderSettings() })
       .catch(e => settingsError(e.message))
     URL.revokeObjectURL(im.src)
   }

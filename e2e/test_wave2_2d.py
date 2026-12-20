@@ -50,7 +50,7 @@ def test_2d_sessions_theme_and_focus(page):
     palette = pop.get_by_role("group", name="Palette")
     palette.get_by_role("button", name="Paper").click()
     expect(palette.get_by_role("button", pressed=True)).to_have_accessible_name("Paper")
-    expect(pop.locator(".paletteName")).to_have_text("Paper")
+    expect(pop.locator(".paletteName")).to_have_text(["Dark", "Paper"])
     assert page.evaluate("() => document.documentElement.getAttribute('data-palette')") == "paper"
     assert page.evaluate("() => localStorage.getItem('typst_palette')") == "paper"
     assert page.evaluate("() => window.__noReload2d") == 7

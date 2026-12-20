@@ -150,7 +150,7 @@ function zoteroSettingsView(draft = '') {
   btn.type = 'button'
   const paint = () => {
     clear.hidden = !inp.value
-    inp.disabled = clear.disabled = zoteroConnecting
+    inp.readOnly = clear.disabled = zoteroConnecting
     btn.disabled = zoteroConnecting || !inp.value.trim()
     btn.setAttribute('aria-busy', String(zoteroConnecting))
     btn.textContent = t(zoteroConnecting ? 'zotero.connecting' : 'zotero.connect')

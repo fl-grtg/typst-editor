@@ -57,7 +57,7 @@ def test_9_format_shortcut_preview_shortcuts_spell(page):
     expect(pop).to_be_visible()
     expect(pop.locator('.setNavItem[data-category="api"]')).to_have_class(re.compile(r"\bactive\b"))
     expect(pop.locator(".agentRow")).to_contain_text("Paste this prompt into your agent.")
-    pop.locator(".sTop button").nth(0).click()
+    pop.get_by_role("button", name="Close", exact=True).click()
     expect(pop).not_to_be_visible()
     page.locator('#menubar [data-menu="help"]').click()  # Help menu mirrors the same links
     help_menu = page.locator("#menu")
@@ -73,7 +73,7 @@ def test_9_format_shortcut_preview_shortcuts_spell(page):
     pop.locator('.setNavItem[data-category="editor"]').click()  # editor controls live in the Editor view
     pop.locator("#fmtSave").check()  # format on save on: Ctrl+S saves formatted
     expect(pop.locator("#fmtSave")).to_be_checked()
-    pop.locator(".sTop button").nth(0).click()  # settings overlays the editor: close before typing
+    pop.get_by_role("button", name="Close", exact=True).click()  # settings overlays the editor: close before typing
     expect(pop).not_to_be_visible()
     type_source(page, UNFORMATTED)
     page.keyboard.press("ControlOrMeta+S")
@@ -594,7 +594,7 @@ def test_12_shortcut_safety_and_behavior(page):
     find.locator('[data-shortcut-change="find"]').click()
     page.keyboard.press("Control+Alt+F")
     expect(find.locator(".shortcutKbd")).to_have_text("Ctrl+Alt+F")
-    page.locator(".sTop button").nth(0).click()
+    pop.get_by_role("button", name="Close", exact=True).click()
     expect(pop).not_to_be_visible()
     page.click("#cm .cm-content")
     page.keyboard.press("Control+Alt+F")
@@ -608,7 +608,7 @@ def test_12_shortcut_safety_and_behavior(page):
     find = pop.locator('[data-shortcut-row="find"]')
     find.locator('[data-shortcut-clear="find"]').click()
     expect(find.locator(".shortcutUnset")).to_have_text("Not set")
-    pop.locator(".sTop button").nth(0).click()
+    pop.get_by_role("button", name="Close", exact=True).click()
     page.click("#cm .cm-content")
     page.keyboard.press("Control+F")
     expect(page.locator("#find")).not_to_be_visible()
@@ -620,7 +620,7 @@ def test_12_shortcut_safety_and_behavior(page):
     save = pop.locator('[data-shortcut-row="save"]')
     save.locator('[data-shortcut-clear="save"]').click()
     expect(save.locator(".shortcutUnset")).to_have_text("Not set")
-    pop.locator(".sTop button").nth(0).click()
+    pop.get_by_role("button", name="Close", exact=True).click()
     page.locator('#menubar [data-menu="file"]').click()
     save_item = page.locator("#menu button").filter(has_text="Save now")
     expect(save_item).to_have_count(1)
@@ -631,7 +631,7 @@ def test_12_shortcut_safety_and_behavior(page):
     open_settings(page)
     pop.locator('.setNavItem[data-category="shortcuts"]').click()
     expect(pop.locator('[data-shortcut-row="save"] .shortcutKbd')).to_have_text("Ctrl+S")
-    pop.locator(".sTop button").nth(0).click()
+    pop.get_by_role("button", name="Close", exact=True).click()
 
     # Opening Help again while it is open keeps the original focus restore target.
     page.locator("#navToggle").focus()
@@ -678,7 +678,7 @@ def test_13_shortcut_fallbacks_and_fixed_rows(page):
     expect(zoom.locator(".shortcutKbd")).to_have_text("⇥")
     zoom.locator('[data-shortcut-reset="zoomReset"]').click()
     expect(zoom.locator(".shortcutKbd")).to_have_text("Ctrl+0")
-    page.locator(".sTop button").nth(0).click()
+    pop.get_by_role("button", name="Close", exact=True).click()
 
     # The fixed editor binding still indents and dedents.
     page.click("#cm .cm-content")
@@ -696,7 +696,7 @@ def test_13_shortcut_fallbacks_and_fixed_rows(page):
     fmt.locator('[data-shortcut-change="format"]').click()
     page.keyboard.press("F3")
     expect(fmt.locator(".shortcutKbd")).to_have_text("F3")
-    page.locator(".sTop button").nth(0).click()
+    pop.get_by_role("button", name="Close", exact=True).click()
     type_source(page, UNFORMATTED)
     page.keyboard.press("F3")
     for bit in ("#let x = 1", "#let y = 2", "= Title"):

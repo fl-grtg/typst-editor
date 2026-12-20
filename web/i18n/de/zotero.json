@@ -1,7 +1,7 @@
 {
   "title": "Zotero",
   "createKeyLink": "Zotero-API-Schlüssel erstellen",
-  "description": "Verbinde deine Bibliothek mit einem persönlichen Schlüssel.",
+  "description": "Zotero ist eine Literaturverwaltung zum Sammeln und Zitieren von Quellen.",
   "apiKeyLabel": "API-Schlüssel",
   "apiKeyPh": "API-Schlüssel einfügen",
   "showKey": "API-Schlüssel anzeigen",
@@ -91,7 +91,7 @@
   "mirrorReadonly": "Diese Datei wird aus Zotero befüllt und lässt sich nicht per Vorschlag ändern. Wer Zugriff auf diese Zotero-Bibliothek hat, ändert den Eintrag dort.",
   "proposalPushes": "Diese Datei synchronisiert in beide Richtungen: Angenommene Änderungen gehen mit dem Schlüssel von {name} nach Zotero.",
   "about": "Über Zotero",
-  "aboutText": "Zotero ist ein kostenloses Open-Source-Werkzeug zum Sammeln und Zitieren von Quellen.",
-  "unofficial": "Keine offizielle Integration: Sie nutzt die Zotero Web API mit deinem Schlüssel und schreibt nur für Dateien, die du in beide Richtungen synchronisierst.",
+  "aboutText": "Verbinde deine Bibliothek mit einem persönlichen Zotero-API-Schlüssel. Dann kannst du Quellen suchen und Sammlungen als BibLaTeX-Dateien importieren.",
+  "unofficial": "Diese inoffizielle Integration schreibt Änderungen nur für Dateien nach Zotero zurück, die du in beide Richtungen synchronisierst.",
   "homeLink": "zotero.org"
 }

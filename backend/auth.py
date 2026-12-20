@@ -268,7 +268,7 @@ def detect_os(headers: Mapping[str, str] | None) -> str:
     return ""
 
 
-def mint(username: str, os_name: str = "") -> str:
+def mint(username: str, os_name: str = "", *, inherit_device_from: str = "") -> str:
     token = secrets.token_urlsafe(32)
     try:
         seconds = int(config.load().SESSION_SECONDS)
@@ -280,8 +280,10 @@ def mint(username: str, os_name: str = "") -> str:
     ensure_cleanup_thread()
     con = db.connect()
     try:
-        con.execute("INSERT INTO sessions (token_hash, username, expires, os) VALUES (?,?,?,?)",
-                    (sha(token), username, expires, (os_name or "")[:40]))
+        # Password rotation can evict the old session at the 20-session limit.
+        con.execute("INSERT INTO sessions (token_hash, username, expires, os, device_name) "
+                    "VALUES (?,?,?,?,COALESCE((SELECT device_name FROM sessions WHERE username=? AND token_hash=?), ''))",
+                    (sha(token), username, expires, (os_name or "")[:40], username, inherit_device_from))
         con.execute("DELETE FROM sessions WHERE username=? AND token_hash NOT IN "
                     "(SELECT token_hash FROM sessions WHERE username=? ORDER BY expires DESC, rowid DESC LIMIT 20)",
                     (username, username))

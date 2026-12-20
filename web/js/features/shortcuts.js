@@ -38,7 +38,8 @@ const SC_SHIFTLESS = new Set([
   ';', '<', '=', '>', '@', '[', '\\', ']', '^', '_', '`', '{', '|', '}', '~', 'plus', 'minus',
 ])
 const scAppOn = () => $('app').classList.contains('on')
-const scInField = (target = document.activeElement) => /^(INPUT|TEXTAREA|SELECT)$/.test((target || {}).tagName || '')
+const scInField = (target = document.activeElement) => /^(INPUT|TEXTAREA|SELECT)$/.test((target || {}).tagName || '') ||
+  !!target?.closest?.('.settingPick,#menu[data-name="settings"]')
 const scTyping = (target = document.activeElement) => scInField(target) || !!(target && target.isContentEditable)
 const scAltGr = e => !!(e.getModifierState && e.getModifierState('AltGraph')) // AltGr types characters; never record or match it
 const scPlain = e => !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey // no modifier at all
@@ -203,8 +204,12 @@ function scComboParts(combo) {
   parts.push(scKeyName(p.key))
   return parts
 }
-function scComboLabel(combo) { return scComboParts(combo).join(SC_MAC ? '' : '+') }
+function scComboLabel(combo) { return scComboParts(combo).join('+') }
 const SC_KEY_ICONS = {
+  command: [['shortcutCommand'], '<path d="M9 9H6a3 3 0 1 1 3-3v12a3 3 0 1 1-3-3h12a3 3 0 1 1-3 3V6a3 3 0 1 1 3 3H9Z"/>'],
+  option: [['shortcutOption'], '<path d="M3 5h5l8 14h5M15 5h6"/>'],
+  control: [['shortcutControl'], '<path d="m4 16 8-8 8 8"/>'],
+  shift: [['shortcutShift'], '<path d="m12 3 10 10h-5v7H7v-7H2Z"/>'],
   arrowup: [['shortcutArrow', 'arrowUp'], '<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>'],
   arrowdown: [['shortcutArrow', 'arrowDown'], '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>'],
   arrowleft: [['shortcutArrow', 'arrowLeft'], '<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>'],
@@ -218,6 +223,7 @@ const SC_KEY_ICONS = {
   minus: [['shortcutMinus'], '<path d="M5 12h14"/>'],
 }
 const SC_KEY_ICON_FOR = {
+  '⌘': 'command', '⌥': 'option', '⌃': 'control', '⇧': 'shift',
   '↑': 'arrowup', '↓': 'arrowdown', '←': 'arrowleft', '→': 'arrowright',
   '↵': 'enter', '⇥': 'tab', '⌫': 'backspace', '⌦': 'delete', '␣': 'space', '+': 'plus', '−': 'minus',
 }
@@ -253,7 +259,7 @@ function scKeyNode(part) {
 function scComboNode(combo) { // key names stay full strength, the separator is only punctuation
   const frag = document.createDocumentFragment()
   scComboParts(combo).forEach((part, i) => {
-    if (i && !SC_MAC) frag.appendChild(el('span', 'shortcutSep', '+')) // visually a faint dot; text stays canonical for copy/AT
+    if (i) frag.appendChild(el('span', 'shortcutSep', '+')) // visually a faint dot; text stays canonical for copy/AT
     frag.appendChild(scKeyNode(part))
   })
   return frag
@@ -268,8 +274,8 @@ function scSearchCombo(combo) { // raw tokens + synonyms: searching "ctrl" must 
   const bits = [combo, combo.replace(/\+/g, ' '), p.key, scKeyName(p.key)]
   const word = SC_KEY_LABELS[p.key] // searching the spelled-out key still works even though the UI shows its glyph
   if (word) bits.push(word())
-  if (p.mod) bits.push('ctrl control cmd meta mod', t('shortcuts.keyCtrl'))
-  if (p.ctrl) bits.push('ctrl control', t('shortcuts.keyCtrl'))
+  if (p.mod) bits.push('cmd', 'command', 'meta', 'mod')
+  if (p.ctrl || (p.mod && !SC_MAC)) bits.push('ctrl control', t('shortcuts.keyCtrl'))
   if (p.alt) bits.push('alt option', t('shortcuts.keyAlt'))
   if (p.shift) bits.push('shift', t('shortcuts.keyShift')) // the visible label is localized: searching "Strg"/"Umschalt" finds the same rows
   return bits.join(' ')
@@ -852,7 +858,7 @@ document.addEventListener('keydown', e => {
     if (e.ctrlKey || e.altKey || e.metaKey) return // the search input owns modified combos
     if (e.key !== 'Escape') return // plain keys are text and caret input, never shortcuts
   }
-  if (e.key === 'Escape' && e.target.closest?.('.histDraft,.sessHeading')) return // cancel the draft before closing its panel
+  if (e.key === 'Escape' && e.target.closest?.('.histDraft,.sessEdit')) return // cancel the draft before closing its panel
   if (scPlain(e) && e.key === 'Escape' && scCloseLayer()) { // Esc is the fixed escape hatch
     e.preventDefault(); e.stopPropagation()
     return

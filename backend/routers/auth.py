@@ -547,7 +547,7 @@ async def change_password(b: PwChange, req: Request, res: Response, user: str = 
     check_pw(user, b.old)
     if not MIN_PW <= len(b.new) <= MAX_PW:
         raise HTTPException(400, "Password: 8-200 chars")
-    new_tok = auth.mint(user, auth.detect_os(req.headers))
+    new_tok = auth.mint(user, auth.detect_os(req.headers), inherit_device_from=auth.sha(deps.session_token(req)))
     con = db.connect()
     try:
         con.execute("UPDATE users SET hash=? WHERE name=?", (auth.hash_password(b.new), user))

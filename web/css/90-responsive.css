@@ -320,7 +320,7 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
     width: 100% !important; height: var(--visible-height, 100dvh); max-height: none; border: 0; border-radius: 0;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); font-size: 15px;
   }
-  #setPop .sTop { padding: 4px 8px; gap: 2px; }
+  #setPop .sTop { min-height: 0; padding: 4px 8px; gap: 2px; }
   #setPop .sTop b { font-size: 17px; letter-spacing: -.02em; }
   #setPop:not(.setDetail) .sTop b { padding-left: 12px; }
   #setPop .sTop button { min-width: 44px; min-height: 44px; }
@@ -331,7 +331,7 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
     flex: 1; min-height: 0; padding: 0 max(16px, (100% - 580px) / 2) calc(24px + env(safe-area-inset-bottom));
     border: 0; background: var(--card); overflow-wrap: anywhere; scroll-padding-block: 12px;
   }
-  #setPop .setSearch { padding-top: 14px; background: var(--card); }
+  #setPop .setSearch { position: sticky; top: 0; z-index: 1; padding: 14px 0 10px; background: var(--card); }
   #setPop .setSearch > svg { left: 12px; width: 17px; height: 17px; }
   #setPop .setSearch input { height: 44px; padding: 0 44px 0 38px; border-radius: var(--r-md); }
   #setPop .setSearch .qClear { width: 40px; height: 40px; right: 2px; }
@@ -348,7 +348,7 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #setPop .setName small { font-size: 13px; }
   #setPop .setNavItem[data-category="account"] { min-height: 68px; }
   #setPop .setNavItem[data-category="account"] .setIcon { width: 40px; height: 40px; border-radius: 50%; font: 650 14px var(--ui); color: white; }
-  #setPop .setRail:has(input:placeholder-shown) .setGroupStart { margin-top: 14px; }
+  #setPop:has(.setSearch input:placeholder-shown) .setGroupStart { margin-top: 14px; }
   #setPop .setRail .setOut { color: var(--sub); padding-left: 6px; gap: 16px; }
   #setPop .setContent { padding-top: 16px; }
   #setPop .setView > .grp { margin: 0 0 16px; padding-bottom: 14px; }
@@ -381,23 +381,22 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #setPop .setView .settingRow > .settingPick { flex: 0 1 auto; max-width: 62%; font-size: 15px; }
   #setPop .setView .settingRow:has(#spellSel) { flex-direction: column; align-items: stretch; }
   #setPop .setView .settingRow > #spellSel { width: 100%; max-width: none; }
-  #setPop .settingSegments button { width: 44px; font-size: 15px; }
-  #setPop .settingSegments svg { width: 20px; height: 20px; }
-  #setPop .paletteRow { margin-top: 12px; }
-  #setPop .paletteGrid { width: 100%; }
+  #setPop .paletteRow { --palette-width: 100%; margin-top: 12px; }
+  @media (max-width: 359px) {
+    #setPop .paletteRow:has(.themePreview) > span:first-child { flex-basis: 100%; }
+  }
   #setPop .sessRow { gap: 4px; }
-  #setPop .sessHeading { flex-wrap: wrap; gap: 2px 10px; }
-  #setPop .sessName { max-width: 100%; font-size: 15px; }
-  #setPop .sessRename { width: 44px; }
-  #setPop .sessLeft .val { white-space: normal; }
-  #setPop .avatarEdit { display: inline-flex; align-items: center; min-height: 44px; }
-  #setPop :is(.accountField, .gitForm, .zoteroKeyForm) input { font-size: 15px; }
-  #setPop .setView[data-category="account"] h4, #setPop .setView .integrationIntro h4 { font-size: 15px; }
+  #setPop .sessName, #setPop .sessEdit input { font-size: 16px; }
+  #setPop .sessEdit button { width: 44px; }
+  #setPop .setView .sessEdit input { min-width: 0; min-height: 0; flex: 1; }
+  #setPop .sessEdit { width: 100%; }
+  #setPop .setView.active[data-category="account"] { grid-template-columns: minmax(0, 1fr); }
+  #setPop .setView .accountForm { row-gap: 12px; }
+  #setPop .accountField { font-size: 14px; }
+  #setPop .setView .accountForm > button { width: 100%; font-size: 14px; }
+  #setPop .setView .avatarRow { flex-wrap: wrap; gap: 8px; }
+  #setPop :is(.gitForm, .zoteroKeyForm) input { font-size: 15px; }
   #setPop :is(.gitForm, .zoteroKeyForm) label { font-size: 14px; }
-  #setPop .accountForm { grid-template-columns: minmax(0, 1fr) var(--form-action); gap: 8px; }
-  #setPop .accountForm > button { margin-block: 0; }
-  #setPop .accountForm .accountField:first-of-type:not(:only-of-type) { grid-column: 1 / -1; }
-  #setPop .accountForm .accountField:only-of-type { grid-column: 1; }
   #setPop .setHead { justify-content: space-between; }
   #setPop .setView .setHelpBtn { width: 44px; margin: 0; }
   #setPop .setHelpBtn svg { width: 18px; height: 18px; }
@@ -436,7 +435,7 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #setPop .keyRow .keyRevokeBtn { color: var(--danger); }
   #setPop .keyRow > .keyRoleSel { min-height: 44px; font-size: 14px; }
   #setPop .keyCreateRow > .keyCreateBtn { grid-column: 1; }
-  #setPop .setView .keyCreateRow > .keyCreateBtn { width: 100%; font-size: 14px; }
+  #setPop .setView :is(.keyCreateBtn, .agentCopyBtn) { width: 84px; font-size: 14px; }
   #setPop .setView :is(input:not([type=checkbox]), button) { min-height: 44px; }
   #setPop .setView :is(.settingReset, .shortcutResetAll, .shortcutResetBtn, .shortcutClearBtn, .shortcutSearchClear, button.shortcutKbd, .keyIconBtn, .vsTools button) { min-width: 44px; }
   #setPop .shortcutSearchField input { padding-right: 48px; }
