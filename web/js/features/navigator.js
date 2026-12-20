@@ -266,7 +266,10 @@ function quickFiles() {
     const add = (label, run, id) => items.push({ label: label.split('/').pop(), run, project: p, group: pins.has(id) ? t('nav.pinned') : p.title,
       detail: folderParent(label), pinned: pins.has(id), file: true, icon: navIcons.document,
       rank: (pins.has(id) ? 4 : 0) + (p.id === docProject ? 2 : 0) + Number(pins.has(p.id)) })
-    for (const d of documents) add([d.folder, d.title].filter(Boolean).join('/'), () => d.id === docId ? switchTab('') : openDoc(d.id), d.id)
+    for (const d of documents) add([d.folder, d.title].filter(Boolean).join('/'), async () => {
+      if (d.id !== docId) return openDoc(d.id)
+      if (await switchTab('')) revealDrawerFile()
+    }, d.id)
     for (const f of files) add(f.path, () => openProjectEntry(p, fileHost(p), f.path), `file:${p.id}:${f.path}`)
   }
   for (const m of myTpl) items.push({ label: m.name, group: t('shortcuts.modules'), file: true, icon: navIcons.document, rank: -1, run: () => openTpl(m.name) })

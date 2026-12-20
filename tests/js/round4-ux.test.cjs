@@ -218,7 +218,7 @@ test('docRow click keeps the document already shown instead of reopening it', as
     el: (tag, cls, text) => node(cls, text), icoBtn: (cls, icon) => node(cls, icon),
     kb() {}, sidebarDrag() {}, ICO_DUP: 'dup', ICO_TRASH: 'trash', t: key => key,
     searchTextEl: (cls, text) => node(cls, text), searchHitBadge: () => {}, searchFindQ: () => '', findWith: () => {},
-    docId: 'd1', activeFile: '', tplName: '', openingDoc: false, openDoc: async id => opened.push(id),
+    docId: 'd1', activeFile: '', tplName: '', openingDoc: false, openDoc: async id => opened.push(id), revealDrawerFile() {},
   })
   vm.runInContext(docs.slice(docs.indexOf('function docRow(x, shared, bare)'), docs.indexOf('\nfunction ', docs.indexOf('function docRow(x, shared, bare)'))), c)
   const click = id => c.docRow({ id, title: id, project_id: '', role: 'owner' }).onclick()

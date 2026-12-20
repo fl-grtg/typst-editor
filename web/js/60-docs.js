@@ -347,7 +347,9 @@ function docRow(x, shared, bare) { // row: click opens, duplicate, trash (own), 
   const open = async () => {
     const q = searchFindQ('d:' + x.id)
     if (x.id !== docId || activeFile || tplName || openingDoc) await openDoc(x.id) // the shown text stays: a reopen would drop its live room and a suggestion session being started
-    if (q && docId === x.id) findWith(q)
+    if (docId !== x.id || activeFile) return
+    revealDrawerFile()
+    if (q) findWith(q)
   }
   div.onclick = open
   kb(div, open) // keyboard: Enter/Space opens
@@ -383,7 +385,7 @@ let wsShown = '', wsAt = '', wsLast = '', lastSideView = 'all' // project panel:
 let reviewProject = ''
 function syncWs() { // an open project gets its own panel: the slot shows either the open project, all projects, or nothing (rail only)
   const b = document.body.classList
-  const mobile = matchMedia('(max-width:720px)').matches // phones keep the drawer with the full tree
+  const mobile = mobileLayout.matches
   const aside = !docProject && !!(tplName || trashEntryId) // modules and trash peeks are their own context: the open project stays loaded
   wsLast = docProject || (aside ? wsLast : '')
   const project = projects.find(x => x.id === wsLast)
@@ -400,17 +402,25 @@ function syncWs() { // an open project gets its own panel: the slot shows either
     wsAt = at
   }
   const activeSub = !mobile && b.contains('noside') ? (b.contains('reviewon') ? 'review' : sub) : ''
-  wsShown = p && b.contains('noside') && !b.contains('wsoff') && !activeSub ? p : ''
-  b.toggle('ws', !!p); b.toggle('wson', !!wsShown)
-  if (!p) { $('wsHead').replaceChildren(); $('wsFiles').replaceChildren() }
-  if (mobile && $('side').dataset.mtab === 'review' && $('reviewSide').hidden) $('side').dataset.mtab = 'all'
+  if (mobile) {
+    const side = $('side').dataset
+    if ((side.mtab === 'ws' && !project) || (side.mtab === 'review' && $('reviewSide').hidden)) side.mtab = 'all'
+    wsShown = side.mtab === 'ws' && !b.contains('noside') ? wsLast : ''
+  } else wsShown = p && b.contains('noside') && !b.contains('wsoff') && !activeSub ? p : ''
+  b.toggle('ws', !!project); b.toggle('wson', !!wsShown)
+  if (!project || (mobile && !wsShown)) { $('wsHead').replaceChildren(); $('wsFiles').replaceChildren() }
   const view = !b.contains('noside') ? (mobile ? $('side').dataset.mtab : 'all') : activeSub || (wsShown ? 'ws' : '')
   if (view) lastSideView = view
   $('navToggle').setAttribute('aria-pressed', String(!!view)); $('navToggle').setAttribute('aria-expanded', String(!!view))
   if (document.querySelector) {
     document.querySelector('.sbRail [data-rail="docs"]')?.setAttribute('aria-pressed', String(view === 'all'))
-    document.querySelector('.sbRail [data-rail="ws"]')?.setAttribute('aria-pressed', String(view === 'ws'))
-    $('reviewRail').setAttribute('aria-pressed', String(view === 'review'))
+    const current = document.querySelector('.sbRail [data-rail="ws"]')
+    for (const [button, available, name] of [[current, project, 'ws'], [$('reviewRail'), review, 'review']]) {
+      button.disabled = mobile && !available
+      button.setAttribute('aria-pressed', String(view === name))
+      if (!mobile || project) button.removeAttribute('aria-description')
+      else button.setAttribute('aria-description', t('shell.wsNone'))
+    }
     document.querySelector('.sbRail [data-rail="modules"]')?.setAttribute('aria-pressed', String(view === 'modules'))
     document.querySelector('.sbRail [data-rail="trash"]')?.setAttribute('aria-pressed', String(view === 'trash'))
   }
@@ -1116,6 +1126,7 @@ function closeView() { // no doc open: buttons off, empty view in
 async function goHome() { // header home button: same guards as opening another document, then the welcome page
   if (window.suggestionDraft && !await leaveSuggestionDraft()) return
   if (!(await flushTpl()) || !await flushTab(true)) return
+  autoCloseDrawer()
   closeView()
 }
 window.goHome = goHome
@@ -1140,14 +1151,15 @@ async function openDoc(id, opts) {
     if (tplDirty || tabDirty) return // input while loading: keep the unsaved buffer
     autoCloseDrawer()
     leaveDoc()
-    if (tplName) setView('split')
+    if (mobileLayout.matches) setView('editor')
+    else if (tplName) setView('split')
     if (!opts?.keepMenu) hidePops()
     docId = id; docRole = d.role; tplName = ''; docProject = d.project_id || ''; docFolder = d.folder || ''
     try { sessionStorage.setItem(LAST_DOC_KEY, JSON.stringify({ user, id })) } catch (e) {}
     scrollRestore = scrollRead(id)
     if (scrollRestore) scrollRestore.epoch = n
     openedTrashed = !!d.trashed
-    if (docProject && !openedTrashed && matchMedia('(max-width:720px)').matches) shut.add('open:' + docProject) // phones: the drawer tree shows the open file; desktop has the project panel
+    if (docProject && !openedTrashed && mobileLayout.matches && !searchOn()) $('side').dataset.mtab = 'ws'
     paintOwn(); paintShared(lastShared) // the project panel opens at once, not after the list refresh
     const ro = d.role === 'reviewer' || openedTrashed // trash: read yes, write no
     $('title').textContent = d.title; $('title').classList.remove('is-empty'); $('title').classList.remove('nameSplit'); docTitle = d.title

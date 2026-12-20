@@ -9,6 +9,8 @@ const { EditorView, Compartment, EditorState, StateField, StateEffect, RangeSet,
 if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdf-worker-3.11.174-feabdf309770.min.js' // pinned as above
 setTimeout(() => { try { if (window.pdfjsLib && !pdfjsLib.GlobalWorkerOptions.workerSrc) pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdf-worker-3.11.174-feabdf309770.min.js' } catch (e) {} }, 2000) // defer race: set worker late if needed
 const $ = id => document.getElementById(id)
+// Keep the phone workspace when a touch device rotates into landscape.
+const mobileLayout = window.mobileLayout = matchMedia('(max-width:720px), (pointer:coarse) and (max-width:1000px) and (max-height:540px)')
 let toastT = 0
 let toastHideT = 0
 let lastToastM = '', lastToastT = 0
@@ -70,7 +72,7 @@ function splitToolsMin() { // one toolbar row, the flexible spacer may collapse
 function splitLimits() { // % range, bounded by both toolbars in px (editor history/format, preview zoom pill)
   const total = $('mid').getBoundingClientRect().width
   if (!total) return { min: SPLIT_MIN, max: SPLIT_MAX }
-  if (getComputedStyle($('pvTools')).overflowX === 'auto') return { min: 35, max: 65 } // touch: both toolbars scroll within their pane
+  if (mobileLayout.matches || getComputedStyle($('pvTools')).overflowX === 'auto') return { min: 35, max: 65 } // touch toolbars adapt to their pane
   // Reserve the preview pill first: the editor can collapse its secondary tools.
   const max = Math.max(SPLIT_MIN, Math.min(SPLIT_MAX, (total - SPLIT_PV_PX) / total * 100))
   const min = Math.max(SPLIT_MIN, Math.min(max, splitToolsMin() / total * 100))
@@ -85,7 +87,7 @@ const ED_MIN = 10, ED_MAX = 24, ED_STEP = 1, ED_DEF = 14 // editor font
 const PV_MIN = 30, PV_MAX = 400, PV_STEP = 10, PV_DEF = 100 // preview zoom (400: zoom may exceed container, preview scrolls)
 const PV_SLIDER_STEP = 5 // settings slider granularity (toolbar buttons keep PV_STEP)
 const SIDE_MIN = 240, SIDE_MAX = 480 // rail + slot width in px
-let edSize = ED_DEF, pvZoom = PV_DEF // editor font + preview zoom (fit-page is the fresh-user default, see pvZoomMode)
+let edSize = mobileLayout.matches ? 16 : ED_DEF, pvZoom = PV_DEF
 let tabW = 2 // F25: tab width (persisted below); no compile-delay option
 let wrapOn = true // F26: line wrapping; off: long lines scroll horizontally (persisted below)
 try { const e = +localStorage.getItem('typst_ed'); if (e >= ED_MIN && e <= ED_MAX) edSize = e } catch (err) {}

@@ -326,7 +326,7 @@ test('a height correction after a reader scroll is not a second reader scroll', 
   assert.deepEqual(linked, [100, 228])
 })
 
-test('unchanged page fit does not trigger the zoom label observer on each render', () => {
+test('fit zoom skips unchanged labels and only rounds width down on phones', () => {
   const writes = []
   const pv = { clientWidth: 632, clientHeight: 892 }
   const label = { get textContent() { return writes.at(-1) }, set textContent(s) { writes.push(s) } }
@@ -343,6 +343,15 @@ test('unchanged page fit does not trigger the zoom label observer on each render
   pv.clientWidth = 332
   c.pvModeApply()
   assert.deepEqual(writes, ['100%', '50%'])
+
+  c.pvZoomMode = 'width'
+  pv.clientWidth = 336 // 304px for a 600px page: 50.67%
+  c.mobileLayout = { matches: false }
+  c.pvModeApply()
+  assert.equal(c.pvZoom, 51)
+  c.mobileLayout.matches = true
+  c.pvModeApply()
+  assert.equal(c.pvZoom, 50)
 })
 
 test('a corrected target already in reach cancels the provisional preview jump', () => {

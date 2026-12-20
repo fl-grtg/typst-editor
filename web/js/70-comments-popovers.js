@@ -189,7 +189,7 @@ function modalInert(on) { // background not focusable while dialog open (no iner
   const a = $('app')
   if (!a) return
   if (on) { a.setAttribute('inert', ''); a.setAttribute('aria-hidden', 'true') }
-  else { a.removeAttribute('inert'); a.removeAttribute('aria-hidden') }
+  else { a.inert = mobileLayout.matches && $('setPop').style.display !== 'none'; a.removeAttribute('aria-hidden') }
 }
 function ask(head, o = {}) { // custom modal not prompt/confirm (string|null, no input: true/false, o.alt: extra button -> 'alt')
   const { value = '', ph = '', ok = t('common.ok'), danger = false, noInput = false, body = null, stem = false, selectAll = false, mentions = false } = o
@@ -447,7 +447,10 @@ function paintOutline() { // collect = lines, click jumps to line; page badge fr
       d.title += ' · ' + t('docs.olPage', { n: page })
     }
     d.setAttribute('aria-label', t('docs.olGoTo', { line, text: text.slice(0, 60) }))
-    const goL = () => cmJump(posOfLine(getT(), line), false, true) // smooth jump; preview follows even with follow off
+    const goL = () => {
+      revealDrawerFile()
+      cmJump(posOfLine(getT(), line), false, true) // preview follows even with follow off
+    }
     d.onclick = goL
     kb(d, goL)
     frag.appendChild(d)
@@ -600,7 +603,7 @@ function showPop(id) { // toggle one popup, close rest (one helper not 5 blocks)
     p.setAttribute('role', 'dialog')
     if (!p.getAttribute('aria-label')) p.setAttribute('aria-label', { sharePop: t('share.title'), tplPop: t('templates.title'), histPop: t('history.title'), symPop: t('symbols.title'), setPop: t('settings.title'), inboxPop: t('inbox.title'), exportPop: t('downloads.expTitle'), commentsPop: t('comments.listTitle') }[id] || id)
     anchorPop(p, id === 'setPop' ? $('who') : btn, id === 'commentsPop' ? -50 : 'left') // settings stays anchored to the name; commentsPop shifts slightly left of the badge
-    const f = p.querySelector('input,select,textarea') || p.querySelector('button') // input first, never ✕
+    const f = mobileLayout.matches ? p.querySelector('button') : p.querySelector('input,select,textarea') || p.querySelector('button')
     if (f) setTimeout(() => { try { f.focus() } catch (e) {} }, 30)
   }
   return open
@@ -624,6 +627,7 @@ function connectedNode(node) { // a repaint (e.g. a thread marked done) swaps th
 function movePop() {
   const pop = $('pop')
   if (popAnchor == null || pop.classList.contains('errs')) return
+  if (mobileLayout.matches) { pop.style.visibility = ''; return } // phone sheet follows the visible viewport, not the text
   const text = getT(), selection = cm.state.selection.main
   const thread = threads.find(th => String(th.id) === popHomeId) || threads.find(th => String(th.id) === popThreadId) // home deleted while paged away: stay at the shown comment
   const target = window.suggestionPopup || (popFresh && !selection.empty ? selection : thread && threadEditorRange(thread))

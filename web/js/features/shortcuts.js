@@ -44,7 +44,7 @@ const scAltGr = e => !!(e.getModifierState && e.getModifierState('AltGraph')) //
 const scPlain = e => !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey // no modifier at all
 const scModalOpen = () => { const m = $('modal'); return !!m && m.style.display !== 'none' } // shared helper: keeps .style. off the registry lines (the i18n scan skips those whole lines)
 
-const scClick = x => { const b = typeof x === 'string' ? $(x) : x; if (!b) return false; b.click(); return true }
+const scClick = x => { const b = typeof x === 'string' ? $(x) : x; if (!b || b.disabled) return false; b.click(); return true }
 const scShown = x => { const b = typeof x === 'string' ? $(x) : x; return !!b && b.style.display !== 'none' && !b.disabled && !b.hidden && !b.classList.contains('type-hidden') }
 const scPressed = id => { const b = $(id); return !!b && (b.getAttribute('aria-pressed') === 'true' || b.classList.contains('on')) }
 const scUse = id => { const b = $(id); if (!scShown(b) || !b.getClientRects().length) return false; b.click(); return true }
@@ -614,15 +614,21 @@ function scCloseLayer() {
   if ($('keyHookPop')) { $('keyHookPop')._close?.(true); return true }
   if (!$('menu').hidden && window.closeMenu) { window.closeMenu(true); return true } // open menu: close and focus its trigger
   if (document.querySelector('.chgOverlay')) return false
-  if ($('setPop').style.display !== 'none') { hidePops(); return true }
+  if ($('setPop').style.display !== 'none') {
+    const back = $('setPop').querySelector('.setBack')
+    const filter = $('setSearch')
+    if (back?.offsetWidth) back.click()
+    else if (filter?.value) { filter.value = ''; filter.dispatchEvent(new Event('input')) }
+    else hidePops()
+    return true
+  }
   if (findOpen) { closeFind(); return true }
   if (document.getElementById('watchBox')) { closeWatchBox(true); return true } // watch menu: same, focus the bell
   closePop(); hidePops()
   if (document.getElementById('searchFilters')) { closeSearchFilters(); $(sfFor).focus(); return true }
   if (findQ && $('side').contains(document.activeElement)) { clearSearch(document.activeElement === $('q')); return true } // only with focus in the search/sidebar: Esc in the editor must not wipe it
-  if (matchMedia('(max-width:720px)').matches && !document.body.classList.contains('noside')) {
-    document.body.classList.add('noside'); updScrim(); $('navToggle').setAttribute('aria-pressed', 'false')
-    if ($('side').contains(document.activeElement)) $('navToggle').focus()
+  if (mobileLayout.matches && !document.body.classList.contains('noside')) {
+    $('scrim').click()
     return true
   }
   return false
@@ -637,8 +643,8 @@ function shortcutSettingsView() {
   const searchInput = el('input', 'shortcutSearchInput')
   searchInput.type = 'text'; searchInput.autocomplete = 'off'; searchInput.spellcheck = false
   searchInput.dataset.shortcutSearch = ''
-  searchInput.placeholder = t('shortcuts.searchPlaceholder')
-  searchInput.setAttribute('aria-label', searchInput.placeholder)
+  searchInput.placeholder = t(mobileLayout.matches ? 'shell.find' : 'shortcuts.searchPlaceholder')
+  searchInput.setAttribute('aria-label', t('shortcuts.searchPlaceholder'))
   searchInput.value = scQuery
   const searchClear = el('button', 'shortcutSearchClear')
   searchClear.type = 'button'; searchClear.innerHTML = ICO_X
@@ -851,6 +857,7 @@ document.addEventListener('keydown', e => {
     e.preventDefault(); e.stopPropagation()
     return
   }
+  if (mobileLayout.matches && $('setPop').style.display !== 'none') return
   for (const a of SC_ACTIONS) {
     const combo = scBinding(a.id)
     if (!combo || !scMatch(e, combo)) continue
