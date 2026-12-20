@@ -95,10 +95,10 @@ function smPath(dir, p) { // include path -> project file name ("../x.typ" resol
 }
 function smIncludes(srcs, si) { // #include sites of one source in order: [{at, si}]
   const src = srcs[si], out = [], dir = src.key ? src.key.replace(/[^/]*$/, '') : docFolder ? docFolder + '/' : '' // the document sits in its folder
-  for (const m of srcMask(src.text).matchAll(/(^|[^\w.-])include\s*\(?\s*"([^"]+)"/g)) {
-    const want = smPath(dir, m[2])
+  for (const { at, path } of src.includeSites || []) {
+    const want = smPath(dir, path)
     const k = srcs.findIndex(s => s.key && s.key === want)
-    if (k >= 0) out.push({ at: m.index + m[1].length, si: k })
+    if (k >= 0) out.push({ at, si: k })
   }
   return out
 }
@@ -119,37 +119,31 @@ function smSrcWords(text) { // visible words of a source with the raw offset of 
   return { words: body.concat(notes), includeSites, dynamic }
 }
 function smStream(srcs, printed) { // main.typ with direct includes in reading order: [[si, wi, dynamic]]
-  const out = [], spans = new Map(), skipped = new Set()
+  const streams = new Map(), skipped = new Set()
   // Always keep the first visit. Bound only extra copies: nested inactive
   // includes can multiply exponentially even on a nearly empty page.
   let remaining = printed
-  const sites = si => {
-    const { includeSites } = srcs[si]
-    return includeSites?.size ? smIncludes(srcs, si).filter(site => includeSites.has(site.at)) : []
-  }
   const walk = (si, depth) => {
-    const span = spans.get(si)
-    if (span === null) return // cycle on the current include path
-    if (span) {
-      const size = span.end - span.start
-      if (size > remaining) { skipped.add(si); return }
-      remaining -= size
-      for (let i = span.start; i < span.end; i++) out.push(out[i])
-      return
+    const cached = streams.get(si)
+    if (cached === null) return [] // cycle on the current include path
+    if (cached) {
+      if (cached.length > remaining) { skipped.add(si); return [] }
+      remaining -= cached.length
+      return cached
     }
-    if (depth > 8) { skipped.add(si); return }
-    spans.set(si, null)
-    const start = out.length
-    const { dynamic } = srcs[si], inc = sites(si)
+    if (depth > 8) { skipped.add(si); return [] }
+    streams.set(si, null)
+    const out = []
+    const { dynamic } = srcs[si], inc = smIncludes(srcs, si)
     let k = 0, d = 0
     const uncertain = at => {
       while (d < dynamic.length && dynamic[d].to <= at) d++
       return d < dynamic.length && dynamic[d].from <= at
     }
     const include = site => {
-      const first = out.length
-      walk(site.si, depth + 1)
-      if (uncertain(site.at)) for (let i = first; i < out.length; i++) out[i] = [out[i][0], out[i][1], true]
+      // A condition belongs to this include site, not the cached file.
+      const conditional = uncertain(site.at)
+      for (const word of walk(site.si, depth + 1)) out.push(conditional ? [word[0], word[1], true] : word)
     }
     srcs[si].words.forEach((w, wi) => {
       if (w.note) return // out of flow: pass 2 finds it at the page bottom
@@ -157,17 +151,18 @@ function smStream(srcs, printed) { // main.typ with direct includes in reading o
       out.push([si, wi, uncertain(w.raw)])
     })
     while (k < inc.length) include(inc[k++])
-    spans.set(si, { start, end: out.length })
+    streams.set(si, out)
+    return out
   }
   const main = srcs.findIndex(s => !s.key)
-  if (main >= 0) walk(main, 0)
+  const out = main >= 0 ? walk(main, 0) : []
   // A skipped subtree can compete for its words anywhere in the document.
   // Keep those sync hints but do not use them to establish literal ownership.
   if (skipped.size) {
     const uncertain = new Set()
     for (const si of skipped) {
       for (const word of srcs[si].words) uncertain.add(word.w)
-      for (const site of sites(si)) skipped.add(site.si)
+      for (const site of smIncludes(srcs, si)) skipped.add(site.si)
     }
     for (const entry of out) if (uncertain.has(srcs[entry[0]].words[entry[1]].w)) entry[2] = true
   }
@@ -744,19 +739,23 @@ function smPick(pi, items, x, y, sx, sy, cssW, cssH, cv) { // click -> {ii, col}
   const [ii, it] = pick
   return { ii, col: pvClickCol(it, Math.max(it.x0 * sx, Math.min((it.x0 + (it.w || 0)) * sx, x)), it.y * sy, cssW, cssH, cv ? cv.width : cssW, cv) }
 }
+let pvJumpSeq = 0 // preview gestures supersede preview jumps, not manual tab switches
+async function pvJumpTab(key) {
+  const doc = docId, epoch = openN, seq = pvJumpSeq
+  const current = () => doc === docId && epoch === openN && seq === pvJumpSeq && !pvHasCommentDraft()
+  try { return await switchTab(key, false, false, current) && current() && (activeFile || '') === key }
+  catch (e) { return false }
+}
 async function smGo(res) { // jump to {key, at}: switch to the file first when it is another tab
-  const doc = docId, epoch = openN, key = res.key || ''
-  if (key !== (activeFile || '')) {
-    try { if (!await switchTab(key, false, false, () => !pvHasCommentDraft())) return false } catch (e) { return false }
-    if (doc !== docId || epoch !== openN || (activeFile || '') !== key) return false // a tab clicked meanwhile owns the editor now
-  }
+  const key = res.key || ''
+  if (key !== (activeFile || '') && !await pvJumpTab(key)) return false
   jumpPos(Math.max(0, Math.min(cm.state.doc.length, res.at)))
   return true
 }
 async function smClick(pi, items, x, y, sx, sy, cssW, cssH, cv) { // null: no target; false: navigation cancelled
   const hit = smPick(pi, items, x, y, sx, sy, cssW, cssH, cv)
   if (!hit) return null
-  if (hit.img) return pvJumpSrc(hit.img.src, 0)
+  if (hit.img) return pvJumpSrc(hit.img.src, hit.img.src.col || 0)
   if (hit.math) {
     const mh = pvMathAt(pi, hit.x, hit.y, sx, sy)
     return (mh ? await pvJumpMath(mh) : null) ?? pvJumpSrc(hit.math.src, 0)

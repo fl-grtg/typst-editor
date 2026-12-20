@@ -1544,7 +1544,7 @@ async function pvTextAll(doc, id, myDoc, myTplName, startPage) { // every page g
         try { meta = await pvPageMeta(doc, pi + 1, pvScale) } catch (e2) { return }
       }
       // A foreground raster may have published these boxes while we awaited
-      // the worker. Keep their identity for pending downloads and selections.
+      // the worker. Keep their identity for pending selections.
       if (pvStale(id, myDoc, myTplName) || id !== pvMetaGen || pvTextDone[pi]) return
       pvTexts[pi] = meta.items
       pvLinks[pi] = meta.links

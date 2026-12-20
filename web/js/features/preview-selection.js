@@ -166,31 +166,38 @@ function pvSelectedText({ start, end }) {
 }
 
 ;(function () {
-  const pv = $('preview'), bar = el('div'), copy = icoBtn('', ICO_DUP)
-  const comment = icoBtn('', svgI('<path d="M3 2.5h10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H7l-4 2.5v-2.5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1Z"/><path d="M5.5 7h5M8 4.5v5"/>'))
-  bar.id = 'pvSelection'
+  const pv = $('preview'), comment = el('button', 'ibtn')
   comment.id = 'pvComment'
-  bar.append(copy, comment)
-  bar.hidden = true
-  pv.after(bar)
+  comment.append($('cNew').querySelector('svg').cloneNode(true))
+  comment.hidden = true
+  pv.after(comment)
   let active = null, dragging = null, frame = 0, hold = 0, held = false, finger = null
   const resize = new ResizeObserver(schedule)
   function reset() {
     resize.disconnect()
     active = null
-    bar.hidden = true
+    comment.hidden = true
   }
   function place() {
     if (!active || !active.r.startContainer.isConnected) return reset()
     const rect = active.r.getBoundingClientRect(), view = pv.getBoundingClientRect()
-    bar.hidden = rect.bottom < view.top || rect.top > view.bottom || rect.right < view.left || rect.left > view.right || !view.height
-    if (bar.hidden) return
-    const x = (Math.max(view.left, rect.left) + Math.min(view.right, rect.right) - bar.offsetWidth) / 2
-    const above = rect.top - bar.offsetHeight - 8
-    bar.style.left = Math.max(view.left + 4, Math.min(x, view.right - bar.offsetWidth - 4)) + 'px'
+    comment.hidden = !active.source || !pvCanComment(active.source) || rect.bottom < view.top || rect.top > view.bottom || rect.right < view.left || rect.left > view.right || !view.height
+    if (comment.hidden) return
     const touch = matchMedia('(pointer: coarse)').matches
-    const below = rect.bottom + (touch ? 24 : 8), limit = view.bottom - bar.offsetHeight - 4
-    bar.style.top = (above >= view.top && (!touch || below > limit) ? above : Math.min(below, limit)) + 'px'
+    const limit = view.bottom - comment.offsetHeight - 4
+    // Keep the button in the page margin when possible, off the surrounding lines.
+    const edge = pvSlots[active.start.pi].getBoundingClientRect().right
+    const margin = Math.min(edge - comment.offsetWidth / 2, view.right - comment.offsetWidth - 12)
+    if (!touch && margin >= rect.right + 4) {
+      comment.style.left = margin + 'px'
+      comment.style.top = Math.max(view.top + 4, Math.min((rect.top + rect.bottom - comment.offsetHeight) / 2, limit)) + 'px'
+      return
+    }
+    const x = (Math.max(view.left, rect.left) + Math.min(view.right, rect.right) - comment.offsetWidth) / 2
+    const above = rect.top - comment.offsetHeight - 8
+    comment.style.left = Math.max(view.left + 4, Math.min(x, view.right - comment.offsetWidth - 4)) + 'px'
+    const below = rect.bottom + (touch ? 24 : 8)
+    comment.style.top = (above >= view.top && (!touch || below > limit) ? above : Math.min(below, limit)) + 'px'
   }
   async function finish() {
     frame = 0
@@ -198,15 +205,12 @@ function pvSelectedText({ start, end }) {
     const pick = pvSelectionRange()
     if (!pick || window.Present?.isOn()) return reset()
     if (pvSameSelection(active, pick)) return place()
-    ++tabSeq // even a copy-only selection supersedes a pending preview jump
+    ++pvJumpSeq // even a copy-only selection supersedes a pending preview jump
     active = pick
     resize.disconnect()
     resize.observe(pv)
     resize.observe(pvSlots[pick.start.pi]) // zoom resizes the page, not the preview pane
-    copy.replaceChildren(copy.firstChild, t('common.copy'))
-    comment.replaceChildren(comment.firstChild, t('comments.newAria'))
     comment.hidden = true
-    place()
     if (!docId || tplName || pick.r.startContainer === pv && pick.r.endContainer === pv) return
     const current = () => (syncOn || document.body.classList.contains('read')) && active === pick
       && pvSameSelection(pick) && pvPaperMatches()
@@ -215,12 +219,20 @@ function pvSelectedText({ start, end }) {
     const source = pvSourceRange(pick.start, pick.end)
     if (!source || !await pvSelectSource(source, current) || !current()) return
     pick.source = source
-    comment.hidden = !pvCanComment(source)
+    comment.title = t('comments.tipYes')
+    comment.setAttribute('aria-label', t('comments.newAria'))
     place()
   }
   function schedule() {
     if (!frame && !dragging) frame = requestAnimationFrame(finish)
   }
+  pv.addEventListener('pointermove', pvHoverComment, { passive: true })
+  pv.addEventListener('pointerleave', pvLeaveComment)
+  pv.addEventListener('pointerdown', pvHideCommentHover)
+  pv.addEventListener('scroll', pvHideCommentHover, { passive: true })
+  window.addEventListener('present-enter', pvHideCommentHover)
+  window.addEventListener('resize', pvHideCommentHover)
+  document.addEventListener('keydown', pvHideCommentHover)
   pv.addEventListener('pointerover', e => {
     // A pointer can arrive before the first idle callback.
     if (e.target.tagName === 'CANVAS' && e.target.parentElement.dataset.done) pvPaintText(e.target.parentElement)
@@ -231,7 +243,7 @@ function pvSelectedText({ start, end }) {
     held = false
     if (e.button || !e.isPrimary || window.Present?.isOn()) return
     if (e.target.tagName !== 'CANVAS' && !e.target.closest('.pvTextLayer')) return
-    ++tabSeq // cancel the previous click before a drag or long press can finish
+    ++pvJumpSeq // cancel the previous click before a drag or long press can finish
     if (e.pointerType === 'touch') {
       if (e.target.closest('.pvTextLayer') && Intl.Segmenter) {
         finger = e
@@ -295,7 +307,7 @@ function pvSelectedText({ start, end }) {
     // Select the paper, not the editor UI. Copy also includes unmounted pages.
     getSelection().selectAllChildren(pv)
   })
-  for (const target of [pv, bar]) target.addEventListener('keydown', e => {
+  for (const target of [pv, comment]) target.addEventListener('keydown', e => {
     if (e.key === 'Escape' && active) { getSelection().removeAllRanges(); reset() }
   })
   document.addEventListener('copy', e => {
@@ -307,14 +319,7 @@ function pvSelectedText({ start, end }) {
     if (text == null) toast(t('preview.stillLoading'))
     else e.clipboardData.setData('text/plain', text)
   })
-  bar.onmousedown = e => e.preventDefault()
-  copy.onclick = () => {
-    const pick = pvSelectionRange()
-    if (!pick) return
-    const text = pvSelectedText(pick)
-    if (text == null) toast(t('preview.stillLoading'))
-    else copyTxt(text)
-  }
+  comment.onmousedown = e => e.preventDefault()
   comment.onclick = () => {
     if (!active?.source || !pvSameSelection(active) || !pvPaperMatches() || !pvCanComment(active.source)) { comment.hidden = true; return }
     const { r, source } = active, quote = pvSelectedText(active)

@@ -136,6 +136,20 @@ test('a conditional repeat of the same include cannot exchange anchors with main
   for (const ii of [0, 2]) assert.equal(range(point(ii, 0), point(ii, 10)), null)
 })
 
+test('an earlier conditional include cannot taint later direct or shared copies', () => {
+  const text = 'Unique chapter text.', shared = { key: 'a.typ', text }
+  const direct = '#include "a.typ"', intro = 'Intro paragraph.'
+  for (const nested of [false, true]) {
+    const files = [shared, { key: 'draft.typ', text: direct }, { key: 'final.typ', text: direct }]
+    const hidden = `#if false [${nested ? '#include "draft.typ"' : direct}]`
+    const active = nested ? '#include "final.typ"' : direct
+    useDoc(ctx, [hidden, intro, active], [[item(intro), item(text, 130)]], files)
+    expect(point(1, 0), point(1, text.length), text, shared.key)
+    useDoc(ctx, [active, intro, hidden], [[item(text), item(intro, 130)]], files)
+    expect(point(0, 0), point(0, text.length), text, shared.key)
+  }
+})
+
 test('binding included content does not print it at the declaration site', () => {
   const text = 'Review now', files = [{ key: 'a.typ', text }]
   useDoc(ctx, '#let f() = include "a.typ"\nReview now\n#f()', [[item(text), item(text, 130)]], files)
@@ -170,6 +184,48 @@ test('nested code is not literal content, even without another markup hash', () 
   }
   useDoc(ctx, '#block(/* if */ [Review now])', [[item('Review now')]])
   expect(point(0, 0), point(0, 10), 'Review now')
+  useDoc(ctx, '#box({ let x = [Review now]; x })', [[item('Review now')]])
+  assert.equal(range(point(0, 0), point(0, 10)), null)
+})
+
+test('a caption, positioned text or qualified footer cannot trade places with the body', () => {
+  const text = 'Review now'
+  for (const [src, label] of [
+    ['#figure(caption: [Review now])[Review now]', 'Figure 1: '],
+    ['#place(bottom)[Review now]\nReview now', ''],
+    ['#std.page(footer: [Review now])[Review now]', ''],
+    ['#std.place(bottom)[Review now]\nReview now', ''],
+  ]) {
+    useDoc(ctx, src, [[item(text), item(label + text, 750)]])
+    assert.equal(range(point(0, 0), point(0, text.length)), null, src)
+    assert.equal(range(point(1, label.length), point(1, label.length + text.length)), null, src)
+  }
+  useDoc(ctx, '#std.page(footer: [Footer])[Body text]', [[item('Body text'), item('Footer', 750)]])
+  expect(point(0, 0), point(0, 9), 'Body text')
+})
+
+test('a computed path or unprinted include cannot claim a literal file', () => {
+  const text = 'Review now', files = ['draft.typ', 'final.typ'].map(key => ({ key, text }))
+  for (const expr of ['("draft.typ", "final.typ").at(1)', '("draft.typ" + ".bak")', '"draft.typ".replace("draft", "final")', '"draft.typ"\n + ".bak"']) {
+    useDoc(ctx, `#block(include ${expr})`, [[item(text)]], files)
+    assert.equal(range(point(0, 0), point(0, 10)), null, expr)
+    assert.notEqual(ctx.smResolve(ctx.smMap(), 0, 0)?.key, 'draft.typ', expr)
+  }
+  for (const code of ['#metadata(include "draft.typ")', '#std.metadata(include "draft.typ")', '#metadata([#include "draft.typ"])']) {
+    useDoc(ctx, `#let title = [Review now]\n${code}\n#title`, [[item(text)]], files.slice(0, 1))
+    assert.equal(range(point(0, 0), point(0, 10)), null, code)
+  }
+  useDoc(ctx, '#block(include ("final.typ"))', [[item(text)]], files)
+  expect(point(0, 0), point(0, text.length), text, 'final.typ')
+})
+
+test('a computed cell does not disable independent literal cells', () => {
+  const text = 'Review now'
+  for (const left of ['if true [Left] else [Other]', 'align(center, if true [Left] else [Other])']) {
+    useDoc(ctx, `#table(columns: 2, ${left}, [Review now])`, [[item('Left'), item(text, 100, 180)]])
+    assert.equal(range(point(0, 0), point(0, 4)), null)
+    expect(point(1, 0), point(1, text.length), text)
+  }
 })
 
 test('page decorations cannot exchange comment anchors with body text', () => {

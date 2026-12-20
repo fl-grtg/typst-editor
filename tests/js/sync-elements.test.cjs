@@ -85,6 +85,8 @@ test('image sources are real calls: several per line, no config, no vector art, 
   const c = viewCtx()
   const objs = c.srcObjs('#set image(width: 50%)\n#grid(image("a.png"), image("b.png"))\n#image("v.svg")\n#image.decode("<svg/>")\nthe image(s) shown\n```\nimage("x.png")\n```')
   assert.deepEqual(Array.from(objs.images, o => o.line), [2, 2, 4])
+  const aliases = c.srcObjs('#let foto = image\n#foto("see.png")\n#grid(foto("abend.png"), image("lake.png"))\n#let foto = box\n#foto([Text])')
+  assert.deepEqual(Array.from(aliases.images, o => [o.line, o.col]), [[2, 1], [3, 6], [3, 25]])
 })
 
 test('a listing as a call argument and named strings are visible text', () => {

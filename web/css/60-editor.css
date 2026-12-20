@@ -43,7 +43,7 @@
 #cmWrap .cm-foldGutter .foldMk:hover { background: var(--hover); color: var(--text); opacity: 1; }
 @media (hover: none) { #cmWrap .cm-foldGutter .foldMk { opacity: 1; } } /* touch: no hover-reveal, always show */
 #cmWrap .cm-foldPlaceholder { background: var(--hover); color: var(--sub); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 6px; margin: 0 4px; font-size: 11px; }
-#cmWrap .cm-tooltip { border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: var(--sh-pop); overflow: hidden; background: var(--card); }
+#cmWrap .cm-tooltip, #pvCommentHover { border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: var(--sh-pop); overflow: hidden; background: var(--card); }
 #cmWrap.cardOpen .cm-tooltip-hover { display: none !important; } /* an open inline card wins: never two floating cards at once */
 #cmWrap:has(.cm-tooltip-autocomplete) .cm-tooltip-hover { display: none; }
 body:has(#cmWrap .cm-tooltip-hover) > .typ-hover.err { display: none; }

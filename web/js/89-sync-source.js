@@ -66,7 +66,7 @@ function pvSrcImages() { // image() calls that can reach the page, in render ord
   for (const src of pvSrcList()) {
     if (!src || !src.text) continue
     const base = src.key ? (pvFileAnchor(src.key, main) || mainN + (++loose) * 1e5) : 0, n = src.text.split('\n').length + 1
-    for (const o of srcObjs(src.text).images) out.push({ key: src.key || '', line: o.line, order: src.key ? base + o.line / n : o.line }) // a file line is a fraction of its include line: units stay main-file lines
+    for (const o of srcObjs(src.text).images) out.push({ key: src.key || '', ...o, order: src.key ? base + o.line / n : o.line }) // a file line is a fraction of its include line: units stay main-file lines
   }
   return out.sort((a, b) => a.order - b.order)
 }
@@ -379,11 +379,8 @@ function pvMathLineHit(line, col) { // cursor inside a block formula -> its rend
   return best
 }
 async function pvJumpSrc(src, col) { // preview object -> its file and line/column (switch tabs only when needed)
-  const doc = docId, epoch = openN, key = (src && src.key) || ''
-  if (key !== activeFile) {
-    try { if (!await switchTab(key, false, false, () => !pvHasCommentDraft())) return false } catch (e) { return false }
-    if (doc !== docId || epoch !== openN || (activeFile || '') !== key) return false // a tab clicked meanwhile owns the editor now
-  }
+  const key = src.key || ''
+  if (key !== (activeFile || '') && !await pvJumpTab(key)) return false
   const line = Math.max(1, Math.min(cm.state.doc.lines || 1, src.line))
   jumpPos(posOfLine(getT(), line) + Math.max(0, col || 0))
   return true
@@ -567,8 +564,9 @@ const SRC_MATH_OPS = [ // math shorthands, longest first: the PDF shows the symb
 const SRC_KW = new Set(['let', 'set', 'show', 'import', 'include', 'if', 'for', 'while', 'context', 'return', 'break', 'continue']) // statements run to their line end
 const SRC_STR_KEYS = new Set(['caption', 'title', 'attribution', 'header', 'footer', 'body', 'subtitle']) // named string arguments that print their text (alt/description/title of #set document do not)
 const SRC_BLOCKS = new Set(['if', 'for', 'while', 'context']) // statements that end with their last block, markup continues right behind it
+const SRC_DYNAMIC = new Set([...SRC_BLOCKS, 'set', 'show', 'hide', 'let', 'place', 'figure', 'metadata'])
 const SRC_INLINE = new Set(['emph', 'strong', 'text', 'underline', 'overline', 'strike', 'highlight', 'sub', 'super', 'smallcaps', 'upper', 'lower', 'link']) // styling calls: their brackets sit inside a word
-const SRC_HIDE = new Set(['let', 'import', 'include']) // declarations never render where they stand, not even their [content]
+const SRC_HIDE = new Set(['let', 'import', 'include', 'metadata']) // these never render where they stand, not even their [content]
 const SRC_STR_SHOW = new Set(['text', 'strong', 'emph', 'underline', 'overline', 'strike', 'highlight', 'smallcaps', 'upper', 'lower', 'super', 'sub', 'raw', 'heading', 'quote', 'footnote', 'block', 'box', 'align', 'pad', 'par']) // a positional string argument is the shown body
 const srcViewCache = new Map() // bounded: pvSrcList alternates between open files, never rescan every call
 function srcPlainView(raw) { // a data file (.bib): every line is text as written, Typst markup rules (// comments, #, $) do not apply
@@ -588,7 +586,7 @@ function srcViewOf(text) { // visible source text with a raw offset per characte
 }
 function srcViewScan(raw) { // one pass over the whole text: a mode stack carries calls, code blocks, [content] and math across lines
   const lines = raw.split('\n'), out = [], mathSpans = [], notes = []
-  const includeSites = new Set(), dynamic = []
+  const includeSites = [], dynamic = []
   const st = [{ k: 'm' }] // m: markup (c: inside [..]), e: code after # (cl: open brackets, kw: statement), x: display math
   let block = 0, fence = 0, base = 0
   const top = () => st[st.length - 1]
@@ -598,13 +596,21 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
   }
   const hidden = () => { for (const f of st) if (f.hide) return true; return false }
   const codeWord = /[\p{L}_][\p{L}\p{N}_-]*/uy
+  const literalInclude = /include\s*(?:"([^"\\]+)"|\(\s*"([^"\\]+)"\s*\))/y
+  const argEnd = /\s*[,;)}]/y, statementEnd = /[ \t\r]*(?:[;\]\n]|$)/y
   const trackCode = (f, name, at, args) => {
-    // Includes print at the call site, not in a binding. Computed content
-    // can guide navigation but cannot prove a literal comment target.
-    if (name === 'include' && !hidden()) includeSites.add(at)
-    const computed = !name || SRC_BLOCKS.has(name) || name === 'set' || name === 'show' || name === 'hide' || name === 'let' || (name === 'page' && args)
+    if (name === 'include' && !hidden()) {
+      // Only a complete literal path, never the first string of a computed expression.
+      const mask = srcMask(raw), end = args ? argEnd : statementEnd
+      literalInclude.lastIndex = at
+      const path = literalInclude.exec(mask)
+      end.lastIndex = literalInclude.lastIndex
+      if (path && end.test(mask)) includeSites.push({ at, path: path[1] || path[2] })
+    }
+    // Computed content can guide navigation but cannot prove a literal comment target.
+    const computed = !name || SRC_DYNAMIC.has(name) || (args && name === 'page')
     if (!computed || st.some(p => p.range)) return
-    f.range = { from: at, to: raw.length, args }
+    f.range = { from: at, to: raw.length, depth: args ? f.cl.length : null }
     dynamic.push(f.range)
   }
   const inNote = () => { for (const f of st) if (f.fn) return true; return false } // footnote body: printed at the page bottom, not inside the paragraph
@@ -762,7 +768,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         }
       }
       const f = { k: 'e', cl: [], kw: SRC_KW.has(name), hide: SRC_HIDE.has(name), fn: name === 'footnote', name, url: null }
-      if (name || line[j] !== '[') trackCode(f, name, base + j, name === 'page' && line[j + name.length] === '(')
+      if (name || line[j] !== '[') trackCode(f, name, base + j, false)
       if (line.startsWith('#math.equation(', at)) f.bounds = { line: li + 1, from: line.slice(0, at).trim() ? at : 0 }
       if (f.fn) emit(' ', at) // the marker is a gap in the paragraph: a click on it or its back-link lands on the call
       st.push(f)
@@ -815,9 +821,20 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
             f.note = { from: base + i + 1, to: raw.length }
             notes.push(f.note)
           }
-          if (c === '(') { f.cl.push(')'); i++; continue }
+          if (c === '(') {
+            // Check the resolved field too: #std.page has the same footer as #page.
+            if (f.name === 'page') trackCode(f, f.name, base + i, true)
+            f.cl.push(')'); i++; continue
+          }
           if (c === '[') { st.push({ k: 'm', c: true, d: 0, inl: SRC_INLINE.has(f.name) }); if (!SRC_INLINE.has(f.name)) emit(' ', i); i++; continue }
-          if (c === '.' && /[\p{L}_]/u.test(c2 || '')) { const m = line.slice(i + 1).match(/^[\p{L}_][\p{L}\p{N}_-]*/u); f.name = m[0]; i += 1 + m[0].length; continue }
+          if (c === '.' && /[\p{L}_]/u.test(c2 || '')) {
+            codeWord.lastIndex = i + 1
+            f.name = codeWord.exec(line)[0]
+            if (f.name === 'metadata') f.hide = true
+            if (SRC_DYNAMIC.has(f.name)) trackCode(f, f.name, base + i, false)
+            i = codeWord.lastIndex
+            continue
+          }
           endCode(i); continue // the expression ended: the same character is markup again
         }
         if (c === '"') {
@@ -845,7 +862,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         if (f.cl.length && /[\p{L}_]/u.test(c)) {
           codeWord.lastIndex = i
           const name = codeWord.exec(line)[0]
-          if (line[i - 1] !== '.') trackCode(f, name, base + i, true)
+          if (line[i - 1] !== '.' || name !== 'include') trackCode(f, name, base + i, true)
           i = codeWord.lastIndex
           if (name === 'include') {
             while (i < n && /\s/.test(line[i])) i++
@@ -855,10 +872,14 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         }
         if (c === '$') { i = openMath(i); continue }
         if (c === '(' || c === '{') { f.cl.push(c === '(' ? ')' : '}'); i++; continue }
+        // A branch in a call affects its own argument, not the next table cell.
+        if (f.range?.depth === f.cl.length && (c === ')' || c === '}' || c === ',' && f.cl.at(-1) === ')')) {
+          f.range.to = base + i
+          f.range = null
+        }
         if (c === ')' || c === '}') {
           if (f.cl.length) f.cl.pop()
-          // A trailing [body] is outside the computed arguments.
-          if (!f.cl.length && f.range?.args) { f.range.to = base + i + 1; f.range = null }
+          if (!f.cl.length && f.range?.depth === 0) { f.range.to = base + i + 1; f.range = null }
           if (!f.cl.length && f.note) f.note.to = base + i
           if (!f.cl.length && f.bounds) { f.bounds.end = li + 1; f.bounds.to = i + 1 }
           i++
@@ -923,11 +944,19 @@ function srcObjs(text) { // source constructs in document order: images and tabl
   const raw = String(text), hit = srcObjCache.get(raw)
   if (hit) return hit
   const src = raw, lines = src.split('\n'), mask = srcMask(src).split('\n')
-  const images = [], tables = []
+  const images = [], tables = [], aliases = new Set()
   for (let i = 0; i < lines.length; i++) {
     const m = mask[i] || ''
-    if (!/^\s*#let\s+[\w-]+\s*\(/.test(m)) for (const im of m.matchAll(/(?:^|[^\w.])image(?:\.decode)?\s*\(/g)) { // every call on the line, not just the first; a "#let fig(p) = image(p)" definition draws nothing where it stands
-      const at = im.index + im[0].indexOf('image'), before = m.slice(0, at).trimEnd()
+    const binding = m.match(/^\s*#let\s+([\p{L}_][\p{L}\p{N}_-]*)\s*(.*)$/u)
+    if (binding) {
+      if (/^=\s*image\s*;?\s*$/.test(binding[2])) aliases.add(binding[1])
+      else aliases.delete(binding[1])
+    }
+    // A function definition draws nothing where it stands. A local alias
+    // such as #let foto = image draws at the subsequent #foto(...) call.
+    if (!binding?.[2].startsWith('(')) for (const im of m.matchAll(/([\p{L}_][\p{L}\p{N}_-]*)(?:\.decode)?\s*\(/gu)) {
+      if (im[1] !== 'image' && !aliases.has(im[1])) continue
+      const at = im.index, before = m.slice(0, at).trimEnd()
       if (/(?:^|[\s#])(?:set|show)$/.test(before) || /\bimage\s*:\s*$/.test(before)) continue // #set image(…) configures, it draws nothing
       if (before && !'#(,:=[{;'.includes(before.slice(-1))) continue // "the image(s) below": a word in prose, not a call
       const path = lines[i].slice(im.index + im[0].length).match(/^\s*"([^"]*)"/) // the string right behind the opening bracket
@@ -1357,7 +1386,7 @@ async function pvSyncDest(dest) { // internal PDF link: the editor cursor follow
     const vw = (items[0] && items[0].vw) || hPt * 0.7
     const box = pvImgMatch().filter(b => b.page === dest.page && b.y1 >= y - 4 && (b.y0 <= y + 12 || (b.y0 <= y + 60 * pvScale && gap(b))) && (lx == null || (lx >= b.x0 - vw * 0.45 && lx <= b.x1 + 8))) // a figure's location sits at its block top and left edge, the picture is centered one block gap lower
       .sort((a, b) => Math.abs(a.y0 - y) - Math.abs(b.y0 - y) || (lx == null ? 0 : Math.abs(a.x0 - lx) - Math.abs(b.x0 - lx)))[0]
-    if (box) return await pvJumpSrc(box.src, 0)
+    if (box) return await pvJumpSrc(box.src, box.src.col || 0)
     const eq = pvMathMatch().filter(m => m.page === dest.page && m.line.y1 >= y - 4 && m.line.y0 <= y + 60 * pvScale && gap(m.line)) // an equation destination: the formula right below it, not the paragraph after it
       .sort((a, b) => a.line.y0 - b.line.y0)[0]
     if (eq && (!anchor || anchor.y >= eq.line.y0 - 2)) {

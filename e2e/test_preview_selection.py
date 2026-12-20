@@ -35,7 +35,7 @@ def _drag(page, start, end):
     page.mouse.down()
     page.mouse.move(*end, steps=10)
     page.mouse.up()
-    expect(page.locator("#pvSelection")).to_be_visible()
+    page.wait_for_function("!getSelection().isCollapsed")
 
 
 def test_preview_drag_copy_comment_and_click(page):
@@ -60,6 +60,17 @@ def test_preview_drag_copy_comment_and_click(page):
     assert body["anchor_quote"] == "ith *bold* and fin" and body["anchor_range"]
     expect(page.locator("#pop")).to_be_hidden()
     page.wait_for_function("CSS.highlights.get('pv-comments')?.size > 0")
+    editor = page.locator("#cm .cm-hl", has_text="bold").first
+    hover = page.locator("#pvCommentHover")
+    page.mouse.move(*_point(page, "bold", 2))
+    expect(hover).to_contain_text("Please check this")
+    expect(page.locator("#cm .cm-hl-claim").first).to_be_visible()
+    hover.click()
+    expect(page.locator("#pop")).to_contain_text("Please check this")
+    page.keyboard.press("Escape")
+    editor.hover()
+    expect(page.locator("#cmWrap .typ-hover.full")).to_contain_text("Please check this")
+    page.wait_for_function("CSS.highlights.get('pv-comment-hover')?.size > 0")
     page.mouse.click(*_point(page, "bold", 2))
     expect(page.locator("#pop")).to_contain_text("Please check this")
     expect(page.locator("#pop .qt")).to_contain_text("ith bold and fin")
@@ -69,6 +80,23 @@ def test_preview_drag_copy_comment_and_click(page):
     page.mouse.click(*_point(page, "Review", 2))
     expect(page.locator("#pos")).to_contain_text("Line 1,")
     expect(page.locator("#cm .cm-selectionBackground")).to_have_count(0)
+
+
+def test_editor_comment_can_be_previewed_and_reopened_on_paper(page):
+    _open(page, "pv_from_editor", "Water temperature.")
+    page.locator("#cm .cm-content").click()
+    page.keyboard.press("ControlOrMeta+a")
+    page.click("#cNew")
+    page.fill("#popNew", "Recorded at noon")
+    page.keyboard.press("Enter")
+    expect(page.locator("#cm .cm-hl").first).to_be_visible()
+    page.wait_for_function("CSS.highlights.get('pv-comments')?.size > 0")
+    point = _point(page, "temperature", 4)
+    page.mouse.move(*point)
+    expect(page.locator("#pvCommentHover")).to_contain_text("Recorded at noon")
+    page.mouse.click(*point)
+    expect(page.locator("#pvCommentHover")).to_be_hidden()
+    expect(page.locator("#pop")).to_contain_text("Recorded at noon")
 
 
 def test_read_view_uses_printed_quote_and_tracks_source_separately(page):
@@ -193,7 +221,7 @@ def test_preview_element_boundaries_and_select_all(page):
     expect(page.locator("#pvComment")).to_be_visible()
     # A press on the scrollbar should not restart the selection or hide the toolbar.
     preview.dispatch_event("pointerdown", {"isPrimary": True, "pointerType": "mouse"})
-    assert not page.locator("#pvSelection").evaluate("bar => bar.hidden")
+    expect(page.locator("#pvComment")).to_be_visible()
     preview.dispatch_event("pointerup", {"isPrimary": True, "pointerType": "mouse"})
     page.keyboard.press("ControlOrMeta+c")
     page.wait_for_function("async () => await navigator.clipboard.readText() === 'First printed line.'")
@@ -274,7 +302,7 @@ def test_pending_preview_switch_cannot_replace_a_new_draft(page, gesture):
             _drag(page, _point(page, "Chapter", 0), _point(page, "selection", 4))
     if gesture == "drag":
         page.keyboard.press("Escape")
-        expect(page.locator("#pvSelection")).to_be_hidden()
+        expect(page.locator("#pvComment")).to_be_hidden()
     page.click("#cNew")
     page.fill("#popNew", "New draft on main")
     with page.expect_response("**/files/chapter.typ") as late:
@@ -287,6 +315,27 @@ def test_pending_preview_switch_cannot_replace_a_new_draft(page, gesture):
     expect(page.locator("#cm .cm-content")).to_contain_text("Main text.")
     expect(page.locator("#popNew")).to_be_visible()
     expect(page.locator("#popNew")).to_have_text("New draft on main")
+
+
+def test_preview_touch_scroll_does_not_cancel_manual_tab_switch(page):
+    page.route_web_socket("**/ws/file/**", lambda ws: ws.close(code=4403))
+    _open(page, "pv_manual_tab", 'Main text.\n\n#include "chapter.typ"', "Chapter text.")
+    page.locator(':is(#own, #wsFiles) .doc .t').filter(has_text="chapter.typ").click()
+    expect(page.locator("#cm .cm-content")).to_contain_text("Chapter text.")
+    page.locator("#tabs button.tab").first.click()
+    expect(page.locator("#cm .cm-content")).to_contain_text("Main text.")
+    still(page, n=1)
+    pending = []
+    page.route("**/files/chapter.typ", lambda route: pending.append(route), times=1)
+    with page.expect_request("**/files/chapter.typ"):
+        page.locator("#tabs button.tab", has_text="chapter.typ").click()
+    canvas = page.locator(".pvPage canvas").first
+    point = {"pointerId": 2, "pointerType": "touch", "isPrimary": True}
+    canvas.dispatch_event("pointerdown", point)
+    canvas.dispatch_event("pointercancel", point)
+    pending[0].continue_()
+    expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("chapter.typ")
+    expect(page.locator("#cm .cm-content")).to_contain_text("Chapter text.")
 
 
 @pytest.mark.parametrize("selection", ["direct", "copy", "drag"])
@@ -311,7 +360,7 @@ def test_cancelled_preview_click_cannot_jump_to_heading(page, selection):
     if selection == "drag":
         finish_click()
     page.mouse.up()
-    expect(page.locator("#pvSelection")).to_be_visible()
+    page.wait_for_function("!getSelection().isCollapsed")
     expect(page.locator("#pvComment")).to_be_visible(visible=not copy_only)
     if selection != "drag":
         finish_click()
@@ -333,10 +382,10 @@ def test_preview_across_pages_virtualization_and_recompile(page):
     _drag(page, _point(page, "Section number 1.", 8), _point(page, "Section number 2.", 7))
     expect(page.locator("#pvComment")).to_be_visible()
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
-    page.get_by_role("button", name="Copy", exact=True).and_(page.locator("#pvSelection button")).click()
+    page.keyboard.press("ControlOrMeta+c")
     page.wait_for_function("async () => await navigator.clipboard.readText() === 'number 1.\\nSection'")
     page.keyboard.press("Escape")
-    expect(page.locator("#pvSelection")).to_be_hidden()
+    expect(page.locator("#pvComment")).to_be_hidden()
     page.locator("#preview").evaluate("el => el.scrollTop = el.scrollHeight")
     expect(page.locator(".pvTextLayer span", has_text="Section number 30.")).to_be_visible()
     expect(page.locator('.pvPage[data-page="1"] .pvTextLayer')).to_have_count(0)
@@ -345,7 +394,7 @@ def test_preview_across_pages_virtualization_and_recompile(page):
     still(page, n=1)
     run = page.locator(".pvTextLayer span").first
     page.mouse.dblclick(*_point(page, run.text_content()[:4], 2))
-    expect(page.locator("#pvSelection")).to_be_visible()
+    page.wait_for_function("!getSelection().isCollapsed")
     expect(page.locator("#pvComment")).to_be_hidden()
 
 
@@ -382,8 +431,8 @@ def test_preview_zoom_and_scroll_during_margin_drag(page):
     page.evaluate("window.previewZoom.set(150)")
     page.wait_for_function("""() => {
         const rect = getSelection().getRangeAt(0).getBoundingClientRect()
-        const bar = document.querySelector('#pvSelection').getBoundingClientRect()
-        return Math.abs(rect.top - bar.bottom - 8) < 2
+        const bar = document.querySelector('#pvComment').getBoundingClientRect()
+        return bar.left > rect.right && Math.abs((rect.top + rect.bottom - bar.top - bar.bottom) / 2) < 2
     }""")
     page.keyboard.press("Escape")
     x, y = _point(page, "Starting", 0)
@@ -437,10 +486,10 @@ def test_preview_touch_long_press(browser, base_url):
             page.wait_for_function("!getSelection().isCollapsed", timeout=3000)
             cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
             expect(page.locator("#pvComment")).to_be_in_viewport()
-            assert page.locator("#pvSelection").bounding_box()["y"] > y
+            assert page.locator("#pvComment").bounding_box()["y"] > y
             if not attempt:
                 page.touchscreen.tap(page.locator(".pvPage").first.bounding_box()["x"] + 15, y)
-                expect(page.locator("#pvSelection")).to_be_hidden()
+                expect(page.locator("#pvComment")).to_be_hidden()
                 assert page.evaluate("getSelection().isCollapsed")
                 assert page.evaluate("window.__pvClicks || 0") == clicks
         page.tap("#pvComment")

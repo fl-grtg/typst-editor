@@ -168,17 +168,20 @@ function claimSet(t) {
   for (const kind of CLAIM_KINDS) {
     const n = t.closest && t.closest('[' + kind + ']')
     if (!n) continue
-    const id = n.getAttribute(kind)
-    if (kind === claimKind && id === claimId) return
-    clearClaim()
-    claimKind = kind; claimId = id
-    for (const el of cm.dom.querySelectorAll('[' + kind + ']')) if (el.getAttribute(kind) === id) el.classList.add('cm-hl-claim')
-    return
+    return claimHighlight(kind, n.getAttribute(kind))
   }
   clearClaim()
 }
+function claimHighlight(kind, id) {
+  if (kind === claimKind && id === claimId) return
+  clearClaim()
+  claimKind = kind; claimId = id
+  for (const el of cm.dom.querySelectorAll('[' + kind + ']')) if (el.getAttribute(kind) === id) el.classList.add('cm-hl-claim')
+  if (kind === 'data-comment-id' && typeof pvClaimComment === 'function') pvClaimComment(id)
+}
 function clearClaim() {
   if (claimKind == null) return
+  if (claimKind === 'data-comment-id' && typeof pvClaimComment === 'function') pvClaimComment(null)
   for (const el of cm.dom.querySelectorAll('.cm-hl-claim')) el.classList.remove('cm-hl-claim')
   claimKind = claimId = null
 }

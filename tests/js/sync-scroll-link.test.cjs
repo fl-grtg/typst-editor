@@ -104,7 +104,7 @@ test('a preview click follows the destination tab and column even in the top edg
   const cv = { getBoundingClientRect: () => ({ top: 0, left: 0, width: 600, height: 800 }) }
   Object.assign(ctx, {
     openN: 1, docId: 'd', tplName: '', syncOn: true, pvCanvasList: () => [cv],
-    smoothStop() {}, jumpPos() {},
+    smoothStop() {}, jumpPos() {}, pvHasCommentDraft: () => false,
     async switchTab(key) { ctx.activeFile = key; ctx.syncEdOff = 0; ctx.syncEdX = -1; return true },
     smClick: () => ctx.smGo({ key: ctx.activeFile ? '' : 'chapter.typ', at: 0 }),
   })

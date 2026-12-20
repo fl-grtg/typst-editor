@@ -77,6 +77,14 @@ function pvPlaceComment(pop) {
 // splitting text nodes (which would invalidate a native selection).
 let pvCommentTimer = 0
 const pvCommentIds = new WeakMap()
+let pvMarkedNodes = new WeakMap()
+function pvClaimComment(id) {
+  const marks = CSS.highlights?.get('pv-comments')
+  if (!id || !marks?.size) return CSS.highlights?.delete('pv-comment-hover')
+  const hover = new Highlight()
+  for (const r of marks) if (String(pvCommentIds.get(r)) === id) hover.add(r)
+  CSS.highlights.set('pv-comment-hover', hover)
+}
 function pvRevealComment(th) {
   // Never reopen the card: it may contain an unsent reply.
   if (th.a == null) return toast(t('comments.detached'))
@@ -102,6 +110,7 @@ function pvRevealComment(th) {
 }
 function pvQueueComments() {
   if (!CSS.highlights) return
+  pvHideCommentHover()
   clearTimeout(pvCommentTimer)
   pvCommentTimer = 0
   if (!threads.length || window.suggestionDraft || window.changeSession || (activeFile && mainThreads === null)) {
@@ -115,6 +124,7 @@ function pvQueueComments() {
     if (timer !== pvCommentTimer || paper !== pvTexts || !docId || tplName || !$('preview').querySelector('.pvTextLayer')) return
     if (pvTextDone.includes(false) || !pvPaperMatches()) { CSS.highlights.delete('pv-comments'); return }
     const marks = new Highlight()
+    pvMarkedNodes = new WeakMap()
     let map
     for (const th of threads) {
       if (th.resolved || th.suggestion_status || !th.quote || th.a == null || th.b <= th.a) continue
@@ -149,20 +159,67 @@ function pvMarkThread(marks, th, M) {
     range.setStart(node, start)
     range.setEnd(node, srcAfter(node.data, end))
     pvCommentIds.set(range, th.id)
+    if (!pvMarkedNodes.has(node)) pvMarkedNodes.set(node, [])
+    pvMarkedNodes.get(node).push(range)
     marks.add(range)
   }
 }
-function pvOpenMark(e) {
-  const marks = CSS.highlights?.get('pv-comments')
-  if (!marks?.size || !e.target.closest('.pvTextLayer') || pvSelectionRange() || pvHasCommentDraft() || !pvPaperMatches()) return
+function pvMarkAt(e) {
+  if (!pvMarkedNodes.has(e.target.firstChild) || !CSS.highlights?.has('pv-comments') || pvSelectionRange() || pvHasCommentDraft()) return
   const caret = pvTextCaret(e.clientX, e.clientY)
   if (!caret) return
-  for (const r of marks) {
-    if (r.startContainer !== caret.node || !r.isPointInRange(caret.node, caret.offset)) continue
-    const th = threads.find(t => t.id === pvCommentIds.get(r))
-    if (th && !th.resolved && th.a != null && th.b > th.a) {
-      openPop(cm.state.doc.lineAt(threadEditorRange(th).from).number, false, null, th.id, r.getBoundingClientRect())
-      return true
-    }
-  }
+  const ranges = pvMarkedNodes.get(caret.node)?.filter(r => r.isPointInRange(caret.node, caret.offset))
+  if (!ranges?.length || !pvPaperMatches()) return
+  const list = ranges.map(r => threads.find(t => t.id === pvCommentIds.get(r))).filter(t => t && !t.resolved && t.a != null && t.b > t.a)
+  if (list.length) return { th: list[0], list, r: ranges[0] }
+}
+function pvOpenMark(e) {
+  const hit = pvMarkAt(e)
+  if (hit) return pvShowThread(hit)
+}
+function pvShowThread({ th, r }) {
+  pvHideCommentHover()
+  if (!r.startContainer.isConnected || !threads.includes(th) || th.resolved || pvHasCommentDraft() || !pvPaperMatches()) return false
+  openPop(cm.state.doc.lineAt(threadEditorRange(th).from).number, false, null, th.id, r.getBoundingClientRect())
+  return true
+}
+
+let pvHoverMark = null, pvHoverTimer, pvLeaveTimer, pvHoverCard
+function pvHideCommentHover() {
+  if (!pvHoverMark) return
+  clearTimeout(pvHoverTimer)
+  clearTimeout(pvLeaveTimer)
+  pvLeaveTimer = 0
+  pvHoverMark.r.startContainer.parentElement?.classList.remove('pvCommentHit')
+  if (claimKind === 'data-comment-id' && claimId === String(pvHoverMark.th.id)) clearClaim()
+  pvHoverCard?.remove()
+  pvHoverMark = pvHoverCard = null
+}
+function pvLeaveComment() {
+  if (!pvHoverMark || pvLeaveTimer) return
+  if (!pvHoverCard) return pvHideCommentHover()
+  // Allow the pointer to cross the gap between the highlight and the card.
+  pvLeaveTimer = setTimeout(pvHideCommentHover, 180)
+}
+function pvHoverComment(e) {
+  if (e.pointerType === 'touch' || e.buttons || popAnchor != null) return pvHideCommentHover()
+  const hit = pvMarkAt(e)
+  if (!hit) return pvLeaveComment()
+  clearTimeout(pvLeaveTimer)
+  pvLeaveTimer = 0
+  if (hit.r === pvHoverMark?.r) return
+  pvHideCommentHover()
+  pvHoverMark = hit
+  hit.r.startContainer.parentElement.classList.add('pvCommentHit')
+  claimHighlight('data-comment-id', String(hit.th.id))
+  pvHoverTimer = setTimeout(() => {
+    if (popAnchor != null || !hit.r.startContainer.isConnected || !pvPaperMatches()) return pvHideCommentHover()
+    const tip = pvHoverCard = commentHoverCard(hit.list, () => pvShowThread(hit))
+    tip.id = 'pvCommentHover'
+    tip.onpointerenter = () => { clearTimeout(pvLeaveTimer); pvLeaveTimer = 0 }
+    tip.onpointerleave = pvLeaveComment
+    tip._previewRect = hit.r.getBoundingClientRect()
+    document.body.append(tip)
+    pvPlaceComment(tip)
+  }, 300)
 }

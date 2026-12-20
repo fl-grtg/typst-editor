@@ -276,7 +276,7 @@ test('a tab switch keeps the old room until it commits, and a click back on the 
   assert.equal(c.activeFile, 'a.typ')
 
   const map = read('web/js/89-sync-map.js'), source = read('web/js/89-sync-source.js')
-  vm.runInContext(fn(map, 'async function smGo(') + '\n' + fn(source, 'async function pvJumpSrc('), c)
+  vm.runInContext(between(map, 'let pvJumpSeq', 'async function smClick(') + fn(source, 'async function pvJumpSrc('), c)
   for (const jump of [c.smGo, c.pvJumpSrc]) {
     let reply = ''
     c.pvHasCommentDraft = () => !!reply

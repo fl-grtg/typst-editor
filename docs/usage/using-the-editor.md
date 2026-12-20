@@ -16,13 +16,13 @@ Use Ctrl+Space for suggestions, including imported functions and their named arg
 
 ### Reviewing the PDF preview
 
-Drag across text, double-click a word or press and hold on a touchscreen. **Copy** uses the printed text, not the Typst markup. With the preview focused, Ctrl+A (Cmd+A on macOS) selects the text of all pages for copying, including pages out of view. Press Esc to clear the selection.
+Drag across text, double-click a word or press and hold on a touchscreen. Ctrl+C (Cmd+C on macOS) copies the printed text, not the Typst markup. With the preview focused, Ctrl+A (Cmd+A on macOS) selects the text of all pages for copying, including pages out of view. Press Esc to clear the selection.
 
-With click sync enabled, selecting text also selects its source, opening an included file if necessary. Choose **Comment** (Alt+Shift+C) to start a discussion. This also works in preview-only mode without turning click sync on. Click a highlighted passage to reopen an active discussion in the current file.
+With click sync enabled, selecting text also selects its source, opening an included file if necessary. Click the comment icon (Alt+Shift+C) to start a discussion. This also works in preview-only mode without turning click sync on. In the editor or the preview, hover over a highlighted passage to read the comment or click it to reopen the discussion.
 
-If you only see **Copy**, the preview may still be indexing, the source may have changed, or the selection may not identify a single editable range. Text inside conditionals and loops is copy-only because the same source can produce different output. Try a shorter passage in one file, or comment from the source. If a collaborator replaces a passage while you are writing, copy your draft before selecting the new text.
+If the comment icon does not appear, the preview may still be indexing, the source may have changed, or the selection may not identify a single editable range. Text inside conditionals and loops is copy-only because the same source can produce different output. Try a shorter passage in one file, or comment from the source. If a collaborator replaces a passage while you are writing, copy your draft before selecting the new text.
 
-To save a raster image, use its download button, right-click it or press and hold it. With the preview focused, Shift+F10 lists images on visible pages. The editor downloads the original if its pixels match the embedded image. Otherwise it saves the rendered area as a PNG at the current preview resolution.
+With click sync enabled, click a picture in the PDF to jump to its image call in the source. Linked pictures still open their links.
 
 ## Projects, documents and files
 

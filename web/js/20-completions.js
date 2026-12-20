@@ -414,40 +414,44 @@ function commentHover(view, pos) { // full comment view + command docs below, cl
   const rs = list.map(threadEditorRange)
   const a = Math.min(...rs.map(r => r.from)), b = Math.max(...rs.map(r => r.to))
   return { pos: a, end: b, above: true, create: () => {
-    const div = document.createElement('div'); div.className = 'typ-hover full'
-    for (const th of list.slice(0, 3)) {
-      const h = document.createElement('div'); h.style.marginBottom = '6px'
-      const nm = document.createElement('b'); nm.textContent = commentAuthor(th); nm.style.color = colOf(th.username)
-      h.appendChild(nm); h.appendChild(document.createTextNode(' · ' + ago(th.created_at)))
-      if (th.suggestion_status === 'pending') {
-        const span = tokenSafeSpan(th.suggestion_old, diffSpan(th.suggestion_old, th.replacement))
-        const old = th.suggestion_old.slice(span.a, th.suggestion_old.length - span.b)
-        const next = th.replacement.slice(span.a, th.replacement.length - span.b)
-        const d = document.createElement('div'); d.className = 'hvSug'
-        if (old) { const s = document.createElement('span'); s.className = 'suggestionDeleted'; s.textContent = old.slice(0, 60); d.appendChild(s) }
-        if (old && next) d.appendChild(document.createTextNode(' → '))
-        if (next) { const s = document.createElement('span'); s.className = 'hvAdd'; s.textContent = next.slice(0, 60); d.appendChild(s) }
-        h.appendChild(d)
-      }
-      if (th.text) { const p = document.createElement('div'); appendMentionNodes(p, th.text, false); h.appendChild(p) }
-      if (th.replies && th.replies.length) {
-        const r = document.createElement('div'); r.style.color = 'var(--sub)'; r.style.fontSize = '12px'
-        r.textContent = th.replies.length === 1 ? t('comments.repliesOne', { n: th.replies.length }) : t('comments.repliesMany', { n: th.replies.length }); h.appendChild(r)
-      }
-      div.appendChild(h)
+    const dom = commentHoverCard(list, () => openThreadCard(view.state.doc.lineAt(a).number, list[0]), docNear(view, pos, a, b))
+    return { dom }
+  } }
+}
+function commentHoverCard(list, open, d) {
+  const div = document.createElement('div'); div.className = 'typ-hover full'
+  for (const th of list.slice(0, 3)) {
+    const h = document.createElement('div'); h.style.marginBottom = '6px'
+    const nm = document.createElement('b'); nm.textContent = commentAuthor(th); nm.style.color = colOf(th.username)
+    h.appendChild(nm); h.appendChild(document.createTextNode(' · ' + ago(th.created_at)))
+    if (th.suggestion_status === 'pending') {
+      const span = tokenSafeSpan(th.suggestion_old, diffSpan(th.suggestion_old, th.replacement))
+      const old = th.suggestion_old.slice(span.a, th.suggestion_old.length - span.b)
+      const next = th.replacement.slice(span.a, th.replacement.length - span.b)
+      const d = document.createElement('div'); d.className = 'hvSug'
+      if (old) { const s = document.createElement('span'); s.className = 'suggestionDeleted'; s.textContent = old.slice(0, 60); d.appendChild(s) }
+      if (old && next) d.appendChild(document.createTextNode(' → '))
+      if (next) { const s = document.createElement('span'); s.className = 'hvAdd'; s.textContent = next.slice(0, 60); d.appendChild(s) }
+      h.appendChild(d)
     }
-    if (list.length > 3) {
-      const m = document.createElement('div'); m.style.color = 'var(--sub)'; m.style.fontSize = '12px'
-      m.textContent = t('comments.moreHover', { n: list.length - 3 }); div.appendChild(m)
+    if (th.text) { const p = document.createElement('div'); appendMentionNodes(p, th.text, false); h.appendChild(p) }
+    if (th.replies && th.replies.length) {
+      const r = document.createElement('div'); r.style.color = 'var(--sub)'; r.style.fontSize = '12px'
+      r.textContent = th.replies.length === 1 ? t('comments.repliesOne', { n: th.replies.length }) : t('comments.repliesMany', { n: th.replies.length }); h.appendChild(r)
     }
-    const d = docNear(view, pos, a, b)
-    if (d) {
-      const s = document.createElement('div')
-      s.style.borderTop = '1px solid var(--line)'; s.style.marginTop = '6px'; s.style.paddingTop = '6px'; s.style.color = 'var(--sub)'
-      s.textContent = d; div.appendChild(s)
-    }
-    div.style.cursor = 'pointer'; div.onclick = () => openThreadCard(view.state.doc.lineAt(a).number, list[0])
-    return { dom: div } } }
+    div.appendChild(h)
+  }
+  if (list.length > 3) {
+    const m = document.createElement('div'); m.style.color = 'var(--sub)'; m.style.fontSize = '12px'
+    m.textContent = t('comments.moreHover', { n: list.length - 3 }); div.appendChild(m)
+  }
+  if (d) {
+    const s = document.createElement('div')
+    s.style.borderTop = '1px solid var(--line)'; s.style.marginTop = '6px'; s.style.paddingTop = '6px'; s.style.color = 'var(--sub)'
+    s.textContent = d; div.appendChild(s)
+  }
+  div.style.cursor = 'pointer'; div.onclick = open
+  return div
 }
 let errTipEl = null, errTipTimer, errTipLeaveTimer, errTipHover = null
 function errTipHide() {
