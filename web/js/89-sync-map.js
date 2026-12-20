@@ -117,11 +117,24 @@ function smSrcWords(text) { // visible words of a source with the raw offset of 
   for (const L of srcViewOf(text).lines) { put(body, L, false); put(notes, L.note, true); base += (L.raw != null ? L.raw : L.s).length + 1 }
   return body.concat(notes)
 }
-function smStream(srcs) { // main.typ words with every included file spliced in where it is included: [[si, wi]]
-  const out = [], seen = new Set()
+function smStream(srcs, printed) { // main.typ words with every included file spliced in where it is included: [[si, wi]]
+  const out = [], spans = new Map()
+  // Nested inactive includes can multiply exponentially. Never trust a
+  // truncated alignment; bound expansion by the source and printed words.
+  const limit = srcs.reduce((n, s) => n + s.words.length, printed)
+  let overflow = false
   const walk = (si, depth) => {
-    if (seen.has(si) || depth > 8) return
-    seen.add(si)
+    if (overflow) return
+    const span = spans.get(si)
+    if (span === null) return // cycle on the current include path
+    if (span) {
+      if (out.length + span.end - span.start > limit) { overflow = true; return }
+      for (let i = span.start; i < span.end; i++) out.push(out[i])
+      return
+    }
+    if (depth > 8) { overflow = true; return }
+    spans.set(si, null)
+    const start = out.length
     const inc = smIncludes(srcs, si)
     let k = 0
     srcs[si].words.forEach((w, wi) => {
@@ -130,10 +143,11 @@ function smStream(srcs) { // main.typ words with every included file spliced in 
       out.push([si, wi])
     })
     while (k < inc.length) walk(inc[k++].si, depth + 1)
+    spans.set(si, { start, end: out.length })
   }
   const main = srcs.findIndex(s => !s.key)
   if (main >= 0) walk(main, 0)
-  return out
+  return overflow ? [] : out
 }
 function smLis(pairs) { // longest chain increasing in both coordinates (pairs sorted by the first)
   const tails = [], prev = new Int32Array(pairs.length)
@@ -271,7 +285,7 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
   const C = smTokCache
   if (C.pages !== pages || C.links !== links || C.n !== pages.length || C.items.some((p, i) => p !== pages[i])) Object.assign(C, { pages, links, n: pages.length, items: pages.slice(), toks: smPdfTokens(pages, links) })
   const toks = smJoin(C.toks, pages, vocab)
-  const stream = smStream(srcs)
+  const stream = smStream(srcs, toks.length)
   const A = toks.map(t => t.w), B = stream.map(([si, wi]) => srcs[si].words[wi].w)
   const W = toks.map(t => t.link ? 1 : 2) // a link text (outline entry, reference) is the weaker copy
   const R = toks.map((t, i) => i && toks[i - 1].pi === t.pi && toks[i - 1].li[toks[i - 1].li.length - 1] === t.li[0] ? 2 : 1) // words of one run on paper are one run in the source

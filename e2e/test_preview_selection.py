@@ -380,6 +380,26 @@ def test_preview_zoom_and_scroll_during_margin_drag(page):
     expect(page.locator("#pop .nwQt")).to_contain_text("Starting line. Middle line. Final")
 
 
+def test_preview_margin_drag_with_stationary_pointer_and_wheel(page):
+    _open(page, "pv_wheel", "#set page(width: 400pt, height: 1100pt, margin: 65pt)\n"
+          "First line.\n#v(80pt)\nMiddle line.\n#v(80pt)\nLast line.")
+    page.evaluate("window.previewZoom.set(100)")
+    still(page, n=1)
+    x, y = _point(page, "First", 0)
+    _, last = _point(page, "Last", 0)
+    page.mouse.move(x - 24, y)
+    page.mouse.down()
+    page.mouse.wheel(0, round(last - y))
+    page.wait_for_function("delta => document.querySelector('#preview').scrollTop >= delta - 1", arg=last - y)
+    page.mouse.up()
+    assert page.evaluate("getSelection().toString()") == "First line.Middle line."
+    # The left margin of Last ends the selection just before that line, above the viewport.
+    page.locator("#preview").evaluate("el => el.scrollTop = 0")
+    expect(page.locator("#pvComment")).to_be_visible()
+    page.click("#pvComment")
+    expect(page.locator("#pop .nwQt")).to_contain_text("First line. Middle line.")
+
+
 def test_preview_touch_long_press(browser, base_url):
     with browser.new_context(base_url=base_url, locale="en-US", is_mobile=True, has_touch=True,
                              viewport={"width": 390, "height": 844}) as context:

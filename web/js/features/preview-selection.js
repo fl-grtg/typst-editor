@@ -239,7 +239,8 @@ function pvSelectedText({ start, end }) {
     if (e.target.tagName !== 'CANVAS' && !e.target.closest('.pvTextLayer')) return
     if (e.target.tagName === 'CANVAS' && pvSelectionRange()) getSelection().removeAllRanges()
     // A wheel or edge scroll can move another line under this point before release.
-    dragging = { id: e.pointerId, x: e.clientX, y: e.clientY, canvas: e.target.tagName === 'CANVAS', caret: pvDragCaret(e) }
+    dragging = { id: e.pointerId, x: e.clientX + pv.scrollLeft, y: e.clientY + pv.scrollTop,
+      canvas: e.target.tagName === 'CANVAS', caret: pvDragCaret(e) }
     reset()
   })
   pv.addEventListener('pointermove', e => {
@@ -259,7 +260,7 @@ function pvSelectedText({ start, end }) {
     if (!down) return
     dragging = null
     if (event === 'pointerup' && e.pointerId === down.id && (down.canvas || e.target.tagName === 'CANVAS')
-      && down.caret?.node.isConnected && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) {
+      && down.caret?.node.isConnected && Math.hypot(e.clientX + pv.scrollLeft - down.x, e.clientY + pv.scrollTop - down.y) > 5) {
       const b = pvDragCaret(e)
       if (b) getSelection().setBaseAndExtent(down.caret.node, down.caret.offset, b.node, b.offset)
     }

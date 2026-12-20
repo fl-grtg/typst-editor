@@ -124,6 +124,26 @@ test('an inactive include cannot steal a matching passage from a different file'
   expect(point(1, 0), point(1, 10), text, 'draft.typ')
 })
 
+test('a conditional repeat of the same include cannot exchange anchors with main', () => {
+  const text = 'Review now', files = [{ key: 'a.typ', text }]
+  const include = '#include "a.typ"', inactive = `#if false [${include}]`
+  for (const src of [[inactive, text, include], [include, text, inactive]]) {
+    useDoc(ctx, src, [[item(text), item(text, 130)]], files)
+    for (const ii of [0, 1]) assert.equal(range(point(ii, 0), point(ii, 10)), null)
+  }
+  useDoc(ctx, [include, 'Unique middle', include].join('\n'), [[item(text), item('Unique middle', 130), item(text, 160)]], files)
+  expect(point(1, 0), point(1, 13), 'Unique middle')
+  for (const ii of [0, 2]) assert.equal(range(point(ii, 0), point(ii, 10)), null)
+})
+
+test('nested repeats never turn a partial expansion into a source anchor', () => {
+  const files = Array.from({ length: 6 }, (_, i) => ({
+    key: `${i}.typ`, text: i === 5 ? 'Review now' : `#include "${i + 1}.typ"\n`.repeat(20),
+  }))
+  useDoc(ctx, '#if false [#include "0.typ"]\nReview now', [[item('Review now')]], files)
+  assert.equal(range(point(0, 0), point(0, 10)), null)
+})
+
 test('a linked outline copy cannot disambiguate two competing source headings', () => {
   const src = '#outline()\n= Review now'
   const page = () => [[item('Review now', 100), item('Review now', 150)]]
