@@ -757,7 +757,25 @@ def test_inactive_chapter_keeps_the_edited_comment_occurrence(page):
     page.locator("#tabs button.tab", has_text="Selection.typ").click()
     expect(page.locator("#title")).to_have_text("Selection")
     still(page, n=1)
-    page.wait_for_function("""() => [...(CSS.highlights.get('pv-comments') || [])].map(r => r.toString()).join('') === 'Green'""")
+    marked = """() => [...(CSS.highlights.get('pv-comments') || [])].map(r => r.toString()).join('') === 'Green'"""
+    page.wait_for_function(marked)
+
+    # Leave again before the module's comments arrive. Require a fresh PDF
+    # highlight, not the previous paint lingering until the next frame.
+    pending = []
+    url = f"**/api/docs/{doc}/comments?path=chapter.typ"
+    page.route(url, lambda route: pending.append(route))
+    with page.expect_request(url):
+        page.locator("#tabs button.tab", has_text="chapter.typ").click()
+    expect(page.locator("#title")).to_have_text("chapter.typ")
+    page.evaluate("CSS.highlights.delete('pv-comments')")
+    page.locator("#tabs button.tab", has_text="Selection.typ").click()
+    expect(page.locator("#title")).to_have_text("Selection")
+    for route in pending:
+        route.continue_()
+    page.unroute(url)
+    still(page, n=1)
+    page.wait_for_function(marked)
     page.mouse.click(*_point(page, "Green", 2))
     expect(page.locator("#title")).to_have_text("chapter.typ")
     expect(page.locator("#pop")).to_contain_text("First colour")
