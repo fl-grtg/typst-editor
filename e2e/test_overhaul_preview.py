@@ -167,18 +167,19 @@ def test_pv4_popout_windows_stay_live_and_open(page):
     expect(popup.locator("#preview .pvPage")).to_have_count(2, timeout=PREVIEW_TIMEOUT)
     expect(popup.locator("#preview .pvPage[data-done] canvas")).to_have_count(2, timeout=PREVIEW_TIMEOUT)
     expect(popup.locator("#pvTools")).to_be_visible()
-    # the main window stays in split view, with its own preview still in place
+    # opening the pop-out switches the main window to the editor; its preview stays in the DOM
     expect(page.locator("#preview .pvPage")).to_have_count(2, timeout=PREVIEW_TIMEOUT)
-    expect(page.locator("#vSplit")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#vEdit")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#preview")).to_be_hidden()
     page.wait_for_function("""() => {
         const l = document.querySelector('#leftCol').getBoundingClientRect()
         const m = document.querySelector('#mid').getBoundingClientRect()
-        return l.width < m.width - 40
+        return Math.abs(l.width - m.width) < 2
     }""")
 
-    # a second click opens a second window; the first one stays open
+    # the pop-out button inside the first window opens a second one; the first stays open
     with page.expect_popup() as popped2:
-        page.click("#pvWinBtn")
+        popup.locator("#pvWinBtn").click()
     popup2 = popped2.value
     expect(popup2.locator("#preview .pvPage[data-done] canvas")).to_have_count(2, timeout=PREVIEW_TIMEOUT)
     assert not popup.is_closed()
@@ -244,8 +245,15 @@ def test_pv4_popout_windows_stay_live_and_open(page):
     page.click("#vRead")
     expect(page.locator("#vRead")).to_have_attribute("aria-pressed", "true")
     assert not popup.is_closed() and not popup2.is_closed()
-    page.click("#vSplit")
+    # opening a pop-out from preview-only also lands the main window in the editor
+    with page.expect_popup() as popped3:
+        popup.locator("#pvWinBtn").click()
+    popup3 = popped3.value
+    expect(popup3.locator("#preview")).to_be_visible(timeout=PREVIEW_TIMEOUT)
+    expect(page.locator("#vEdit")).to_have_attribute("aria-pressed", "true")
     assert not popup.is_closed() and not popup2.is_closed()
+    page.click("#vSplit")
+    assert not popup.is_closed() and not popup2.is_closed() and not popup3.is_closed()
 
     page.evaluate("window.Present.toggle()")
     page.wait_for_function("document.body.classList.contains('present')")
@@ -264,4 +272,5 @@ def test_pv4_popout_windows_stay_live_and_open(page):
     assert not popup2.is_closed(), "closing one popup closed the other"
     expect(page.locator("#preview")).to_be_visible(timeout=PREVIEW_TIMEOUT)
     popup2.close()
+    popup3.close()
     expect(page.locator("#preview .pvPage[data-done] canvas").first).to_be_visible(timeout=PREVIEW_TIMEOUT)

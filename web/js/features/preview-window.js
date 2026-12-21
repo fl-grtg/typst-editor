@@ -1,6 +1,6 @@
 // --- Preview windows: clone the preview column into same-origin popups ---
-// The main preview stays put: every click on the pvTools button opens one
-// more window, and view switches in the main window never close them.
+// Every click on the pvTools button opens one more window and switches the
+// main window to the editor; view switches afterwards never close them.
 let pvWins = new Set()
 let pvWinObs = null, pvWinSyncRaf = 0, pvWinSyncFull = false, pvWinSyncIdx = new Set(), pvWinTimer = 0
 
@@ -202,6 +202,7 @@ function pvWinOpen() {
   if (title) e.obs[2].observe(title, { childList: true, characterData: true, subtree: true })
   pvWinSyncEntry(e, null)
   e.preview.scrollTop = pv.scrollTop
+  if (docId || tplName) setView('editor') // popped out: read in the window(s), edit here
   win.addEventListener('resize', () => {
     pvWinEnsure(e)
     clearTimeout(e.saveT)
