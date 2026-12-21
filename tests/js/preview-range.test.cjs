@@ -245,6 +245,12 @@ test('a discarded include cannot own a footnote, and printed credits follow the 
   }
 })
 
+test('generated layout text cannot anchor a comment on a discarded argument', () => {
+  const files = [{ key: 'layout.typ', text: '#let box(body) = [Review now]' }, { key: 'secret.typ', text: 'Review now' }]
+  useDoc(ctx, '#import "layout.typ"\n#layout.box(include "secret.typ")', [[item('Review now')]], files)
+  assert.equal(range(point(0, 0), point(0, 10)), null)
+})
+
 test('a shadowed layout cannot own a one-word footnote or its comment', () => {
   for (const name of ['box', 'block', 'custom', 'helpers.box', 'helpers.std.box']) {
     const definition = name.includes('.') ? '#import "helpers.typ"' : `#let ${name}(body) = none`
@@ -270,6 +276,23 @@ test('local and imported layouts cannot shift a repeated paragraph onto its foot
       assert.deepEqual({ ...ctx.smResolve(M, ti, 1) }, { key: '', at: at + 1 }, binding)
       assert.equal(ctx.smFind(M, '', at + 1)?.ti, ti, binding)
       assert.equal(range(point(ti, 0), point(ti, 6)), null, binding)
+    }
+  }
+})
+
+test('running text stays separate from identical footnotes and credits in both directions', () => {
+  for (const part of ['header', 'footer']) for (const credit of [true, false]) for (const text of ['Methods', 'Research Methods']) {
+    const call = credit ? `#quote(block: true, attribution: [${text}])[Intro text]` : `Intro text#footnote[${text}].`
+    const src = `#set page(${part}: [${text}])\n${call}\n#pagebreak()\nNext page`
+    const page = runs => part === 'header' ? [item(text, 34), ...runs] : [...runs, item(text, 770)]
+    useDoc(ctx, src, [page([item('Intro text'), item(credit ? '\u2014 ' + text : text, credit ? 160 : 730)]), page([item('Next page')])])
+    const M = ctx.smMap()
+    for (const [ti, t] of M.toks.entries()) {
+      if (t.w !== 'methods') continue
+      const y = M.pages[t.pi][t.li[0]].y
+      const at = y === 34 || y === 770 ? 0 : src.lastIndexOf('Methods') + 1
+      assert.equal(ctx.smResolve(M, ti, 1)?.at, at, `${part} at ${y}: ${call}`)
+      if (at) assert.equal(ctx.smFind(M, '', at).ti, ti)
     }
   }
 })

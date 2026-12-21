@@ -621,20 +621,23 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
     if (f.range) f.range.to = base + at
   }
   const hidden = () => { for (const f of st) if (f.hide) return true; return false }
+  const inactive = () => st.some(f => f.inactive)
+  // Literal conditions can rule out drawings, but keep both arms for text ambiguity checks.
+  const condition = at => srcMask(raw).slice(at).match(/^\s*if\s+(true|false)\s*[[{]/)?.[1]
   const codeWord = /[\p{L}_][\p{L}\p{N}_-]*/uy
   const literalInclude = /(?:include|import)\s*(?:"([^"\\]+)"|\(\s*"([^"\\]+)"\s*\))/y
   const argEnd = /\s*[,;)}]/y, statementEnd = /[ \t\r]*(?:[;}\]\n]|$)/y
   const trackCode = (f, name, at, args) => {
     const alias = aliases.get(name)
-    if ((name === 'image' || alias) && !hidden() && !st.some(p => p.name === 'set' || p.name === 'show')) {
+    if ((name === 'image' || alias) && !hidden() && !st.some(p => p.inactive || p.name === 'set' || p.name === 'show')) {
       const tail = raw.slice(at + name.length)
       const call = alias === 'value' ? !/^[.:(]/.test(tail) : /^(?:\.decode)?\(/.test(tail)
       if (call && !/^(?:\.decode)?\(\s*"[^"]*\.svg"/i.test(tail)) images.push({ raw: at, line: out.length + 1, col: at - base })
     }
     const bound = bindings.get(name)
-    if (bound && !hidden() && !inNote() && raw[at - 1] !== '.' && !/^[.:(]/.test(raw[at + name.length] || '')) {
+    if (bound && !hidden() && !inactive() && !inNote() && raw[at - 1] !== '.' && !/^[.:(]/.test(raw[at + name.length] || '')) {
       // A bound include draws at #chapter or align(center, chapter), not at the declaration.
-      includeSites.push({ at, line: out.length + 1, path: bound, bound: true })
+      includeSites.push({ at, line: out.length + 1, path: bound, bound: true, direct: bareBlock(f, at) })
     }
     if ((name === 'include' || name === 'import') && !st.some(p => p.name === 'metadata')) {
       // Only a complete literal path, never the first string of a computed expression.
@@ -646,7 +649,8 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       if (path && (name === 'import' || end.test(mask))) {
         const site = { at, line: out.length + 1, path: path[1] || path[2], note: inNote(), outOfFlow: name === 'import' || inNote() || hidden() }
         // A bare first statement in #{...} prints directly. Nested branches stay uncertain.
-        if (block && !f.name && f.cl.length === 1 && f.range && !mask.slice(f.range.from + 1, at).trim()) site.direct = true
+        if (bareBlock(f, at)) site.direct = true
+        if (inactive()) site.inactive = true
         if (name === 'import') {
           // Named and wildcard imports can shadow layout built-ins just like #let.
           const names = mask.slice(end.lastIndex).match(/^\s*:\s*(?:\(([^)]*)\)|([^;\n}]+))/)
@@ -674,6 +678,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
     f.range = { from: at, to: raw.length, depth: args ? f.cl.length : null }
     dynamic.push(f.range)
   }
+  const bareBlock = (f, at) => !f.name && f.cl.length === 1 && f.cl[0] === '}' && f.range && !srcMask(raw).slice(f.range.from + 1, at).trim()
   const inNote = () => st.some(f => f.fn || f.attributionDepth) // printed after the body, regardless of argument order
   const wordChar = c => !!c && /[\p{L}\p{N}]/u.test(c) // emphasis between two word chars is literal text
   const mathComments = new Map() // raw offsets to skip when collecting the formula's visible glyphs
@@ -829,6 +834,10 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         }
       }
       const f = { k: 'e', cl: [], kw: SRC_KW.has(name), hide: SRC_HIDE.has(name), fn: name === 'footnote', name, url: null }
+      if (name === 'if') {
+        f.branch = condition(base + j)
+        f.inactive = f.branch === 'false'
+      }
       if (name === 'let') {
         const mask = srcMask(raw)
         const bind = mask.slice(base + j).match(/^let\s+([\p{L}_][\p{L}\p{N}_-]*)(\s*=\s*)?/u)
@@ -888,7 +897,15 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       if (f.k === 'e') {
         if (f.kw && f.after && !f.cl.length) { // #if/#for ended with a block: only "else" continues it, anything else is markup again
           const m = line.slice(i).match(/^\s*else\b/)
-          if (m) { f.after = false; i += m[0].length; continue }
+          if (m) {
+            f.after = false; i += m[0].length
+            if (f.branch === 'true') f.inactive = true
+            else {
+              f.branch = condition(base + i)
+              f.inactive = f.branch === 'false'
+            }
+            continue
+          }
           endCode(i); continue
         }
         if ((c === ']' || c === ')' || c === '}') && !f.cl.length && st.length > 1) { endCode(i); continue } // a closer for the enclosing content block or call, not for this statement

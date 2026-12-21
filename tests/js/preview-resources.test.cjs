@@ -66,6 +66,20 @@ test('worker delta and export keys describe the same proposed bytes, including e
   assert.equal((await c.pvFiles()).fileSigs.size, 0)
 })
 
+test('reconnect before the first keystroke retains the live base of the open offline tab', async () => {
+  const path = 'chapter.typ', bytes = new TextEncoder().encode('Live')
+  const c = fileContext([{ path, version: 'v2' }])
+  c.fileCache.set(path, { version: 'v1', readVersion: 'v1', liveText: 'Live', bytes })
+  c.activeFile = path
+  c.liveTab = () => false
+  c.fetch = async () => ({ ok: true, headers: { get: () => 'v2' }, arrayBuffer: async () => bytes.buffer })
+  await c.pvFiles()
+  assert.equal(c.fileCache.get(path).liveText, 'Live')
+  c.activeFile = ''
+  await c.pvFiles()
+  assert.equal(c.fileCache.get(path).readVersion, 'v2')
+})
+
 test('every render retains all 51 image inputs and prunes only deleted inputs', async () => {
   const files = Array.from({ length: 51 }, (_, i) => ({ path: `image-${i}.png`, size: 1, version: 'v1' }))
   const c = fileContext(files)

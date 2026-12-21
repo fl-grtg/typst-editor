@@ -138,13 +138,13 @@ def test_offline_restart_compiles_and_rejoins_the_existing_document(browser, bas
         assert not errors
 
 
-@pytest.mark.parametrize("chapter", [False, True])
-def test_offline_demotion_retains_unaccepted_draft(page, browser, base_url, chapter):
-    writer = f"pv_writer_{int(chapter)}"
+@pytest.mark.parametrize("chapter,close_all", [(False, False), (True, False), (True, True)])
+def test_offline_demotion_retains_unaccepted_draft(page, browser, base_url, chapter, close_all):
+    writer = f"pv_writer_{int(chapter)}_{int(close_all)}"
     register_api(page, writer)
     owner = browser.new_page(base_url=base_url)
     try:
-        register_api(owner, f"pv_owner_{int(chapter)}")
+        register_api(owner, f"pv_owner_{int(chapter)}_{int(close_all)}")
         content = 'Main\n\n#include "chapter.typ"' if chapter else "Original"
         doc = owner.request.post("/api/docs/create", data={"title": "Changes", "content": content}).json()["id"]
         project = owner.request.get(f"/api/docs/{doc}").json()["project_id"]
@@ -169,9 +169,16 @@ def test_offline_demotion_retains_unaccepted_draft(page, browser, base_url, chap
         expect(page.locator("#wsTxt")).to_have_text("Live")
         assert page.evaluate("!dispatchEvent(new Event('beforeunload', {cancelable:true}))")
         if chapter:
-            page.locator("#tabs .tab", has_text="Changes").first.click()
+            if close_all:
+                page.locator("#tabs .tab", has_text="chapter.typ").click(button="right")
+                page.get_by_text("Close all tabs", exact=True).click()
+            else:
+                page.locator("#tabs .tab", has_text="Changes").first.click()
             page.get_by_text("Keep local draft and leave", exact=True).click()
-            expect(page.locator("#cm .cm-content")).to_contain_text("Main")
+            if close_all:
+                expect(page.locator("#welcome")).to_be_visible()
+            else:
+                expect(page.locator("#cm .cm-content")).to_contain_text("Main")
             stash = page.evaluate("id => JSON.parse(localStorage.getItem('typst-filestash-' + id + '-chapter.typ'))", doc)
             assert stash["base"] == "Original"
         else:
@@ -250,6 +257,15 @@ def test_offline_restore_cannot_overwrite_a_cached_live_edit(page, browser, base
         page.context.set_offline(False)
         expect(page.locator("#wsTxt")).to_have_text("Live")
         page.wait_for_function("async url => (await (await fetch(url)).text()) === 'Original from peer'", arg=url, polling=500)
+        # Let the preview refresh its version list before the first edit to the reopened chapter.
+        page.wait_for_event("response", predicate=lambda r: r.url.endswith(f"/api/projects/{project}/files") and r.ok)
+        still(page, n=1)
+        page.click("#cm .cm-content")
+        page.keyboard.press("ControlOrMeta+End")
+        with page.expect_response(lambda r: r.request.method == "PUT" and url in r.url) as saved:
+            page.keyboard.insert_text(" and me")
+        assert saved.value.ok
+        assert page.request.get(url).text() == "Original from peer and me"
     finally:
         page.context.set_offline(False)
         peer.close()
@@ -322,16 +338,24 @@ def test_imported_layout_cannot_steal_the_footnote_or_body(page, qualified):
     expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("Notes")
 
 
-def test_running_header_does_not_jump_to_a_footnote_word(page):
-    body = "Intro text#footnote[See Methods later]."
-    _open(page, "pv_running_header", "#set page(header: [Methods])\n" + body)
+@pytest.mark.parametrize("part,phrase,body", [
+    ("header", "Methods", "Intro text#footnote[See Methods later]."),
+    ("header", "Research Methods", "Intro text#footnote[Research Methods]."),
+    ("header", "Research Methods", "#quote(block: true, attribution: [Research Methods])[Intro text]"),
+    ("footer", "Methods", "Intro text#footnote[Methods]."),
+    ("footer", "Research Methods", "Intro text#footnote[Research Methods]."),
+])
+def test_running_text_does_not_jump_to_a_note(page, part, phrase, body):
+    name = f"pv_{part}_{len(phrase)}_{int(body.startswith('#'))}"
+    _open(page, name, f"#set page({part}: [{phrase}])\n{body}\n#pagebreak()\nSecond page.")
     runs = page.locator(".pvTextLayer span", has_text="Methods")
-    expect(runs).to_have_count(2)
-    for i in (1, 0):
+    expect(runs).to_have_count(3)
+    note = 1 if part == "header" else 0
+    for i in range(3):
         runs.nth(i).evaluate("el => el.scrollIntoView({block: 'center'})")
-        still(page, n=1)
+        still(page, n=2 if i == 2 else 1)
         page.mouse.click(*_point(page, "Methods", 2, i))
-        if i:
+        if i == note:
             expect(page.locator("#pos")).to_have_text(f"Line 2, column {body.index('Methods') + 3}")
         else:
             expect(page.locator("#pos")).to_contain_text("Line 1,")

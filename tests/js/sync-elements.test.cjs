@@ -126,13 +126,37 @@ test('an image following an include on the same line stays reachable by nearest 
 test('an uncertain include cannot displace a direct image or taint a cached file', () => {
   const c = imageCtx(), image = '#image("lake.png")'
   const files = [{ key: 'outer.typ', text: '#include "inner.typ"' }, { key: 'inner.typ', text: image }]
-  for (const prefix of ['#let box(body) = []\n#box(include "outer.typ")', '#if false [#include "outer.typ"]']) {
+  for (const prefix of ['#let box(body) = []\n#box(include "outer.typ")', '#if draft [#include "outer.typ"]']) {
     c.pvSrcList = () => [{ key: '', text: `${prefix}\n${image}\n#include "outer.typ"` }, ...files]
     c.pvImgs = [Array(2)]
     assert.deepEqual(Array.from(c.pvSrcImages(), im => im.key), ['', 'inner.typ'])
     c.pvImgs = [Array(3)]
     assert.deepEqual(Array.from(c.pvSrcImages(), im => im.key), ['inner.typ', '', 'inner.typ'])
   }
+})
+
+test('image order skips the inactive arm of a literal condition, even inside a chapter', () => {
+  const c = imageCtx()
+  c.pvImgs = [Array(1)]
+  for (const test of ['true', 'false']) for (const nested of [true, false]) {
+    const middle = nested ? 'if false [#image("hidden.png")] else ' : ''
+    const cond = `#if ${test} [#include "a.typ"] else ${middle}[#include "b.typ"]`
+    c.pvSrcList = () => [
+      { key: '', text: nested ? '#include "outer.typ"' : cond }, { key: 'outer.typ', text: cond },
+      { key: 'a.typ', text: '#image("a.png")' }, { key: 'b.typ', text: '#image("b.png")' },
+    ]
+    assert.deepEqual(Array.from(c.pvSrcImages(), im => im.key), [test === 'true' ? 'a.typ' : 'b.typ'])
+  }
+})
+
+test('a discarded call does not displace a bound chapter in a bare code block', () => {
+  const c = imageCtx()
+  c.pvImgs = [Array(2)]
+  c.pvSrcList = () => [
+    { key: '', text: '#let box(body) = []\n#box(include "secret.typ")\n#let chapter = include "a.typ"\n#image("first.png")\n#{ chapter }' },
+    { key: 'a.typ', text: '#image("second.png")' }, { key: 'secret.typ', text: '#image("secret.png")' },
+  ]
+  assert.deepEqual(Array.from(c.pvSrcImages(), im => im.key), ['', 'a.typ'])
 })
 
 test('bound images draw at a code argument or code block use', () => {

@@ -95,8 +95,8 @@ function smPath(dir, p) { // include path -> project file name ("../x.typ" resol
 }
 function smIncludes(srcs, si, all = false, images = false) { // #include sites of one source in order: [{at, si}]
   const src = srcs[si], out = [], dir = src.key ? src.key.replace(/[^/]*$/, '') : docFolder ? docFolder + '/' : '' // the document sits in its folder
-  for (const { at, path, line, note, outOfFlow, bound, direct } of src.includeSites || []) {
-    if (outOfFlow && !all || bound && !images) continue
+  for (const { at, path, line, note, outOfFlow, bound, direct, inactive } of src.includeSites || []) {
+    if (outOfFlow && !all || (images ? inactive : bound)) continue
     const want = smPath(dir, path)
     const k = srcs.findIndex(s => s.key && s.key === want)
     if (k >= 0) out.push({ at, si: k, line, note, direct })
@@ -271,6 +271,7 @@ function smTrim(m, A, B) { // a match that is an island in the source (no matche
   })
   for (const i of drop) m[i] = -1
 }
+function smBand(y, vh) { return y < vh * SM_MARGIN ? -1 : y > vh * (1 - SM_MARGIN) ? 1 : 0 }
 function smPass2(M, notes) { // out-of-flow text: unique runs of two and more words, or a unique note word
   const idx = new Map()
   // A matching phrase in an unrelated project file is not a navigation target.
@@ -283,7 +284,22 @@ function smPass2(M, notes) { // out-of-flow text: unique runs of two and more wo
     }
   })
   const { toks, own } = M
-  const free = i => i < toks.length && !own[i] && !toks[i].link // a link text is a generated copy (outline entry, reference)
+  // Leave running copies to smPageSetup instead of indexing them as the note's first occurrence.
+  const running = new Set()
+  if (notes.size) for (const si of M.reachable) {
+    const text = srcMask(M.srcs[si].text)
+    for (const m of text.matchAll(/\bset\s+page\s*\(/g)) {
+      const start = m.index + m[0].length - 1, args = text.slice(start, smGroup(text, start, '('))
+      if (/\bheader\s*:/.test(args)) running.add(-1)
+      if (/\bfooter\s*:/.test(args)) running.add(1)
+    }
+  }
+  const free = i => {
+    if (i >= toks.length || own[i] || toks[i].link) return false
+    if (!running.size || !notes.has(toks[i].w)) return true
+    const it = smItem(M, i)
+    return !running.has(smBand(it.y, it.vh))
+  }
   for (let i = 0; i + 1 < toks.length;) {
     const c = free(i) && free(i + 1) && toks[i].pi === toks[i + 1].pi ? idx.get(toks[i].w + ' ' + toks[i + 1].w) : null
     if (!c) { i++; continue }
@@ -302,7 +318,7 @@ function smPass2(M, notes) { // out-of-flow text: unique runs of two and more wo
       const si = hits[0][0], wi = hits[0][1] + j
       own[i + j] = { si, wi, p: 2 }
       const note = notes.get(toks[i + j].w)
-      if (note?.si === si && note.wi === wi) notes.delete(toks[i + j].w)
+      if (note?.si === si && note.wi === wi) notes.set(toks[i + j].w, null) // consumed, but still note vocabulary on subsequent pages
     }
     i += best
   }
@@ -624,7 +640,7 @@ function smResolve(M, ti, k) { // token + letter -> {key, at} | null: the source
   for (let j = ti + 1; j < M.toks.length && smSameRow(M, j, ti) && R < 0; j++) if (M.own[j]) R = j
   const near = L >= 0 && (R < 0 || ti - L <= R - ti) ? L : R
   if (near >= 0 && M.own[near].p === 2) return smForeign(M, ti, near)
-  if (L < 0 && R < 0 && (it.y < (it.vh || 1) * SM_MARGIN || it.y > (it.vh || 1) * (1 - SM_MARGIN))) { const p = smPageSetup(M); if (p) return p }
+  if (L < 0 && R < 0 && smBand(it.y, it.vh || 1)) { const p = smPageSetup(M); if (p) return p }
   const g = smGap(M, smPrev(M, ti), smNext(M, ti)).get(ti)
   if (!g) return null
   const s = M.srcs[g.si], c = g.c
@@ -772,7 +788,7 @@ function smPick(pi, items, x, y, sx, sy, cssW, cssH, cv) { // click -> {ii, col}
     cands.push({ math: m, real: box })
   }
   for (const b of imgs) cands.push({ img: b, real: { x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1 } })
-  const vh = (items[0] && items[0].vh) || 1, band = v => v < vh * SM_MARGIN ? -1 : v > vh * (1 - SM_MARGIN) ? 1 : 0
+  const vh = (items[0] && items[0].vh) || 1, band = v => smBand(v, vh)
   for (const R of rows) { // a running header or page number only takes clicks in its own margin: blank space below the last line stays in the text
     if (!R.num && (!band((R.y0 + R.y1) / 2) || band((R.y0 + R.y1) / 2) === band(y / sy))) cands.push({ row: R, real: { x0: R.x0, x1: R.x1, y0: R.y0, y1: R.y1 } })
   }

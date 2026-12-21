@@ -184,7 +184,7 @@ async function closeOtherTabs(k) {
   openTabs = openTabs.filter(x => x === tabAbs(k)); tabStoreSave(); tabSig = ''; paintTabs(); paintErr()
 }
 async function closeAllTabs() {
-  if (!await flushTab() || !closeView()) return
+  if (!await flushTab(true) || !closeView()) return
   openTabs = []; tabStoreSave(); tabSig = ''
 }
 function tabRun(fn) { return () => Promise.resolve().then(fn).catch(e => toast(e.message)) }

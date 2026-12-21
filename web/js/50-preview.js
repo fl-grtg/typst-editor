@@ -514,7 +514,9 @@ async function pvFilesOnce() { // file list + bytes + bib keys (no compiler mapp
       if (!c) throw new Error(t('docs.offline'))
       return
     }
-    if (!(c && f.path === activeFile && (tabDirty || liveTab(f.path))) && (!c || c.version !== f.version)) { // an unsaved draft is cached by its live text: no refetch per keystroke
+    // An offline tab still needs its exact live base after reconnect, even before the first edit.
+    const pinned = () => f.path === activeFile && (tabDirty || c && (c.liveText != null || liveTab(f.path)))
+    if (!pinned() && (!c || c.version !== f.version)) {
       let rr
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
@@ -532,7 +534,7 @@ async function pvFilesOnce() { // file list + bytes + bib keys (no compiler mapp
       const bytes = new Uint8Array(await rr.arrayBuffer())
       if (myDoc !== docId || epoch !== openN) return
       const now = fileCache.get(f.path)
-      if (now && now !== c || f.path === activeFile && (tabDirty || (c && liveTab(f.path)))) return // server bytes must not replace the live draft, nor bytes written while this fetch ran
+      if (now && now !== c || pinned()) return // server bytes must not replace a draft or a newer read
       // The list can predate a peer's edit. Offline saves must use the version of these bytes.
       fileCache.set(f.path, { version: f.version, readVersion: rr.headers?.get('X-File-Version'), bytes })
       // All current inputs must survive until compilation; prune removed files below.

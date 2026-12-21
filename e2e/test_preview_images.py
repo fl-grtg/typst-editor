@@ -132,6 +132,26 @@ Finishing'''
         expect(page.locator("#pos")).to_have_text(f"Line {line}, column {col}")
 
 
+@pytest.mark.parametrize("nested", [False, True])
+def test_image_click_uses_the_rendered_branch(page, nested):
+    register_api(page, f"pv_branch_{int(nested)}")
+    branch = '#if false [#include "a.typ"] else [#include "b.typ"]'
+    src = '#include "outer.typ"' if nested else branch
+    doc = page.request.post("/api/docs/create", data={"title": "Branch", "content": src}).json()["id"]
+    project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
+    if nested:
+        assert put_file(page.request, project, "outer.typ", branch).ok
+    for name, color in [("a", "red"), ("b", "blue")]:
+        assert put_file(page.request, project, name + ".typ", f'#image("{name}.png", width: 100%)').ok
+        assert put_file(page.request, project, name + ".png", _png(color)).ok
+    page.goto("/")
+    open_project(page, "Branch")
+    expect(page.locator(".pvPage[data-done] canvas")).to_be_visible(timeout=60_000)
+    preview_click(page, 1, .4, .2)
+    expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("b.typ")
+    expect(page.locator("#pos")).to_have_text("Line 1, column 2")
+
+
 def test_discarded_image_include_cannot_steal_the_visible_image(page):
     register_api(page, "pv_hidden_image")
     src = '#let box(body) = []\n#box(include "secret.typ")\n#image("real.png", width: 100%)'
