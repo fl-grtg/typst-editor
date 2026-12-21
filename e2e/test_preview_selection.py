@@ -201,18 +201,25 @@ def test_chapter_restore_respects_the_original_version(page, live, peer):
     version = page.request.get(url).headers["x-file-version"]
     page.context.set_offline(True)
     try:
+        expect(page.locator("#offline")).to_be_visible()
         page.mouse.click(*_point(page, "Original", 2))
         expect(page.locator("#cm .cm-content")).to_have_text("Original")
         page.click("#cm .cm-content")
         page.keyboard.press("ControlOrMeta+End")
         page.keyboard.insert_text(" draft")
-        page.goto("about:blank")
+        expect(page.locator("#cm .cm-content")).to_have_text("Original draft")
+        # Commit the peer edit while the editor is still offline, before a
+        # navigation can release Chromium's network override for pagehide.
         if peer:
             assert put_file(page.request, project, "chapter.typ", "Peer version", version).ok
+        page.goto("about:blank")
     finally:
         page.context.set_offline(False)
-    page.goto("/")
     shown = "Peer version" if peer else "Original"
+    assert page.request.get(url).text() == shown
+    page.goto("/")
+    stash = page.evaluate("id => JSON.parse(localStorage.getItem('typst-filestash-' + id + '-chapter.typ'))", doc)
+    assert stash["c"] == "Original draft" and stash["version"] == version
     expect(page.locator(".pvTextLayer span", has_text=shown)).to_be_visible(timeout=60_000)
     still(page, n=1)
     page.mouse.click(*_point(page, shown, 2))
