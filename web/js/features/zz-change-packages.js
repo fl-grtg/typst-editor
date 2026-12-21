@@ -1129,6 +1129,7 @@ closeView = () => {
   if (window.changeSession) sessionStash(true)
   if (!sessionOriginalCloseView()) return false
   window.changeSession = null
+  paintSessionSidebar()
   paintSuggestionControls()
   return true
 }

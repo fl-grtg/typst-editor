@@ -275,7 +275,7 @@ test('the package wrapper keeps the session on a blocked close and propagates su
   let ok = false
   const session = { dirty: true }
   const c = tabsCtx({ window: { changeSession: session }, flushTab: async () => true, closeView: () => ok,
-    sessionStash() {}, paintSuggestionControls() {} })
+    sessionStash() {}, paintSuggestionControls() {}, paintSessionSidebar() { c.sidebar = c.window.changeSession } })
   vm.runInContext(packages.slice(packages.indexOf('const sessionOriginalCloseView'), packages.indexOf('const sessionOriginalSourceMap')), c)
   vm.runInContext("openTabs = ['d:d', 'f:a.typ']; openTabsScope = 'p'", c)
   await c.closeAllTabs()
@@ -284,6 +284,7 @@ test('the package wrapper keeps the session on a blocked close and propagates su
   ok = true
   await c.closeAllTabs()
   assert.equal(c.window.changeSession, null)
+  assert.equal(c.sidebar, null)
   assert.equal(vm.runInContext('openTabs.length', c), 0)
 })
 

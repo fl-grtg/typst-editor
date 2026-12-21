@@ -130,6 +130,12 @@ test('a note or deferred float drawn after a body photo keeps its own source in 
     assert.deepEqual(Array.from(c.pvImgMatch(), b => b.src.line), [3, 1], first)
     assert.equal(c.pvImgLineHit(1).y1, other.y1)
     assert.equal(c.pvImgLineHit(3).y1, body.y1)
+    if (note) for (const page of [0, 1]) {
+      c.pvSrcList = () => [{ key: '', text: '#image("body.png")\n\n' + first }]
+      c.pvImgBoxes = () => [{ ...body, y0: 540, y1: 590 }, { ...other, page }]
+      c.shownN++
+      assert.deepEqual(Array.from(c.pvImgMatch(), b => b.src.line), [1, 3])
+    }
   }
 })
 

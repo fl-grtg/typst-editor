@@ -139,20 +139,23 @@ function pvImgMatch() { // PDF image boxes -> image() lines: the closest pair wi
     // Notes are drawn below their paragraph, floats next to their caption,
     // not necessarily at the point where they occur in the source.
     const placed = new Map(), flow = []
-    for (const src of srcs) {
+    // Reserve notes from the bottom up, preserving their relative order.
+    for (let index = srcs.length - 1; index >= 0; index--) {
+      const src = srcs[index]
       let box
       if (src.caption) {
         const hits = boxes.filter(b => !placed.has(b) && pvTexts[b.page]?.some(it =>
           it.s.includes(src.caption) && it.y >= b.y1 && it.y - b.y1 < 4 * it.h))
         if (hits.length === 1) box = hits[0]
       } else if (src.footnote) {
-        box = boxes.find(b => !placed.has(b) && b.y0 > b.vh * .65)
+        // A note can move behind later body images, never ahead of earlier ones.
+        const page = boxes[index].page
+        box = boxes.findLast((b, i) => i >= index && b.page === page && !placed.has(b) && b.y0 > b.vh * .65)
       }
       if (box) placed.set(box, src)
       else flow.push(src)
     }
-    let i = 0
-    for (const b of boxes) out.push({ ...b, src: placed.get(b) || flow[i++] })
+    for (const b of boxes) out.push({ ...b, src: placed.get(b) || flow.pop() })
   } else if (boxes.length && srcs.length) {
     boxes.sort((a, b) => a.page - b.page || a.y0 - b.y0 || a.x0 - b.x0)
     for (let bi = 0; bi < boxes.length; bi++) {

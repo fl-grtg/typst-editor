@@ -1077,7 +1077,9 @@ function stashMain(emergency = false) {
   // A previous cold start may have left an unmerged recovery copy.
   try {
     const previous = localStorage.getItem(key)
-    if (previous && previous !== mainPending && JSON.parse(previous).c !== draft.c) {
+    let prior
+    try { prior = JSON.parse(previous)?.c } catch (e) { prior = previous }
+    if (previous && previous !== mainPending && prior !== draft.c) {
       if (!emergency) return false
       // Keep the unclaimed copy available as well as the latest pagehide draft.
       const backup = key + '-previous'
@@ -1156,7 +1158,6 @@ async function restoreOpen() { // click Trash: restore to life, then connect liv
   openDoc(id)
 }
 function closeView() { // no doc open: buttons off, empty view in
-  ++openN; ++tplOpenN
   if (tplName && tplDirty) { // view gone by definition: keepalive carries the bytes, failure surfaces as a toast
     clearTimeout(tplT); tplDirty = false
     try {
@@ -1166,6 +1167,7 @@ function closeView() { // no doc open: buttons off, empty view in
     } catch (e) { toast(t('docs.offlineRetry')) }
   }
   if (!leaveDoc()) return false
+  ++openN; ++tplOpenN
   docId = ''; tplName = ''; lastC = ''; docTitle = ''; paintSuggestionControls()
   for (const b of ['shareBtn', 'histBtn', 'symBtn', 'imgBtn', 'mediaBtn', 'tplBtn', 'del', 'renBtn', 'dlTyp', 'dlPdf', 'dlPng', 'dlSvg', 'dlZip', 'cNew']) $(b).style.display = 'none'; $('colWrap').hidden = true
   for (const s of ['wsDot', 'wsTxt', 'save']) $(s).style.display = 'none' // no doc: no status blobs
