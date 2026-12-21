@@ -104,6 +104,7 @@ const SC_ACTIONS = [
   { id: 'viewEditor', cat: 'view', label: 'shortcuts.viewEditor', def: '', run: () => scAppOn() && scUse('vEdit') },
   { id: 'viewSplit', cat: 'view', label: 'shortcuts.viewSplit', def: '', run: () => scAppOn() && scUse('vSplit') },
   { id: 'viewPreview', cat: 'view', label: 'shortcuts.viewPreview', def: '', run: () => scAppOn() && scUse('vRead') },
+  { id: 'viewWindow', cat: 'view', label: 'shortcuts.viewWindow', def: '', run: () => scAppOn() && scUse('pvWinBtn') },
   { id: 'presentation', cat: 'view', label: 'shortcuts.presentation', def: '', when: () => scAppOn() && scShown('dlPdf'), run: () => { if (!window.Present) return false; window.Present.toggle(); return true } },
   { id: 'toggleWrap', cat: 'view', label: 'shortcuts.toggleWrap', def: '', run: () => { if (!scAppOn()) return false; setWrap(!wrapOn); return true } },
   // Document: project-level actions
@@ -411,6 +412,7 @@ const SC_TIPS = [
   ['#vEdit', 'viewEditor'],
   ['#vSplit', 'viewSplit'],
   ['#vRead', 'viewPreview'],
+  ['#pvWinBtn', 'viewWindow'],
   ['#histBtn', 'history'],
   ['#wsQDetails', 'replace'],
   ['#shareBtn', 'share'],

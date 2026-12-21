@@ -19,6 +19,8 @@
   "tryAgain": "Réessayer",
   "typstError": "Erreur Typst : {msg}",
   "typstErrorBare": "Erreur Typst",
+  "windowBlocked": "Autorisez les fenêtres pop-up de ce site pour ouvrir l’aperçu dans une fenêtre séparée",
+  "windowTitle": "Aperçu : {title}",
   "zoomPage": "Afficher la page entière",
   "fileMissing": "Fichier introuvable : {path}",
   "fileMissingBare": "Un fichier utilisé par le document est introuvable",

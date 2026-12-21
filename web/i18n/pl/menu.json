@@ -56,6 +56,7 @@
   "preview": "Opcje podglądu",
   "projectRoot": "/",
   "pvOnly": "Tylko podgląd",
+  "pvWindow": "Podgląd w osobnym oknie",
   "rename": "Zmień nazwę",
   "renameHint": "Zmień nazwę: {what}",
   "renameShort": "Zmień nazwę",

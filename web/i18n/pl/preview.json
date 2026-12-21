@@ -19,6 +19,8 @@
   "tryAgain": "Spróbuj ponownie",
   "typstError": "Błąd Typst: {msg}",
   "typstErrorBare": "Błąd Typst",
+  "windowBlocked": "Zezwól na wyskakujące okna z tej witryny, aby otworzyć podgląd w osobnym oknie",
+  "windowTitle": "Podgląd: {title}",
   "zoomPage": "Dopasuj całą stronę",
   "fileMissing": "Nie znaleziono pliku: {path}",
   "fileMissingBare": "Nie znaleziono pliku używanego przez dokument",

@@ -117,3 +117,151 @@ def test_pv3_long_doc_virtualized_anchor_and_follow(page):
     expect(slots.first).to_be_in_viewport(timeout=PREVIEW_TIMEOUT)
     page.keyboard.press("ControlOrMeta+End")
     expect(slots.last).to_be_in_viewport(timeout=PREVIEW_TIMEOUT)
+
+POPOUT_TWO = """#set page(width: 300pt, height: 140pt, margin: 18pt)
+
+= Alpha One
+
+FirstWindowToken
+
+#pagebreak()
+
+= Beta Two
+
+SecondWindowToken
+"""
+
+POPOUT_THREE = POPOUT_TWO + """
+#pagebreak()
+
+= Gamma Three
+
+ThirdWindowToken
+"""
+
+POPOUT_FOUR = POPOUT_THREE + """
+#pagebreak()
+
+= Delta Four
+
+FourthWindowToken
+"""
+
+
+def test_pv4_popout_windows_stay_live_and_open(page):
+    register(page, "e2e_ovpop")
+    create_doc(page, "OV popout doc")
+    type_source(page, POPOUT_TWO)
+    page.wait_for_function("window.__pvIdle() && window.__pvText().includes('SecondWindowToken')", timeout=PREVIEW_TIMEOUT)
+    expect(page.locator("#preview .pvPage")).to_have_count(2, timeout=PREVIEW_TIMEOUT)
+    expect(page.locator("#viewSeg #vWin")).to_have_count(0)
+    expect(page.locator("#pvTools > #pvWinBtn")).to_be_visible()
+    tools_box = page.locator("#pvTools > #pvWinBtn").bounding_box()
+    zoom_box = page.locator("#zoomV").bounding_box()
+    assert tools_box and zoom_box and tools_box["x"] > zoom_box["x"]
+
+    with page.expect_popup() as popped:
+        page.click("#pvWinBtn")
+    popup = popped.value
+    expect(popup.locator("#preview")).to_be_visible()
+    expect(popup.locator("#preview .pvPage")).to_have_count(2, timeout=PREVIEW_TIMEOUT)
+    expect(popup.locator("#preview .pvPage[data-done] canvas")).to_have_count(2, timeout=PREVIEW_TIMEOUT)
+    expect(popup.locator("#pvTools")).to_be_visible()
+    # the main window stays in split view, with its own preview still in place
+    expect(page.locator("#preview .pvPage")).to_have_count(2, timeout=PREVIEW_TIMEOUT)
+    expect(page.locator("#vSplit")).to_have_attribute("aria-pressed", "true")
+    page.wait_for_function("""() => {
+        const l = document.querySelector('#leftCol').getBoundingClientRect()
+        const m = document.querySelector('#mid').getBoundingClientRect()
+        return l.width < m.width - 40
+    }""")
+
+    # a second click opens a second window; the first one stays open
+    with page.expect_popup() as popped2:
+        page.click("#pvWinBtn")
+    popup2 = popped2.value
+    expect(popup2.locator("#preview .pvPage[data-done] canvas")).to_have_count(2, timeout=PREVIEW_TIMEOUT)
+    assert not popup.is_closed()
+
+    type_source(page, POPOUT_THREE)
+    page.wait_for_function("window.__pvIdle() && window.__pvText().includes('ThirdWindowToken')", timeout=PREVIEW_TIMEOUT)
+    for w in (popup, popup2):
+        expect(w.locator("#preview .pvPage")).to_have_count(3, timeout=PREVIEW_TIMEOUT)
+        expect(w.locator("#preview .pvPage[data-done] canvas").first).to_be_visible(timeout=PREVIEW_TIMEOUT)
+
+    open_private_copy(page, "ovpop.typ")
+    expect(page.locator("#title")).to_have_text("ovpop.typ")
+    full_sidebar(page)
+    page.locator("#nav .fhd.project b", has_text="OV popout doc").first.click()
+    expect(page.locator("#title")).to_have_text("OV popout doc")
+    assert not popup.is_closed() and not popup2.is_closed(), "a code-path setView closed a popup"
+    page.wait_for_function("window.__pvIdle() && window.__pvText().includes('ThirdWindowToken')", timeout=PREVIEW_TIMEOUT)
+
+    old_theme = page.evaluate("document.documentElement.getAttribute('data-theme')")
+    page.click('[data-rail="theme"]')
+    page.wait_for_function("v => document.documentElement.getAttribute('data-theme') !== v", arg=old_theme)
+    theme = page.evaluate("document.documentElement.getAttribute('data-theme')")
+    popup.wait_for_function("v => document.documentElement.getAttribute('data-theme') === v", arg=theme)
+
+    zoom_before = int(popup.locator("#zoomV").inner_text().rstrip("%"))
+    popup.keyboard.press("ControlOrMeta+=")
+    expect(popup.locator("#zoomV")).to_have_text(f"{zoom_before + 10}%")
+    expect(page.locator("#zoomV")).to_have_text(f"{zoom_before + 10}%")
+
+    # fit-to-width inside the popup measures the popup, not the main preview column
+    expected_fit = popup.evaluate("""() => {
+        const pv = document.querySelector('#preview'), s = pv.querySelector('.pvPage')
+        return Math.max(30, Math.min(400, Math.round((pv.clientWidth - 32) / +s.dataset.w * 100)))
+    }""")
+    popup.locator("#fitBtn").click()
+    expect(popup.locator("#zoomV")).to_have_text(f"{expected_fit}%", timeout=PREVIEW_TIMEOUT)
+
+    page.click("#cm .cm-content")
+    page.keyboard.press("ControlOrMeta+Home")
+    expect(page.locator("#pos")).to_contain_text("Line 1")
+    pos_before = page.locator("#pos").text_content()
+    page.wait_for_function("window.__pvClickReady(document.querySelector('.pvPage[data-page=\"2\"][data-done] canvas'))", timeout=PREVIEW_TIMEOUT)
+    canvas = popup.locator('.pvPage[data-page="2"][data-done] canvas')
+    expect(canvas).to_be_visible(timeout=PREVIEW_TIMEOUT)
+    box = canvas.bounding_box()
+    assert box
+    clicks = page.evaluate("window.__pvClicks || 0")
+    popup.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.wait_for_function("n => (window.__pvClicks || 0) > n", arg=clicks)
+    expect(page.locator("#pos")).not_to_have_text(pos_before)
+
+    # view switches in the main window leave the popups open
+    page.click("#vEdit")
+    expect(page.locator("#vEdit")).to_have_attribute("aria-pressed", "true")
+    assert not popup.is_closed() and not popup2.is_closed()
+    expect(popup.locator("#preview")).to_be_visible()
+    expect(popup.locator("#preview .pvPage[data-done] canvas").first).to_be_visible(timeout=PREVIEW_TIMEOUT)
+    type_source(page, POPOUT_FOUR)
+    page.wait_for_function("window.__pvIdle() && window.__pvText().includes('FourthWindowToken')", timeout=PREVIEW_TIMEOUT)
+    for w in (popup, popup2):
+        expect(w.locator("#preview .pvPage")).to_have_count(4, timeout=PREVIEW_TIMEOUT)
+        expect(w.locator("#preview .pvPage[data-done] canvas")).to_have_count(4, timeout=PREVIEW_TIMEOUT)
+    page.click("#vRead")
+    expect(page.locator("#vRead")).to_have_attribute("aria-pressed", "true")
+    assert not popup.is_closed() and not popup2.is_closed()
+    page.click("#vSplit")
+    assert not popup.is_closed() and not popup2.is_closed()
+
+    page.evaluate("window.Present.toggle()")
+    page.wait_for_function("document.body.classList.contains('present')")
+    assert not popup.is_closed() and not popup2.is_closed()
+    page.evaluate("window.Present.toggle()")
+    page.wait_for_function("!document.body.classList.contains('present')")
+    assert not popup.is_closed() and not popup2.is_closed()
+
+    page.evaluate("window.setLang('de')")
+    popup.wait_for_function("document.title.startsWith('Vorschau:')")
+    expect(popup.locator("#fitBtn")).to_have_attribute("title", "Seite an Breite anpassen")
+    page.evaluate("window.setLang('en')")
+
+    popup.close()
+    expect(popup2.locator("#preview .pvPage[data-done] canvas").first).to_be_visible(timeout=PREVIEW_TIMEOUT)
+    assert not popup2.is_closed(), "closing one popup closed the other"
+    expect(page.locator("#preview")).to_be_visible(timeout=PREVIEW_TIMEOUT)
+    popup2.close()
+    expect(page.locator("#preview .pvPage[data-done] canvas").first).to_be_visible(timeout=PREVIEW_TIMEOUT)

@@ -148,6 +148,7 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #mobileDock #viewSeg button:not(.on) { background: transparent; color: var(--sub); }
   #mobileDock #viewSeg button.on { font-weight: 600; }
   #mobileDock #viewSeg svg { width: 16px; height: 16px; }
+  body:not(.pvwin) #pvWinBtn { display: none; }
   @media (max-width: 427px) { #mobileDock #viewSeg svg { display: none; } }
   @media (max-width: 349px) { #mobileDock #viewSeg button { font-size: 12px; } }
   .mobileLabel { display: inline; }
@@ -508,3 +509,11 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
 }
 @media (prefers-reduced-transparency: reduce) { #pvTools, #modal, #helpOverlay { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* A narrow popup is still the desktop preview surface, not the mobile UI. */
+body.pvwin #pvTools { display: flex !important; bottom: 16px; width: auto; flex-wrap: nowrap; justify-content: center; overflow-x: auto; scrollbar-width: none; }
+body.pvwin #pvTools .grp { display: flex; }
+body.pvwin #pvTools #zoomV { display: block !important; }
+body.pvwin #pvTools button { min-width: 30px; height: 28px; }
+body.pvwin #preview { padding: 16px 16px 72px; }
+body.pvwin #preview .pvPage:last-child { margin-bottom: 16px; }

@@ -1392,6 +1392,7 @@ function setView(m) { // 3-way segment: editor | split | read (not 1 read-mode b
 $('vEdit').onclick = () => setView('editor')
 $('vSplit').onclick = () => setView('split')
 $('vRead').onclick = () => setView('read')
+$('pvWinBtn').onclick = () => pvWinOpen()
 // editor font + preview zoom (edSize/pvZoom declared above)
 function setEd(v) { edSize = Math.max(ED_MIN, Math.min(ED_MAX, Math.round(v))); applyEd(); saveSet() }
 window.editorFont = { min: ED_MIN, max: ED_MAX, step: ED_STEP, get: () => edSize, set: setEd } // the slider rows mirror the Settings value

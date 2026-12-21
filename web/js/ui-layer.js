@@ -65,6 +65,7 @@
       it(t('menu.edOnly'), function () { click('vEdit') }, { kbd: scKey('viewEditor'), checked: edit }),
       it(t('menu.edSplit'), function () { click('vSplit') }, { kbd: scKey('viewSplit'), checked: !edit && !read }),
       it(t('menu.pvOnly'), function () { click('vRead') }, { kbd: scKey('viewPreview'), checked: read }),
+      it(t('menu.pvWindow'), function () { click('pvWinBtn') }, { kbd: scKey('viewWindow'), on: shown('pvWinBtn') }),
       SEP,
       it(t('presentation.enter'), function () { if (window.Present) window.Present.toggle() }, { kbd: scKey('presentation'), on: shown('dlPdf'), close: true })
     ]
