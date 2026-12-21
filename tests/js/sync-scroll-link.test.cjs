@@ -106,7 +106,12 @@ test('a preview click follows the destination tab and column even in the top edg
     openN: 1, docId: 'd', tplName: '', syncOn: true, pvCanvasList: () => [cv],
     smoothStop() {}, jumpPos() {}, pvHasCommentDraft: () => false,
     pvSrcList: () => ['', 'chapter.typ'].map(key => ({ key, text: 'Chapter' })), getT: () => 'Chapter',
-    async switchTab(key) { ctx.activeFile = key; ctx.syncEdOff = 0; ctx.syncEdX = -1; return true },
+    async switchTab(key) {
+      ctx.activeFile = key; ctx.syncEdOff = 0; ctx.syncEdX = -1
+      pv.scrollTop += key ? 28 : -28
+      pv.clientHeight += key ? -28 : 28
+      return true
+    },
     smClick: () => ctx.smGo({ key: ctx.activeFile ? '' : 'chapter.typ', at: 0 }),
   })
   vm.runInContext(cut(settings, 'function syncEdTab', 'function queueSyncEd') +
@@ -114,7 +119,7 @@ test('a preview click follows the destination tab and column even in the top edg
     cut(settings, 'async function pvClickSync', "$('syncBtn').onclick"), ctx)
   pv.scrollTop = 50
   for (const key of ['chapter.typ', '']) {
-    await ctx.pvClickSync({ target: { closest: () => cv }, clientX: 450, clientY: 120 })
+    await ctx.pvClickSync({ target: { closest: () => cv }, clientX: 450, clientY: 170 - pv.scrollTop })
     assert.equal(ctx.activeFile, key)
     assert.equal(ctx.syncEdX, 0.75)
     assert.equal(ctx.smReadingY(pv, pv.scrollTop, ctx.syncEdTab()) + ctx.syncEdOff, 170)
@@ -329,16 +334,17 @@ test('a height correction after a reader scroll is not a second reader scroll', 
 
 test('fit zoom skips unchanged labels and only rounds width down on phones', () => {
   const writes = []
-  const pv = { clientWidth: 632, clientHeight: 892 }
+  const pv = { clientWidth: 632, clientHeight: 892 }, column = { clientHeight: 892 }
   const label = { get textContent() { return writes.at(-1) }, set textContent(s) { writes.push(s) } }
   const c = vm.createContext({
-    $: id => id === 'preview' ? pv : label, document: { querySelectorAll: () => [] },
+    $: id => id === 'preview' ? pv : id === 'rightCol' ? column : label, document: { querySelectorAll: () => [] },
     sizeCanvas() {}, paintSteps() {}, saveSet() {}, pvModePaint() {},
     pvPageSize: { width: 600, height: 800 }, pvZoomMode: 'page', pvZoom: 80, PV_MIN: 10, PV_MAX: 400,
   })
   vm.runInContext(cut(preview, 'function pvModeApply', 'function pvQueueRescale')
     + cut(settings, 'function applyPv()', 'function paintSteps'), c)
   c.pvModeApply()
+  pv.clientHeight -= 28 // the chapter bar appears, not a change of paper size
   c.pvModeApply()
   c.applyPv()
   pv.clientWidth = 332

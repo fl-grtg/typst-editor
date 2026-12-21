@@ -298,6 +298,7 @@ function pvSelectedText({ start, end }) {
       return
     }
     if (e.target.tagName === 'CANVAS' && pvSelectionRange()) getSelection().removeAllRanges()
+    pvHoldBar = true
     // A wheel or edge scroll can move another line under this point before release.
     dragging = { id: e.pointerId, x: e.clientX + pv.scrollLeft, y: e.clientY + pv.scrollTop,
       canvas: e.target.tagName === 'CANVAS', caret: pvDragCaret(e) }
@@ -324,6 +325,8 @@ function pvSelectedText({ start, end }) {
     if (!down || event !== 'blur' && e.pointerId !== down.id) return
     dragging = null
     if (event === 'pointerup') snapMargin(down, e)
+    pvHoldBar = false
+    updatePreviewBar()
     schedule()
   })
   pv.addEventListener('click', e => {

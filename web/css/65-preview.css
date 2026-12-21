@@ -94,6 +94,5 @@ body.present #preview:focus-visible { outline: none; }
 body.present-switch aside, body.present-switch .sbSlot, body.present-switch .sbPanel, body.present-switch .sbRail, body.present-switch #wsSide,
 body.present-switch #leftCol, body.present-switch #rightCol, body.present-switch #preview,
 body.present-switch .pvPage { transition: none !important; }
-/* Opening an include mid-drag must not move the paper under the pointer. */
-#pvFor { display: none; position: absolute; z-index: 14; bottom: env(safe-area-inset-bottom, 0); align-self: center; max-width: 90%; padding: 0 6px; font-size: 11px; line-height: 16px; color: var(--sub); background: var(--card); border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+#pvFor { display: none; flex: none; height: 28px; padding: 5px 14px; font-size: 12px; line-height: 17px; color: var(--sub); background: var(--card); border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #pvFor.on { display: block; }

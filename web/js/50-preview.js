@@ -2055,7 +2055,8 @@ function pvModeApply() { // width/page zoom follows layout (render + resize); % 
     const round = mobileLayout.matches ? Math.floor : Math.round // avoid horizontal overflow on phones
     if (avail > 0) pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, round(avail / pvPageSize.width * 100)))
   } else {
-    const avail = pv.clientHeight - 92, width = pv.clientWidth - 32 // page fills the space above the zoom pill
+    // Fit the same paper across tabs: the file bar uses part of the spare vertical margin.
+    const avail = $('rightCol').clientHeight - 92, width = pv.clientWidth - 32
     if (avail > 0 && width > 0) pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.floor(Math.min(avail / pvPageSize.height, width / pvPageSize.width) * 100)))
   }
   if (pvZoom !== prev) { applyPv(); saveSet() }

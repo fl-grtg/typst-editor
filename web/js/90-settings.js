@@ -1666,7 +1666,7 @@ async function pvClickSync(e) { // preview -> editor: the word, formula or pictu
   const frame = items[0] || pvImgs[pi]?.[0]
   const vw = frame?.vw || cv.width || 1
   const vh = frame?.vh || cv.height || 1
-  const top = pv.scrollTop, clickY = top + e.clientY - pv.getBoundingClientRect().top, epoch = openN
+  const clickY = pv.scrollTop + e.clientY - pv.getBoundingClientRect().top, epoch = openN
   const moved = await smClick(pi, items, x, y, r.width / vw, r.height / vh, r.width, r.height, cv)
   if (epoch !== openN || moved === false) return
   if (moved === null) {
@@ -1675,8 +1675,8 @@ async function pvClickSync(e) { // preview -> editor: the word, formula or pictu
     if (!at || !at.sec) return
     jumpPos(posOfLine(getT(), at.sec.line))
   }
-  // smClick can switch tabs, which clears the old tab's offset and changes the reading curve.
-  syncReadingPoint(pv, clickY, top, x / (r.width || 1))
+  // Opening a chapter changes the viewport, not the clicked point on the paper.
+  syncReadingPoint(pv, clickY, pv.scrollTop, x / (r.width || 1))
 }
 $('syncBtn').onclick = () => { syncOn = !syncOn; lsSet('typst_follow_all', followAll ? 1 : 0); lsSet('typst_sync', syncOn ? 1 : 0); applySyncBtn(); try { updPos() } catch (e) {} } // eye first: a dropped second write must not re-arm the legacy fallback
 $('followBtn').onclick = () => {

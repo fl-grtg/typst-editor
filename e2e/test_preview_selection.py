@@ -716,6 +716,31 @@ def test_preview_word_and_backwards_selection_in_read_view(page):
     assert not page.locator("#pop").evaluate("pop => pop.style.maxHeight")
 
 
+def test_tab_restore_keeps_the_current_pdf_page(page):
+    _open(page, "pv_tab_restore", 'First page.\n#pagebreak()\n#include "chapter.typ"', "Chapter passage.")
+    chapter = page.locator(".pvTextLayer span", has_text="Chapter")
+    chapter.evaluate("el => el.scrollIntoView({block: 'center'})")
+    still(page, n=2)
+    y = _point(page, "Chapter", 2)[1]
+    page.mouse.click(*_point(page, "Chapter", 2))
+    expect(page.locator("#title")).to_have_text("chapter.typ")
+    still(page, n=2)
+    assert abs(_point(page, "Chapter", 2)[1] - y) <= 1
+    page.locator("#tabs button.tab", has_text="Selection.typ").click()
+    expect(page.locator("#title")).to_have_text("Selection")
+    still(page, n=2)
+    assert abs(_point(page, "Chapter", 2)[1] - y) <= 1
+    expect(page.locator("#pvFor")).to_be_hidden()
+    page.locator("#tabs button.tab", has_text="chapter.typ").click()
+    expect(page.locator("#title")).to_have_text("chapter.typ")
+    still(page, n=2)
+    assert abs(_point(page, "Chapter", 2)[1] - y) <= 1
+    assert page.locator("#pvFor").evaluate("""bar => {
+        const r = bar.getBoundingClientRect(), col = bar.parentElement.getBoundingClientRect()
+        return r.top === col.top && r.width === col.width && r.height === 28
+    }""")
+
+
 def test_preview_include_and_sync_switch(page):
     # "today" bypasses the worker cache: an unnecessary render would lose the selection.
     _open(page, "pv_chapter", 'Main text today.\n\n#include "chapter.typ"', "Chapter selection here.")

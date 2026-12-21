@@ -7,7 +7,6 @@ async function pvOpenSource(key, stillCurrent) {
   if (source == null || !current()) return false
   try { if (!await switchTab(key, false, false, current)) return false } catch (e) { return false }
   if (key !== activeFile || !current()) return false
-  cancelSyncPv() // tabRestoreState selected the old cursor and queued a follow
   const seq = tabSeq
   await new Promise(requestAnimationFrame) // let the tab restore its scroll before revealing the latest range
   return seq === tabSeq && key === activeFile && current() && source === getT()
@@ -27,12 +26,12 @@ function pvSelectSource({ key, from, to }, backwards) {
   return true
 }
 
-function pvSetSelection(selection) {
+function pvSetSelection(selection, reveal = true) {
   const skip = syncSkip
   syncSkip = true
   try {
     // drawSelection paints unfocused ranges too. Only reveal it when the editor is visible.
-    cm.dispatch({ selection, scrollIntoView: selection.head != null && !!cm.scrollDOM.clientHeight })
+    cm.dispatch({ selection, scrollIntoView: reveal && selection.head != null && !!cm.scrollDOM.clientHeight })
   } finally { syncSkip = skip }
 }
 

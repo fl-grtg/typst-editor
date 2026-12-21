@@ -308,7 +308,8 @@ function tabSaveState(k) { try { const s = cm.state.selection.main; tabState.set
 function tabRestoreState(k) {
   const s = tabState.get(k), n = cm.state.doc.length
   if (!s) { cm.scrollDOM.scrollTop = 0; pvSelfWrite(cm.scrollDOM); return }
-  cm.dispatch({ selection: { anchor: Math.min(s.a, n), head: Math.min(s.h, n) } })
+  // Restoring a tab's cursor is not a request to navigate the PDF.
+  pvSetSelection({ anchor: Math.min(s.a, n), head: Math.min(s.h, n) }, false)
   requestAnimationFrame(() => { cm.scrollDOM.scrollTop = s.top; pvSelfWrite(cm.scrollDOM) })
 }
 async function switchTab(name, nosave, preserveView = false, stillCurrent) { // true = switched, false = blocked/stale (caller keeps focus where it is)
@@ -761,16 +762,28 @@ function paintFileInfo() { // hover card facts that do not change per keystroke:
     if (img?.complete && img.naturalWidth) fd.textContent = `${img.naturalWidth} \u00d7 ${img.naturalHeight} px`
   }
 }
+let pvHoldBar = false
+function updatePreviewBar() {
+  if (pvHoldBar) return // opening a chapter mid-drag must not move text under the pointer
+  const tab = !!activeFile && !!docId && !tplName
+  const bar = $('pvFor'), pv = $('preview')
+  if (tab) bar.textContent = t('preview.forDoc', { title: (docTitle || $('title').textContent).replace(/\.typ$/i, '') + '.typ' })
+  if (bar.classList.contains('on') === tab) return
+  const top = pv.scrollTop, y = pv.offsetTop
+  bar.classList.toggle('on', tab)
+  bar.setAttribute('aria-hidden', String(!tab))
+  if (top) {
+    pv.scrollTop = top + pv.offsetTop - y
+    pvSelfWrite(pv)
+  }
+}
 function updateFileView() {
   const file = !!tplName // personal module without a document: no preview; file tabs of a document keep the document preview
-  const tab = !!activeFile && !!docId && !tplName
   document.body.classList.toggle('file-view', file)
   if (file) { clearTimeout(renderT); window.__pvQueued = false; ++renderN }
   $('viewSeg').style.display = file || !docId ? 'none' : ''
   $('pvTools').style.display = file || !docId ? 'none' : ''
-  const pvFor = $('pvFor')
-  pvFor.classList.toggle('on', tab); pvFor.setAttribute('aria-hidden', String(!tab))
-  if (tab) pvFor.textContent = t('preview.forDoc', { title: (docTitle || $('title').textContent).replace(/\.typ$/i, '') + '.typ' })
+  updatePreviewBar()
   const filename = tplName || (activeFile ? tabName(activeFile) : (docTitle || 'document').replace(/\.typ$/i, '') + '.typ')
   const extension = fileExt(filename)
   paintImageFile(filename)
