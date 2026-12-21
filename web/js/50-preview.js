@@ -1109,9 +1109,13 @@ function pvImgBoxes(sourceCount) { // stable images in reading order: extra copi
   // A header can repeat *alongside* a deliberately repeated body image.
   // Drop at most the surplus, preferring page fills and running margins.
   const margin = b => b.y1 <= b.vh * .15 || b.y0 >= b.vh * .85 || b.w >= b.vw * .98 && b.h >= b.vh * .98
-  const candidates = out.filter(margin)
+  const repeated = out.filter(b => pvImgRepeat(b.page, b))
+  const candidates = repeated.filter(margin)
+  for (const b of repeated) if (!margin(b)) candidates.push(b)
+  // An isolated banner can also be in the margin. Prefer actual repeats.
   if (candidates.length < excess) {
-    for (const b of out) if (!margin(b) && pvImgRepeat(b.page, b)) candidates.push(b)
+    const known = new Set(repeated)
+    for (const b of out) if (margin(b) && !known.has(b)) candidates.push(b)
   }
   const skip = new Set(candidates.slice(0, excess))
   return out.filter(b => !skip.has(b))

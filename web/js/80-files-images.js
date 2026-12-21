@@ -421,7 +421,9 @@ function offerFileStash(dk, name) { // unsent pagehide copy vs fresh server text
     // version just opened. A live room can be ahead of the persisted file.
     let matches = o.base != null && o.base === shown
     if (o.base == null && o.version) {
-      if (liveTab(name)) {
+      if (liveTab(name) || fileCache.get(name)?.liveText != null) {
+        // A cached room snapshot can still carry the version of an older HTTP read.
+        if (navigator.onLine === false || window.offlineCopy) return conflict()
         try {
           const file = await fileRead(name)
           matches = file.version === o.version && file.text === shown

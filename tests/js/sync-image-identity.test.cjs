@@ -51,6 +51,16 @@ test('running decorations do not consume repeated photos with or without decoded
   }
 })
 
+test('a narrow banner near the edge survives repeated footers and watermarks', () => {
+  const c = vm.createContext({})
+  vm.runInContext(preview.slice(preview.indexOf('function pvImgBoxes'), preview.indexOf('const PV_LINK_SCHEME')), c)
+  for (const y0 of [760, 400]) {
+    c.pvImgs = [1, 2].map(n => [{ ...box('logo', 'logo' + n), y0, y1: y0 + 20, vh: 842 }])
+    c.pvImgs[0].unshift({ ...box('body', 'banner'), vh: 842 })
+    assert.deepEqual(Array.from(c.pvImgBoxes(1), b => b.id), ['banner'])
+  }
+})
+
 test('a decoration box without a source cannot steal the first image line', () => {
   const settings = read('89-sync-source.js') + read('90-settings.js')
   const c = vm.createContext({

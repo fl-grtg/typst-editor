@@ -246,8 +246,9 @@ test('a discarded include cannot own a footnote, and printed credits follow the 
 })
 
 test('a shadowed layout cannot own a one-word footnote or its comment', () => {
-  for (const name of ['box', 'block', 'custom']) {
-    const src = `#let ${name}(body) = none\n#${name}[#include "a.typ"]\n#std.footnote[Review]`
+  for (const name of ['box', 'block', 'custom', 'helpers.box', 'helpers.std.box']) {
+    const definition = name.includes('.') ? '#import "helpers.typ"' : `#let ${name}(body) = none`
+    const src = `${definition}\n#${name}[#include "a.typ"]\n#std.footnote[Review]`
     useDoc(ctx, src, [[item('1'), item('Review', 730)]], [{ key: 'a.typ', text: 'Review' }])
     assert.equal(range(point(1, 0), point(1, 6)), null)
     assert.deepEqual({ ...ctx.smResolve(ctx.smMap(), 1, 2) }, { key: '', at: src.indexOf('Review') + 2 })

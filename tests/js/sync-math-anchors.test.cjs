@@ -14,8 +14,6 @@ const SOURCE = '= Math\n\n$ a + b = c $\n\n#grid(columns: 2, [$ x = 1 $], [$ y =
 const code = [
   slice(settings, 'const SRC_MATH', 'function srcObjs'),
   slice(preview, 'function srcMask', 'function srcHeadings'),
-  'const srcObjCache = new Map();',
-  slice(settings, 'function srcObjs', 'const srcObjCache'),
   slice(settings, 'function pvMathNorm', 'function pvSrcMath'),
   slice(settings, 'function pvSrcMath', 'function pvAlign'),
   slice(settings, 'function pvAlign', 'function pvMathMatch'),

@@ -306,30 +306,35 @@ function onEdit(mapPos, changes, oldLen) {
 }
 let anchorT = 0
 const anchorDirty = new Map()
-const anchorSending = new Set()
 function dirtyAnchor(th, previousRange) {
   if (th.suggestion_status === 'pending' || (previousRange === undefined && th.username && th.username !== user)) return
-  const pending = anchorDirty.get(th.id)
-  anchorDirty.set(th.id, { doc: docId, user, anchor: th.anchor, ...(pending?.range || previousRange !== undefined ? {
-    range: { anchor_range: th.anchor_range, previous_range: pending?.range ? pending.range.previous_range : previousRange },
-  } : {}) })
+  const key = JSON.stringify([user, docId, th.id])
+  const s = anchorDirty.get(key) || { doc: docId, user, id: th.id }
+  if (s.move?.previous_range !== undefined) previousRange = s.move.previous_range
+  s.move = { anchor: th.anchor }
+  if (previousRange !== undefined) Object.assign(s.move, { anchor_range: th.anchor_range, previous_range: previousRange })
+  anchorDirty.set(key, s)
   clearTimeout(anchorT)
   anchorT = setTimeout(flushAnchors, previousRange !== undefined ? 0 : SAVE_MS)
 }
 function flushAnchors() {
   if (navigator.onLine === false || window.offlineCopy) return
-  for (const [id, s] of anchorDirty) {
-    if (anchorSending.has(id) || !s.doc || s.user !== user) continue
-    anchorSending.add(id)
-    api('POST', `/api/docs/${s.doc}/comments/${id}/anchor`, { anchor: s.anchor, ...s.range }).then(() => {
-      const next = anchorDirty.get(id)
-      if (next === s) anchorDirty.delete(id)
-      else if (next?.range && s.range) next.range.previous_range = s.range.anchor_range
+  for (const [key, s] of anchorDirty) {
+    if (s.busy || !s.doc || s.user !== user) continue
+    s.busy = true
+    // A lost response may mean A -> B committed. Replay it unchanged before B -> C.
+    s.sent ??= s.move
+    api('POST', `/api/docs/${s.doc}/comments/${s.id}/anchor`, s.sent).then(() => {
+      if (s.move === s.sent) anchorDirty.delete(key)
+      else if (s.sent.anchor_range) s.move.previous_range = s.sent.anchor_range
+      s.sent = null
     }).catch(e => {
-      // A network failure during reconnect leaves the latest shift queued for the next poll.
-      if ([400, 403, 404, 422].includes(e.status) && anchorDirty.get(id) === s) anchorDirty.delete(id)
+      if ([400, 403, 404, 422].includes(e.status)) {
+        if (s.move === s.sent) anchorDirty.delete(key)
+        s.sent = null
+      }
       console.warn('anchor save failed', e)
-    }).finally(() => anchorSending.delete(id))
+    }).finally(() => { s.busy = false })
   }
 }
 function commentReplacement(changes, from, to) {

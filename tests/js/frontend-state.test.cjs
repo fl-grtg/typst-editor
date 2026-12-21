@@ -290,7 +290,45 @@ test('anchor shifts retry on reconnect and a late acknowledgement keeps the late
   assert.equal(posts.length, 3)
 })
 
+test('a lost anchor reply must not skip a committed intermediate range', async () => {
+  for (const committed of [true, false]) {
+    let stored = 'a', calls = 0
+    const c = vm.createContext({ docId: 'A', user: 'alice', navigator: { onLine: true }, window: {},
+      setTimeout() {}, clearTimeout() {}, console: { warn() {} },
+      api: async (_, url, body) => {
+        if ((calls || committed) && stored === body.previous_range) stored = body.anchor_range
+        if (!calls++) throw new TypeError('reply lost')
+      },
+    })
+    vm.runInContext(between(read('web/js/30-highlight-theme.js'), 'let anchorT', 'function commentReplacement'), c)
+    const poll = async () => { c.flushAnchors(); await new Promise(resolve => setImmediate(resolve)) }
+    c.dirtyAnchor({ id: 'one', anchor: 2, anchor_range: 'b' }, 'a')
+    await poll()
+    c.dirtyAnchor({ id: 'one', anchor: 3, anchor_range: 'c' }, 'b')
+    await poll()
+    await poll()
+    assert.equal(stored, 'c')
+  }
+})
+
 const sync = read('web/js/40-editor-sync.js')
+
+test('a delayed PDF click follows an unchanged passage, not its old offset', async () => {
+  const map = read('web/js/89-sync-map.js'), source = read('web/js/89-sync-source.js')
+  const key = 'chapter.typ', text = 'Target'
+  for (const next of ['Before\nTarget', 'Target after', 'Deleted']) {
+    const c = vm.createContext({ docId: 'd', openN: 1, activeFile: '', pvHasCommentDraft: () => false,
+      pvSrcList: () => [{ key, text }], getT: () => next, cm: { state: { doc: next } },
+      posOfLine: () => 0, switchTab: async () => { c.activeFile = key; return true }, jumpPos: at => { c.at = at },
+    })
+    vm.runInContext(sync.split('const deltaMap')[0] + between(map, 'let pvJumpSeq', 'async function smClick(') + fn(source, 'async function pvJumpSrc('), c)
+    for (const jump of [c.smGo, c.pvJumpSrc]) {
+      c.activeFile = ''; c.at = null
+      await jump({ key, at: 2, line: 1 }, 2)
+      assert.equal(c.at, next === 'Deleted' ? null : next.indexOf('Target') + 2)
+    }
+  }
+})
 
 test('a peer edit to the main room in proposal mode moves the document comments, not the module ones', () => {
   const seen = []
@@ -334,6 +372,8 @@ test('a tab switch keeps the old room until it commits, and a click back on the 
   assert.equal(c.activeFile, 'a.typ')
 
   const map = read('web/js/89-sync-map.js'), source = read('web/js/89-sync-source.js')
+  c.pvSrcList = () => [{ key: 'b.typ', text: 'B live' }]
+  c.posOfLine = () => 0
   vm.runInContext(between(map, 'let pvJumpSeq', 'async function smClick(') + fn(source, 'async function pvJumpSrc('), c)
   for (const jump of [c.smGo, c.pvJumpSrc]) {
     let reply = ''

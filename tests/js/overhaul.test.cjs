@@ -453,21 +453,22 @@ test('readonly navigation keeps latest draft locally only with consent and worki
 })
 
 
-test('a versioned draft cannot replace a newer file, in a REST tab or a live room', async () => {
-  for (const live of [false, true]) {
+test('a versioned draft cannot replace a newer file, including a live snapshot reopened offline', async () => {
+  for (const mode of ['rest', 'live', 'cached']) {
     let action, copied, writes = 0
     const raw = JSON.stringify({ t: Date.now(), c: 'Offline draft', version: 'v1' })
     const c = context({ text: 'Peer edit', tabDirty: false, localStorage: { getItem: () => raw },
       toast: (_, fn) => { action = fn }, copyTxt: text => { copied = text },
-      liveTab: () => live, fileRead: async () => ({ text: 'Peer edit', version: 'v2' }), cm: { dispatch() { writes++ } },
+      liveTab: () => mode === 'live', fileRead: async () => ({ text: 'Peer edit', version: 'v2' }), cm: { dispatch() { writes++ } },
     })
-    c.tabVersions.set(c.activeFile, 'v2')
-    vm.runInContext(saveSource, c)
+    c.tabVersions.set(c.activeFile, mode === 'cached' ? 'v1' : 'v2')
+    if (mode === 'cached') c.fileCache.set(c.activeFile, { readVersion: 'v1', liveText: 'Peer edit' })
+    vm.runInContext(part('web/js/40-editor-sync.js', 'function diffSpan(', 'const deltaMap') + saveSource, c)
     c.offerFileStash(c.docId, c.activeFile)
     await action()
+    assert.equal(writes, 0)
     action()
     assert.equal(copied, 'Offline draft')
-    assert.equal(writes, 0)
     assert.equal(c.tabDirty, false)
   }
 })

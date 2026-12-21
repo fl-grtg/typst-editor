@@ -809,8 +809,21 @@ async function pvJumpTab(key) {
 }
 async function smGo(res) { // jump to {key, at}: switch to the file first when it is another tab
   const key = res.key || ''
-  if (key !== (activeFile || '') && !await pvJumpTab(key)) return false
-  jumpPos(Math.max(0, Math.min(cm.state.doc.length, res.at)))
+  const opening = key !== (activeFile || '')
+  const before = opening ? pvSrcList().find(s => s.key === key)?.text : getT()
+  if (before == null) return false
+  let at = res.at ?? posOfLine(before, res.line) + res.col
+  if (opening) {
+    if (!await pvJumpTab(key)) return false
+    const after = getT()
+    if (before !== after) {
+      // Only carry the click across edits outside the clicked passage.
+      const { a, b } = diffSpan(before, after)
+      if (at >= before.length - b) at += after.length - before.length
+      else if (at >= a) return false
+    }
+  }
+  jumpPos(Math.max(0, Math.min(cm.state.doc.length, at)))
   return true
 }
 async function smClick(pi, items, x, y, sx, sy, cssW, cssH, cv) { // null: no target; false: navigation cancelled

@@ -82,6 +82,27 @@ def test_images_follow_nested_include_order(page, layout):
         expect(page.locator("#pos")).to_have_text(f"Line {line}, column 2")
 
 
+@pytest.mark.parametrize("value", ['[#include "a.typ"]', 'block(include "a.typ")', 'align(center)[#include "a.typ"]'])
+def test_images_above_one_paragraph_follow_their_draw_order(page, value):
+    register_api(page, "pv_order_" + ("wrapped" if value.startswith("[") else value[:5]))
+    src = f'''#set page(width: 300pt, height: 400pt, margin: 30pt)
+#let chapter = {value}
+#image("lake.png", width: 50pt)
+#align(center, chapter)
+Finishing'''
+    doc = page.request.post("/api/docs/create", data={"title": "Draw", "content": src}).json()["id"]
+    project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
+    assert put_file(page.request, project, "a.typ", '#image("lake.png", width: 80pt)').ok
+    assert put_file(page.request, project, "lake.png", _png("blue")).ok
+    page.goto("/")
+    open_project(page, "Draw")
+    expect(page.locator(".pvTextLayer span", has_text="Finishing")).to_be_visible(timeout=60_000)
+    for x, y, name, line in [(.18, .1, "Draw", 3), (.5, .21, "a.typ", 1), (.18, .1, "Draw", 3)]:
+        preview_click(page, 1, x, y)
+        expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text(name)
+        expect(page.locator("#pos")).to_have_text(f"Line {line}, column 2")
+
+
 def test_discarded_image_include_cannot_steal_the_visible_image(page):
     register_api(page, "pv_hidden_image")
     src = '#let box(body) = []\n#box(include "secret.typ")\n#image("real.png", width: 100%)'
@@ -96,6 +117,25 @@ def test_discarded_image_include_cannot_steal_the_visible_image(page):
     preview_click(page, 1, .4, .2)
     expect(page.locator("#pos")).to_have_text("Line 3, column 2")
     expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("Visible")
+
+
+def test_banner_inside_margin_survives_a_bound_footer_logo(page):
+    register_api(page, "pv_banner")
+    src = '''#let logo = image("logo.png", width: 20pt)
+#set page(margin: 1cm, footer: logo)
+#image("banner.png", height: 2cm)
+#pagebreak()
+End'''
+    doc = page.request.post("/api/docs/create", data={"title": "Banner", "content": src}).json()["id"]
+    project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
+    assert put_file(page.request, project, "logo.png", _png("red")).ok
+    assert put_file(page.request, project, "banner.png", _png("blue")).ok
+    page.goto("/")
+    open_project(page, "Banner")
+    expect(page.locator(".pvPage")).to_have_count(2, timeout=60_000)
+    still(page, n=2)
+    preview_click(page, 1, .12, .07)
+    expect(page.locator("#pos")).to_have_text("Line 3, column 2")
 
 
 @pytest.mark.parametrize("repeat", [True, False])

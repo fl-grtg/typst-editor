@@ -69,7 +69,7 @@ function viewCtx() {
   vm.runInContext(slice(read('89-sync-map.js'), 'function smGroup', 'function smCons'), c)
   vm.runInContext(slice(preview, 'function srcMask', 'function srcHeadings'), c)
   vm.runInContext(slice(settings, 'const SRC_MATH', 'function srcObjs'), c)
-  vm.runInContext('const srcObjCache = new Map();' + slice(settings, 'function srcObjs', 'const srcObjCache'), c)
+  vm.runInContext(slice(settings, 'function srcObjs', 'const SRC_CJK'), c)
   vm.runInContext(slice(settings, 'const SRC_CJK', 'function syncWords'), c)
   vm.runInContext(slice(settings, 'function pvFileAnchor', 'function pvSrcImages'), c)
   return c
@@ -84,12 +84,23 @@ test('Chinese and Japanese text matches letter by letter across line wraps', () 
 
 test('image sources are real calls: several per line, no config, no vector art, no prose', () => {
   const c = viewCtx()
-  const objs = c.srcObjs('#set image(width: 50%)\n#grid(image("a.png"), image("b.png"))\n#image("v.svg")\n#image.decode("<svg/>")\nthe image(s) shown\n```\nimage("x.png")\n```')
+  const objs = c.srcViewOf('#set image(width: 50%)\n#grid(image("a.png"), image("b.png"))\n#image("v.svg")\n#image.decode("<svg/>")\nthe image(s) shown\n```\nimage("x.png")\n```')
   assert.deepEqual(Array.from(objs.images, o => o.line), [2, 2, 4])
-  const aliases = c.srcObjs('#let foto = image\n#foto("see.png")\n#grid(foto("abend.png"), image("lake.png"))\n#let foto = box\n#foto([Text])')
+  const aliases = c.srcViewOf('#let foto = image\n#foto("see.png")\n#grid(foto("abend.png"), image("lake.png"))\n#let foto = box\n#foto([Text])')
   assert.deepEqual(Array.from(aliases.images, o => [o.line, o.col]), [[2, 1], [3, 6], [3, 25]])
-  const decorated = c.srcObjs('#set page(\n header: align(right, image("logo.png")),\n footer: image("footer.png"))\n#std.image("a.png")\n#let foto = std.image; #foto("b.png")\n#let small = image.with(width: 1cm)\n#small("c.png")\n#{ let pic = image; pic("d.png") }')
+  const decorated = c.srcViewOf('#set page(\n header: align(right, image("logo.png")),\n footer: image("footer.png"))\n#std.image("a.png")\n#let foto = std.image; #foto("b.png")\n#let small = image.with(width: 1cm)\n#small("c.png")\n#{ let pic = image; pic("d.png") }')
   assert.deepEqual(Array.from(decorated.images, o => [o.line, o.col]), [[4, 5], [5, 24], [7, 1], [8, 20]])
+  const declarations = c.srcViewOf(`#let logo = image("logo.png")
+#set page(header: logo)
+#let card(p) = {
+  image(p)
+}
+#{ set page(header: image("logo.png")) }
+#let foto = image
+We let foto stand for the photo.
+#foto("real.png")
+#logo`)
+  assert.deepEqual(Array.from(declarations.images, o => o.line), [9, 10])
 })
 
 function imageCtx() {
@@ -134,6 +145,18 @@ test('bound images draw at a code argument or code block use', () => {
     ]
     assert.deepEqual(Array.from(c.pvSrcImages(), im => im.key), ['', 'a.typ'])
   }
+})
+
+test('layout and code-block bindings insert images at use, not declaration', () => {
+  const c = imageCtx()
+  c.pvImgs = [Array(2)]
+  const chapter = { key: 'a.typ', text: '#image("chapter.png")' }
+  for (const value of ['block(include "a.typ")', '{ include "a.typ" }', 'align(center)[#include "a.typ"]']) {
+    c.pvSrcList = () => [{ key: '', text: `#let chapter = ${value}\n#image("first.png")\n#chapter` }, chapter]
+    assert.deepEqual(Array.from(c.pvSrcImages(), im => im.key), ['', 'a.typ'], value)
+  }
+  c.pvSrcList = () => [{ key: '', text: '#{ let chapter = include "a.typ"; image("first.png"); chapter }' }, chapter]
+  assert.deepEqual(Array.from(c.pvSrcImages(), im => im.key), ['', 'a.typ'])
 })
 
 test('a listing as a call argument and named strings are visible text', () => {

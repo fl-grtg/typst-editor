@@ -219,6 +219,42 @@ def test_chapter_restore_respects_the_original_version(page, live, peer):
         page.wait_for_function("async url => (await (await fetch(url)).text()) === 'Original draft'", arg=url, polling=500)
 
 
+def test_offline_restore_cannot_overwrite_a_cached_live_edit(page, browser, base_url):
+    doc = _open(page, "pv_live_cache", 'Main\n\n#include "chapter.typ"', "Original")
+    project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
+    url = f"/api/projects/{project}/files/chapter.typ"
+    version = page.request.get(url).headers["x-file-version"]
+    page.mouse.click(*_point(page, "Original", 2))
+    expect(page.locator("#cm .cm-content")).to_have_text("Original")
+    peer = browser.new_page(base_url=base_url)
+    try:
+        register_api(peer, "pv_live_peer")
+        assert page.request.post(f"/api/projects/{project}/members", data={"username": "pv_live_peer", "role": "editor"}).ok
+        peer.goto("/")
+        open_project(peer, "Selection")
+        peer.locator('#wsFiles [data-package-key="file::chapter.typ"]').click()
+        expect(peer.locator("#cm .cm-content")).to_have_text("Original")
+        peer.click("#cm .cm-content")
+        peer.keyboard.press("ControlOrMeta+End")
+        peer.keyboard.insert_text(" from peer")
+        expect(page.locator("#cm .cm-content")).to_contain_text("from peer")
+        page.context.set_offline(True)
+        page.locator("#tabs button.tab").first.click()
+        expect(page.locator("#cm .cm-content")).to_contain_text("Main")
+        page.evaluate("""([id, version]) => localStorage.setItem('typst-filestash-' + id + '-chapter.typ',
+            JSON.stringify({t: Date.now(), user: 'pv_live_cache', c: 'Old draft', version}))""", [doc, version])
+        page.locator("#tabs .tab", has_text="chapter.typ").click()
+        page.locator("#toast").get_by_text("Restore", exact=True).click()
+        expect(page.locator("#toast")).to_contain_text("Changed elsewhere")
+        expect(page.locator("#cm .cm-content")).to_have_text("Original from peer")
+        page.context.set_offline(False)
+        expect(page.locator("#wsTxt")).to_have_text("Live")
+        page.wait_for_function("async url => (await (await fetch(url)).text()) === 'Original from peer'", arg=url, polling=500)
+    finally:
+        page.context.set_offline(False)
+        peer.close()
+
+
 def test_offline_main_survives_navigation_to_a_clean_chapter(page):
     doc = _open(page, "pv_dirty_main", 'Main text.\n\n#include "chapter.typ"', "Chapter text.")
     page.context.set_offline(True)
@@ -237,9 +273,11 @@ def test_offline_main_survives_navigation_to_a_clean_chapter(page):
         page.context.set_offline(False)
 
 
-def test_imported_layout_cannot_steal_the_footnote_or_body(page):
-    register_api(page, "pv_imported_box")
-    src = '#import "helpers.typ": box\n#box[#include "a.typ"]\n#std.footnote[Review]\nReview'
+@pytest.mark.parametrize("qualified", [False, True])
+def test_imported_layout_cannot_steal_the_footnote_or_body(page, qualified):
+    register_api(page, f"pv_imported_box_{int(qualified)}")
+    call = '#import "helpers.typ"\n#helpers.box' if qualified else '#import "helpers.typ": box\n#box'
+    src = call + '[#include "a.typ"]\n#std.footnote[Review]' + ("" if qualified else "\nReview")
     doc = page.request.post("/api/docs/create", data={"title": "Notes", "content": src}).json()["id"]
     project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
     assert put_file(page.request, project, "helpers.typ", "#let box(body) = none").ok
@@ -247,13 +285,15 @@ def test_imported_layout_cannot_steal_the_footnote_or_body(page):
     page.goto("/")
     open_project(page, "Notes")
     runs = page.locator(".pvTextLayer span", has_text="Review")
-    expect(runs).to_have_count(2, timeout=60_000)
-    for i, (line, col) in enumerate([(4, 3), (3, 17)]):
+    positions = [(3, 17)] if qualified else [(4, 3), (3, 17)]
+    expect(runs).to_have_count(len(positions), timeout=60_000)
+    for i, (line, col) in enumerate(positions):
         runs.nth(i).evaluate("el => el.scrollIntoView({block: 'center'})")
         still(page, n=1)
         page.mouse.click(*_point(page, "Review", 2, i))
         expect(page.locator("#pos")).to_have_text(f"Line {line}, column {col}")
-    _drag(page, _point(page, "Review", 0, 1), _point(page, "Review", 6, 1))
+    note = len(positions) - 1
+    _drag(page, _point(page, "Review", 0, note), _point(page, "Review", 6, note))
     expect(page.locator("#pvCopy")).to_be_visible()
     expect(page.locator("#pvComment")).to_be_hidden()
     expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("Notes")
@@ -290,6 +330,21 @@ def test_preview_identical_footnote_and_credit_clicks(page, later):
             still(page, n=1 if word == "Review" else 2)
             page.mouse.click(*_point(page, word, 2, i))
             expect(page.locator("#pos")).to_have_text(f"Line {line}, column {col + 2}")
+
+
+def test_preview_click_tracks_a_peer_insertion_during_open(page):
+    page.route_web_socket("**/ws/file/**", lambda ws: ws.close(code=4403))
+    doc = _open(page, "pv_peer_insert", 'Main text.\n\n#include "chapter.typ"', "Target")
+    project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
+    pending = []
+    page.route("**/files/chapter.typ", lambda route: pending.append(route))
+    with page.expect_request("**/files/chapter.typ"):
+        page.mouse.click(*_point(page, "Target", 2))
+    version = page.request.get(f"/api/projects/{project}/files/chapter.typ").headers["x-file-version"]
+    assert put_file(page.request, project, "chapter.typ", "Before\nTarget", version).ok
+    pending[0].continue_()
+    expect(page.locator("#cm .cm-content")).to_contain_text("Before")
+    expect(page.locator("#pos")).to_have_text("Line 2, column 3")
 
 
 @pytest.mark.parametrize("block", [False, True])
