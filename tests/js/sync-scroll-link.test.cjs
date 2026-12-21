@@ -334,22 +334,22 @@ test('a height correction after a reader scroll is not a second reader scroll', 
 
 test('fit zoom skips unchanged labels and only rounds width down on phones', () => {
   const writes = []
-  const pv = { clientWidth: 632, clientHeight: 892 }, column = { clientHeight: 892 }
+  const pv = { clientWidth: 632, clientHeight: 892 }
   const label = { get textContent() { return writes.at(-1) }, set textContent(s) { writes.push(s) } }
   const c = vm.createContext({
-    $: id => id === 'preview' ? pv : id === 'rightCol' ? column : label, document: { querySelectorAll: () => [] },
+    $: id => id === 'preview' ? pv : label, document: { querySelectorAll: () => [] },
     sizeCanvas() {}, paintSteps() {}, saveSet() {}, pvModePaint() {},
     pvPageSize: { width: 600, height: 800 }, pvZoomMode: 'page', pvZoom: 80, PV_MIN: 10, PV_MAX: 400,
   })
   vm.runInContext(cut(preview, 'function pvModeApply', 'function pvQueueRescale')
     + cut(settings, 'function applyPv()', 'function paintSteps'), c)
   c.pvModeApply()
-  pv.clientHeight -= 28 // the chapter bar appears, not a change of paper size
+  pv.clientHeight -= 28 // the chapter bar takes space away from page fit
   c.pvModeApply()
   c.applyPv()
   pv.clientWidth = 332
   c.pvModeApply()
-  assert.deepEqual(writes, ['100%', '50%'])
+  assert.deepEqual(writes, ['100%', '96%', '50%'])
 
   c.pvZoomMode = 'width'
   pv.clientWidth = 336 // 304px for a 600px page: 50.67%

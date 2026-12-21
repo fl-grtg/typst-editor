@@ -6,6 +6,10 @@ function liveTab(path) { return !!fileLive && fileLive.synced && fileLive.path =
 function closeFileLive() {
   const f = fileLive
   if (!f) return
+  if (mainThreads !== null) {
+    const ranges = new Map(threads.map(th => [th.id, { a: th.a, b: th.b, anchor: th.anchor_range }]))
+    pvFileAnchors.set(f.path, { text: f.shadow, ranges })
+  }
   fileLive = null
   stashFileLive(f)
   leaveFileComments()

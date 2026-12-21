@@ -631,7 +631,7 @@ def test_preview_comment_survives_failed_navigation(page):
 
 
 def test_read_view_quote_keeps_reply_and_comment_visible(page):
-    _open(page, "pv_reply", "Die Temperatur ist gestiegen." + "\n#pagebreak()\nMore text." * 10)
+    doc = _open(page, "pv_reply", "Die Temperatur ist gestiegen." + "\n#pagebreak()\nMore text." * 10)
     page.click("#vRead")
     still(page, n=1)
     _drag(page, _point(page, "Temperatur", 0), _point(page, "Temperatur", 10))
@@ -654,8 +654,15 @@ def test_read_view_quote_keeps_reply_and_comment_visible(page):
     page.mouse.click(*_point(page, "Temperatur", 3))
     reply = page.locator("#pop [data-comment-draft]")
     reply.fill("Unsent reply")
+    pending = []
+    page.route(f"**/api/docs/{doc}/comments", lambda r: pending.append(r) if r.request.method == "POST" else r.continue_())
+    with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/comments")):
+        reply.press("Enter")
     page.locator("#preview").evaluate("el => el.scrollTop = el.scrollHeight")
     expect(page.locator('.pvPage[data-page="11"] .pvTextLayer')).to_be_visible()
+    pending[0].fulfill(status=409, json={"detail": "Reply rejected"})
+    expect(page.locator("#toast")).to_contain_text("Reply rejected")
+    expect(reply).to_be_visible()
     page.evaluate("CSS.highlights.delete('pv-comments')")
     page.click("#pop .qt")
     expect(page.locator(".pvTextLayer span", has_text="Temperatur")).to_be_in_viewport()
@@ -726,6 +733,30 @@ def test_complete_binding_and_literal_share_one_paper_comment(page):
     expect(page.locator("#pop")).to_contain_text("Both lines")
 
 
+def test_inactive_chapter_keeps_the_edited_comment_occurrence(page):
+    doc = _open(page, "pv_moved_mark", 'Report\n\n#include "chapter.typ"', "Blue and Blue")
+    _drag(page, _point(page, "Blue", 0), _point(page, "Blue", 4))
+    page.click("#pvComment")
+    page.fill("#popNew", "First colour")
+    with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(f"/api/docs/{doc}/comments")):
+        page.keyboard.press("Enter")
+    expect(page.locator("#cm .cm-hl").first).to_have_text("Blue")
+    page.click("#cm .cm-content")
+    page.keyboard.press("ControlOrMeta+Home")
+    for _ in range(4):
+        page.keyboard.press("Shift+ArrowRight")
+    page.keyboard.insert_text("Green")
+    expect(page.locator("#cm .cm-hl").first).to_have_text("Green")
+    page.locator("#tabs button.tab", has_text="Selection.typ").click()
+    expect(page.locator("#title")).to_have_text("Selection")
+    still(page, n=1)
+    page.wait_for_function("""() => [...(CSS.highlights.get('pv-comments') || [])].map(r => r.toString()).join('') === 'Green'""")
+    page.mouse.click(*_point(page, "Green", 2))
+    expect(page.locator("#title")).to_have_text("chapter.typ")
+    expect(page.locator("#pop")).to_contain_text("First colour")
+    expect(page.locator("#pos")).to_have_text("Line 1, column 6")
+
+
 def test_preview_word_and_backwards_selection_in_read_view(page):
     _open(page, "pv_read", "First passage.\n\nAnother example.")
     page.click("#vRead")
@@ -750,19 +781,23 @@ def test_preview_word_and_backwards_selection_in_read_view(page):
 
 
 def test_tab_restore_keeps_the_current_pdf_page(page):
+    page.set_viewport_size({"width": 1420, "height": 746})  # height limits page fit, not width
     _open(page, "pv_tab_restore", 'First page.\n#pagebreak()\n#include "chapter.typ"', "Chapter passage.")
     chapter = page.locator(".pvTextLayer span", has_text="Chapter")
     chapter.evaluate("el => el.scrollIntoView({block: 'center'})")
     still(page, n=2)
     y = _point(page, "Chapter", 2)[1]
+    zoom = page.evaluate("previewZoom.get()")
     page.mouse.click(*_point(page, "Chapter", 2))
     expect(page.locator("#title")).to_have_text("chapter.typ")
     expect(page.locator("#pvFor")).to_have_css("height", "28px")
     still(page, n=2)
+    assert page.evaluate("previewZoom.get()") < zoom
     assert abs(_point(page, "Chapter", 2)[1] - y) <= 1
     page.locator("#tabs button.tab", has_text="Selection.typ").click()
     expect(page.locator("#title")).to_have_text("Selection")
     still(page, n=2)
+    assert page.evaluate("previewZoom.get()") == zoom
     assert abs(_point(page, "Chapter", 2)[1] - y) <= 1
     expect(page.locator("#pvFor")).to_be_hidden()
     page.locator("#tabs button.tab", has_text="chapter.typ").click()
@@ -777,10 +812,20 @@ def test_tab_restore_keeps_the_current_pdf_page(page):
     page.locator("#preview").evaluate("el => el.scrollTop = el.scrollHeight")
     still(page, n=2)
     y = _point(page, "Chapter", 2)[1]
+    page.set_viewport_size({"width": 1490, "height": 746})
+    still(page, n=2)
+    assert abs(_point(page, "Chapter", 2)[1] - y) <= 1
     page.locator("#tabs button.tab", has_text="Selection.typ").click()
     expect(page.locator("#pvFor")).to_be_hidden()
     still(page, n=2)
     assert abs(_point(page, "Chapter", 2)[1] - y) <= 1
+    page.evaluate("previewZoom.set(110)")
+    page.locator("#tabs button.tab", has_text="chapter.typ").click()
+    expect(page.locator("#pvFor")).to_have_css("height", "28px")
+    assert page.evaluate("previewZoom.get()") == 110
+    page.evaluate("Present.enter()")
+    expect(page.locator("body.present")).to_be_visible()
+    expect(page.locator("#pvFor")).to_be_hidden()
 
 
 def test_preview_include_and_sync_switch(page):

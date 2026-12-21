@@ -4,6 +4,7 @@ let activeFile = '', fileT = 0, bibKeys = [] // '' = the document text (Yjs sync
 const bibMetaMap = new Map() // bib key -> { title, author, year, venue } for rich completion & hover
 let fileLive = null // live room of the open text file tab: { path, project, doc, ydoc, ytext, prov, shadow, synced, dirty } (features/file-live.js)
 let mainThreads = null // the document's comments while a live module tab shows its own: threads = comments of the text in the editor
+const pvFileAnchors = new Map()
 let docFolder = '' // the open document compiles as <folder>/__doc__.typ: its relative paths start in its folder
 const docMain = () => '/' + (docFolder ? docFolder + '/' : '') + '__doc__.typ'
 const fileUrl = (path, project = docProject) => `/api/projects/${project}/files/` + path.split('/').map(encodeURIComponent).join('/')
@@ -762,23 +763,50 @@ function paintFileInfo() { // hover card facts that do not change per keystroke:
     if (img?.complete && img.naturalWidth) fd.textContent = `${img.naturalWidth} \u00d7 ${img.naturalHeight} px`
   }
 }
-let pvHoldBar = false, pvBarTop = null
+let pvHoldBar = false, pvBarScroll = null
+function releasePreviewBar() { pvBarScroll = null }
+function previewBarAnchor(pv) {
+  if (!pv.scrollTop) return null
+  const page = pvViewPage(pv), slot = pvSlots[page]
+  if (!slot?.clientHeight) return null
+  // Pin the nearest printed line, not scrollTop: every preceding page also changes size.
+  const r = slot.getBoundingClientRect(), mid = pv.getBoundingClientRect().top + pv.clientHeight / 2
+  const center = (mid - r.top) / r.height
+  let fraction = center, distance = Infinity
+  for (const item of pvTexts[page] || []) {
+    const y = (item.y0 - item.h * .32) / item.vh, d = Math.abs(y - center)
+    if (d < distance && item.s.trim()) { distance = d; fraction = y }
+  }
+  return { slot, fraction, top: r.top + fraction * r.height }
+}
+function followPreviewBar() {
+  if (window.Present?.isOn()) return releasePreviewBar()
+  const pv = $('preview'), bar = $('pvFor'), zoom = pvZoom
+  if (pvZoomMode === 'page') pvModeApply()
+  if (zoom !== pvZoom) pvRelayout()
+  if (pvBarScroll?.slot.isConnected) {
+    const { slot, fraction, top } = pvBarScroll, r = slot.getBoundingClientRect()
+    pv.scrollTop = Math.round(pv.scrollTop + r.top + fraction * r.height - top)
+    pvSelfWrite(pv)
+  }
+  if (!bar.getAnimations().length) releasePreviewBar()
+}
+let pvBarHeight = 0
 new ResizeObserver(() => {
-  if (pvBarTop == null) return
-  // At the last page the browser may already have clamped scrollTop as the bar shrank.
-  const pv = $('preview')
-  pv.scrollTop = pvBarTop + pv.offsetTop
-  pvSelfWrite(pv)
-  if (!$('pvFor').getAnimations().length) pvBarTop = null
+  const height = $('pvFor').offsetHeight
+  if (height === pvBarHeight) return
+  pvBarHeight = height
+  followPreviewBar()
 }).observe($('pvFor'), { box: 'border-box' })
+for (const ev of ['transitionend', 'transitioncancel']) $('pvFor').addEventListener(ev, followPreviewBar)
+for (const ev of ['wheel', 'pointerdown', 'touchstart', 'keydown']) $('preview').addEventListener(ev, releasePreviewBar, { passive: true })
 function updatePreviewBar() {
   if (pvHoldBar) return // opening a chapter mid-drag must not move text under the pointer
   const tab = !!activeFile && !!docId && !tplName
   const bar = $('pvFor')
   if (tab) bar.textContent = t('preview.forDoc', { title: (docTitle || $('title').textContent).replace(/\.typ$/i, '') + '.typ' })
   if (bar.classList.contains('on') === tab) return
-  const pv = $('preview')
-  pvBarTop = pv.scrollTop ? pv.scrollTop - pv.offsetTop : null
+  pvBarScroll = previewBarAnchor($('preview'))
   bar.classList.toggle('on', tab)
   bar.setAttribute('aria-hidden', String(!tab))
 }

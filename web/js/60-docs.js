@@ -925,6 +925,7 @@ function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
   clearTimeout(scrollT)
   saveDocScroll() // previous doc: remember editor + preview spot before the buffers reset
   scrollRestore = null
+  releasePreviewBar()
   mainDirty = false
   mainPending = null
   if (window.suggestionDraft && !stopSuggestionDraft(false)) stopSuggestionDraft()
@@ -944,6 +945,7 @@ function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
   cmpDiags = []; errKey = ''; errLines = []; tabDirty = false; tabState.clear(); tabVersions.clear(); tabSig = ''; clearTimeout(tabT)
   prov?.destroy(); ydoc?.destroy(); prov = ydoc = ytext = null
   closeFileLive()
+  pvFileAnchors.clear()
   const wd = $('wsDot'); if (wd) { wd.classList.remove('is-off', 'is-warn', 'is-saving'); wd.title = t('docs.offline') }; const wt0 = $('wsTxt'); if (wt0) wt0.textContent = t('docs.offline')
   threads = []; members = []; mentionAgents = []; lastC = ''; marks = new Set(); syncEdOff = 0; syncEdX = -1; cancelSyncPv(); cancelSyncEd(); smoothStop($('preview')); smoothStop(cm.scrollDOM) // do not carry click page/reading point or animations into next doc
   docProject = ''; docFolder = ''; docResReadonly = true

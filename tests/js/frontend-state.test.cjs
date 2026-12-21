@@ -83,7 +83,7 @@ test('a finished upload only inserts where it was started', () => {
 const inbox = read('web/js/features/inbox.js')
 const inboxCtx = extra => {
   const posts = []
-  const c = vm.createContext({ posts, window: {}, docId: 'cur', docProject: 'p0', activeFile: '', hidePops() {}, loadInbox() {}, toast() {}, t: k => k,
+  const c = vm.createContext({ posts, window: {}, pvJumpSeq: 0, docId: 'cur', docProject: 'p0', activeFile: '', hidePops() {}, loadInbox() {}, toast() {}, t: k => k,
     lastOwn: [{ id: 'd1', project_id: 'p1' }], lastShared: [], api: async (m, u) => { if (m === 'POST') posts.push(u); return { base: 's', snapshots: [] } },
     openChanges: async () => {}, ...extra })
   vm.runInContext(fn(inbox, 'async function inboxLeaveSession(') + fn(inbox, 'async function goInbox(') + fn(inbox, 'async function openProjectChanges('), c)
@@ -100,6 +100,23 @@ test('an inbox click marks the notification read only when its destination opene
   const ok = inboxCtx({ openDoc: async id => { ok.docId = id; ok.docProject = 'p1' } })
   await ok.goInbox({ id: 'n3', type: 'share', doc_id: 'd1', project_id: 'p1' })
   assert.deepEqual(ok.posts, ['/api/notifications/n3/read'])
+})
+
+test('the latest project or PDF comment wins even when the chapter GET finishes last', async () => {
+  let finish
+  const pending = new Promise(resolve => { finish = resolve })
+  const shown = [], chapter = 'chapter.typ', first = { id: 'a', path: chapter, a: 0, b: 4 }
+  const c = inboxCtx({ activeFile: chapter, fileLive: { comments: pending }, tabSeq: 1,
+    threads: [first, { id: 'b', path: chapter }], commentPackage: () => '', loadComments: async () => {},
+    pvHideCommentHover() {}, pvPaperMatches: () => true, pvHasCommentDraft: () => false,
+    jumpThread: th => shown.push(th.id), threadEditorRange: () => ({ from: 0, to: 4 }), pvSelectSource() {},
+    cm: { state: { doc: { lineAt: () => ({ number: 1 }) } } }, openPop: (_, __, ___, id) => shown.push(id) })
+  vm.runInContext(fn(read('web/js/features/preview-editor.js'), 'async function pvShowThread('), c)
+  const opening = c.pvShowThread({ th: first, r: { startContainer: { isConnected: true } } })
+  await c.goInbox({ type: 'comment', doc_id: 'cur', ref: 'b', path: chapter, is_read: true })
+  finish()
+  await opening
+  assert.deepEqual(shown, ['b'])
 })
 
 const zz = read('web/js/features/zz-change-packages.js')

@@ -394,6 +394,7 @@ def test_moving_the_last_document_leaves_module_comments_behind(c):
 
 
 def test_room_behind_its_file_reads_as_the_coming_merge_and_blocks_a_plain_restore(c):
+    c.portal.call(sync.stop_flusher)  # the forced upload must land before the live edit reaches disk
     register_user(c, "alice")
     pid = _project(c)
     snap = c.post(f"/api/projects/{pid}/snapshots", json={"label": "Start"}).json()["id"]
@@ -419,6 +420,7 @@ def test_live_bib_room_takes_text_past_the_module_limit(c):
 
 
 def test_shutdown_flush_merges_a_write_from_elsewhere_instead_of_dropping_live_edits(c):
+    c.portal.call(sync.stop_flusher)
     register_user(c, "alice")
     pid = _project(c)
     key = file_rooms.key(pid, "chapters/intro.typ")

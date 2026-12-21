@@ -58,7 +58,7 @@ body.present .pvLinks { display: none; }
    time, fit to both axes. Distinct from read: prior view mode is restored. */
 body.present aside, body.present #sideSplit, body.present header,
 body.present #leftCol, body.present #split, body.present #vsplit,
-body.present #pvTools, body.present #cdnLine { display: none !important; }
+body.present #pvTools, body.present #pvFor, body.present #cdnLine { display: none !important; }
 body.present #rightCol { display: flex !important; position: fixed; inset: 0; height: var(--visible-height, 100dvh); z-index: var(--z-modal); background: #fff; }
 body.present #preview { padding: 0; background: #fff; }
 body.present #preview .pvPage { flex: none; max-width: none; margin: 0; }

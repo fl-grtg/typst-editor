@@ -82,23 +82,26 @@ async function goInbox(it) {
     return
   }
   if (it.type === 'mention' || it.type === 'comment') {
-    const s = window.changeSession, pkg = it.package_id || ''
-    if (s && s.package?.id !== pkg && !await inboxLeaveSession()) return
-    if (it.doc_id !== docId) { await openDoc(it.doc_id); if (docId !== it.doc_id) return }
-    if (activeFile !== (it.path || '') && !await switchTab(it.path || '')) return // a module comment opens its file
-    if (!it.path && !await waitForDocumentText()) return
+    const s = window.changeSession, pkg = it.package_id || '', seq = ++pvJumpSeq
+    const current = () => seq === pvJumpSeq
+    if (s && s.package?.id !== pkg && (!await inboxLeaveSession() || !current())) return
+    if (it.doc_id !== docId) { await openDoc(it.doc_id); if (!current() || docId !== it.doc_id) return }
+    if (activeFile !== (it.path || '') && (!await switchTab(it.path || '', false, false, current) || !current())) return
+    if (!it.path && (!await waitForDocumentText() || !current())) return
     if (pkg && window.changeSession?.package?.id !== pkg) {
       const proposal = await api('GET', `/api/projects/${it.project_id}/proposals/${pkg}`).catch(e => { if (e.status === 404) return null; throw e })
+      if (!current()) return
       if (!proposal) { toast(t('inbox.gone')); return }
-      if (it.doc_id !== docId || !await startChangeSession(proposal, it.project_id)) return
+      if (it.doc_id !== docId || !await startChangeSession(proposal, it.project_id) || !current()) return
     }
     if (pkg && window.changeSession?.original) {
       window.changeSession.original = false
       await sessionActivate()
+      if (!current()) return
     }
     read()
     await loadComments(true)
-    if (it.doc_id !== docId || activeFile !== (it.path || '') || pkg !== commentPackage()) return
+    if (!current() || it.doc_id !== docId || activeFile !== (it.path || '') || pkg !== commentPackage()) return
     const th = threads.find(x => x.id === it.ref) || threads.find(x => (x.replies || []).some(r => r.id === it.ref))
     if (!th) { toast(t('inbox.gone')); return }
     // A source-anchored card needs a visible editor to measure its position.

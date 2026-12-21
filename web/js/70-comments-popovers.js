@@ -1068,11 +1068,22 @@ function threadCard(th, preview = false) {
     const row = el('div', 'rr')
     const inp = commentField({ id: 'r_' + th.id, placeholder: t('comments.replyPh'), ariaLabel: t('comments.replyAria'), draft: true, value: popDrafts.get('r_' + th.id) || '' })
     const ok = icoBtn('ib', ICO_SEND); ok.title = t('comments.send'); ok.setAttribute('aria-label', ok.title)
-    const send = () => { inp.commitMentions?.(); if (!current() || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return; ok.disabled = true
-      const text = inp.value; inp.value = ''; commentTooLong(inp) // clear first: else loadComments keeps it as draft and skips renderPop
+    const send = async () => {
+      inp.commitMentions?.()
+      if (!current() || !inp.value.trim() || commentTooLong(inp) || ok.disabled) return
+      ok.disabled = true
+      const text = inp.value
       const body = { anchor: th.anchor, text, parent_id: th.id }
-      ;(session ? postReviewComment(session, doc, body) : api('POST', `/api/docs/${doc}/comments`, body))
-        .then(() => { if (current()) return refresh('r_' + th.id) }).catch(e => { inp.value = text; toast(e.message) }).finally(() => ok.disabled = false) }
+      try {
+        if (session) await postReviewComment(session, doc, body)
+        else await api('POST', `/api/docs/${doc}/comments`, body)
+        if (!current()) return
+        // Keep the draft during the request, including when the mark scrolls off screen.
+        if (inp.value === text) { inp.value = ''; commentTooLong(inp) }
+        if (popDrafts.get(inp.id) === text) popDrafts.delete(inp.id)
+        await refresh(inp.id)
+      } catch (e) { toast(e.message) } finally { ok.disabled = false }
+    }
     ok.onclick = send; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); send() } else if (e.key === 'Escape') closePop() }
     row.append(inp, ok)
     d.append(row, inp._limitNote)

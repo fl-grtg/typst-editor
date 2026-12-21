@@ -153,15 +153,25 @@ function pvMarkThread(marks, th, M) {
   if (si < 0) return
   const { text } = M.srcs[si], words = M.byPos[si]
   let { a: from, b: to } = th
-  if (from == null && key !== activeFile) {
-    // Inactive modules have no Yjs room. Never borrow an identical passage.
-    const quote = th.anchor_quote ?? th.quote
-    if (!quote) return
-    from = exactQuotePos(text, quote, th.anchor)
-    if (from < 0 || text.slice(0, from).split('\n').length !== th.anchor) return
-    to = from + quote.length
-    const next = text.indexOf(quote, from + 1)
-    if (next >= 0 && !text.slice(from, next).includes('\n')) return
+  if (key && key !== activeFile) {
+    const file = pvFileAnchors.get(key), saved = file?.ranges.get(th.id)
+    // A replacement can leave the old quote elsewhere. Only reuse a live
+    // anchor for the exact source and relative position we left behind.
+    if (saved || th.anchor_range) {
+      if (!saved || file.text !== text || saved.anchor !== th.anchor_range) return
+      from = saved.a
+      to = saved.b
+    } else {
+      // Legacy line-and-quote comments have no relative position.
+      const quote = th.anchor_quote ?? th.quote
+      if (!quote) return
+      const line = posOfLine(text, th.anchor)
+      from = text.indexOf(quote, line)
+      if (from < 0 || text.slice(line, from).includes('\n')) return
+      to = from + quote.length
+      const next = text.indexOf(quote, from + 1)
+      if (next >= 0 && !text.slice(from, next).includes('\n')) return
+    }
   }
   if (from == null || to == null || to <= from || to > text.length) return
   let lo = 0, hi = words.length
@@ -210,8 +220,9 @@ async function pvShowThread({ th, r }) {
   const key = th.path || '', seq = ++pvJumpSeq
   const current = () => seq === pvJumpSeq && r.startContainer.isConnected && !pvHasCommentDraft() && pvPaperMatches()
   if (key !== activeFile && !await pvOpenSource(key, current)) return
+  const tab = tabSeq
   if (key) await fileLive?.comments
-  if (!current() || key !== activeFile) return
+  if (!current() || key !== activeFile || tab !== tabSeq) return
   const live = threads.find(t => t.id === th.id)
   if (!live || live.resolved || live.a == null || live.b <= live.a) return
   const { from, to } = threadEditorRange(live)
