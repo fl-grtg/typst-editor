@@ -44,21 +44,34 @@ def test_textless_click_uses_pdf_coordinates(page, worker):
         expect(page.locator("#pos")).to_contain_text(f"Line {line},")
 
 
-@pytest.mark.parametrize("bound", ["inline", "direct", "wrapped", "argument"])
-def test_textless_images_follow_nested_include_order(page, bound):
-    register_api(page, f"pv_inner_{bound}")
-    if bound != "inline":
-        value = '[#include "outer.typ"]' if bound == "wrapped" else 'include "outer.typ"'
-        use = "#align(center, chapter)" if bound == "argument" else "#chapter"
-        src = f'#let chapter = {value}\n#image("lake.png", width: 100%)\n#pagebreak()\n{use}'
+@pytest.mark.parametrize("layout", ["inline", "direct", "wrapped", "argument", "captioned", "chapter"])
+def test_images_follow_nested_include_order(page, layout):
+    register_api(page, f"pv_inner_{layout}")
+    outer = '#include "inner.typ"'
+    image = '#image("lake.png", width: 100%)'
+    inner = image
+    if layout in ("captioned", "chapter"):
+        first = image + "\nShoreline.\n#pagebreak()\n"
+        src = '#include "outer.typ"'
+        if layout == "chapter":
+            outer = first + outer
+        else:
+            src = first + src
+        inner = "Reeds.\n" + image
+        name = "outer.typ" if layout == "chapter" else "Nested"
+        expected = [(1, name, 1), (2, "inner.typ", 2), (1, name, 1)]
+    elif layout != "inline":
+        value = '[#include "outer.typ"]' if layout == "wrapped" else 'include "outer.typ"'
+        use = "#align(center, chapter)" if layout == "argument" else "#chapter"
+        src = f"#let chapter = {value}\n{image}\n#pagebreak()\n{use}"
         expected = [(1, "Nested", 2), (2, "inner.typ", 1)]
     else:
-        src = '#include "outer.typ"\n#pagebreak()\n#image("lake.png", width: 100%)'
+        src = f'#include "outer.typ"\n#pagebreak()\n{image}'
         expected = [(1, "inner.typ", 1), (2, "Nested", 3)]
     doc = page.request.post("/api/docs/create", data={"title": "Nested", "content": src}).json()["id"]
     project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
-    assert put_file(page.request, project, "outer.typ", '#include "inner.typ"').ok
-    assert put_file(page.request, project, "inner.typ", '#image("lake.png", width: 100%)').ok
+    assert put_file(page.request, project, "outer.typ", outer).ok
+    assert put_file(page.request, project, "inner.typ", inner).ok
     assert put_file(page.request, project, "lake.png", _png((10, 90, 180))).ok
     page.goto("/")
     open_project(page, "Nested")

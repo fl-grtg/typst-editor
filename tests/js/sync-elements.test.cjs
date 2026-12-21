@@ -92,6 +92,20 @@ test('image sources are real calls: several per line, no config, no vector art, 
   assert.deepEqual(Array.from(decorated.images, o => [o.line, o.col]), [[4, 5], [5, 24], [7, 1], [8, 20]])
 })
 
+test('an image following an include on the same line stays reachable by nearest search', () => {
+  const c = viewCtx()
+  vm.runInContext(slice(read('89-sync-map.js'), 'function smIncludes', 'function smLis'), c)
+  vm.runInContext(slice(settings, 'function pvSrcImages', 'function pvImgLineHit'), c)
+  c.pvImgs = [Array(5)]
+  c.pvSrcList = () => [
+    { key: '', text: '#include "a.typ"; #image("b.png")\n#image("c.png")' },
+    { key: 'a.typ', text: '#image("a.png")\n'.repeat(3) },
+  ]
+  const images = c.pvSrcImages()
+  assert.deepEqual(Array.from(images, im => im.key), ['a.typ', 'a.typ', 'a.typ', '', ''])
+  for (const [i, image] of images.entries()) assert.equal(c.pvImgNearest(images, image.order, new Set()), i)
+})
+
 test('a listing as a call argument and named strings are visible text', () => {
   const c = viewCtx()
   const lines = src => Array.from(c.srcViewScan(src).lines, l => l.s)

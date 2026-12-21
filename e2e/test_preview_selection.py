@@ -116,7 +116,9 @@ def test_offline_restart_compiles_and_rejoins_the_existing_document(browser, bas
         fresh.keyboard.press("ControlOrMeta+f")
         expect(fresh.locator("#fQ")).to_be_focused()
         fresh.fill("#fQ", "draft")
-        expect(fresh.locator("#fR")).to_be_enabled()
+        search_fields = ("#fQ", "#fR", "#q", "#wsQ", "#modQ", "#reviewQ")
+        for field in search_fields:
+            expect(fresh.locator(field)).to_be_enabled()
         fresh.keyboard.press("Escape")
         fresh.click("#cm .cm-content")
         fresh.keyboard.press("ControlOrMeta+Home")
@@ -127,7 +129,8 @@ def test_offline_restart_compiles_and_rejoins_the_existing_document(browser, bas
         expect(fresh.locator("#pos")).to_have_text("Line 1, column 8")
         ctx.set_offline(False)
         expect(fresh.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
-        expect(fresh.locator("#fQ")).to_be_enabled()
+        for field in search_fields:
+            expect(fresh.locator(field)).to_be_enabled()
         fresh.wait_for_function("dispatchEvent(new Event('beforeunload', {cancelable:true}))", timeout=20_000)
         fresh.wait_for_function("""async ([id, expected]) =>
             (await (await fetch('/api/docs/' + id)).json()).content.split('\\n')[0] === expected""",

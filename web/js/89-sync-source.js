@@ -63,7 +63,7 @@ function pvFileAnchor(key, main) { // main line where a text file enters the pag
   }
   return weak || loose
 }
-function pvSrcImages() { // image() calls that can reach the page, in render order
+function pvSrcImages(anchors = new Map()) { // image() calls that can reach the page, in render order
   // Splice the image calls at the same nested include sites as printed words.
   const srcs = pvSrcList().map(({ key, text }) => {
     const { includeSites = [], dynamic = [] } = srcViewOf(text)
@@ -72,9 +72,17 @@ function pvSrcImages() { // image() calls that can reach the page, in render ord
   })
   const count = pvImgs.reduce((n, page) => n + page.length, 0)
   const stream = smStream(srcs, count, { images: true })
+  let includeLine = 0
   return stream.map(([si, wi, , site], i) => {
     const { key, words } = srcs[si], { line, col } = words[wi]
-    const order = key ? site + (i + 1) / (stream.length + 1) : line
+    if (key) includeLine = site
+    // A main-file image after an include on the same line must sort after its images.
+    const order = (key || line === includeLine) ? includeLine + (i + 1) / (stream.length + 1) : line
+    if (key) {
+      // Index by local image number so a repeated include doesn't restart the line order.
+      if (!anchors.has(key)) anchors.set(key, [])
+      anchors.get(key)[wi] ??= { order: line, hint: order }
+    }
     return { key, line, col, order }
   })
 }
@@ -88,7 +96,7 @@ function pvImgHint(b) { // the text above the image names the page's own source 
   }
   return best
 }
-function pvTextSrcLine(items, it, pi) { // PDF text -> the line and file that own it (cross-file images need this)
+function pvTextSrcLine(items, it, pi, anchors) { // PDF text -> the line and file that own it (cross-file images need this)
   const needles = pvClickNeedles(items, it, 0)
   const total = cm.state.doc.lines || 1
   const hint = pvPageHint(pi, total, pvTexts.length, pvSecAtY(pi, it.y), it.y / (it.vh || 1))
@@ -99,7 +107,14 @@ function pvTextSrcLine(items, it, pi) { // PDF text -> the line and file that ow
     const h = Math.max(1, Math.min(n, Math.round(hint / Math.max(1, total) * n)))
     for (const nd of needles) {
       const at = pvPosIn(txt, nd.s.trim(), nd.off || 0, h)
-      if (at >= 0) { const ln = txt.slice(0, at).split('\n').length; return { key: src.key || '', line: ln, order: src.key ? pvFileAnchor(src.key, pvMainText()) + ln / (n + 1) : ln } }
+      if (at < 0) continue
+      const line = txt.slice(0, at).split('\n').length
+      if (!src.key) return { key: '', line, order: line }
+      // A caption in a nested file shares its outer include line with other files.
+      const local = anchors.get(src.key)
+      const order = local ? local[pvImgNearest(local, line, new Set())].hint
+        : pvFileAnchor(src.key, pvMainText()) + line / (n + 1)
+      return { key: src.key, line, order }
     }
   }
   return null
@@ -109,7 +124,7 @@ function pvImgMatch() { // PDF image boxes -> image() lines: the closest pair wi
   const sig = pvSrcSig(), total = cm.state.doc.lines || 1, memo = pvImgMemo
   if (memo && memo.sig === sig && memo.outline === pvOutlineGen && memo.shown === shownN && memo.active === (activeFile || '') && memo.total === total
     && pvImgSame(memo.imgs, pvImgs) && pvImgSame(memo.texts, pvTexts)) return memo.out // cursor follows reuse the pairing of the same screen
-  const srcs = pvSrcImages(), boxes = pvImgBoxes(srcs.length), out = [], hints = []
+  const anchors = new Map(), srcs = pvSrcImages(anchors), boxes = pvImgBoxes(srcs.length), out = [], hints = []
   // On graphic sheets there is no nearby text. Use drawing order, even across pages.
   if (pvTexts.every(page => !page.length) && boxes.length === srcs.length) {
     for (const b of boxes) out.push({ ...b, src: srcs[out.length] })
@@ -117,7 +132,7 @@ function pvImgMatch() { // PDF image boxes -> image() lines: the closest pair wi
     boxes.sort((a, b) => a.page - b.page || a.y0 - b.y0 || a.x0 - b.x0)
     for (let bi = 0; bi < boxes.length; bi++) {
       const b = boxes[bi], y = b.y0 + b.h / 2
-      const near = pvImgHint(b), own = near ? pvTextSrcLine(pvTexts[b.page] || [], near, b.page) : null
+      const near = pvImgHint(b), own = near ? pvTextSrcLine(pvTexts[b.page] || [], near, b.page, anchors) : null
       hints.push(own ? own.order : pvPageHint(b.page, total, pvTexts.length, pvSecAtY(b.page, y), y / (b.vh || 1)))
     }
     const used = new Set(), heap = [], take = bi => {
