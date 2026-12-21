@@ -83,6 +83,22 @@ def test_editor_edits_file_live_and_it_saves(c):
     assert listed["chapters/intro.typ"] == project_files.version(b"= Intro\nLive Hello\n")
 
 
+def test_tab_flush_confirms_only_committed_room_text(c, monkeypatch):
+    register_user(c, "alice")
+    pid = _project(c)
+    path = "chapters/intro.typ"
+    url = f"/api/projects/{pid}/files/{path}"
+    key = file_rooms.key(pid, path)
+    with monkeypatch.context() as m:
+        m.setattr(sync, "_quota_ok_sync", lambda _: False)
+        sync.edit_text(key, lambda text: text + "Draft\n")
+        assert c.get(url).text.endswith("Draft\n")
+        assert c.post(url).status_code == 413
+        assert project_files.store.get(pid, path) == b"= Intro\nHello\n"
+    assert c.post(url).json() == {"text": "= Intro\nHello\nDraft\n"}
+    assert project_files.store.get(pid, path) == b"= Intro\nHello\nDraft\n"
+
+
 @pytest.mark.parametrize("content", ["= Intro\nHello\n", "= Changed\nHello\n"])
 def test_project_edit_replaces_unflushed_text(c, content):
     register_user(c, "alice")
@@ -148,6 +164,7 @@ def test_reviewer_reads_but_cannot_write(c):
     login(c, "alice")
     c.post(f"/api/projects/{pid}/members", json={"username": "bob", "role": "reviewer"})
     login(c, "bob")
+    assert c.post(f"/api/projects/{pid}/files/chapters/intro.typ").status_code == 403
     key = file_rooms.key(pid, "chapters/intro.typ")
     with c.websocket_connect(f"/ws/file/{pid}/chapters/intro.typ") as ws:
         doc = _join(ws)

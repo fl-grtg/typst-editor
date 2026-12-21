@@ -56,15 +56,18 @@ function openFileLive(path) { // resolves with the synced room, null when it is 
     pp.on('connection-close', e => { if (!f.synced && e?.code === 4403) done(false) })
   })
 }
-async function confirmFileLive(f) {
+async function confirmFileLive(f, flush = false) {
   if (!f?.dirty || !f.prov.synced || !tabCanEdit(f.path)) return
   const revision = f.revision
-  const { text, version } = await fileRead(f.path)
-  if (fileLive !== f || revision !== f.revision || !version || text !== f.ytext.toString()) return
-  // GET /files/path includes unflushed room text. The list only names committed versions.
-  const { files } = await api('GET', `/api/projects/${f.project}/files`)
+  const { text, version } = flush ? await api('POST', fileUrl(f.path, f.project)) : await fileRead(f.path)
+  if (!flush) {
+    // Background reads include unflushed room text. Only the list names committed versions.
+    if (fileLive !== f || revision !== f.revision || !version || text !== f.ytext.toString()) return
+    const { files } = await api('GET', `/api/projects/${f.project}/files`)
+    if (!files.some(row => row.path === f.path && row.version === version)) return
+  }
   if (fileLive !== f || revision !== f.revision || !f.dirty || !f.prov.synced || !tabCanEdit(f.path) ||
-    text !== f.ytext.toString() || !files.some(row => row.path === f.path && row.version === version)) return
+    text !== f.ytext.toString()) return
   clearFileStash(f.doc, f.path, text)
   f.dirty = false
   f.base = null

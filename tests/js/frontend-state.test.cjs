@@ -286,6 +286,29 @@ test('a live module waits for the server to reflect offline typing before releas
   assert.deepEqual({ ...stash }, {})
 })
 
+test('a tab switch waits for the current live edit to reach disk, including edits during the flush', async () => {
+  const { c, prov, handlers } = liveCtx({ tabCanEdit: () => true, navigator: { onLine: true },
+    tabSaveFlight: null, tabDirty: false, fileUrl: path => '/files/' + path })
+  vm.runInContext(fn(files, 'async function flushTab('), c)
+  const opened = c.openFileLive('a.typ')
+  prov.synced = true
+  handlers.synced(true)
+  c.fileLive = await opened
+  c.fileLocal(null, 3)
+  c.api = async () => { throw new Error('quota') }
+  assert.equal(await c.flushTab(true), false)
+  c.api = async () => ({ text: 'older' })
+  assert.equal(await c.flushTab(true), false)
+  c.api = async () => ({ text: c.text })
+  const pending = c.flushTab(true)
+  c.text += '!'
+  c.fileLocal(null, 3)
+  assert.equal(await pending, false)
+  assert.equal(c.fileLive.dirty, true)
+  assert.equal(await c.flushTab(true), true)
+  assert.equal(c.fileLive.dirty, false)
+})
+
 test('restoring a module stash is a normal editor edit (the live room gets it), never a REST save around the room', async () => {
   const dispatched = [], toasts = []
   const raw = JSON.stringify({ t: Date.now(), c: 'server plus', base: 'server' })

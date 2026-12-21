@@ -469,9 +469,10 @@ async function flushTab(allowStash = false) {
     return true
   }
   if (live) {
-    // On a tab switch, check persistence now rather than waiting for the next poll.
     if (live.prov?.synced && navigator.onLine !== false) {
-      try { await confirmFileLive(live) } catch (e) { return false }
+      try { await confirmFileLive(live, true) } catch (e) {
+        if (fileLive === live && live.dirty) $('save').textContent = t('docs.saveError', { msg: e.message })
+      }
     }
     return fileLive === live && !live.dirty
   }

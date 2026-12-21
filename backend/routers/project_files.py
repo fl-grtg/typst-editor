@@ -9,9 +9,9 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from backend import db, deps
+from backend import db, deps, sync
 from backend.constants import UPLOAD_MAX
-from backend.services import project_files, projects
+from backend.services import file_rooms, project_files, projects
 
 router = APIRouter()
 
@@ -56,6 +56,25 @@ def get_file(project_id: str, path: str, req: Request, user: str = Depends(deps.
     return Response(data, media_type=mime, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
                                                     "X-File-Version": project_files.version(data),  # the exact bytes sent: a tab saves against them
                                                     "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
+
+
+@router.post("/api/projects/{project_id}/files/{path:path}")
+def flush_file(project_id: str, path: str, req: Request, user: str = Depends(deps.me)) -> dict:
+    """Commit the live room before leaving a tab, without replacing it with a client snapshot."""
+    deps.limited(req, "save")
+    room = file_rooms.key(project_id, project_files.clean(path, new=False))
+    con = db.connect()
+    try:
+        projects.require(con, project_id, user, edit=True, note=False)
+    finally:
+        con.close()
+    if not sync.persist(room):
+        status = sync.save_status(room) or {}
+        raise HTTPException(413 if status.get("quota_blocked") else 503, "File not saved yet")
+    saved = file_rooms.current(room)
+    if saved is None:
+        raise HTTPException(404, "File not found")
+    return {"text": saved[1]}
 
 
 @router.put("/api/projects/{project_id}/files/{path:path}")
