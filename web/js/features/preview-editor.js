@@ -59,14 +59,21 @@ function pvCanComment(range) {
   return true
 }
 
-function pvCommentSelection(range, rect, quote) {
-  if (!rect || !pvCanComment(range)) return false
-  openPop(cm.state.doc.lineAt(range.from).number, true, null, null, rect, quote)
+function pvCommentSelection(range, paper, quote) {
+  if (!paper || !pvCanComment(range)) return false
+  openPop(cm.state.doc.lineAt(range.from).number, true, null, null, paper.cloneRange(), quote)
   return true
 }
 
 function pvPlaceComment(pop) {
-  const r = pop._previewRect, pv = $('preview').getBoundingClientRect()
+  const r = pop._previewRange.getBoundingClientRect(), pv = $('preview').getBoundingClientRect()
+  if (pop.id === 'pop') {
+    if (!r.height || r.bottom <= pv.top || r.top >= pv.bottom || r.right <= pv.left || r.left >= pv.right) {
+      if (!pvHasCommentDraft()) closePop()
+      return
+    }
+    if (mobileLayout.matches) { pop.style.visibility = ''; return }
+  }
   pop.style.visibility = ''
   pop.style.maxHeight = Math.min(360, innerHeight - 16) + 'px'
   const w = pop.offsetWidth, h = pop.offsetHeight
@@ -76,16 +83,16 @@ function pvPlaceComment(pop) {
   pop.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + 'px'
 }
 
-// Highlight open discussions in the active source without wrapping or
+// Highlight open discussions across the document without wrapping or
 // splitting text nodes (which would invalidate a native selection).
 let pvCommentTimer = 0
-const pvCommentIds = new WeakMap()
+const pvCommentThreads = new WeakMap()
 let pvMarkedNodes = new WeakMap()
 function pvClaimComment(id) {
   const marks = CSS.highlights?.get('pv-comments')
   if (!id || !marks?.size) return CSS.highlights?.delete('pv-comment-hover')
   const hover = new Highlight()
-  for (const r of marks) if (String(pvCommentIds.get(r)) === id) hover.add(r)
+  for (const r of marks) if (String(pvCommentThreads.get(r).id) === id) hover.add(r)
   CSS.highlights.set('pv-comment-hover', hover)
 }
 function pvRevealComment(th) {
@@ -99,9 +106,9 @@ function pvRevealComment(th) {
   if (!pvPaperMatches() || pvTextDone.includes(false)) return toast(t('preview.stillLoading'))
   const pop = $('pop')
   for (const r of CSS.highlights?.get('pv-comments') || []) {
-    if (pvCommentIds.get(r) !== th.id || !r.startContainer.isConnected) continue
+    if (pvCommentThreads.get(r).id !== th.id || !r.startContainer.isConnected) continue
     r.startContainer.parentElement.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    pop._previewRect = r.getBoundingClientRect()
+    pop._previewRange = r
     movePop()
     return
   }
@@ -116,7 +123,7 @@ function pvQueueComments() {
   pvHideCommentHover()
   clearTimeout(pvCommentTimer)
   pvCommentTimer = 0
-  if (!threads.length || window.suggestionDraft || window.changeSession || (activeFile && mainThreads === null)) {
+  if (window.suggestionDraft || window.changeSession || !docId) {
     CSS.highlights.delete('pv-comments')
     return
   }
@@ -129,8 +136,12 @@ function pvQueueComments() {
     const marks = new Highlight()
     pvMarkedNodes = new WeakMap()
     let map
-    for (const th of threads) {
-      if (th.resolved || th.suggestion_status || !th.quote || th.a == null || th.b <= th.a) continue
+    const discussions = mainThreads ? [...mainThreads, ...threads] : [...threads]
+    if (reviewProject && reviewProject === docProject) {
+      for (const th of reviewThreads) if (th.path && th.path !== activeFile && fileCache.has(th.path)) discussions.push(th)
+    }
+    for (const th of discussions) {
+      if (th.resolved || th._deleted || th.suggestion_status || !th.quote || th.package_id) continue
       map ??= smMap()
       pvMarkThread(marks, th, map)
     }
@@ -138,11 +149,23 @@ function pvQueueComments() {
   }, 250)
 }
 function pvMarkThread(marks, th, M) {
-  const si = M.srcs.findIndex(s => s.key === activeFile)
+  const key = th.path || '', si = M.srcs.findIndex(s => s.key === key)
   if (si < 0) return
-  const { from, to } = threadEditorRange(th), words = M.byPos[si]
+  const { text } = M.srcs[si], words = M.byPos[si]
+  let { a: from, b: to } = th
+  if (from == null && key !== activeFile) {
+    // Inactive modules have no Yjs room. Never borrow an identical passage.
+    const quote = th.anchor_quote ?? th.quote
+    if (!quote) return
+    from = exactQuotePos(text, quote, th.anchor)
+    if (from < 0 || text.slice(0, from).split('\n').length !== th.anchor) return
+    to = from + quote.length
+    const next = text.indexOf(quote, from + 1)
+    if (next >= 0 && !text.slice(from, next).includes('\n')) return
+  }
+  if (from == null || to == null || to <= from || to > text.length) return
   let lo = 0, hi = words.length
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (words[mid][0] <= from) lo = mid + 1; else hi = mid }
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (words[mid][0] < from) lo = mid + 1; else hi = mid }
   const spans = new Map()
   for (let j = Math.max(0, lo - 1); j < words.length && words[j][0] < to; j++) {
     const ti = words[j][1], token = M.toks[ti], slot = pvSlots[token.pi]
@@ -161,7 +184,7 @@ function pvMarkThread(marks, th, M) {
     const range = document.createRange()
     range.setStart(node, start)
     range.setEnd(node, srcAfter(node.data, end))
-    pvCommentIds.set(range, th.id)
+    pvCommentThreads.set(range, th)
     if (!pvMarkedNodes.has(node)) pvMarkedNodes.set(node, [])
     pvMarkedNodes.get(node).push(range)
     marks.add(range)
@@ -173,18 +196,27 @@ function pvMarkAt(e) {
   if (!caret) return
   const ranges = pvMarkedNodes.get(caret.node)?.filter(r => r.isPointInRange(caret.node, caret.offset))
   if (!ranges?.length || !pvPaperMatches()) return
-  const list = ranges.map(r => threads.find(t => t.id === pvCommentIds.get(r))).filter(t => t && !t.resolved && t.a != null && t.b > t.a)
+  const list = ranges.map(r => pvCommentThreads.get(r)).filter(t => !t.resolved && !t._deleted)
   if (list.length) return { th: list[0], list, r: ranges[0] }
 }
 function pvOpenMark(e) {
   const hit = pvMarkAt(e)
-  if (hit) return pvShowThread(hit)
-}
-function pvShowThread({ th, r }) {
-  pvHideCommentHover()
-  if (!r.startContainer.isConnected || !threads.includes(th) || th.resolved || pvHasCommentDraft() || !pvPaperMatches()) return false
-  openPop(cm.state.doc.lineAt(threadEditorRange(th).from).number, false, null, th.id, r.getBoundingClientRect())
+  if (!hit) return false
+  pvShowThread(hit)
   return true
+}
+async function pvShowThread({ th, r }) {
+  pvHideCommentHover()
+  const key = th.path || '', seq = ++pvJumpSeq
+  const current = () => seq === pvJumpSeq && r.startContainer.isConnected && !pvHasCommentDraft() && pvPaperMatches()
+  if (key !== activeFile && !await pvOpenSource(key, current)) return
+  if (key) await fileLive?.comments
+  if (!current() || key !== activeFile) return
+  const live = threads.find(t => t.id === th.id)
+  if (!live || live.resolved || live.a == null || live.b <= live.a) return
+  const { from, to } = threadEditorRange(live)
+  pvSelectSource({ key, from, to })
+  openPop(cm.state.doc.lineAt(from).number, false, null, live.id, r)
 }
 
 let pvHoverMark = null, pvHoverTimer, pvLeaveTimer, pvHoverCard
@@ -221,7 +253,7 @@ function pvHoverComment(e) {
     tip.id = 'pvCommentHover'
     tip.onpointerenter = () => { clearTimeout(pvLeaveTimer); pvLeaveTimer = 0 }
     tip.onpointerleave = pvLeaveComment
-    tip._previewRect = hit.r.getBoundingClientRect()
+    tip._previewRange = hit.r
     document.body.append(tip)
     pvPlaceComment(tip)
   }, 300)

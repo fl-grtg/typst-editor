@@ -762,20 +762,25 @@ function paintFileInfo() { // hover card facts that do not change per keystroke:
     if (img?.complete && img.naturalWidth) fd.textContent = `${img.naturalWidth} \u00d7 ${img.naturalHeight} px`
   }
 }
-let pvHoldBar = false
+let pvHoldBar = false, pvBarTop = null
+new ResizeObserver(() => {
+  if (pvBarTop == null) return
+  // At the last page the browser may already have clamped scrollTop as the bar shrank.
+  const pv = $('preview')
+  pv.scrollTop = pvBarTop + pv.offsetTop
+  pvSelfWrite(pv)
+  if (!$('pvFor').getAnimations().length) pvBarTop = null
+}).observe($('pvFor'), { box: 'border-box' })
 function updatePreviewBar() {
   if (pvHoldBar) return // opening a chapter mid-drag must not move text under the pointer
   const tab = !!activeFile && !!docId && !tplName
-  const bar = $('pvFor'), pv = $('preview')
+  const bar = $('pvFor')
   if (tab) bar.textContent = t('preview.forDoc', { title: (docTitle || $('title').textContent).replace(/\.typ$/i, '') + '.typ' })
   if (bar.classList.contains('on') === tab) return
-  const top = pv.scrollTop, y = pv.offsetTop
+  const pv = $('preview')
+  pvBarTop = pv.scrollTop ? pv.scrollTop - pv.offsetTop : null
   bar.classList.toggle('on', tab)
   bar.setAttribute('aria-hidden', String(!tab))
-  if (top) {
-    pv.scrollTop = top + pv.offsetTop - y
-    pvSelfWrite(pv)
-  }
 }
 function updateFileView() {
   const file = !!tplName // personal module without a document: no preview; file tabs of a document keep the document preview
@@ -783,6 +788,7 @@ function updateFileView() {
   if (file) { clearTimeout(renderT); window.__pvQueued = false; ++renderN }
   $('viewSeg').style.display = file || !docId ? 'none' : ''
   $('pvTools').style.display = file || !docId ? 'none' : ''
+  $('cBadge').hidden = !!activeFile && !TEXT_EXT.test(activeFile)
   updatePreviewBar()
   const filename = tplName || (activeFile ? tabName(activeFile) : (docTitle || 'document').replace(/\.typ$/i, '') + '.typ')
   const extension = fileExt(filename)

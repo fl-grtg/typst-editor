@@ -133,7 +133,7 @@ def project_comments(project_id: str, req: Request, user: str = Depends(deps.me)
         projects.require(con, project_id, user)
         rows = con.execute("""
             SELECT c.id, c.parent_id, c.doc_id, d.title AS doc_title, d.folder AS doc_folder,
-                   c.path, c.anchor, c.author, c.username, c.text, c.quote, c.resolved, c.created_at, c.suggestion_status
+                   c.path, c.anchor, c.author, c.username, c.text, c.quote, c.anchor_quote, c.resolved, c.created_at, c.suggestion_status
             FROM docs d JOIN comments c ON c.doc_id=d.id
             WHERE d.project_id=? AND c.package_id='' AND COALESCE(c.replaces_id,'')=''
               AND ((c.path='' AND d.trashed=0) OR (c.path!='' AND EXISTS (

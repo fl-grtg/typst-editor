@@ -275,7 +275,8 @@ function pvSelectedText({ start, end }) {
   pv.addEventListener('pointermove', pvHoverComment, { passive: true })
   pv.addEventListener('pointerleave', pvLeaveComment)
   pv.addEventListener('pointerdown', pvHideCommentHover)
-  pv.addEventListener('scroll', pvHideCommentHover, { passive: true })
+  const moveCard = () => { if ($('pop')._previewRange) movePop() }
+  new ResizeObserver(moveCard).observe(pv)
   window.addEventListener('present-enter', pvHideCommentHover)
   window.addEventListener('resize', pvHideCommentHover)
   document.addEventListener('keydown', pvHideCommentHover)
@@ -344,6 +345,8 @@ function pvSelectedText({ start, end }) {
     if (active || pv.contains(getSelection()?.anchorNode)) schedule()
   })
   pv.addEventListener('scroll', () => {
+    pvHideCommentHover()
+    moveCard()
     if (finger) { clearTimeout(hold); finger = null }
     if (active || dragging) schedule()
   }, { passive: true })
@@ -398,6 +401,6 @@ function pvSelectedText({ start, end }) {
     const { r, source } = active, quote = pvSelectedText(active)
     if (quote == null) return
     reset()
-    pvCommentSelection(source, r.getBoundingClientRect(), quote)
+    pvCommentSelection(source, r, quote)
   }
 })()

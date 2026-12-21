@@ -641,6 +641,17 @@ def test_read_view_quote_keeps_reply_and_comment_visible(page):
     expect(page.locator("#pop")).to_be_hidden()
     page.wait_for_function("CSS.highlights.get('pv-comments')?.size > 0")
     page.mouse.click(*_point(page, "Temperatur", 3))
+    card = page.locator("#pop")
+    expect(card).to_contain_text("Check this")
+    y = card.bounding_box()["y"]
+    preview = page.locator("#preview")
+    preview.evaluate("el => el.scrollTop += 20")
+    page.wait_for_function("y => Math.abs(document.getElementById('pop').getBoundingClientRect().top - y) < 2", arg=y - 20)
+    preview.evaluate("el => el.scrollTop = el.clientHeight")
+    expect(card).to_be_hidden()
+    preview.evaluate("el => el.scrollTop = 0")
+    still(page, n=1)
+    page.mouse.click(*_point(page, "Temperatur", 3))
     reply = page.locator("#pop [data-comment-draft]")
     reply.fill("Unsent reply")
     page.locator("#preview").evaluate("el => el.scrollTop = el.scrollHeight")
@@ -693,6 +704,28 @@ def test_ambiguous_or_stale_preview_cannot_anchor_comments(page):
     expect(page.locator("#pvComment")).to_be_hidden()
 
 
+def test_complete_binding_and_literal_share_one_paper_comment(page):
+    doc = _open(page, "pv_mixed", "== Listening\n#let echo = [Echo am See]\n#echo\n\nEcho am See")
+    start, end = _point(page, "Echo", 0), _point(page, "am", 2, 1)
+    _drag(page, end, start)
+    expect(page.locator("#pos")).to_have_text("Line 3, column 1")
+    expect(page.locator("#pvComment")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#pvSelection")).to_be_hidden()
+    _drag(page, start, end)
+    expect(page.locator("#pos")).to_have_text("Line 5, column 8")
+    page.click("#pvComment")
+    expect(page.locator("#pop .nwQt")).to_contain_text("Echo am See Echo am")
+    with page.expect_response(lambda r: r.url.endswith(f"/api/docs/{doc}/comments") and r.request.method == "POST") as posted:
+        page.fill("#popNew", "Both lines")
+        page.keyboard.press("Enter")
+    assert posted.value.request.post_data_json["anchor_quote"] == "#echo\n\nEcho am"
+    page.wait_for_function("""() => [...(CSS.highlights.get('pv-comments') || [])].map(r => r.toString()).join('|')
+        === 'Echo am See|Echo am'""")
+    page.mouse.click(*_point(page, "See", 1))
+    expect(page.locator("#pop")).to_contain_text("Both lines")
+
+
 def test_preview_word_and_backwards_selection_in_read_view(page):
     _open(page, "pv_read", "First passage.\n\nAnother example.")
     page.click("#vRead")
@@ -724,6 +757,7 @@ def test_tab_restore_keeps_the_current_pdf_page(page):
     y = _point(page, "Chapter", 2)[1]
     page.mouse.click(*_point(page, "Chapter", 2))
     expect(page.locator("#title")).to_have_text("chapter.typ")
+    expect(page.locator("#pvFor")).to_have_css("height", "28px")
     still(page, n=2)
     assert abs(_point(page, "Chapter", 2)[1] - y) <= 1
     page.locator("#tabs button.tab", has_text="Selection.typ").click()
@@ -733,12 +767,20 @@ def test_tab_restore_keeps_the_current_pdf_page(page):
     expect(page.locator("#pvFor")).to_be_hidden()
     page.locator("#tabs button.tab", has_text="chapter.typ").click()
     expect(page.locator("#title")).to_have_text("chapter.typ")
+    expect(page.locator("#pvFor")).to_have_css("height", "28px")
     still(page, n=2)
     assert abs(_point(page, "Chapter", 2)[1] - y) <= 1
     assert page.locator("#pvFor").evaluate("""bar => {
         const r = bar.getBoundingClientRect(), col = bar.parentElement.getBoundingClientRect()
         return r.top === col.top && r.width === col.width && r.height === 28
     }""")
+    page.locator("#preview").evaluate("el => el.scrollTop = el.scrollHeight")
+    still(page, n=2)
+    y = _point(page, "Chapter", 2)[1]
+    page.locator("#tabs button.tab", has_text="Selection.typ").click()
+    expect(page.locator("#pvFor")).to_be_hidden()
+    still(page, n=2)
+    assert abs(_point(page, "Chapter", 2)[1] - y) <= 1
 
 
 def test_preview_include_and_sync_switch(page):

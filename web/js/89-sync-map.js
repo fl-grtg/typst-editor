@@ -410,7 +410,7 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
     if (m[i] < 0) return null
     const [si, wi, dynamic] = stream[m[i]]
     const competing = notes.has(t.w) && (notePairs.has(A[i - 1] + ' ' + t.w) || notePairs.has(t.w + ' ' + A[i + 1]))
-    return { si, wi, p: 1, dynamic, ambiguous: competing || srcs[si].words[wi].generated }
+    return { si, wi, p: 1, dynamic, ambiguous: competing }
   })
   // Inactive includes repeat words in the source; generated copies repeat
   // them on paper. A comment needs the earliest and latest positions of

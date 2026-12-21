@@ -15,6 +15,46 @@ def _png(color):
     return buf.getvalue()
 
 
+def test_pdf_comments_follow_their_source_from_chapter_and_image_tabs(page):
+    register_api(page, "pv_tab_comments")
+    source = 'A long introduction before the temperature.\n\n#include "chapter.typ"'
+    doc = page.request.post("/api/docs/create", data={"title": "Report", "content": source}).json()["id"]
+    project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
+    assert put_file(page.request, project, "chapter.typ", "*Grey* heron.").ok
+    assert put_file(page.request, project, "lake.png", _png("blue")).ok
+    for path, quote, anchor, text in [("", "temperature", "temperature", "Check water"),
+                                      ("chapter.typ", "Grey heron", "Grey* heron", "Check bird")]:
+        assert page.request.post(f"/api/docs/{doc}/comments", data={
+            "path": path, "anchor": 1, "quote": quote, "anchor_quote": anchor, "text": text,
+        }).ok
+    page.goto("/")
+    open_project(page, "Report")
+    still(page, n=1)
+
+    def check_marks():
+        page.wait_for_function("""() => {
+            const text = [...(CSS.highlights.get('pv-comments') || [])].map(r => r.toString()).join('')
+            return text.includes('temperature') && text.includes('Grey') && text.includes('heron')
+        }""")
+
+    def click_mark(word, tab, text):
+        check_marks()
+        page.mouse.click(*_point(page, word, 2))
+        expect(page.locator("#title")).to_have_text(tab)
+        expect(page.locator("#pop")).to_contain_text(text)
+        expect(page.locator("#cBadge")).to_be_visible()
+        page.keyboard.press("Escape")
+        still(page, n=1)
+
+    click_mark("heron", "chapter.typ", "Check bird")
+    click_mark("temperature", "Report", "Check water")
+    page.locator('#wsFiles [data-package-key="file::lake.png"]').click()
+    expect(page.locator("#imageFile img")).to_be_visible()
+    expect(page.locator("#cBadge")).to_be_hidden()
+    still(page, n=1)
+    click_mark("temperature", "Report", "Check water")
+
+
 @pytest.mark.parametrize("worker", [True, False])
 def test_textless_click_uses_pdf_coordinates(page, worker):
     if not worker:

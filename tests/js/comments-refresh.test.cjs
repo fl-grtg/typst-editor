@@ -21,7 +21,7 @@ const flush = () => new Promise(r => setImmediate(r))
 test('a closed proposal stops edits without discarding a pending preview comment', () => {
   const button = { disabled: false }
   const input = { value: 'Keep this', contentEditable: 'true', closest: () => ({ querySelector: () => button }) }
-  const pop = { _previewRect: {}, querySelector: () => input }
+  const pop = { _previewRange: {}, querySelector: () => input }
   const c = vm.createContext({ $: () => pop, popFresh: true, commentsReadOnly: () => true })
   vm.runInContext(source.slice(source.indexOf('function renderPop()'), source.indexOf('function visibleSelectionQuote')), c)
   c.renderPop()

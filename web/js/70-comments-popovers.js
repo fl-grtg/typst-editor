@@ -557,7 +557,7 @@ function gutter() { // refresh markers: CM paints numbers itself (wrap-safe), on
 let popFresh = false, popT = 0, popLayoutTries = 0, popThreadId = null, popHomeId = null, popUp = null // popHomeId/popUp: where the card opened; paging never moves it
 const popDrafts = new Map()
 function paintCardView() { $('cmWrap').classList.toggle('cardOpen', $('pop').style.display !== 'none') } // open card suppresses hover previews (CSS hides .cm-tooltip-hover)
-function openPop(anchor, fresh, suggestion = null, focusId = null, previewRect = null, previewQuote = null) {
+function openPop(anchor, fresh, suggestion = null, focusId = null, previewRange = null, previewQuote = null) {
   closePop(true)
   window.suggestionPopup = suggestion
   popAnchor = Math.max(1, Math.min(cm.state.doc.lines || 1, +anchor || 1)); popFresh = !!fresh
@@ -567,8 +567,8 @@ function openPop(anchor, fresh, suggestion = null, focusId = null, previewRect =
   popT = Date.now() // opening click must not close at once
   hidePops() // only one popover at a time
   const pp = $('pop'); pp.replaceChildren(); pp.classList.remove('errs'); pp.style.display = ''; pp.tabIndex = -1; pp.setAttribute('role', 'dialog'); pp.setAttribute('aria-labelledby', 'commentPopTitle'); paintCardView()
-  if (previewRect) { // read view hides the entire editor column, including the card's usual host
-    pp._previewRect = previewRect
+  if (previewRange) { // read view hides the entire editor column, including the card's usual host
+    pp._previewRange = previewRange
     pp._previewQuote = previewQuote == null ? null : commentExcerpt(previewQuote)
     pp.style.position = 'fixed'
     $('app').appendChild(pp)
@@ -579,9 +579,9 @@ function openPop(anchor, fresh, suggestion = null, focusId = null, previewRect =
 }
 function closePop(force) { if (!force && $('pop').classList.contains('errs') && $('pop').style.display !== 'none') return // error list: only its x closes it
   const pop = $('pop')
-  if (pop._previewRect) {
+  if (pop._previewRange) {
     if (pop.contains(document.activeElement)) $('preview').focus({ preventScroll: true })
-    pop._previewRect = null
+    pop._previewRange = null
     pop._previewQuote = null
     pop.style.position = ''
     pop.style.maxHeight = ''
@@ -643,8 +643,8 @@ function connectedNode(node) { // a repaint (e.g. a thread marked done) swaps th
 function movePop() {
   const pop = $('pop')
   if (popAnchor == null || pop.classList.contains('errs')) return
+  if (pop._previewRange) return pvPlaceComment(pop)
   if (mobileLayout.matches) { pop.style.visibility = ''; return } // phone sheet follows the visible viewport, not the text
-  if (pop._previewRect) return pvPlaceComment(pop)
   const text = getT(), selection = cm.state.selection.main
   const thread = threads.find(th => String(th.id) === popHomeId) || threads.find(th => String(th.id) === popThreadId) // home deleted while paged away: stay at the shown comment
   const target = window.suggestionPopup || (popFresh && !selection.empty ? selection : thread && threadEditorRange(thread))
@@ -722,7 +722,7 @@ function renderPop() {
   const pop = $('pop')
   // Rebuilding a fresh draft would also replace its original Yjs anchor.
   const input = popFresh && pop.querySelector('#popNew')
-  if (input && (pop._previewRect || input.value)) {
+  if (input && (pop._previewRange || input.value)) {
     if (commentsReadOnly()) {
       if (!input.value) return closePop(true)
       input.contentEditable = 'false'
@@ -760,7 +760,7 @@ function renderPop() {
     return
   }
   barActs.appendChild(x)
-  paintPopItems(list.map(th => ({ id: String(th.id), render: () => threadCard(th, !!pop._previewRect) })))
+  paintPopItems(list.map(th => ({ id: String(th.id), render: () => threadCard(th, !!pop._previewRange) })))
 }
 function visibleSelectionQuote(from, to) { // reflect proposed text in quotes: deleted draft spans stay out, live pending suggestions use their replacement
   const txt = getT()

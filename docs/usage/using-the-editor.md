@@ -30,7 +30,7 @@ Use Ctrl+Space for suggestions, including imported functions and their named arg
 
 Drag across text, double-click a word or press and hold on a touchscreen. With sync on, the matching source selection follows your drag in the editor. Use the copy icon or Ctrl+C (Cmd+C on macOS) to copy the printed text, not the Typst markup. With the preview focused, Ctrl+A (Cmd+A on macOS) selects the text of all pages for copying, including pages out of view. Press Esc to clear the selection.
 
-With click sync enabled, selecting text also selects its source, opening an included file if necessary. Click the comment icon (Alt+Shift+C) to start a discussion. This also works in preview-only mode without turning click sync on. In the editor or the preview, hover over a highlighted passage to read the comment or click it to reopen the discussion.
+Click the comment icon (Alt+Shift+C) to start a discussion. This also works in preview-only mode without turning click sync on. In the editor or the preview, hover over a highlighted passage to read the comment. PDF highlights stay visible when you switch tabs. Click one to open the discussion and select its source in the right file. The card follows the text as you scroll and closes when the mark leaves the preview, unless you have an unsent draft.
 
 If the comment icon does not appear, the preview may still be indexing, the source may have changed, or the selection may not identify a single editable range. Text inside conditionals and loops is copy-only because the same source can produce different output. Try a shorter passage in one file, or comment from the source. If a collaborator replaces a passage while you are writing, copy your draft before selecting the new text.
 

@@ -44,6 +44,7 @@ async function loadProjectComments() {
     reviewSignature = signature
     reviewThreads = live
     paintProjectComments()
+    pvQueueComments()
   } catch (e) {
     if (id !== reviewProject || seq !== reviewSeq) return
     if (e.status === 403 || e.status === 404) syncProjectComments('')

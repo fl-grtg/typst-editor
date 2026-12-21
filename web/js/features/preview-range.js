@@ -1,5 +1,5 @@
-// Selection uses literal ownership only. A click may jump to a generator, but
-// its output has no corresponding range of source characters.
+// Literal ownership anchors a selection. A known plain binding can be
+// included as a whole, but its individual letters have no source offsets.
 const PV_PLAIN = {
   '\u2018': "'", '\u2019': "'", '\u201a': "'", '\u2039': "'", '\u203a': "'",
   '\u201c': '"', '\u201d': '"', '\u201e': '"', '\u00ab': '"', '\u00bb': '"',
@@ -45,10 +45,14 @@ function pvRangeItem(M, pi, ii) {
 function pvAmbiguous(M, ti) {
   if (!M.duplicates) {
     M.duplicates = new Set()
-    for (const words of M.byPos) for (let i = 1; i < words.length; i++) {
-      if (words[i - 1][0] !== words[i][0]) continue
-      M.duplicates.add(words[i - 1][1])
-      M.duplicates.add(words[i][1])
+    for (const words of M.byPos) {
+      // Different words of one expansion share the offset of its #name.
+      const seen = new Map()
+      for (const [, i] of words) {
+        const wi = M.own[i].wi
+        if (seen.has(wi)) { M.duplicates.add(seen.get(wi)); M.duplicates.add(i) }
+        else seen.set(wi, i)
+      }
     }
   }
   // An out-of-flow match is a navigation hint, not proof of literal ownership.
@@ -75,7 +79,10 @@ function pvRangeMatch(M, paper, a, b, first, last) {
     if (base > hi) break
     if (next >= lo) {
       const seg = word.note ? line.note : line
-      if (seg) for (const c of pvRangeChars(seg.s)) {
+      if (seg?.expansion) {
+        const at = base + line.raw.indexOf('#'), end = base + line.raw.trimEnd().length
+        for (const c of pvRangeChars(seg.expansion)) visible.push({ ch: c.ch, at, end })
+      } else if (seg) for (const c of pvRangeChars(seg.s)) {
         const at = seg.map[c.at]
         if (c.ch === '~' && line.raw[at] === '~' && line.raw[at - 1] !== '\\') continue
         // A synthesized symbol (e.g. #sym.alpha) points at a command, not a literal.
@@ -87,8 +94,10 @@ function pvRangeMatch(M, paper, a, b, first, last) {
   }
   let p = visible.findIndex(c => c.at === pos)
   if (p < 0) return null
+  if (word.generated && anchor.k) return null
   for (let k = anchor.k; k > 0 && word.map[k - 1] === pos; k--) p++
   const shift = p - first
+  let literal = false
   for (let i = Math.min(a, first); i < Math.max(b, last + 1); i++) {
     const c = paper[i], v = visible[i + shift]
     if (!v || c.ch !== v.ch || (c.label && !v.label)) return null
@@ -98,8 +107,13 @@ function pvRangeMatch(M, paper, a, b, first, last) {
     }
     const o = M.own[c.ti]
     if (!o || M.toks[c.ti].link || pvAmbiguous(M, c.ti) || o.si !== owner.si || src.words[o.wi].map[c.k] !== v.at) return null
+    if (!v.end && i >= a && i < b) literal = true
   }
-  const from = visible[a + shift].at, to = srcAfter(src.text, visible[b - 1 + shift].at)
+  const start = visible[a + shift], end = visible[b - 1 + shift]
+  if (start.end && visible[a + shift - 1]?.at === start.at) return null
+  if (end.end && visible[b + shift]?.at === end.at) return null
+  if (!literal && (start.end || end.end)) return null
+  const from = start.at, to = end.end ?? srcAfter(src.text, end.at)
   return { src, from, to }
 }
 

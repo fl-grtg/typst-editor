@@ -478,6 +478,11 @@ test('a generated duplicate cannot borrow a literal anchor, but two literal occu
   useDoc(ctx, echo, [[item('Echo am See'), item('Echo am See', 130)]])
   assert.equal(range(point(0, 2), point(0, 7)), null)
   expect(point(1, 2), point(1, 7), 'ho am', '', echo.lastIndexOf('ho am'))
+  expect(point(0, 0), point(1, 7), '#echo\n\nEcho am')
+  assert.equal(range(point(0, 2), point(1, 7)), null)
+  useDoc(ctx, '#let echo = [Echo am See]\nFirst\n\n#echo', [[item('First'), item('Echo am See', 130)]])
+  expect(point(0, 1), point(1, 11), 'irst\n\n#echo')
+  assert.equal(range(point(0, 1), point(1, 7)), null)
   const src = copy + '\n\n#pagebreak()\n\n' + copy
   useDoc(ctx, src, [[item(copy)], []])
   ctx.pvTextDone[1] = false
