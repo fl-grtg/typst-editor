@@ -261,6 +261,17 @@ test('a shadowed layout cannot own a one-word footnote or its comment', () => {
   }
 })
 
+test('an imported module called std is not the trusted standard library', () => {
+  for (const decl of ['"helpers.typ" as std', '"std.typ"', '"lib/std.typ"']) {
+    const src = `#import ${decl}\n#std.box[#include "a.typ"]\n#footnote[Review]`
+    useDoc(ctx, src, [[item('1'), item('Review', 730)]], [{ key: 'a.typ', text: 'Review' }])
+    assert.equal(range(point(1, 0), point(1, 6)), null, decl)
+    assert.equal(ctx.smResolve(ctx.smMap(), 1, 1).at, src.indexOf('Review') + 1)
+  }
+  useDoc(ctx, '#{ import "helpers.typ" as std; }\n#std.box[Important]', [[item('Important')]])
+  expect(point(0, 0), point(0, 9), 'Important')
+})
+
 test('local and imported layouts cannot shift a repeated paragraph onto its footnote', () => {
   const files = [{ key: 'a.typ', text: 'Review' }, { key: 'helpers.typ', text: '#let box(body) = none' }]
   for (const binding of ['#let box(body) = none', '#import "helpers.typ": box', '#import "helpers.typ": *',

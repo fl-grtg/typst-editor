@@ -1069,13 +1069,20 @@ addEventListener('online', () => { if (tplName && tplDirty) flushTpl() })
 let openN = 0, openingDoc = false, synced = false // sync state ready? Else no empty save to DB
 let mainDirty = false // the main room can have unsent edits while a clean file tab is visible
 let mainPending = null
-function stashMain() {
+function stashMain(emergency = false) {
   if (!docId || !ytext || openedTrashed || !(mainDirty || prov?.ws?.bufferedAmount)) return true
   // Keep the original Yjs identities: the offline copy can predate edits already on the server.
   const key = 'typst-pending-' + docId, draft = { t: Date.now(), user, c: ytext.toString() }
+  // A previous cold start may have left an unmerged recovery copy.
+  try {
+    const previous = localStorage.getItem(key)
+    if (previous && previous !== mainPending && JSON.parse(previous).c !== draft.c) return false
+  } catch (e) { return false }
   const update = bytesToBase64(Y.encodeStateAsUpdate(ydoc))
   let raw = JSON.stringify({ ...draft, update })
   if (!lsSet(key, raw)) {
+    // Plain text is a last resort on pagehide, not permission to discard a live room.
+    if (!emergency) return false
     raw = JSON.stringify(draft)
     if (!lsSet(key, raw)) return false
   }
@@ -1118,7 +1125,7 @@ function paintConn() { // one status: Live / Offline (browser) / Getrennt (WS do
   const key = off ? 'docs.offline' : live ? 'docs.live' : 'docs.disconnected'
   wt.textContent = t(key) // #wsTxt has role=status: announced once, not per keystroke
   dot.classList.toggle('is-off', off || !live); wt.classList.toggle('is-off', off || !live)
-  if (sv && !off && live && prov?.synced && !tabDirty && !fileLive?.dirty && (!sv.textContent || sv.textContent === t('docs.offlineRetry') || sv.textContent === t('docs.saving'))) {
+  if (sv && !off && live && prov?.synced && !tabDirty && !fileLive?.dirty && (!sv.textContent || sv.textContent === t('docs.offlineRetry') || sv.textContent === t('docs.saving') || !mainDirty && sv.textContent === t('docs.maxKb'))) {
     sv.textContent = t(mainDirty ? 'docs.saving' : 'docs.saved')
   }
   paintSaveCloud()
@@ -1256,11 +1263,18 @@ async function openDoc(id, opts) {
       if (n !== openN) { pp.destroy(); yy.destroy(); return } // superseded meanwhile
       ydoc = yy; ytext = yt; prov = pp
       ytext.observe((e, tx) => {
-        if (tx.local && (!pp.wsconnected || !pp.synced || navigator.onLine === false)) mainDirty = true
+        // An open socket can still reject the update. Only confirmMain knows it was saved.
+        if (tx.local) mainDirty = true
         if (tx.origin !== 'local') pullRemote(e)
       })
       prov.awareness.on('change', renderPeers)
-      pp.on('status', () => { if (prov === pp) updConn() }); pp.on('connection-close', () => { if (prov === pp) updConn() }); pp.on('connection-error', () => { if (prov === pp) updConn() })
+      pp.on('status', () => { if (prov === pp) updConn() })
+      pp.on('connection-close', e => {
+        if (prov !== pp) return
+        if (e?.code === 4409 && mainDirty && !activeFile) $('save').textContent = t('docs.maxKb')
+        updConn()
+      })
+      pp.on('connection-error', () => { if (prov === pp) updConn() })
       pp.on('synced', s => { if (s !== true || prov !== pp) return; synced = true; window.__docSynced = true; updConn(); scrollApplyEditor(); if (threads.length && threads.some(x => x.a == null)) { reanchor(); loadComments().catch(() => {}) } }) // ignore disconnect and a superseded room; comments can arrive before the first sync
       updConn()
       pushPresence()
@@ -1279,7 +1293,10 @@ async function openDoc(id, opts) {
             if (n !== openN || !ytext) return
             const shown = ytext.toString()
             if (localStorage.getItem(key) !== raw) return
-            if (opts?.copy && !draft.update) return // a plaintext restore needs the current server text
+            if (opts?.copy && !draft.update) {
+              toast(t('docs.stashFound'), () => copyTxt(draft.c), t('common.copy'), 15000)
+              return
+            }
             // An offline deletion can leave exactly the text of an older copy.
             if (draft.c === shown && (!opts?.copy || draft.update === bytesToBase64(Y.encodeStateAsUpdate(ydoc)))) {
               if (!opts?.copy) localStorage.removeItem(key)

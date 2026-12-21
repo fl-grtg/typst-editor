@@ -256,11 +256,19 @@ function pvSelectedText({ start, end }) {
       // One open per file, not one per pointer move. Use the newest endpoints after loading.
       const request = opening = { key }
       place()
-      const ok = await pvOpenSource(key, () => opening === request && current())
+      const ok = await pvOpenSource(key, () => {
+        if (opening !== request) return false
+        if (current()) return true
+        // selectionchange can precede the frame that updates active. Keep the
+        // same file request alive, but never select the previous endpoints.
+        const next = pvSelectionRange()
+        return next && (syncOn || document.body.classList.contains('read')) && pvPaperMatches() &&
+          pvSourceRange(next.start, next.end)?.key === key
+      })
       if (opening !== request) return
       opening = null
       // A newer pointer position can still be waiting for the paper index.
-      if (!ok || active?.source?.key !== key) return
+      if (!ok || active?.source?.key !== key || !current()) return
     }
     if (pvSelectSource(active.source, active.backwards)) active.mirrored = cm.state.selection.main
     place()

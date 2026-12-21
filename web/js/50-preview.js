@@ -515,7 +515,7 @@ async function pvFilesOnce() { // file list + bytes + bib keys (no compiler mapp
       return
     }
     // An offline tab still needs its exact live base after reconnect, even before the first edit.
-    const pinned = () => f.path === activeFile && (tabDirty || c && (c.liveText != null || liveTab(f.path)))
+    const pinned = () => f.path === activeFile && (tabDirty || c && (c.readVersion || c.liveText != null || liveTab(f.path)))
     if (!pinned() && (!c || c.version !== f.version)) {
       let rr
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -1101,10 +1101,26 @@ async function pvPageImgs(page, v) { // image boxes from the content stream: ima
 function pvHasImages() { // include aliases such as #let photo = image, not just literal calls
   return pvSrcList().some(s => /(?:^|[^\w])image(?:\.decode)?\s*\(|[=:(,]\s*(?:std\.)?image\b/.test(s.text))
 }
-function pvImgBoxes(sourceCount) { // stable images in reading order: extra copies may be running decorations
+function pvImgBoxes(sourceCount, decorations = new Set(), declaredOnly = false) {
   const out = []
   for (let pi = 0; pi < pvImgs.length; pi++) for (const b of pvImgs[pi] || []) {
     if (b.id) out.push({ ...b, page: pi })
+  }
+  // A one-page footer need not repeat. Prefer the declared edge over an
+  // equally narrow body banner at the opposite edge.
+  if (decorations.size && out.length > sourceCount) {
+    const skip = new Set()
+    for (const part of decorations) {
+      const best = new Map()
+      for (const b of out) {
+        if (skip.has(b)) continue
+        const y = (b.y0 + b.y1) / (2 * b.vh)
+        const d = part === 'header' ? y : part === 'footer' ? 1 - y : Math.abs(y - .5)
+        if (d < .15 && d < (best.get(b.page)?.d ?? Infinity)) best.set(b.page, { d, b })
+      }
+      for (const { b } of best.values()) if (out.length - skip.size > sourceCount) skip.add(b)
+    }
+    if (declaredOnly || skip.size) return out.filter(b => !skip.has(b))
   }
   const excess = out.length - sourceCount
   if (excess <= 0) return out

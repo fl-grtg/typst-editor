@@ -271,15 +271,39 @@ def test_offline_restore_cannot_overwrite_a_cached_live_edit(page, browser, base
         peer.close()
 
 
-def test_offline_home_keeps_main_room_when_storage_is_full(page):
-    doc = _open(page, "pv_full_storage", "Original")
-    page.evaluate("""() => {
-        const set = Storage.prototype.setItem
-        Storage.prototype.setItem = function (key, value) {
-            if (key.startsWith('typst-pending-')) throw new DOMException('Full', 'QuotaExceededError')
-            return set.call(this, key, value)
+def test_rejected_live_edit_keeps_a_recoverable_main_draft(page):
+    page.add_init_script("""window.WebSocket = class extends WebSocket {
+        constructor(...args) {
+            super(...args)
+            this.addEventListener('close', e => { if (e.code === 4409) window.sizeRejected = true })
         }
     }""")
+    doc = _open(page, "pv_rejected_main", "Original")
+    page.click("#cm .cm-content")
+    page.keyboard.press("ControlOrMeta+End")
+    extra = "x" * 200_001
+    page.keyboard.insert_text(extra)
+    page.wait_for_function("window.sizeRejected")
+    assert page.evaluate("!dispatchEvent(new Event('beforeunload', {cancelable:true}))")
+    page.evaluate("window.goHome()")
+    expect(page.locator("#welcome")).to_be_visible()
+    draft = page.evaluate("id => JSON.parse(localStorage.getItem('typst-pending-' + id))", doc)
+    assert draft["c"] == "Original" + extra
+    assert draft["update"]
+    assert page.request.get(f"/api/docs/{doc}").json()["content"] == "Original"
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_offline_home_keeps_main_room_when_storage_is_full(page, partial):
+    doc = _open(page, f"pv_full_storage_{int(partial)}", "Original")
+    page.evaluate("""partial => {
+        const set = Storage.prototype.setItem
+        Storage.prototype.setItem = function (key, value) {
+            if (key.startsWith('typst-pending-') && (!partial || JSON.parse(value).update))
+                throw new DOMException('Full', 'QuotaExceededError')
+            return set.call(this, key, value)
+        }
+    }""", partial)
     page.context.set_offline(True)
     try:
         page.click("#cm .cm-content")
@@ -347,7 +371,8 @@ def test_imported_layout_cannot_steal_the_footnote_or_body(page, qualified):
 ])
 def test_running_text_does_not_jump_to_a_note(page, part, phrase, body):
     name = f"pv_{part}_{len(phrase)}_{int(body.startswith('#'))}"
-    _open(page, name, f"#set page({part}: [{phrase}])\n{body}\n#pagebreak()\nSecond page.")
+    margin = "1cm" if part == "footer" or body.startswith("#") else "4cm"
+    _open(page, name, f"#set page(margin: {margin}, {part}: [{phrase}])\n{body}\n#pagebreak()\nSecond page.")
     runs = page.locator(".pvTextLayer span", has_text="Methods")
     expect(runs).to_have_count(3)
     note = 1 if part == "header" else 0
@@ -388,9 +413,9 @@ def test_preview_click_tracks_a_peer_insertion_during_open(page):
     with page.expect_request("**/files/chapter.typ"):
         page.mouse.click(*_point(page, "Target", 2))
     version = page.request.get(f"/api/projects/{project}/files/chapter.typ").headers["x-file-version"]
-    assert put_file(page.request, project, "chapter.typ", "Before\nTarget", version).ok
+    assert put_file(page.request, project, "chapter.typ", "Tarif\nTarget", version).ok
     pending[0].continue_()
-    expect(page.locator("#cm .cm-content")).to_contain_text("Before")
+    expect(page.locator("#cm .cm-content")).to_contain_text("Tarif")
     expect(page.locator("#pos")).to_have_text("Line 2, column 3")
 
 

@@ -312,7 +312,10 @@ function dirtyAnchor(th, previousRange) {
   const s = anchorDirty.get(key) || { doc: docId, user, id: th.id }
   if (s.move?.previous_range !== undefined) previousRange = s.move.previous_range
   s.move = { anchor: th.anchor }
-  if (previousRange !== undefined) Object.assign(s.move, { anchor_range: th.anchor_range, previous_range: previousRange })
+  if (previousRange !== undefined) {
+    Object.assign(s.move, { anchor_range: th.anchor_range, previous_range: previousRange })
+    th._rangeWrite = s
+  }
   anchorDirty.set(key, s)
   clearTimeout(anchorT)
   anchorT = setTimeout(flushAnchors, previousRange !== undefined ? 0 : SAVE_MS)
@@ -322,15 +325,21 @@ function flushAnchors() {
   for (const [key, s] of anchorDirty) {
     if (s.busy || !s.doc || s.user !== user) continue
     s.busy = true
+    const done = () => {
+      if (s.move !== s.sent) return
+      // GETs started before this reply may still carry the previous Yjs range.
+      s.through = commentsSeq
+      anchorDirty.delete(key)
+    }
     // A lost response may mean A -> B committed. Replay it unchanged before B -> C.
     s.sent ??= s.move
     api('POST', `/api/docs/${s.doc}/comments/${s.id}/anchor`, s.sent).then(() => {
-      if (s.move === s.sent) anchorDirty.delete(key)
-      else if (s.sent.anchor_range) s.move.previous_range = s.sent.anchor_range
+      done()
+      if (s.move !== s.sent && s.sent.anchor_range) s.move.previous_range = s.sent.anchor_range
       s.sent = null
     }).catch(e => {
       if ([400, 403, 404, 422].includes(e.status)) {
-        if (s.move === s.sent) anchorDirty.delete(key)
+        done()
         s.sent = null
       }
       console.warn('anchor save failed', e)

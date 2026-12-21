@@ -45,14 +45,18 @@ def test_textless_click_uses_pdf_coordinates(page, worker):
 
 
 @pytest.mark.parametrize("layout", [
-    "inline", "direct", "wrapped", "argument", "captioned", "chapter", "mid", "heading", "trailing", "repeat",
+    "inline", "direct", "wrapped", "argument", "captioned", "chapter", "mid", "heading", "trailing", "repeat", "scope",
 ])
 def test_images_follow_nested_include_order(page, layout):
     register_api(page, f"pv_inner_{layout}")
     outer = '#include "inner.typ"'
     image = '#image("lake.png", width: 100%)'
     inner = image
-    if layout == "repeat":
+    if layout == "scope":
+        src = '#let chapter = include "outer.typ"\n#{ let chapter = include "inner.typ"; chapter }\n#pagebreak()\n#chapter'
+        outer = image
+        expected = [(1, "inner.typ", 1), (2, "outer.typ", 1), (1, "inner.typ", 1)]
+    elif layout == "repeat":
         src = f'Start\n#include "outer.typ"\n#pagebreak()\nMiddle\n{image}\n#pagebreak()\nEnd\n#include "outer.typ"'
         outer = f"First photo\n{image}\n#pagebreak()\nSecond photo\n{image}"
         expected = [(1, "outer.typ", 2), (2, "outer.typ", 5), (3, "Nested", 5), (4, "outer.typ", 2), (5, "outer.typ", 5)]
@@ -152,9 +156,17 @@ def test_image_click_uses_the_rendered_branch(page, nested):
     expect(page.locator("#pos")).to_have_text("Line 1, column 2")
 
 
-def test_discarded_image_include_cannot_steal_the_visible_image(page):
-    register_api(page, "pv_hidden_image")
-    src = '#let box(body) = []\n#box(include "secret.typ")\n#image("real.png", width: 100%)'
+@pytest.mark.parametrize("layout", ["hidden", "footer", "inactive"])
+def test_discarded_image_include_cannot_steal_the_visible_image(page, layout):
+    register_api(page, f"pv_hide_{layout}")
+    prefix = '#let box(body) = []\n#box(include "secret.typ")'
+    if layout == "inactive":
+        prefix = '#if false [#image("hidden.png")]'
+    if layout == "footer":
+        prefix = '#set page(footer: image("hidden.png", width: 20pt))\n' + prefix
+    src = prefix + '\n#image("real.png", width: 100%)'
+    if layout == "footer":
+        src += "\n#pagebreak()\nEnd"
     doc = page.request.post("/api/docs/create", data={"title": "Visible", "content": src}).json()["id"]
     project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
     assert put_file(page.request, project, "secret.typ", '#image("hidden.png")').ok
@@ -162,9 +174,10 @@ def test_discarded_image_include_cannot_steal_the_visible_image(page):
     assert put_file(page.request, project, "hidden.png", _png("red")).ok
     page.goto("/")
     open_project(page, "Visible")
-    expect(page.locator(".pvPage[data-done] canvas")).to_be_visible(timeout=60_000)
+    expect(page.locator(".pvPage[data-done] canvas").first).to_be_visible(timeout=60_000)
+    still(page, n=2 if layout == "footer" else 1)
     preview_click(page, 1, .4, .2)
-    expect(page.locator("#pos")).to_have_text("Line 3, column 2")
+    expect(page.locator("#pos")).to_have_text(f"Line {len(prefix.splitlines()) + 1}, column 2")
     expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("Visible")
 
 

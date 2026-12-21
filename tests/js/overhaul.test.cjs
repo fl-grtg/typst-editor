@@ -22,7 +22,7 @@ function context(extra = {}) {
     window: {}, user: 'alice',
     docId: 'document-a', docRole: 'owner', activeFile: 'chapter.typ', openN: 1, tabSeq: 0, prov: {},
     tplName: '', tplDirty: false, tabDirty: true, tabSaveFlight: null,
-    tabVersions: new Map(), fileCache: new Map(), text: 'Draft', navigator: { onLine: true },
+    tabVersions: new Map(), tabLiveBase: undefined, fileCache: new Map(), text: 'Draft', navigator: { onLine: true },
     tabCanEdit: () => true, tabName: k => k, tabReq: key => key, lastFiles: [], TextEncoder,
     putFile: (url, body) => c.api('PUT', url, body),
     fileLive: null, mainThreads: null, canFileLive: () => false, liveTab: () => false, closeFileLive() {}, pushPresence() {}, renderPeers() {},
@@ -84,6 +84,7 @@ test('an offline tab opened from Yjs only uses a fresh HTTP version for the exac
     c.liveTab = () => true
     c.text = 'Synced'; c.tabLive()
     c.liveTab = () => false
+    c.tabLiveBase = c.fileCache.get(c.activeFile).liveText
     c.text = 'Synced plus offline'; c.tabLive()
     assert.equal(await c.flushTab(), server === 'Synced')
     assert.deepEqual(puts, server === 'Synced' ? [['v2', c.text]] : [])
@@ -104,12 +105,17 @@ test('pagehide cannot bypass a rejected live base, but still saves a versioned R
   vm.runInContext(saveSource + part('web/js/96-login-actions.js', "addEventListener('pagehide'", 'function oidcErrMsg'), c)
   c.tabVersions.set(c.activeFile, 'v1')
   c.fileCache.set(c.activeFile, { readVersion: 'v1', liveText: 'B' })
+  c.tabLiveBase = 'B'
   assert.equal(await c.flushTab(), false)
+  c.fileCache.clear() // removed by the file poll; a peer restores A at its old version
   handlers.pagehide()
   assert.equal(saved.base, 'B')
   assert.equal(saved.c, 'Draft')
   assert.deepEqual(posted, [])
   c.fileCache.set(c.activeFile, { readVersion: 'v1' })
+  assert.equal(await c.flushTab(), false)
+  assert.equal(saved.base, 'B')
+  c.tabLiveBase = undefined // freshly opened REST tab
   handlers.pagehide()
   assert.deepEqual(posted, [['chapter.typ?version=v1', 'Draft']])
 })
@@ -485,7 +491,7 @@ test('a versioned draft cannot replace a newer file, including a live snapshot r
       liveTab: () => mode === 'live', fileRead: async () => ({ text: 'Peer edit', version: 'v2' }), cm: { dispatch() { writes++ } },
     })
     c.tabVersions.set(c.activeFile, mode === 'cached' ? 'v1' : 'v2')
-    if (mode === 'cached') c.fileCache.set(c.activeFile, { readVersion: 'v1', liveText: 'Peer edit' })
+    if (mode === 'cached') c.tabLiveBase = 'Peer edit'
     vm.runInContext(part('web/js/40-editor-sync.js', 'function diffSpan(', 'const deltaMap') + saveSource, c)
     c.offerFileStash(c.docId, c.activeFile)
     await action()
@@ -518,15 +524,15 @@ test('file draft recovery retains the local copy until a successful save', () =>
   }
 })
 
-test('file draft recovery expires old copies and tolerates unavailable storage', () => {
+test('file draft recovery keeps user drafts past 24 hours and tolerates unavailable storage', () => {
   let removed = false, offered = false
   const c = context({ toast: () => { offered = true }, localStorage: {
-    getItem: () => JSON.stringify({ t: Date.now() - 86400001, c: 'Old draft' }), removeItem: () => { removed = true },
+    getItem: () => JSON.stringify({ t: Date.now() - 86400001, user: 'alice', c: 'Old draft', base: 'Original' }), removeItem: () => { removed = true },
   } })
   vm.runInContext(part('web/js/80-files-images.js', 'function offerFileStash(', 'async function flushTab('), c)
   c.offerFileStash('document-a', 'chapter.typ')
-  assert.equal(removed, true)
-  assert.equal(offered, false)
+  assert.equal(removed, false)
+  assert.equal(offered, true)
   c.localStorage.getItem = () => { throw Error('unavailable') }
   assert.doesNotThrow(() => c.offerFileStash('document-a', 'chapter.typ'))
 })

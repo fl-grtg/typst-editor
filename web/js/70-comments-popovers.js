@@ -1136,6 +1136,10 @@ async function loadComments(force) {
     th.anchor = Math.max(1, +th.anchor || 1) // heal legacy anchor 0 -> 1
     const prev = prevById.get(th.id)
     if (prev && !th.suggestion_status && th.quote === prev.quote && th.anchor_quote === prev.anchor_quote) {
+      if (prev._rangeWrite && seq <= (prev._rangeWrite.through ?? Infinity)) {
+        th._rangeWrite = prev._rangeWrite
+        th.anchor_range = prev.anchor_range
+      }
       if (prev._deleted) { th._deleted = true; th.a = th.b = null }
       else if (prev.a != null && prev.b != null && prev.b >= prev.a && prev.b <= docLen) { th.a = prev.a; th.b = prev.b }
     }

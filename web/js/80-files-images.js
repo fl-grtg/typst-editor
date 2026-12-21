@@ -88,6 +88,7 @@ const tabCanEdit = k => (!k || k.startsWith('@doc/') || TEXT_EXT.test(k)) && !op
 const fileStashKey = (d, k) => 'typst-filestash-' + d + '-' + encodeURIComponent(k) // pagehide stash per file tab (keepalive may fail)
 let tabSeq = 0 // switch generation: a slow fetch must not write into a newer tab
 const tabVersions = new Map()
+let tabLiveBase // the active REST tab can outlive its preview cache entry
 let tabSaveFlight = null
 let tabSig = '', tabT = 0, tabDirty = false
 const tabState = new Map() // key -> {a, h, top}: cursor + scroll per tab
@@ -353,12 +354,13 @@ async function switchTab(name, nosave, preserveView = false, stillCurrent) { // 
       if (!read) {
         const version = fileCache.get(name)?.readVersion
         if (!file || !version) { toast(t('docs.offline')); return false }
-        read = { text: cachedText(name), version, cached: true }
+        read = { text: cachedText(name), version, cached: true, base: fileCache.get(name).liveText }
       }
       text = read.text
     }
   }
   if (stale() || tabDirty || fileLive?.dirty) { if (room) dropFileLive(room); return false }
+  tabLiveBase = read?.base
   if (read) {
     tabVersions.set(name, read.version)
     if (!read.cached) fileCache.set(name, { version: read.version, readVersion: read.version, bytes: new TextEncoder().encode(text) })
@@ -387,13 +389,13 @@ async function switchTab(name, nosave, preserveView = false, stillCurrent) { // 
   return true
 }
 function stashTab() {
-  const value = { t: Date.now(), user, c: getT(), version: tabVersions.get(activeFile), base: fileCache.get(activeFile)?.liveText }
+  const value = { t: Date.now(), user, c: getT(), version: tabVersions.get(activeFile), base: tabLiveBase }
   return lsSet(fileStashKey(docId, activeFile), JSON.stringify(value))
 }
 function keepaliveTab() {
   // Only flushTab can validate a live snapshot against the current server text.
   if (navigator.onLine === false || window.offlineCopy || !tabCanEdit(activeFile) ||
-    !tabVersions.get(activeFile) || fileCache.get(activeFile)?.liveText != null) return
+    !tabVersions.get(activeFile) || tabLiveBase != null) return
   fetch(tabReq(activeFile), { method: 'PUT', body: getT(), keepalive: true }).catch(() => {})
 }
 function clearFileStash(doc, name, text) {
@@ -412,10 +414,7 @@ function offerFileStash(dk, name) { // unsent pagehide copy vs fresh server text
     if (!raw) return
     o = JSON.parse(raw)
   } catch (e) { return }
-  if (!o || typeof o.c !== 'string' || !(Date.now() - o.t < 86400000)) {
-    try { localStorage.removeItem(key) } catch (e) {}
-    return
-  }
+  if (!o || typeof o.c !== 'string') return
   const shown = getT()
   if (o.c === shown || o.user && o.user !== user) return
   const seq = tabSeq, epoch = openN
@@ -427,7 +426,7 @@ function offerFileStash(dk, name) { // unsent pagehide copy vs fresh server text
     // version just opened. A live room can be ahead of the persisted file.
     let matches = o.base != null && o.base === shown
     if (o.base == null && o.version) {
-      if (liveTab(name) || fileCache.get(name)?.liveText != null) {
+      if (liveTab(name) || tabLiveBase != null) {
         // A cached room snapshot can still carry the version of an older HTTP read.
         if (navigator.onLine === false || window.offlineCopy) return conflict()
         try {
@@ -469,7 +468,13 @@ async function flushTab(allowStash = false) {
     tabDirty = false
     return true
   }
-  if (live) return false // an editable room must rejoin Yjs, never write around it via PUT
+  if (live) {
+    // On a tab switch, check persistence now rather than waiting for the next poll.
+    if (live.prov?.synced && navigator.onLine !== false) {
+      try { await confirmFileLive(live) } catch (e) { return false }
+    }
+    return fileLive === live && !live.dirty
+  }
   clearTimeout(fileT)
   if (navigator.onLine === false || window.offlineCopy) { $('save').textContent = t('docs.offlineRetry'); return false }
   const dk = docId, key = activeFile, text = getT(), room = prov
@@ -478,7 +483,7 @@ async function flushTab(allowStash = false) {
   try {
     // The cached Yjs text may be newer than the last HTTP read. Only adopt
     // a newer version if it describes exactly the base edited offline.
-    const base = fileCache.get(key)?.liveText
+    const base = tabLiveBase
     if (base != null) {
       const server = await fileRead(key)
       if (!sameTab() || !tabDirty || !tabCanEdit(key) || window.changeSession) return false
@@ -489,6 +494,7 @@ async function flushTab(allowStash = false) {
     if (!sameTab()) return false
     const bytes = new TextEncoder().encode(text), row = lastFiles.find(f => f.path === key)
     tabVersions.set(key, result.version)
+    tabLiveBase = undefined
     if (row) { row.version = result.version; row.size = bytes.length }
     if (getT() === text) {
       clearFileStash(dk, key, text)
@@ -496,7 +502,7 @@ async function flushTab(allowStash = false) {
       fileCache.set(key, { version: result.version, readVersion: result.version, bytes })
       $('save').textContent = t('docs.saved')
     } else if (tabDirty) {
-      if (base != null && fileCache.has(key)) fileCache.get(key).liveText = text
+      if (base != null && fileCache.has(key)) fileCache.get(key).liveText = undefined
       queueFileSave()
       return false
     }
@@ -530,6 +536,7 @@ async function loadTabTheirs(key, current) { // discard only the exact draft the
     if (!current()) return
     clearFileStash(docId, key, getT())
     tabVersions.set(key, version)
+    tabLiveBase = undefined
     tabDirty = false; setT(text)
     fileCache.set(key, { version, readVersion: version, bytes: new TextEncoder().encode(text) })
     $('save').textContent = t('docs.saved')
@@ -539,7 +546,7 @@ async function loadTabTheirs(key, current) { // discard only the exact draft the
 function tabLive() { // compiler copy follows typing: the preview updates before the save lands
   const cached = fileCache.get(activeFile), text = getT()
   fileCache.set(activeFile, { version: cached?.version ?? '', readVersion: cached?.readVersion,
-    liveText: liveTab(activeFile) ? text : cached?.liveText, bytes: new TextEncoder().encode(text) })
+    liveText: liveTab(activeFile) ? text : tabLiveBase, bytes: new TextEncoder().encode(text) })
   queueRender(); queueTabs()
 }
 function queueFileSave() { // file/template tab: only that text + preview, no Yjs

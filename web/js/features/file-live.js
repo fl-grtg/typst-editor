@@ -70,11 +70,10 @@ function fileLocal(changes, oldLen) { // own typing in the live tab -> its room
   const before = f.shadow
   yPush(f.ydoc, f.ytext, f.shadow, changes, oldLen)
   f.shadow = getT()
-  if (!f.prov.wsconnected || f.prov.synced === false || globalThis.navigator?.onLine === false) {
-    if (!f.dirty) f.base = before
-    f.dirty = true
-    $('save').textContent = t('docs.offlineRetry')
-  }
+  // The socket can close after sending but before the server accepts this edit.
+  if (!f.dirty) f.base = before
+  f.dirty = true
+  $('save').textContent = t(f.prov.wsconnected && f.prov.synced && navigator.onLine !== false ? 'docs.saving' : 'docs.offlineRetry')
 }
 function fileRemote(f, ev) { // a co-author's typing -> the editor (only while this tab shows that file)
   const v = f.ytext.toString()

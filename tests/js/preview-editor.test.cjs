@@ -84,6 +84,31 @@ test('a file open finishing during indexing waits for the new drag endpoints', a
   assert.equal(c.cm.state.selection.main.anchor, chapter.to)
 })
 
+test('a native selection change just before switchTab commits does not cancel an opening drag in the same file', async () => {
+  const c = await setup()
+  const selection = fs.readFileSync('web/js/features/preview-selection.js', 'utf8')
+  const button = { setAttribute() {} }
+  let finish
+  Object.assign(c, {
+    active: null, opening: null, dragging: {}, copy: button, comment: button, t: k => k,
+    pv: {}, place() {}, pvJumpSeq: 0, syncOn: true, pvTextDone: [true], pick: { r: {}, start: main.from },
+    pvSelectionRange: () => c.pick, pvSameSelection: (a, b = c.pick) => a === b, pvPaperMatches: () => true,
+    pvSourceRange: from => ({ ...chapter, from }),
+    switchTab: (key, _, __, current) => new Promise(resolve => {
+      finish = () => { if (current()) c.activeFile = key; resolve(c.activeFile === key) }
+    }),
+  })
+  vm.runInContext(selection.slice(selection.indexOf('  function clearMirror('), selection.indexOf('  function schedule(')), c)
+  const first = c.update()
+  c.pick = { r: {}, start: 2 }
+  finish()
+  await c.update()
+  await first
+  assert.equal(c.activeFile, chapter.key)
+  assert.equal(c.cm.state.selection.main.from, 2)
+  assert.equal(c.active.mirrored, c.cm.state.selection.main)
+})
+
 test('a proposal original can only comment on the same passage in the live source', async () => {
   const c = await setup()
   c.window.changeSession = { original: true, package: { open: true } }

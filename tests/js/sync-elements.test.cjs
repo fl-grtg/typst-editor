@@ -111,6 +111,28 @@ function imageCtx() {
   return c
 }
 
+test('a note or deferred float drawn after a body photo keeps its own source in both directions', () => {
+  for (const note of [false, true]) {
+    const c = imageCtx()
+    const first = note ? 'Note#footnote[#image("a.png", width: 40pt)]'
+      : '#figure(placement: top, image("a.png"), caption: [Deferred float])'
+    const text = first + '\nIntro.\n#image("a.png", width: 100pt)'
+    const body = { page: 0, y0: 100, y1: 150, vh: 800 }
+    const other = { page: note ? 0 : 1, y0: note ? 700 : 100, y1: note ? 720 : 120, vh: 800 }
+    Object.assign(c, {
+      pvSrcList: () => [{ key: '', text }], pvImgs: note ? [[body, other]] : [[body], [other]],
+      pvImgBoxes: () => [body, other], pvTexts: [[{ s: 'Intro.', y: 80 }], [{ s: 'Deferred float', y: 137, h: 12 }]],
+      pvSrcSig: () => 1, pvOutlineGen: 1, shownN: 1, cm: { state: { doc: { lines: 3 } } },
+      activeFile: '', getT: () => text,
+    })
+    vm.runInContext(slice(settings, 'function pvImgLineHit', 'function pvMathNorm') +
+      slice(settings, 'function syncText', 'function syncPlain') + slice(settings, 'const srcViewLines', 'function pvFigureHint'), c)
+    assert.deepEqual(Array.from(c.pvImgMatch(), b => b.src.line), [3, 1], first)
+    assert.equal(c.pvImgLineHit(1).y1, other.y1)
+    assert.equal(c.pvImgLineHit(3).y1, body.y1)
+  }
+})
+
 test('an image following an include on the same line stays reachable by nearest search', () => {
   const c = imageCtx()
   c.pvImgs = [Array(5)]
@@ -149,6 +171,15 @@ test('image order skips the inactive arm of a literal condition, even inside a c
   }
 })
 
+test('literal image conditions work inside code blocks and arguments', () => {
+  const c = imageCtx(), branch = 'if false [#include "a.typ"] else [#include "b.typ"]'
+  c.pvImgs = [Array(1)]
+  for (const text of [`#align(center, ${branch})`, `#{ ${branch} }`, '#if true { if false { include "a.typ" } else { include "b.typ" } }']) {
+    c.pvSrcList = () => [{ key: '', text }, { key: 'a.typ', text: '#image("a.png")' }, { key: 'b.typ', text: '#image("b.png")' }]
+    assert.deepEqual(Array.from(c.pvSrcImages(), im => im.key), ['b.typ'], text)
+  }
+})
+
 test('a discarded call does not displace a bound chapter in a bare code block', () => {
   const c = imageCtx()
   c.pvImgs = [Array(2)]
@@ -175,12 +206,35 @@ test('layout and code-block bindings insert images at use, not declaration', () 
   const c = imageCtx()
   c.pvImgs = [Array(2)]
   const chapter = { key: 'a.typ', text: '#image("chapter.png")' }
-  for (const value of ['block(include "a.typ")', '{ include "a.typ" }', 'align(center)[#include "a.typ"]']) {
+  for (const value of ['block(include "a.typ")', '{ include "a.typ" }', 'align(center)[#include "a.typ"]',
+    'block[#include "a.typ"]', 'box[#include "a.typ"]', 'align(center, include "a.typ")', 'block(inset: 4pt, include "a.typ")']) {
     c.pvSrcList = () => [{ key: '', text: `#let chapter = ${value}\n#image("first.png")\n#chapter` }, chapter]
     assert.deepEqual(Array.from(c.pvSrcImages(), im => im.key), ['', 'a.typ'], value)
   }
   c.pvSrcList = () => [{ key: '', text: '#{ let chapter = include "a.typ"; image("first.png"); chapter }' }, chapter]
   assert.deepEqual(Array.from(c.pvSrcImages(), im => im.key), ['', 'a.typ'])
+})
+
+test('chapter and image bindings shadow only within their code and content blocks', () => {
+  const c = imageCtx()
+  c.pvImgs = [Array(2)]
+  for (const local of ['#{ let chapter = include "b.typ"; chapter }', '#block[#let chapter = include "b.typ"; #chapter]']) {
+    c.pvSrcList = () => [
+      { key: '', text: `#let chapter = include "a.typ"\n${local}\n#chapter` },
+      { key: 'a.typ', text: '#image("a.png")' }, { key: 'b.typ', text: '#image("b.png")' },
+    ]
+    assert.deepEqual(Array.from(c.pvSrcImages(), im => im.key), ['b.typ', 'a.typ'], local)
+  }
+  const src = '#let logo = image("a.png")\n#let helper() = {\n let logo = "caption"\n logo\n}\n#foo.logo\n#logo'
+  assert.deepEqual(Array.from(c.srcViewOf(src).images, im => im.line), [7])
+})
+
+test('multiline declarations and show rules do not draw argument images', () => {
+  const c = viewCtx()
+  for (const decl of ['let logo =\n image("logo.png")', 'let card(p) =\n image(p)', 'show heading: it => { image("logo.png"); it }']) {
+    const src = `#{\n ${decl}\n image("real.png")\n}`
+    assert.deepEqual(Array.from(c.srcViewOf(src).images, im => im.raw), [src.indexOf('image("real')], decl)
+  }
 })
 
 test('a listing as a call argument and named strings are visible text', () => {

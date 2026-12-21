@@ -80,6 +80,18 @@ test('reconnect before the first keystroke retains the live base of the open off
   assert.equal(c.fileCache.get(path).readVersion, 'v2')
 })
 
+test('a clean offline REST tab and its PDF stay on the same version until the tab closes', async () => {
+  const path = 'chapter.typ', original = new TextEncoder().encode('Original')
+  const c = fileContext([{ path, version: 'v2' }])
+  c.fileCache.set(path, { version: 'v1', readVersion: 'v1', bytes: original })
+  c.activeFile = path
+  c.liveTab = () => false
+  c.fetch = async () => ({ ok: true, headers: { get: () => 'v2' }, arrayBuffer: async () => new TextEncoder().encode('Peer').buffer })
+  assert.equal(new TextDecoder().decode((await c.pvFiles()).inputs[0].bytes), 'Original')
+  c.activeFile = ''
+  assert.equal(new TextDecoder().decode((await c.pvFiles()).inputs[0].bytes), 'Peer')
+})
+
 test('every render retains all 51 image inputs and prunes only deleted inputs', async () => {
   const files = Array.from({ length: 51 }, (_, i) => ({ path: `image-${i}.png`, size: 1, version: 'v1' }))
   const c = fileContext(files)

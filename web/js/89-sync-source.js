@@ -63,23 +63,25 @@ function pvFileAnchor(key, main) { // main line where a text file enters the pag
   }
   return weak || loose
 }
-function pvSrcImages(anchors = new Map()) { // image() calls that can reach the page, in render order
+function pvSrcImages(anchors = new Map(), decorations = new Set()) { // image() calls that can reach the page, in render order
   // Splice the image calls at the same nested include sites as printed words.
   const srcs = pvSrcList().map(({ key, text }) => {
-    const { images, includeSites, dynamic } = srcObjs(text)
+    const { images, includeSites, dynamic, margins } = srcObjs(text)
+    for (const part of margins) decorations.add(part)
     return { key, words: images, includeSites, dynamic }
   })
   const count = pvImgs.reduce((n, page) => n + page.length, 0)
   let stream = smStream(srcs, count, { images: true })
   // A custom layout can discard its argument. Only drop uncertain includes
   // when the direct calls account for every image on the finished paper.
-  if (stream.length > count && !pvTextDone.includes(false)) {
+  if ((stream.length > count || decorations.size) && !pvTextDone.includes(false)) {
     const direct = stream.filter(([, , conditional]) => !conditional)
-    if (direct.length === count) stream = direct
+    const bodyCount = decorations.size ? pvImgBoxes(direct.length, decorations, true).length : count
+    if (direct.length === bodyCount) stream = direct
   }
   let includeLine = 0
   return stream.map(([si, wi, , site], i) => {
-    const { key, words } = srcs[si], { line, col } = words[wi]
+    const { key, words } = srcs[si], { line, col, footnote, caption } = words[wi]
     if (key) includeLine = site
     // A main-file image after an include on the same line must sort after its images.
     const order = (key || line === includeLine) ? includeLine + (i + 1) / (stream.length + 1) : line
@@ -88,7 +90,7 @@ function pvSrcImages(anchors = new Map()) { // image() calls that can reach the 
       if (!anchors.has(key)) anchors.set(key, [])
       anchors.get(key)[wi] ??= { order: line, hint: order }
     }
-    return { key, line, col, order }
+    return { key, line, col, order, footnote, caption }
   })
 }
 function pvImgHint(b) { // the text above the image names the page's own source line best
@@ -129,11 +131,28 @@ function pvImgMatch() { // PDF image boxes -> image() lines: the closest pair wi
   const sig = pvSrcSig(), total = cm.state.doc.lines || 1, memo = pvImgMemo
   if (memo && memo.sig === sig && memo.outline === pvOutlineGen && memo.shown === shownN && memo.active === (activeFile || '') && memo.total === total
     && pvImgSame(memo.imgs, pvImgs) && pvImgSame(memo.texts, pvTexts)) return memo.out // cursor follows reuse the pairing of the same screen
-  const anchors = new Map(), srcs = pvSrcImages(anchors), boxes = pvImgBoxes(srcs.length), out = [], hints = []
+  const anchors = new Map(), decorations = new Set(), srcs = pvSrcImages(anchors, decorations)
+  const boxes = pvImgBoxes(srcs.length, decorations), out = [], hints = []
   // A complete draw stream preserves nested and repeated includes. Nearby text
   // can belong to the parent or a previous occurrence, so only use it to fill gaps.
   if (boxes.length === srcs.length) {
-    for (const b of boxes) out.push({ ...b, src: srcs[out.length] })
+    // Notes are drawn below their paragraph, floats next to their caption,
+    // not necessarily at the point where they occur in the source.
+    const placed = new Map(), flow = []
+    for (const src of srcs) {
+      let box
+      if (src.caption) {
+        const hits = boxes.filter(b => !placed.has(b) && pvTexts[b.page]?.some(it =>
+          it.s.includes(src.caption) && it.y >= b.y1 && it.y - b.y1 < 4 * it.h))
+        if (hits.length === 1) box = hits[0]
+      } else if (src.footnote) {
+        box = boxes.find(b => !placed.has(b) && b.y0 > b.vh * .65)
+      }
+      if (box) placed.set(box, src)
+      else flow.push(src)
+    }
+    let i = 0
+    for (const b of boxes) out.push({ ...b, src: placed.get(b) || flow[i++] })
   } else if (boxes.length && srcs.length) {
     boxes.sort((a, b) => a.page - b.page || a.y0 - b.y0 || a.x0 - b.x0)
     for (let bi = 0; bi < boxes.length; bi++) {
@@ -612,12 +631,19 @@ function srcViewOf(text) { // visible source text with a raw offset per characte
 }
 function srcViewScan(raw) { // one pass over the whole text: a mode stack carries calls, code blocks, [content] and math across lines
   const lines = raw.split('\n'), out = [], mathSpans = [], notes = []
-  const includeSites = [], dynamic = [], bindings = new Map(), images = [], aliases = new Map()
+  const includeSites = [], dynamic = [], images = [], margins = new Set()
+  // Code and content blocks introduce local names; a declaration can bind a path or an image.
+  const scopes = [new Map()]
+  const lookup = name => scopes.findLast(scope => scope.has(name))?.get(name)
   const st = [{ k: 'm' }] // m: markup (c: inside [..]), e: code after # (cl: open brackets, kw: statement), x: display math
   let block = 0, fence = 0, base = 0
   const top = () => st[st.length - 1]
   const endCode = at => {
     const f = st.pop()
+    if (f.figure != null && images.length === f.figure + 1) {
+      const call = raw.slice(f.start, base + at)
+      if (/\bplacement\s*:/.test(call)) images[f.figure].caption = call.match(/\bcaption\s*:\s*[\["]([^\]"]+)[\]"]/)?.[1].trim()
+    }
     if (f.range) f.range.to = base + at
   }
   const hidden = () => { for (const f of st) if (f.hide) return true; return false }
@@ -628,14 +654,20 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
   const literalInclude = /(?:include|import)\s*(?:"([^"\\]+)"|\(\s*"([^"\\]+)"\s*\))/y
   const argEnd = /\s*[,;)}]/y, statementEnd = /[ \t\r]*(?:[;}\]\n]|$)/y
   const trackCode = (f, name, at, args) => {
-    const alias = aliases.get(name)
-    if ((name === 'image' || alias) && !hidden() && !st.some(p => p.inactive || p.name === 'set' || p.name === 'show')) {
+    const qualified = raw[at - 1] === '.'
+    const standard = qualified && raw.endsWith('std.', at) && !/[\p{L}\p{N}_.-]/u.test(raw[at - 5] || '') && !lookup('std')
+    const local = !qualified && lookup(name), alias = local?.image
+    if ((name === 'image' && (standard || !qualified && !local) || alias) && !hidden() && !inactive()) {
       const tail = raw.slice(at + name.length)
       const call = alias === 'value' ? !/^[.:(]/.test(tail) : /^(?:\.decode)?\(/.test(tail)
-      if (call && !/^(?:\.decode)?\(\s*"[^"]*\.svg"/i.test(tail)) images.push({ raw: at, line: out.length + 1, col: at - base })
+      if (call && !/^(?:\.decode)?\(\s*"[^"]*\.svg"/i.test(tail)) {
+        const rule = st.find(p => p.name === 'set' || p.name === 'show')
+        if (rule?.margin) margins.add(rule.margin)
+        else if (!rule) images.push({ raw: at, line: out.length + 1, col: at - base, footnote: inNote() })
+      }
     }
-    const bound = bindings.get(name)
-    if (bound && !hidden() && !inactive() && !inNote() && raw[at - 1] !== '.' && !/^[.:(]/.test(raw[at + name.length] || '')) {
+    const bound = local?.path
+    if (bound && !hidden() && !inactive() && !inNote() && !/^[.:(]/.test(raw[at + name.length] || '')) {
       // A bound include draws at #chapter or align(center, chapter), not at the declaration.
       includeSites.push({ at, line: out.length + 1, path: bound, bound: true, direct: bareBlock(f, at) })
     }
@@ -653,16 +685,18 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         if (inactive()) site.inactive = true
         if (name === 'import') {
           // Named and wildcard imports can shadow layout built-ins just like #let.
-          const names = mask.slice(end.lastIndex).match(/^\s*:\s*(?:\(([^)]*)\)|([^;\n}]+))/)
+          const tail = mask.slice(end.lastIndex), names = tail.match(/^\s*:\s*(?:\(([^)]*)\)|([^;\n}]+))/)
+          const moduleName = tail.match(/^\s*as\s+([\p{L}_][\p{L}\p{N}_-]*)/u)?.[1] || site.path.split('/').at(-1).replace(/\.typ$/, '')
+          if (!names) scopes.at(-1).set(moduleName, {})
           if (names) for (const part of (names[1] ?? names[2]).split(',')) {
-            const local = part.trim().split(/\s+as\s+|\./).at(-1)
-            if (local) bindings.set(local, null)
+            const imported = part.trim().split(/\s+as\s+|\./).at(-1)
+            if (imported) scopes.at(-1).set(imported, {})
           }
         } else {
           const binding = st.findLast(p => p.binding)
           if (binding?.valueAt != null) {
             const wrapper = mask.slice(binding.valueAt, at)
-            if (/^(?:\{\s*|(?:block|box)\(\s*|(?:align\([^)]*\)\s*)?\[\s*#)?$/.test(wrapper)) bindings.set(binding.binding, site.path)
+            if (/^(?:\{\s*|(?:block|box|align)\((?:[^()]*,)?\s*|(?:(?:block|box|align)(?:\([^)]*\))?\s*)?\[\s*#)?$/.test(wrapper)) binding.binding.path = site.path
           }
         }
         includeSites.push(site)
@@ -670,9 +704,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
     }
     // Computed content can guide navigation but cannot prove a literal comment target.
     const call = raw[at + name.length] === '(' || raw[at + name.length] === '['
-    const qualified = raw[at - 1] === '.'
-    const standard = qualified && raw.endsWith('std.', at) && !/[\p{L}\p{N}_.-]/u.test(raw[at - 5] || '') && !bindings.has('std')
-    const unknown = call && (!SRC_FLOW.has(name) || (qualified ? !standard : bindings.has(name) || bindings.has('*')))
+    const unknown = call && (!SRC_FLOW.has(name) || (qualified ? !standard : local || lookup('*')))
     const computed = !name || unknown || SRC_DYNAMIC.has(name) || (args && name === 'page')
     if (!computed || st.some(p => p.range)) return
     f.range = { from: at, to: raw.length, depth: args ? f.cl.length : null }
@@ -834,6 +866,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         }
       }
       const f = { k: 'e', cl: [], kw: SRC_KW.has(name), hide: SRC_HIDE.has(name), fn: name === 'footnote', name, url: null }
+      if (name === 'figure') { f.figure = images.length; f.start = base + j }
       if (name === 'if') {
         f.branch = condition(base + j)
         f.inactive = f.branch === 'false'
@@ -842,14 +875,13 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         const mask = srcMask(raw)
         const bind = mask.slice(base + j).match(/^let\s+([\p{L}_][\p{L}\p{N}_-]*)(\s*=\s*)?/u)
         if (bind) {
-          f.binding = bind[1]
-          bindings.set(f.binding, null) // a local definition can shadow a layout built-in
-          aliases.delete(f.binding)
+          f.binding = {}
+          scopes.at(-1).set(bind[1], f.binding)
           if (bind[2]) {
             f.valueAt = base + j + bind[0].length
             const value = mask.slice(f.valueAt)
-            if (/^(?:std\.)?image(?:\.with\(|[ \t]*(?:[;}\n]|$))/.test(value)) aliases.set(f.binding, 'call')
-            else if (/^(?:std\.)?image\(/.test(value) && !/^(?:std\.)?image\(\s*"[^"]*\.svg"/i.test(value)) aliases.set(f.binding, 'value')
+            if (/^(?:std\.)?image(?:\.with\(|[ \t]*(?:[;}\n]|$))/.test(value)) f.binding.image = 'call'
+            else if (/^(?:std\.)?image\(/.test(value) && !/^(?:std\.)?image\(\s*"[^"]*\.svg"/i.test(value)) f.binding.image = 'value'
           }
         }
       }
@@ -859,7 +891,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       st.push(f)
       if (name) return j + name.length
       if (line[j] === '(') { f.cl.push(')'); return j + 1 } // #(expr)
-      if (line[j] === '{') { f.cl.push('}'); return j + 1 } // #{ code block }
+      if (line[j] === '{') { scopes.push(new Map()); f.cl.push('}'); return j + 1 } // #{ code block }
       return j // #[content]: the expression loop opens it
     }
     let i = 0
@@ -873,7 +905,10 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       fence = 0; i = close
       while (line[i] === '`') i++
     } else if (!block) {
-      if (top().k === 'e' && /^\s*=+\s/.test(line)) while (st.length > 1) endCode(0) // recover at the next heading after an unclosed call
+      if (top().k === 'e' && /^\s*=+\s/.test(line)) { // recover at the next heading after an unclosed call
+        while (st.length > 1) endCode(0)
+        scopes.length = 1
+      }
       if (top().k === 'm') {
         const open = line.match(/^\s*(`{3,})/)
         if (open && line.indexOf(open[1], open[0].length) < 0) { fence = open[1].length; out.push({ line: li + 1, s: '', map: [], raw: line }); continue }
@@ -919,7 +954,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
             if (f.name === 'page') trackCode(f, f.name, base + i, true)
             f.cl.push(')'); i++; continue
           }
-          if (c === '[') { st.push({ k: 'm', c: true, d: 0, inl: SRC_INLINE.has(f.name) }); if (!SRC_INLINE.has(f.name)) emit(' ', i); i++; continue }
+          if (c === '[') { scopes.push(new Map()); st.push({ k: 'm', c: true, d: 0, inl: SRC_INLINE.has(f.name) }); if (!SRC_INLINE.has(f.name)) emit(' ', i); i++; continue }
           if (c === '.' && /[\p{L}_]/u.test(c2 || '')) {
             codeWord.lastIndex = i + 1
             f.name = codeWord.exec(line)[0]
@@ -943,7 +978,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         if (c === '/' && c2 === '/') break
         if (c === '/' && c2 === '*') { block = 1; i += 2; continue }
         if (c === '`') { i = rawInline(i); continue }
-        if (c === '[') { st.push({ k: 'm', c: true, d: 0, inl: SRC_INLINE.has(f.name) }); if (!SRC_INLINE.has(f.name)) emit(' ', i); i++; continue }
+        if (c === '[') { scopes.push(new Map()); st.push({ k: 'm', c: true, d: 0, inl: SRC_INLINE.has(f.name) }); if (!SRC_INLINE.has(f.name)) emit(' ', i); i++; continue }
         if (f.name === 'equation' && f.cl.length === 1) {
           // The scanner already skips nested comments and tracks parentheses across lines.
           if (c === 'b' && /^block\b/.test(line.slice(i))) f.blockAt = base + i
@@ -957,7 +992,9 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         if ((f.cl.length || f.name === 'let') && /[\p{L}_]/u.test(c)) {
           codeWord.lastIndex = i
           const name = codeWord.exec(line)[0]
-          if (f.cl.at(-1) === '}' && (name === 'let' || name === 'set')) { i = expression(i); continue }
+          if (f.name === 'set' && f.cl.length === 1 && /^(header|footer|background|foreground)$/.test(name) && /^\s*:/.test(line.slice(codeWord.lastIndex))) f.margin = name
+          if (name === 'if' && line[i - 1] !== '.') { i = expression(i); continue }
+          if (f.cl.at(-1) === '}' && (name === 'let' || name === 'set' || name === 'show')) { i = expression(i); continue }
           if (line[i - 1] !== '.' || name !== 'include') trackCode(f, name, base + i, !!f.cl.length)
           i = codeWord.lastIndex
           if (name === 'include' || name === 'import') f.includeDepth = f.cl.length
@@ -969,15 +1006,19 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
           continue
         }
         if (c === '$') { i = openMath(i); continue }
-        if (c === '(' || c === '{') { f.cl.push(c === '(' ? ')' : '}'); i++; continue }
+        if (c === '(' || c === '{') {
+          if (c === '{') scopes.push(new Map())
+          f.cl.push(c === '(' ? ')' : '}'); i++; continue
+        }
         // A branch in a call affects its own argument, not the next table cell.
         if (c === ')' || c === '}' || c === ',' && f.cl.at(-1) === ')' || c === ';') {
+          if (f.cl.length === 1) f.margin = null
           if (f.includeDepth === f.cl.length) f.includeDepth = null
           if (f.attributionDepth === f.cl.length) f.attributionDepth = null
           if (f.range?.depth === f.cl.length && c !== ';') { f.range.to = base + i; f.range = null }
         }
         if (c === ')' || c === '}') {
-          if (f.cl.length) f.cl.pop()
+          if (f.cl.pop() === '}') scopes.pop()
           if (!f.cl.length && f.range?.depth === 0) { f.range.to = base + i + 1; f.range = null }
           if (!f.cl.length && f.note) f.note.to = base + i
           if (!f.cl.length && f.bounds) { f.bounds.end = li + 1; f.bounds.to = i + 1 }
@@ -1020,7 +1061,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
         if (f.c) {
           if (f.d) f.d--
           else {
-            st.pop()
+            st.pop(); scopes.pop()
             const up = top()
             if (up.note && !up.cl.length) up.note.to = base + i - 1
             if (up.k === 'e' && up.kw && !up.cl.length && SRC_BLOCKS.has(up.name)) up.after = true
@@ -1031,17 +1072,20 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
       if (c === '*' || c === '_') { if (literalMark(i)) emit(c, i); i++; continue }
       emit(c, i); i++
     }
-    while (st.length > 1 && top().k === 'e' && !top().cl.length) endCode(n) // an expression or statement ends with its line
+    while (st.length > 1 && top().k === 'e' && !top().cl.length) {
+      if (top().name === 'let' && /=\s*$/.test(srcMask(raw).slice(base, base + n))) break
+      endCode(n)
+    }
     const trim = o => ({ s: o.s.trim(), map: o.map.slice(o.s.length - o.s.trimStart().length, o.s.length - (o.s.length - o.s.trimEnd().length)) })
     const L = { line: li + 1, ...trim(body), raw: line }
     if (note.s.trim()) L.note = { ...trim(note), credit: note.credit } // srcViewNorm places it after the paragraph, where the PDF has it too
     out.push(L)
   }
-  return { lines: out, math: mathSpans, notes, includeSites, dynamic, images }
+  return { lines: out, math: mathSpans, notes, includeSites, dynamic, images, margins }
 }
 function srcObjs(text) { // Use the markup scanner's real calls, never raw matches in prose or definitions.
-  const { images = [], includeSites = [], dynamic = [] } = srcViewOf(text)
-  return { images, includeSites, dynamic }
+  const { images = [], includeSites = [], dynamic = [], margins = [] } = srcViewOf(text)
+  return { images, includeSites, dynamic, margins }
 }
 const SRC_CJK = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u // scripts without spaces: matching needs one word per character
 function pvNormCaret(text) { // syncText words with the raw offset of every character (click -> exact letter)

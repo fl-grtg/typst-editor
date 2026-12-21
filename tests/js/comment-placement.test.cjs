@@ -306,6 +306,56 @@ test('submitting a comment with Enter does not reach the editor', () => {
   for (const code of [source, pkg]) assert.doesNotMatch(code, /if \(e\.key === 'Enter'\) (post|send)\(\)/)
 })
 
+test('a poll overlapping an anchor retry cannot roll back the base of the next replacement', async () => {
+  const Y = await import(pathToFileURL(path.resolve('vendor/yjs-13.6.27-232b4982bc3f.js')).href)
+  const hl = fs.readFileSync('web/js/30-highlight-theme.js', 'utf8')
+  for (const late of [false, true, 'line']) {
+    const ydoc = new Y.Doc(), ytext = ydoc.getText('typst')
+    ytext.insert(0, 'A')
+    let stored, lost = true, reply, accept
+    const c = vm.createContext({ Y, ydoc, ytext, btoa, atob, synced: true, mainThreads: null, activeFile: '',
+      docId: 'doc', openN: 1, user: 'alice', window: {}, navigator: {}, lastC: '', popAnchor: null,
+      getT: () => ytext.toString(), console: { warn() {} }, clearTimeout() {}, setTimeout() {},
+      paintBadge() {}, reanchor() {}, gutter() {}, refreshHl() {},
+      api: async (method, url, body) => {
+        if (method === 'GET') {
+          const th = { id: 'id', quote: 'A', anchor: 1, anchor_range: stored, text: 'updated reply' }
+          return new Promise(resolve => { reply = () => resolve({ comments: [th] }) })
+        }
+        if (stored === body.previous_range) stored = body.anchor_range
+        if (lost) { lost = false; throw new Error('lost reply') }
+        if (ytext.toString() === 'C' && stored === c.threads[0].anchor_range) return new Promise(resolve => { accept = resolve })
+      },
+    })
+    vm.runInContext(hl.slice(hl.indexOf('let anchorT')) + source.slice(source.indexOf('function repaintCommentRanges'), source.indexOf('function paintBadge()')), c)
+    stored = c.saveCommentRange(0, 1)
+    c.threads = [{ id: 'id', quote: 'A', anchor: 1, a: 0, b: 1, anchor_range: stored }]
+    const replace = text => {
+      ydoc.transact(() => { ytext.delete(0, 1); ytext.insert(0, text) })
+      c.mapThreads((p, end) => end ? 0 : 1, false, 1, fn => fn(0, 1, 0, 1))
+    }
+    const flush = async () => { c.flushAnchors(); await new Promise(resolve => setImmediate(resolve)) }
+    replace('B'); await flush()
+    replace('C'); await flush()
+    const poll = c.loadComments()
+    if (late === 'line') {
+      reply(); await poll
+      ytext.insert(0, '\n')
+      c.mapThreads(p => p + 1, false, 1, fn => fn(0, 0, 0, 1))
+      await flush()
+      assert.deepEqual({ ...c.resolveCommentRange(stored) }, { from: 1, to: 2 })
+      continue
+    }
+    await flush()
+    if (late) { accept(); await flush() }
+    reply(); await poll
+    if (!late) { accept(); await flush() }
+    assert.equal(c.threads[0].text, 'updated reply')
+    replace('D'); await flush()
+    assert.deepEqual({ ...c.resolveCommentRange(stored) }, { from: 0, to: 1 })
+  }
+})
+
 test('loadComments preserves live edited ranges and deleted state across replies/polls', async () => {
   const liveThreads = [
     { id: 'c1', anchor: 1, quote: 'orig', text: 'note', a: 0, b: 6 },

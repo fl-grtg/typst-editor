@@ -322,7 +322,7 @@ const unsafeState = () => { // edits that may not have reached the server yet
 }
 addEventListener('beforeunload', e => { if (unsafeState()) { e.preventDefault(); e.returnValue = '' } }) // offline/failed save: browser asks before closing
 addEventListener('pagehide', () => { // stash latest edits, 2s save may still be pending
-  stashMain()
+  stashMain(true)
   if (!tplDirty && !tabDirty && !fileLive?.dirty) return
   if (tplName && tplDirty) lsSet(resourceStashKey(tplName), JSON.stringify({ t: Date.now(), c: getT() }))
   try { // file/template tab with unsaved edits: stash a copy (keepalive below may fail, switchTab offers restore)

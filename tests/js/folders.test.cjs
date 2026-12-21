@@ -270,6 +270,23 @@ test('closing a tab hides it and activates the left neighbour; the last tab clos
   assert.equal(closed, 1)
 })
 
+test('the package wrapper keeps the session on a blocked close and propagates success to closeAllTabs', async () => {
+  const packages = readFileSync('web/js/features/zz-change-packages.js', 'utf8')
+  let ok = false
+  const session = { dirty: true }
+  const c = tabsCtx({ window: { changeSession: session }, flushTab: async () => true, closeView: () => ok,
+    sessionStash() {}, paintSuggestionControls() {} })
+  vm.runInContext(packages.slice(packages.indexOf('const sessionOriginalCloseView'), packages.indexOf('const sessionOriginalSourceMap')), c)
+  vm.runInContext("openTabs = ['d:d', 'f:a.typ']; openTabsScope = 'p'", c)
+  await c.closeAllTabs()
+  assert.equal(c.window.changeSession, session)
+  assert.equal(vm.runInContext('openTabs.length', c), 2)
+  ok = true
+  await c.closeAllTabs()
+  assert.equal(c.window.changeSession, null)
+  assert.equal(vm.runInContext('openTabs.length', c), 0)
+})
+
 test('renaming a folder keeps its tabs, in memory and in storage', () => {
   const c = tabsCtx()
   vm.runInContext("openTabs = ['d:d', 'f:lib/a.typ', 'f:libx/b.typ', 'f:lib/pic.png']; openTabsScope = 'p'", c)

@@ -294,12 +294,25 @@ function smPass2(M, notes) { // out-of-flow text: unique runs of two and more wo
       if (/\bfooter\s*:/.test(args)) running.add(1)
     }
   }
-  const free = i => {
-    if (i >= toks.length || own[i] || toks[i].link) return false
-    if (!running.size || !notes.has(toks[i].w)) return true
-    const it = smItem(M, i)
-    return !running.has(smBand(it.y, it.vh))
+  // With custom margins the note and footer can both be inside the usual
+  // margin band. Only the outermost printed row can be the running copy.
+  M.running = new Set()
+  if (running.size) {
+    const edges = new Map()
+    for (const [i, t] of toks.entries()) {
+      const it = smItem(M, i)
+      const side = it.y < it.vh / 2 ? -1 : 1
+      if (!running.has(side)) continue
+      const key = t.pi * 2 + Number(side > 0)
+      if (!edges.has(key) || side * (it.y - edges.get(key).y) > 0) edges.set(key, it)
+    }
+    for (const [i, t] of toks.entries()) {
+      if (!notes.has(t.w) || own[i]) continue
+      const it = smItem(M, i), edge = edges.get(t.pi * 2 + Number(it.y >= it.vh / 2))
+      if (edge && smRow(it, edge) && !smCreditRow(M.pages[t.pi], t.li[0])) M.running.add(i)
+    }
   }
+  const free = i => i < toks.length && !own[i] && !toks[i].link && !M.running.has(i)
   for (let i = 0; i + 1 < toks.length;) {
     const c = free(i) && free(i + 1) && toks[i].pi === toks[i + 1].pi ? idx.get(toks[i].w + ' ' + toks[i + 1].w) : null
     if (!c) { i++; continue }
@@ -634,6 +647,7 @@ function smPageSetup(M) { // a page number or running header: the page setup tha
 }
 function smResolve(M, ti, k) { // token + letter -> {key, at} | null: the source letter, or the construct that printed it
   if (M.own[ti]) return smWordAt(M, ti, k)
+  if (M.running?.has(ti)) return smPageSetup(M)
   const t = M.toks[ti], it = smItem(M, ti)
   let L = -1, R = -1 // nearest owned words on the same row
   for (let j = ti - 1; j >= 0 && smSameRow(M, j, ti) && L < 0; j--) if (M.own[j]) L = j
@@ -835,7 +849,9 @@ async function smGo(res) { // jump to {key, at}: switch to the file first when i
     if (before !== after) {
       // Only carry the click across edits outside the clicked passage.
       const { a, b } = diffSpan(before, after)
-      if (at >= before.length - b) at += after.length - before.length
+      // An inserted line may start like the old one, e.g. two #image calls.
+      const movedLine = a < smLineEnd(before, at) && after.endsWith(before.slice(smLineStart(before, at)))
+      if (movedLine || at >= before.length - b) at += after.length - before.length
       else if (at >= a) return false
     }
   }

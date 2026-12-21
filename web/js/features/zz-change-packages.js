@@ -1125,7 +1125,13 @@ paintOwn = () => { sessionOriginalPaintOwn(); paintSessionSidebar() }
 const sessionOriginalPaintShared = paintShared
 paintShared = list => { sessionOriginalPaintShared(list); paintSessionSidebar() } // shared projects rebuild their rows too: keep the draft group attached
 const sessionOriginalCloseView = closeView
-closeView = () => { if (window.changeSession) { sessionStash(true); window.changeSession = null } sessionOriginalCloseView(); paintSuggestionControls() }
+closeView = () => {
+  if (window.changeSession) sessionStash(true)
+  if (!sessionOriginalCloseView()) return false
+  window.changeSession = null
+  paintSuggestionControls()
+  return true
+}
 const sessionOriginalSourceMap = sourceToEditor, sessionOriginalEditorMap = editorToSource
 sourceToEditor = (pos, end = false) => {
   const s = window.changeSession, f = s?.files.get(sessionKey(sessionCurrent()))

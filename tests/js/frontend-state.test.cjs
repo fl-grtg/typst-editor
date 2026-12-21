@@ -171,7 +171,7 @@ test('closing a connected tab stashes text the socket has not sent yet', () => {
   const c = vm.createContext({ handlers, fetch() {}, addEventListener: (ev, fn) => { handlers[ev] = fn },
     user: 'alice', Y: { encodeStateAsUpdate: () => [1] }, bytesToBase64: () => 'AQ==',
     prov: { wsconnected: true, ws: { bufferedAmount: 12 } }, synced: true, ydoc: {}, ytext: { toString: () => 'last words' }, docId: 'd1', docRole: 'owner', openedTrashed: false,
-    tplName: '', tplDirty: false, tabDirty: false, activeFile: '', fileLive: null, localStorage: { removeItem() {} }, lsSet: (k, v) => { stash[k] = JSON.parse(v).c; return true },
+    tplName: '', tplDirty: false, tabDirty: false, activeFile: '', fileLive: null, localStorage: { getItem() { return null } }, lsSet: (k, v) => { stash[k] = JSON.parse(v).c; return true },
     $: () => ({ textContent: 'docs.saved' }), t: k => k })
   vm.runInContext(between(docs, 'let mainDirty', 'let connT') + between(login, 'const unsafeState', 'function oidcErrMsg'), c)
   handlers.pagehide()
@@ -227,6 +227,20 @@ test('typing in a live module while its room is down marks it unsaved and stashe
   assert.deepEqual({ ...stash }, { 'd/a.typ': 'abc offline' })
 })
 
+test('a live file keeps the last online edit when the socket drops before acknowledgement', async () => {
+  const { c, prov, handlers, stash } = liveCtx({ navigator: { onLine: true } })
+  const opened = c.openFileLive('a.typ')
+  prov.synced = true
+  handlers.synced(true)
+  c.fileLive = await opened
+  c.text = 'abc last edit'
+  c.fileLocal(null, 3)
+  prov.wsconnected = prov.synced = false
+  handlers['connection-close']({ code: 4409 })
+  c.closeFileLive()
+  assert.deepEqual(stash, { 'd/a.typ': 'abc last edit' })
+})
+
 test('a live module waits for the server to reflect offline typing before releasing its draft', async () => {
   const { c, prov, handlers, save, stash } = liveCtx({ tabCanEdit: () => true, fileRead: async () => ({ text: 'old' }) })
   const opened = c.openFileLive('a.typ'); handlers.synced(true); c.fileLive = await opened
@@ -262,7 +276,7 @@ test('restoring a module stash is a normal editor edit (the live room gets it), 
 
 test('anchor shifts retry on reconnect and a late acknowledgement keeps the latest move', async () => {
   const posts = [], tick = () => new Promise(resolve => setImmediate(resolve))
-  const c = vm.createContext({ docId: 'A', user: 'alice', navigator: { onLine: false }, window: {},
+  const c = vm.createContext({ docId: 'A', user: 'alice', commentsSeq: 0, navigator: { onLine: false }, window: {},
     setTimeout() {}, clearTimeout() {}, console: { warn() {} },
     api: (_, url, body) => new Promise((resolve, reject) => posts.push({ url, body, resolve, reject })),
   })
@@ -293,7 +307,7 @@ test('anchor shifts retry on reconnect and a late acknowledgement keeps the late
 test('a lost anchor reply must not skip a committed intermediate range', async () => {
   for (const committed of [true, false]) {
     let stored = 'a', calls = 0
-    const c = vm.createContext({ docId: 'A', user: 'alice', navigator: { onLine: true }, window: {},
+    const c = vm.createContext({ docId: 'A', user: 'alice', commentsSeq: 0, navigator: { onLine: true }, window: {},
       setTimeout() {}, clearTimeout() {}, console: { warn() {} },
       api: async (_, url, body) => {
         if ((calls || committed) && stored === body.previous_range) stored = body.anchor_range
@@ -315,17 +329,19 @@ const sync = read('web/js/40-editor-sync.js')
 
 test('a delayed PDF click follows an unchanged passage, not its old offset', async () => {
   const map = read('web/js/89-sync-map.js'), source = read('web/js/89-sync-source.js')
-  const key = 'chapter.typ', text = 'Target'
-  for (const next of ['Before\nTarget', 'Target after', 'Deleted']) {
+  const key = 'chapter.typ'
+  for (const [text, next, at] of [['Target', 'Before\nTarget', 2], ['Target', 'Target after', 2], ['Target', 'Deleted', 2],
+    ['Target', 'Tarif\nTarget', 2], ['#image("a.png")', '#image("new.png")\n#image("a.png")', 1]]) {
     const c = vm.createContext({ docId: 'd', openN: 1, activeFile: '', pvHasCommentDraft: () => false,
       pvSrcList: () => [{ key, text }], getT: () => next, cm: { state: { doc: next } },
       posOfLine: () => 0, switchTab: async () => { c.activeFile = key; return true }, jumpPos: at => { c.at = at },
     })
-    vm.runInContext(sync.split('const deltaMap')[0] + between(map, 'let pvJumpSeq', 'async function smClick(') + fn(source, 'async function pvJumpSrc('), c)
+    vm.runInContext(sync.split('const deltaMap')[0] + between(map, 'function smLineStart', 'function smGroup') +
+      between(map, 'let pvJumpSeq', 'async function smClick(') + fn(source, 'async function pvJumpSrc('), c)
     for (const jump of [c.smGo, c.pvJumpSrc]) {
       c.activeFile = ''; c.at = null
-      await jump({ key, at: 2, line: 1 }, 2)
-      assert.equal(c.at, next === 'Deleted' ? null : next.indexOf('Target') + 2)
+      await jump({ key, at, line: 1 }, at)
+      assert.equal(c.at, next === 'Deleted' ? null : next.indexOf(text) + at, next)
     }
   }
 })
