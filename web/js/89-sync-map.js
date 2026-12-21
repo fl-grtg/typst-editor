@@ -112,11 +112,17 @@ function smSrcWords(text) { // visible words of a source with the raw offset of 
     for (const m of smWords(s)) {
       const lm = []
       for (let j = 0; j < m.w.length; j++) lm.push(base + (seg.map[map[m.i + j]] ?? 0))
-      out.push({ w: m.w, raw: lm[0], map: lm, note, credit: seg.credit })
+      out.push({ w: m.w, raw: lm[0], map: lm, note, credit: seg.credit, generated: !!seg.expansion })
     }
   }
   const { lines, includeSites, dynamic = [] } = srcViewOf(text)
-  for (const L of lines) { put(body, L, false); put(notes, L.note, true); base += (L.raw != null ? L.raw : L.s).length + 1 }
+  for (const L of lines) {
+    // A plain #let value consumes its own printed words without borrowing the next literal's anchor.
+    if (L.expansion) put(body, { ...L, s: L.expansion, map: Array(L.expansion.length).fill(L.raw.indexOf('#')) }, false)
+    else put(body, L, false)
+    put(notes, L.note, true)
+    base += (L.raw != null ? L.raw : L.s).length + 1
+  }
   return { words: body.concat(notes), includeSites, dynamic }
 }
 function smStream(srcs, printed, { images } = {}) { // direct includes in reading order: [[si, wi, dynamic, main include line for images]]
@@ -404,7 +410,7 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
     if (m[i] < 0) return null
     const [si, wi, dynamic] = stream[m[i]]
     const competing = notes.has(t.w) && (notePairs.has(A[i - 1] + ' ' + t.w) || notePairs.has(t.w + ' ' + A[i + 1]))
-    return { si, wi, p: 1, dynamic, ambiguous: competing }
+    return { si, wi, p: 1, dynamic, ambiguous: competing || srcs[si].words[wi].generated }
   })
   // Inactive includes repeat words in the source; generated copies repeat
   // them on paper. A comment needs the earliest and latest positions of

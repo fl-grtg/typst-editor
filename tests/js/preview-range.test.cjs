@@ -472,7 +472,12 @@ test('copy joins discretionary hyphens but retains literal dashes', () => {
 test('a generated duplicate cannot borrow a literal anchor, but two literal occurrences stay distinct', () => {
   const copy = 'Review now'
   useDoc(ctx, '#let echo = [Review now]\n#echo\n\nReview now', [[item(copy), item(copy, 130)]])
-  for (const ii of [0, 1]) assert.equal(range(point(ii, 0), point(ii, 10)), null)
+  assert.equal(range(point(0, 0), point(0, 10)), null)
+  expect(point(1, 0), point(1, 10), copy, '', ctx.smDocs[0].text.lastIndexOf(copy))
+  const echo = '#let echo = [Echo am See]\n#echo\n\nEcho am See'
+  useDoc(ctx, echo, [[item('Echo am See'), item('Echo am See', 130)]])
+  assert.equal(range(point(0, 2), point(0, 7)), null)
+  expect(point(1, 2), point(1, 7), 'ho am', '', echo.lastIndexOf('ho am'))
   const src = copy + '\n\n#pagebreak()\n\n' + copy
   useDoc(ctx, src, [[item(copy)], []])
   ctx.pvTextDone[1] = false
@@ -486,17 +491,18 @@ test('a generated duplicate cannot borrow a literal anchor, but two literal occu
 test('a generated phrase between literal copies cannot borrow individual word anchors', () => {
   const src = '#let echo = [Review now]\nStart.\n\nReview now\n\n#echo\n\nMiddle.\n\nReview now'
   useDoc(ctx, src, [[item('Start.'), item('Review now', 120), item('Review now', 140), item('Middle.', 160), item('Review now', 180)]])
-  for (const ii of [1, 2]) {
-    assert.equal(range(point(ii, 0), point(ii, 6)), null)
-    assert.equal(range(point(ii, 7), point(ii, 10)), null)
-  }
+  expect(point(1, 0), point(1, 6), 'Review', '', src.indexOf('Review', src.indexOf('Start')))
+  assert.equal(range(point(2, 0), point(2, 6)), null)
+  assert.equal(range(point(2, 7), point(2, 10)), null)
   expect(point(4, 0), point(4, 10), 'Review now', '', src.lastIndexOf('Review now'))
 })
 
 test('a single generated word cannot take the anchor of an identical neighbour', () => {
   for (const body of ['Review\n\n#echo', '#echo\n\nReview']) {
     useDoc(ctx, '#let echo = [Review]\n' + body, [[item('Review'), item('Review', 130)]])
-    for (const ii of [0, 1]) assert.equal(range(point(ii, 0), point(ii, 6)), null)
+    const generated = body.startsWith('#') ? 0 : 1
+    assert.equal(range(point(generated, 0), point(generated, 6)), null)
+    expect(point(1 - generated, 0), point(1 - generated, 6), 'Review', '', ctx.smDocs[0].text.lastIndexOf('Review'))
   }
 })
 

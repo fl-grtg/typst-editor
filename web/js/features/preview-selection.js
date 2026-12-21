@@ -190,25 +190,21 @@ function pvSelectedText({ start, end }) {
       resize.observe(pvSlots[active.start.pi]) // zoom resizes the page, not the preview pane
       active.observed = true
     }
-    const rect = active.r.getBoundingClientRect(), view = pv.getBoundingClientRect()
-    bar.hidden = rect.bottom < view.top || rect.top > view.bottom || rect.right < view.left || rect.left > view.right || !view.height
+    const view = pv.getBoundingClientRect()
+    const rows = Array.from(active.r.getClientRects()).filter(r => r.width && r.bottom > view.top && r.top < view.bottom && r.right > view.left && r.left < view.right)
+    const rect = active.backwards ? rows[0] : rows.at(-1)
+    bar.hidden = !rect || !view.height
     if (bar.hidden) return
     comment.hidden = !active.mirrored || !pvCanComment(active.source) || !pvPaperMatches()
     const touch = matchMedia('(pointer: coarse)').matches
     const limit = view.bottom - bar.offsetHeight - 4
-    // Keep the actions in the page margin when possible, off the surrounding lines.
-    const edge = pvSlots[active.start.pi].getBoundingClientRect().right
-    const margin = Math.min(edge - bar.offsetWidth / 2, view.right - bar.offsetWidth - 12)
-    if (!touch && margin >= rect.right + 4) {
-      bar.style.left = margin + 'px'
-      bar.style.top = Math.max(view.top + 4, Math.min((rect.top + rect.bottom - bar.offsetHeight) / 2, limit)) + 'px'
-      return
-    }
     const x = (Math.max(view.left, rect.left) + Math.min(view.right, rect.right) - bar.offsetWidth) / 2
-    const above = rect.top - bar.offsetHeight - 8
+    const above = rect.top - bar.offsetHeight - 6
     bar.style.left = Math.max(view.left + 4, Math.min(x, view.right - bar.offsetWidth - 4)) + 'px'
-    const below = rect.bottom + (touch ? 24 : 8)
-    bar.style.top = (above >= view.top && (!touch || below > limit) ? above : Math.min(below, limit)) + 'px'
+    const below = rect.bottom + (touch ? 24 : 6)
+    const preferAbove = !touch && (active.backwards || rows.length === 1)
+    const top = (preferAbove && above >= view.top + 4) || below > limit ? above : below
+    bar.style.top = Math.max(view.top + 4, Math.min(top, limit)) + 'px'
   }
   function snapMargin(down, e) {
     if (!down.caret?.node.isConnected || (!down.canvas && e.target.tagName !== 'CANVAS')

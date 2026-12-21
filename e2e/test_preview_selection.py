@@ -679,6 +679,12 @@ def test_ambiguous_or_stale_preview_cannot_anchor_comments(page):
     page.click("#pvCopy")
     page.wait_for_function("async () => await navigator.clipboard.readText() === 'Review now'")
     expect(page.locator("#pvComment")).to_be_hidden()
+    _drag(page, _point(page, "Review", 2, 1), _point(page, "now", 2, 1))
+    expect(page.locator("#pvComment")).to_be_visible()
+    expect(page.locator("#pos")).to_have_text("Line 4, column 10")
+    page.click("#pvComment")
+    expect(page.locator("#pop .nwQt")).to_contain_text("view no")
+    page.keyboard.press("Escape")
     _drag(page, _point(page, "Literal", 0), _point(page, "passage", 7))
     expect(page.locator("#pvComment")).to_be_visible()
     put_source(page, "Literal passage.\n\nLiteral passage.\n#unknown-call()")
@@ -875,8 +881,9 @@ def test_preview_zoom_and_scroll_during_margin_drag(page):
     page.evaluate("window.previewZoom.set(150)")
     page.wait_for_function("""() => {
         const rect = getSelection().getRangeAt(0).getBoundingClientRect()
-        const bar = document.querySelector('#pvComment').getBoundingClientRect()
-        return bar.left > rect.right && Math.abs((rect.top + rect.bottom - bar.top - bar.bottom) / 2) < 2
+        const bar = document.querySelector('#pvSelection').getBoundingClientRect()
+        return Math.abs(rect.left + rect.right - bar.left - bar.right) < 4 &&
+            Math.min(Math.abs(rect.top - bar.bottom - 6), Math.abs(bar.top - rect.bottom - 6)) < 2
     }""")
     page.keyboard.press("Escape")
     x, y = _point(page, "Starting", 0)

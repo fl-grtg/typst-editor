@@ -880,11 +880,13 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
           if (bind[2]) {
             f.valueAt = base + j + bind[0].length
             const value = mask.slice(f.valueAt)
+            f.binding.plain = value.match(/^\[([\p{L}\p{N} ]+)\][ \t]*(?:\r?\n|$)/u)?.[1]
             if (/^(?:std\.)?image(?:\.with\(|[ \t]*(?:[;}\n]|$))/.test(value)) f.binding.image = 'call'
             else if (/^(?:std\.)?image\(/.test(value) && !/^(?:std\.)?image\(\s*"[^"]*\.svg"/i.test(value)) f.binding.image = 'value'
           }
         }
       }
+      if (st.length === 1 && line.trim() === '#' + name) body.expansion = lookup(name)?.plain
       if (name || line[j] !== '[') trackCode(f, name, base + j, false)
       if (line.startsWith('#math.equation(', at)) f.bounds = { line: li + 1, from: line.slice(0, at).trim() ? at : 0 }
       if (f.fn) emit(' ', at) // the marker is a gap in the paragraph: a click on it or its back-link lands on the call
@@ -1078,6 +1080,7 @@ function srcViewScan(raw) { // one pass over the whole text: a mode stack carrie
     }
     const trim = o => ({ s: o.s.trim(), map: o.map.slice(o.s.length - o.s.trimStart().length, o.s.length - (o.s.length - o.s.trimEnd().length)) })
     const L = { line: li + 1, ...trim(body), raw: line }
+    if (body.expansion) L.expansion = body.expansion
     if (note.s.trim()) L.note = { ...trim(note), credit: note.credit } // srcViewNorm places it after the paragraph, where the PDF has it too
     out.push(L)
   }

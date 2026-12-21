@@ -44,7 +44,7 @@ body.present .pvTextLayer, body.present #pvSelection { display: none; }
   position: fixed; z-index: 20; display: flex; padding: 2px; border-radius: var(--r-md);
   background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--sh-pop);
 }
-#pvSelection button { width: 30px; height: 30px; padding: 0; }
+#pvSelection button { width: 27px; height: 27px; padding: 0; }
 @media (pointer: coarse) { #pvSelection button { width: 42px; height: 42px; } }
 #pvCommentHover { position: fixed; z-index: 90; width: max-content; max-width: min(320px, calc(100vw - 16px)); max-height: 35vh; overflow: auto; overflow-wrap: anywhere; }
 /* PDF links (js/50-preview.js): invisible boxes over the canvas, the browser
