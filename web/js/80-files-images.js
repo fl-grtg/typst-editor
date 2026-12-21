@@ -172,8 +172,8 @@ async function closeTab(k) { // closing only hides the tab; the file stays in th
   if (closingActive) {
     const i = items.indexOf(k), next = items[i - 1] ?? items[i + 1]
     if (next === undefined) { // last tab: back to the empty view
-      if (!await flushTab(true)) return
-      openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; closeView(); return
+      if (!await flushTab(true) || !closeView()) return
+      openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; return
     }
     if (!await switchTab(next)) return
   }
@@ -184,8 +184,8 @@ async function closeOtherTabs(k) {
   openTabs = openTabs.filter(x => x === tabAbs(k)); tabStoreSave(); tabSig = ''; paintTabs(); paintErr()
 }
 async function closeAllTabs() {
-  if (!await flushTab()) return
-  openTabs = []; tabStoreSave(); tabSig = ''; closeView()
+  if (!await flushTab() || !closeView()) return
+  openTabs = []; tabStoreSave(); tabSig = ''
 }
 function tabRun(fn) { return () => Promise.resolve().then(fn).catch(e => toast(e.message)) }
 function tabMenuItems(k, name) {
@@ -389,6 +389,12 @@ async function switchTab(name, nosave, preserveView = false, stillCurrent) { // 
 function stashTab() {
   const value = { t: Date.now(), user, c: getT(), version: tabVersions.get(activeFile), base: fileCache.get(activeFile)?.liveText }
   return lsSet(fileStashKey(docId, activeFile), JSON.stringify(value))
+}
+function keepaliveTab() {
+  // Only flushTab can validate a live snapshot against the current server text.
+  if (navigator.onLine === false || window.offlineCopy || !tabCanEdit(activeFile) ||
+    !tabVersions.get(activeFile) || fileCache.get(activeFile)?.liveText != null) return
+  fetch(tabReq(activeFile), { method: 'PUT', body: getT(), keepalive: true }).catch(() => {})
 }
 function clearFileStash(doc, name, text) {
   // A different tab may have stashed a newer draft while this save was in flight.

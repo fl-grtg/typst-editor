@@ -586,7 +586,7 @@ async function openProject(p) { // a project opens with its last edited document
   if (window.changeSession && typeof endChangeSession === 'function' && !await endChangeSession()) return
   if (window.suggestionDraft && !await leaveSuggestionDraft()) return
   if (!(await flushTpl()) || !(await flushTab(true))) return
-  closeView()
+  if (!closeView()) return
   docProject = p.id
   setSide(false, true)
 }

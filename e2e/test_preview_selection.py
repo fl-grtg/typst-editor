@@ -255,6 +255,29 @@ def test_offline_restore_cannot_overwrite_a_cached_live_edit(page, browser, base
         peer.close()
 
 
+def test_offline_home_keeps_main_room_when_storage_is_full(page):
+    doc = _open(page, "pv_full_storage", "Original")
+    page.evaluate("""() => {
+        const set = Storage.prototype.setItem
+        Storage.prototype.setItem = function (key, value) {
+            if (key.startsWith('typst-pending-')) throw new DOMException('Full', 'QuotaExceededError')
+            return set.call(this, key, value)
+        }
+    }""")
+    page.context.set_offline(True)
+    try:
+        page.click("#cm .cm-content")
+        page.keyboard.press("ControlOrMeta+End")
+        page.keyboard.insert_text(" draft")
+        page.evaluate("window.goHome()")
+        expect(page.locator("#cm .cm-content")).to_have_text("Original draft")
+        expect(page.locator("#toast")).to_contain_text("could not be stored")
+        assert page.evaluate("!dispatchEvent(new Event('beforeunload', {cancelable: true}))")
+    finally:
+        page.context.set_offline(False)
+    page.wait_for_function("async id => (await (await fetch('/api/docs/' + id)).json()).content === 'Original draft'", arg=doc, polling=500)
+
+
 def test_offline_main_survives_navigation_to_a_clean_chapter(page):
     doc = _open(page, "pv_dirty_main", 'Main text.\n\n#include "chapter.typ"', "Chapter text.")
     page.context.set_offline(True)

@@ -91,6 +91,29 @@ test('an offline tab opened from Yjs only uses a fresh HTTP version for the exac
   }
 })
 
+test('pagehide cannot bypass a rejected live base, but still saves a versioned REST tab', async () => {
+  const posted = [], handlers = {}
+  let saved
+  const c = context({
+    fileRead: async () => ({ text: 'A', version: 'v1' }),
+    fetch: async (url, req) => posted.push([url, req.body]),
+    localStorage: { setItem: (_, raw) => { saved = JSON.parse(raw) } },
+    addEventListener: (name, fn) => { handlers[name] = fn }, stashMain() {}, stashFileLive() {},
+    tabReq: key => `${key}?version=${c.tabVersions.get(key)}`,
+  })
+  vm.runInContext(saveSource + part('web/js/96-login-actions.js', "addEventListener('pagehide'", 'function oidcErrMsg'), c)
+  c.tabVersions.set(c.activeFile, 'v1')
+  c.fileCache.set(c.activeFile, { readVersion: 'v1', liveText: 'B' })
+  assert.equal(await c.flushTab(), false)
+  handlers.pagehide()
+  assert.equal(saved.base, 'B')
+  assert.equal(saved.c, 'Draft')
+  assert.deepEqual(posted, [])
+  c.fileCache.set(c.activeFile, { readVersion: 'v1' })
+  handlers.pagehide()
+  assert.deepEqual(posted, [['chapter.typ?version=v1', 'Draft']])
+})
+
 test('a navigation waiting for a reconnect PUT uses its acknowledgement only in the same room', async () => {
   for (const reopened of [false, true]) {
     const pending = deferred(), c = context({ api: () => pending.promise })
@@ -245,7 +268,7 @@ test('opening a module right after a create asks the server when the list refres
     flushTpl: async () => true, flushTab: async () => true,
     tplCached: name => c.myTpl.find(x => x.name === name),
     api: async (method, url) => { calls.push([method, url]); return { name: 'numbers.csv', content: 'a,b', version: 'v1' } },
-    autoCloseDrawer: () => {}, leaveDoc: () => {}, hidePops: () => {}, setView: () => {},
+    autoCloseDrawer: () => {}, leaveDoc: () => true, hidePops: () => {}, setView: () => {},
     paintSuggestionControls: () => {}, paintOutline: () => {}, sidebar: () => {}, paintCrumb: () => {}, paintFileInfo: () => {}, paintSaveCloud: () => {},
     cm: { state: { facet: () => true }, dispatch: () => {} },
     editableComp: { reconfigure: x => x }, editMode: x => x, gutter: () => {},

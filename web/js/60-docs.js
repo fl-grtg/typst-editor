@@ -914,13 +914,17 @@ async function resSync() { // SSE follow-up: fresh list first, open resource fol
   }
 }
 function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
+  // Secure the buffers before clearing any room or view state.
+  if (!stashMain() || (activeFile && docId && tabDirty && !stashTab()) || (fileLive?.dirty && !stashFileLive(fileLive))) {
+    toast(t('projects.draftStorageFailed'))
+    return false
+  }
   trashEntryId = ''
   window.__docSynced = false
   setWelcome(false)
   clearTimeout(scrollT)
   saveDocScroll() // previous doc: remember editor + preview spot before the buffers reset
   scrollRestore = null
-  stashMain()
   mainDirty = false
   mainPending = null
   if (window.suggestionDraft && !stopSuggestionDraft(false)) stopSuggestionDraft()
@@ -935,8 +939,7 @@ function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
   clearTimeout(connT); connT = 0 // stale disconnect paint must not fire in the next doc
   if (activeFile && docId && tabDirty) { // pending file/template save: take along silently (keepalive)
     clearTimeout(fileT)
-    stashTab()
-    if (navigator.onLine !== false && !window.offlineCopy && tabCanEdit(activeFile)) fetch(tabReq(activeFile), { method: 'PUT', body: getT(), keepalive: true }).catch(() => {})
+    keepaliveTab()
   }
   cmpDiags = []; errKey = ''; errLines = []; tabDirty = false; tabState.clear(); tabVersions.clear(); tabSig = ''; clearTimeout(tabT)
   prov?.destroy(); ydoc?.destroy(); prov = ydoc = ytext = null
@@ -955,6 +958,7 @@ function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
   clearPeerEdges()
   $('cBadge').style.display = 'none'
   const eb = $('eBadge'); if (eb) eb.style.display = 'none'
+  return true
 }
 async function openTrashEntry(entry, items) { // read-only peek for trashed docs, modules, and project files
   if (window.changeSession && typeof endChangeSession === 'function' && !await endChangeSession()) return
@@ -966,7 +970,7 @@ async function openTrashEntry(entry, items) { // read-only peek for trashed docs
   try { data = await api('GET', '/api/trash/' + encodeURIComponent(entry.id)) } catch (e) { toast(e.message); return }
   if (n !== openN || tplDirty || tabDirty) return // stale or unsaved edits while loading
   autoCloseDrawer()
-  leaveDoc()
+  if (!leaveDoc()) return
   docId = ''; tplName = ''; trashEntryId = entry.id; docRole = ''; window.__docSynced = true
   hidePops()
   setView('split')
@@ -1019,7 +1023,7 @@ async function openTpl(name) {
   }
   ++tplOpenN
   autoCloseDrawer()
-  leaveDoc()
+  if (!leaveDoc()) return
   docId = ''; tplName = name; docRole = ''; window.__docSynced = true // module: plain REST, no live buffer to wait for
   tplVer = tpl.updated_at || ''; tplDirty = false
   hidePops()
@@ -1066,15 +1070,17 @@ let openN = 0, openingDoc = false, synced = false // sync state ready? Else no e
 let mainDirty = false // the main room can have unsent edits while a clean file tab is visible
 let mainPending = null
 function stashMain() {
-  if (!docId || !ytext || openedTrashed || !(mainDirty || prov?.ws?.bufferedAmount)) return
+  if (!docId || !ytext || openedTrashed || !(mainDirty || prov?.ws?.bufferedAmount)) return true
   // Keep the original Yjs identities: the offline copy can predate edits already on the server.
   const key = 'typst-pending-' + docId, draft = { t: Date.now(), user, c: ytext.toString() }
   const update = bytesToBase64(Y.encodeStateAsUpdate(ydoc))
-  mainPending = JSON.stringify({ ...draft, update })
-  if (!lsSet(key, mainPending)) {
-    mainPending = JSON.stringify(draft)
-    lsSet(key, mainPending)
+  let raw = JSON.stringify({ ...draft, update })
+  if (!lsSet(key, raw)) {
+    raw = JSON.stringify(draft)
+    if (!lsSet(key, raw)) return false
   }
+  mainPending = raw
+  return true
 }
 async function confirmMain() {
   // "synced" means we received the server diff, not that the server accepted ours.
@@ -1143,7 +1149,7 @@ function closeView() { // no doc open: buttons off, empty view in
         keepalive: true }).catch(() => toast(t('docs.offlineRetry')))
     } catch (e) { toast(t('docs.offlineRetry')) }
   }
-  leaveDoc()
+  if (!leaveDoc()) return false
   docId = ''; tplName = ''; lastC = ''; docTitle = ''; paintSuggestionControls()
   for (const b of ['shareBtn', 'histBtn', 'symBtn', 'imgBtn', 'mediaBtn', 'tplBtn', 'del', 'renBtn', 'dlTyp', 'dlPdf', 'dlPng', 'dlSvg', 'dlZip', 'cNew']) $(b).style.display = 'none'; $('colWrap').hidden = true
   for (const s of ['wsDot', 'wsTxt', 'save']) $(s).style.display = 'none' // no doc: no status blobs
@@ -1159,6 +1165,7 @@ function closeView() { // no doc open: buttons off, empty view in
   paintTabs() // hides the tab bar: no doc open
   paintOwn(); paintShared(lastShared) // clear the active row highlight
   setT(''); gutter(); paintOutline()
+  return true
 }
 async function goHome() { // header home button: same guards as opening another document, then the welcome page
   if (window.suggestionDraft && !await leaveSuggestionDraft()) return
@@ -1188,7 +1195,7 @@ async function openDoc(id, opts) {
     if (docId === id && tabSeq !== tabAt) return // a tab clicked meanwhile wins over reopening the shown document
     if (tplDirty || tabDirty) return // input while loading: keep the unsaved buffer
     autoCloseDrawer()
-    leaveDoc()
+    if (!leaveDoc()) return
     if (mobileLayout.matches) setView('editor')
     else if (tplName) setView('split')
     if (!opts?.keepMenu) hidePops()

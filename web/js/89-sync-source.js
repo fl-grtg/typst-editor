@@ -130,8 +130,9 @@ function pvImgMatch() { // PDF image boxes -> image() lines: the closest pair wi
   if (memo && memo.sig === sig && memo.outline === pvOutlineGen && memo.shown === shownN && memo.active === (activeFile || '') && memo.total === total
     && pvImgSame(memo.imgs, pvImgs) && pvImgSame(memo.texts, pvTexts)) return memo.out // cursor follows reuse the pairing of the same screen
   const anchors = new Map(), srcs = pvSrcImages(anchors), boxes = pvImgBoxes(srcs.length), out = [], hints = []
-  // On graphic sheets there is no nearby text. Use drawing order, even across pages.
-  if (pvTexts.every(page => !page.length) && boxes.length === srcs.length) {
+  // A complete draw stream preserves nested and repeated includes. Nearby text
+  // can belong to the parent or a previous occurrence, so only use it to fill gaps.
+  if (boxes.length === srcs.length) {
     for (const b of boxes) out.push({ ...b, src: srcs[out.length] })
   } else if (boxes.length && srcs.length) {
     boxes.sort((a, b) => a.page - b.page || a.y0 - b.y0 || a.x0 - b.x0)
@@ -152,16 +153,6 @@ function pvImgMatch() { // PDF image boxes -> image() lines: the closest pair wi
       out.push({ ...boxes[bi], src: srcs[si] })
     }
     out.sort((a, b) => a.page - b.page || a.y0 - b.y0 || a.x0 - b.x0) // click lookup walks the page in reading order
-    // A shared paragraph locates the group, not the individual images in it.
-    if (boxes.length === srcs.length) {
-      for (let i = 0, end; i < out.length; i = end) {
-        end = i + 1
-        while (end < out.length && hints[end] === hints[i]) end++
-        if (end === i + 1) continue
-        const group = out.slice(i, end).map(b => b.src).sort((a, b) => a.order - b.order)
-        for (let j = i; j < end; j++) out[j].src = group[j - i]
-      }
-    }
   }
   pvImgMemo = { sig, outline: pvOutlineGen, shown: shownN, active: activeFile || '', total, imgs: pvImgs.slice(), texts: pvTexts.slice(), out }
   return out

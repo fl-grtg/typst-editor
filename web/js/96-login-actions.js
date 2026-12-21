@@ -334,8 +334,8 @@ addEventListener('pagehide', () => { // stash latest edits, 2s save may still be
   if (tplName && tplDirty) {
     fetch('/api/templates', { method: 'POST', headers: head,
       body: JSON.stringify({ name: tplName, content: getT(), ...(tplVer ? { version: tplVer } : {}) }), keepalive: true })
-  } else if (docId && activeFile && tabDirty && tabCanEdit(activeFile)) {
-    fetch(tabReq(activeFile), { method: 'PUT', body: getT(), keepalive: true })
+  } else if (docId && activeFile && tabDirty) {
+    keepaliveTab()
   } // the live document text: Yjs persists it; a forced REST save of this tab's snapshot could overwrite a peer's newer edit
 })
 

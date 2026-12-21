@@ -135,7 +135,7 @@ function oldPairs(boxes, srcs) { // the replaced O(boxes x sources) sort, kept a
   return out.sort((a, b) => a[0] - b[0])
 }
 
-test('the lazy nearest pairing is the same greedy pairing as the full pair sort', () => {
+test('complete image streams follow drawing order; incomplete streams use the nearest free pair', () => {
   let seed = 20261117
   const rnd = n => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % n }
   for (let t = 0; t < 200; t++) {
@@ -144,6 +144,7 @@ test('the lazy nearest pairing is the same greedy pairing as the full pair sort'
     srcs.sort((a, b) => a.order - b.order) // pvSrcImages: document order, duplicate lines allowed
     const boxes = Array.from({ length: B }, (_, bi) => ({ page: 0, x0: 0, y0: bi * 3, y1: bi * 3 + 2, h: 2, w: 10, vh: 1, id: 'box' + bi, sig: 's' + bi }))
     const got = Array.from(pairContext(boxes, srcs).pvImgMatch(), o => [Number(o.id.slice(3)), o.src.si]).sort((a, b) => a[0] - b[0])
-    assert.deepEqual(got, oldPairs(boxes, srcs), 'case ' + t + ': B=' + B + ' S=' + S)
+    const expected = B === S ? srcs.map((src, i) => [i, src.si]) : oldPairs(boxes, srcs)
+    assert.deepEqual(got, expected, 'case ' + t + ': B=' + B + ' S=' + S)
   }
 })

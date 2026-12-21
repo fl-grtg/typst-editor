@@ -44,22 +44,40 @@ def test_textless_click_uses_pdf_coordinates(page, worker):
         expect(page.locator("#pos")).to_contain_text(f"Line {line},")
 
 
-@pytest.mark.parametrize("layout", ["inline", "direct", "wrapped", "argument", "captioned", "chapter"])
+@pytest.mark.parametrize("layout", [
+    "inline", "direct", "wrapped", "argument", "captioned", "chapter", "mid", "heading", "trailing", "repeat",
+])
 def test_images_follow_nested_include_order(page, layout):
     register_api(page, f"pv_inner_{layout}")
     outer = '#include "inner.typ"'
     image = '#image("lake.png", width: 100%)'
     inner = image
-    if layout in ("captioned", "chapter"):
+    if layout == "repeat":
+        src = f'Start\n#include "outer.typ"\n#pagebreak()\nMiddle\n{image}\n#pagebreak()\nEnd\n#include "outer.typ"'
+        outer = f"First photo\n{image}\n#pagebreak()\nSecond photo\n{image}"
+        expected = [(1, "outer.typ", 2), (2, "outer.typ", 5), (3, "Nested", 5), (4, "outer.typ", 2), (5, "outer.typ", 5)]
+    elif layout == "heading":
+        src = '= Title\n#include "outer.typ"'
+        outer = f"== Outer Section\n{outer}\n#pagebreak()\n== Outer Figure\n{image}"
+        expected = [(1, "inner.typ", 1), (2, "outer.typ", 5)]
+    elif layout == "trailing":
+        src = '#include "outer.typ"'
+        outer = f"Shoreline.\n{outer}; {image}"
+        inner += "\n#pagebreak()"
+        expected = [(1, "inner.typ", 1), (2, "outer.typ", 2)]
+    elif layout in ("captioned", "chapter", "mid"):
         first = image + "\nShoreline.\n#pagebreak()\n"
         src = '#include "outer.typ"'
         if layout == "chapter":
             outer = first + outer
         else:
             src = first + src
-        inner = "Reeds.\n" + image
+        if layout == "mid":
+            outer = '#include "mid.typ"'
+        else:
+            inner = "Reeds.\n" + image
         name = "outer.typ" if layout == "chapter" else "Nested"
-        expected = [(1, name, 1), (2, "inner.typ", 2), (1, name, 1)]
+        expected = [(1, name, 1), (2, "inner.typ", 1 if layout == "mid" else 2), (1, name, 1)]
     elif layout != "inline":
         value = '[#include "outer.typ"]' if layout == "wrapped" else 'include "outer.typ"'
         use = "#align(center, chapter)" if layout == "argument" else "#chapter"
@@ -71,24 +89,31 @@ def test_images_follow_nested_include_order(page, layout):
     doc = page.request.post("/api/docs/create", data={"title": "Nested", "content": src}).json()["id"]
     project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
     assert put_file(page.request, project, "outer.typ", outer).ok
+    if layout == "mid":
+        assert put_file(page.request, project, "mid.typ", 'Mid heading\n#include "inner.typ"').ok
     assert put_file(page.request, project, "inner.typ", inner).ok
     assert put_file(page.request, project, "lake.png", _png((10, 90, 180))).ok
     page.goto("/")
     open_project(page, "Nested")
-    expect(page.locator(".pvPage")).to_have_count(2, timeout=60_000)
+    expect(page.locator(".pvPage")).to_have_count(5 if layout == "repeat" else 2, timeout=60_000)
     for n, name, line in expected:
-        preview_click(page, n, .4, .2)
+        preview_click(page, n, .4, .28)
         expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text(name)
-        expect(page.locator("#pos")).to_have_text(f"Line {line}, column 2")
+        col = outer.splitlines()[line - 1].index("image(") + 1 if name == "outer.typ" else 2
+        expect(page.locator("#pos")).to_have_text(f"Line {line}, column {col}")
 
 
-@pytest.mark.parametrize("value", ['[#include "a.typ"]', 'block(include "a.typ")', 'align(center)[#include "a.typ"]'])
+@pytest.mark.parametrize("value", ['[#include "a.typ"]', 'block(include "a.typ")', 'align(center)[#include "a.typ"]', 'inline'])
 def test_images_above_one_paragraph_follow_their_draw_order(page, value):
     register_api(page, "pv_order_" + ("wrapped" if value.startswith("[") else value[:5]))
     src = f'''#set page(width: 300pt, height: 400pt, margin: 30pt)
 #let chapter = {value}
 #image("lake.png", width: 50pt)
 #align(center, chapter)
+Finishing'''
+    if value == "inline":
+        src = '''#set page(width: 300pt, height: 400pt, margin: 30pt)
+#include "a.typ"; #image("lake.png", width: 50pt)
 Finishing'''
     doc = page.request.post("/api/docs/create", data={"title": "Draw", "content": src}).json()["id"]
     project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
@@ -97,10 +122,14 @@ Finishing'''
     page.goto("/")
     open_project(page, "Draw")
     expect(page.locator(".pvTextLayer span", has_text="Finishing")).to_be_visible(timeout=60_000)
-    for x, y, name, line in [(.18, .1, "Draw", 3), (.5, .21, "a.typ", 1), (.18, .1, "Draw", 3)]:
+    clicks = [(.18, .1, "Draw", 3), (.5, .21, "a.typ", 1), (.18, .1, "Draw", 3)]
+    if value == "inline":
+        clicks = [(.18, .15, "a.typ", 1), (.18, .23, "Draw", 2)]
+    for x, y, name, line in clicks:
         preview_click(page, 1, x, y)
         expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text(name)
-        expect(page.locator("#pos")).to_have_text(f"Line {line}, column 2")
+        col = src.splitlines()[line - 1].index("image(") + 1 if name == "Draw" else 2
+        expect(page.locator("#pos")).to_have_text(f"Line {line}, column {col}")
 
 
 def test_discarded_image_include_cannot_steal_the_visible_image(page):

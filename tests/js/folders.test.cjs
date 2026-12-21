@@ -250,7 +250,7 @@ test('a file removed elsewhere keeps its tab while it has unsent edits', () => {
 test('closing a tab hides it and activates the left neighbour; the last tab closes the view', async () => {
   let closed = 0
   const c = tabsCtx({ projects: [{ id: 'p', entries: { documents: [{ id: 'd' }], files: [{ path: 'a.typ' }, { path: 'b.typ' }] } }],
-    flushTab: async () => true, paintErr() {}, closeView: () => { closed++ } })
+    flushTab: async () => true, paintErr() {}, closeView: () => { closed++; return true } })
   vm.runInContext("openTabs = ['d:d', 'f:a.typ', 'f:b.typ', 'r:old-module.typ']; openTabsScope = 'p'; activeFile = 'b.typ'", c)
   assert.deepEqual(Array.from(c.tabItems()), ['', 'a.typ', 'b.typ']) // stale keys of the old model drop out
   const switched = []
@@ -260,6 +260,11 @@ test('closing a tab hides it and activates the left neighbour; the last tab clos
   assert.deepEqual(Array.from(vm.runInContext('openTabs', c)), ['d:d', 'f:a.typ', 'r:old-module.typ'])
   await c.closeTab('')
   assert.deepEqual(Array.from(vm.runInContext('openTabs', c)), ['f:a.typ', 'r:old-module.typ'])
+  const close = c.closeView
+  c.closeView = () => false
+  await c.closeTab('a.typ')
+  assert.deepEqual(Array.from(vm.runInContext('openTabs', c)), ['f:a.typ', 'r:old-module.typ'])
+  c.closeView = close
   await c.closeTab('a.typ') // the only one left: back to the empty view
   assert.deepEqual(Array.from(vm.runInContext('openTabs', c)), ['r:old-module.typ'])
   assert.equal(closed, 1)
