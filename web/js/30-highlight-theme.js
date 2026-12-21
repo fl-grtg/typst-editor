@@ -343,7 +343,10 @@ function flushAnchors() {
         s.sent = null
       }
       console.warn('anchor save failed', e)
-    }).finally(() => { s.busy = false })
+    }).finally(() => {
+      s.busy = false
+      if (!s.sent && anchorDirty.get(key) === s) flushAnchors()
+    })
   }
 }
 function commentReplacement(changes, from, to) {

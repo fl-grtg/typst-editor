@@ -58,8 +58,13 @@ function openFileLive(path) { // resolves with the synced room, null when it is 
 }
 async function confirmFileLive(f) {
   if (!f?.dirty || !f.prov.synced || !tabCanEdit(f.path)) return
-  const { text } = await fileRead(f.path)
-  if (fileLive !== f || !f.dirty || !f.prov.synced || !tabCanEdit(f.path) || text !== f.ytext.toString()) return
+  const revision = f.revision
+  const { text, version } = await fileRead(f.path)
+  if (fileLive !== f || revision !== f.revision || !version || text !== f.ytext.toString()) return
+  // GET /files/path includes unflushed room text. The list only names committed versions.
+  const { files } = await api('GET', `/api/projects/${f.project}/files`)
+  if (fileLive !== f || revision !== f.revision || !f.dirty || !f.prov.synced || !tabCanEdit(f.path) ||
+    text !== f.ytext.toString() || !files.some(row => row.path === f.path && row.version === version)) return
   clearFileStash(f.doc, f.path, text)
   f.dirty = false
   f.base = null
@@ -70,6 +75,7 @@ function fileLocal(changes, oldLen) { // own typing in the live tab -> its room
   const before = f.shadow
   yPush(f.ydoc, f.ytext, f.shadow, changes, oldLen)
   f.shadow = getT()
+  f.revision = (f.revision || 0) + 1
   // The socket can close after sending but before the server accepts this edit.
   if (!f.dirty) f.base = before
   f.dirty = true

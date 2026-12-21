@@ -186,6 +186,28 @@ test('closing a connected tab stashes text the socket has not sent yet', () => {
   assert.equal(stash['typst-pending-d1'], '') // deleting the whole main document is also an edit
 })
 
+test('an older GET cannot confirm an undo, and pagehide preserves two independent drafts', async () => {
+  const entries = new Map(), key = 'typst-pending-d'
+  const c = vm.createContext({ docId: 'd', docRole: 'owner', user: 'alice', prov: { synced: true },
+    ytext: { toString: () => c.text }, text: 'B', openedTrashed: false, ydoc: {}, Y: { encodeStateAsUpdate() {} },
+    bytesToBase64: () => 'large', localStorage: { getItem: k => entries.get(k) },
+    lsSet: (k, v) => { if (JSON.parse(v).update) return false; entries.set(k, v); return true },
+    api: async () => ({ content: 'A' }), paintConn() {} })
+  vm.runInContext(between(docs, 'let mainDirty', 'let connT') + 'mainDirty = true', c)
+  const checked = c.confirmMain()
+  c.text = 'A'
+  vm.runInContext('mainRevision++', c)
+  await checked
+  assert.equal(vm.runInContext('mainDirty', c), true)
+  c.text = 'B'
+  assert.equal(c.stashMain(true), true)
+  vm.runInContext('mainPending = null', c)
+  c.text = 'C'
+  assert.equal(c.stashMain(true), true)
+  assert.equal(JSON.parse(entries.get(key)).c, 'C')
+  assert.equal(JSON.parse(entries.get(key + '-previous')).c, 'B')
+})
+
 test('only matching persisted text from the same room releases the offline warning', async () => {
   const c = vm.createContext({ docId: 'd', docRole: 'editor', prov: { synced: true }, ytext: { toString: () => 'ABC' },
     user: 'alice', paintConn() {}, localStorage: { getItem() { return null } } })
@@ -248,7 +270,15 @@ test('a live module waits for the server to reflect offline typing before releas
   handlers.synced(false); prov.wsconnected = prov.synced = true; handlers.synced(true)
   await c.confirmFileLive(c.fileLive)
   assert.equal(c.fileLive.dirty, true)
-  c.fileRead = async () => ({ text: c.text })
+  c.fileRead = async () => ({ text: c.text, version: 'live' })
+  c.api = async () => ({ files: [{ path: 'a.typ', version: 'disk' }] })
+  await c.confirmFileLive(c.fileLive)
+  assert.equal(c.fileLive.dirty, true)
+  c.api = async () => ({ files: [{ path: 'a.typ', version: 'live' }] })
+  const pending = c.confirmFileLive(c.fileLive)
+  c.fileLive.revision++
+  await pending
+  assert.equal(c.fileLive.dirty, true)
   await c.confirmFileLive(c.fileLive)
   assert.equal(c.fileLive.dirty, false)
   assert.equal(save.textContent, 'docs.saved')
@@ -319,7 +349,6 @@ test('a lost anchor reply must not skip a committed intermediate range', async (
     c.dirtyAnchor({ id: 'one', anchor: 2, anchor_range: 'b' }, 'a')
     await poll()
     c.dirtyAnchor({ id: 'one', anchor: 3, anchor_range: 'c' }, 'b')
-    await poll()
     await poll()
     assert.equal(stored, 'c')
   }

@@ -1069,6 +1069,7 @@ addEventListener('online', () => { if (tplName && tplDirty) flushTpl() })
 let openN = 0, openingDoc = false, synced = false // sync state ready? Else no empty save to DB
 let mainDirty = false // the main room can have unsent edits while a clean file tab is visible
 let mainPending = null
+let mainRevision = 0
 function stashMain(emergency = false) {
   if (!docId || !ytext || openedTrashed || !(mainDirty || prov?.ws?.bufferedAmount)) return true
   // Keep the original Yjs identities: the offline copy can predate edits already on the server.
@@ -1076,7 +1077,13 @@ function stashMain(emergency = false) {
   // A previous cold start may have left an unmerged recovery copy.
   try {
     const previous = localStorage.getItem(key)
-    if (previous && previous !== mainPending && JSON.parse(previous).c !== draft.c) return false
+    if (previous && previous !== mainPending && JSON.parse(previous).c !== draft.c) {
+      if (!emergency) return false
+      // Keep the unclaimed copy available as well as the latest pagehide draft.
+      const backup = key + '-previous'
+      const saved = localStorage.getItem(backup)
+      if (saved ? saved !== previous : !lsSet(backup, previous)) return false
+    }
   } catch (e) { return false }
   const update = bytesToBase64(Y.encodeStateAsUpdate(ydoc))
   let raw = JSON.stringify({ ...draft, update })
@@ -1091,14 +1098,16 @@ function stashMain(emergency = false) {
 }
 async function confirmMain() {
   // "synced" means we received the server diff, not that the server accepted ours.
-  const room = prov
+  const room = prov, revision = mainRevision
   if (!mainDirty || !room?.synced || docRole === 'reviewer') return
   const d = await api('GET', `/api/docs/${docId}`)
-  if (room !== prov || !room.synced || d.trashed || d.role === 'reviewer' || d.content !== ytext.toString()) return
+  if (room !== prov || revision !== mainRevision || !room.synced || d.trashed || d.role === 'reviewer' || d.content !== ytext.toString()) return
   mainDirty = false
   paintConn()
   const key = 'typst-pending-' + docId
-  if (mainPending && localStorage.getItem(key) === mainPending) localStorage.removeItem(key)
+  if (mainPending) for (const k of [key, key + '-previous']) {
+    if (localStorage.getItem(k) === mainPending) localStorage.removeItem(k)
+  }
   mainPending = null
 }
 function wsLive() { return !!(prov && prov.wsconnected) } // Yjs carries the document text; REST autosave would only 409
@@ -1264,7 +1273,7 @@ async function openDoc(id, opts) {
       ydoc = yy; ytext = yt; prov = pp
       ytext.observe((e, tx) => {
         // An open socket can still reject the update. Only confirmMain knows it was saved.
-        if (tx.local) mainDirty = true
+        if (tx.local) { mainDirty = true; mainRevision++ }
         if (tx.origin !== 'local') pullRemote(e)
       })
       prov.awareness.on('change', renderPeers)
@@ -1283,7 +1292,9 @@ async function openDoc(id, opts) {
       scrollApplyEditor()
     }
     try { // pagehide backup: keepalive misses 409, restore stashed edits here
-      const key = 'typst-pending-' + id, raw = localStorage.getItem(key)
+      const primary = 'typst-pending-' + id
+      const key = localStorage.getItem(primary) ? primary : primary + '-previous'
+      const raw = localStorage.getItem(key)
       let draft
       try { draft = JSON.parse(raw) } catch (e) { draft = { c: raw } } // legacy plain text
       if (typeof draft?.c === 'string' && (!draft.user || draft.user === user) && !openedTrashed && docRole !== 'reviewer') {
@@ -1300,6 +1311,7 @@ async function openDoc(id, opts) {
             // An offline deletion can leave exactly the text of an older copy.
             if (draft.c === shown && (!opts?.copy || draft.update === bytesToBase64(Y.encodeStateAsUpdate(ydoc)))) {
               if (!opts?.copy) localStorage.removeItem(key)
+              else mainPending = raw
               return
             }
             toast(t('docs.stashFound'), async () => { // opt-in: others may have edited since, never overwrite silently
@@ -1309,6 +1321,7 @@ async function openDoc(id, opts) {
               if (draft.update) Y.applyUpdate(ydoc, Uint8Array.from(atob(draft.update), c => c.charCodeAt(0)))
               else { setYText(draft.c); setT(draft.c); shadow = draft.c }
               mainPending = raw
+              mainRevision++
               mainDirty = true
               reanchor(); gutter(); refreshHl(); queueSave(); queueRender(); paintOutline()
               toast(t('docs.stashRestored'))
