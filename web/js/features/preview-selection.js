@@ -370,7 +370,18 @@ function pvSelectedText({ start, end }) {
     else {
       // Keep the native range even when clipboard access is denied or absent on LAN HTTP.
       const copied = () => toast(t('common.copied'))
-      const fallback = () => { if (pvSameSelection(pick) && document.execCommand('copy')) copied() }
+      const fallback = () => {
+        if (!pvSameSelection(pick)) return
+        // The button explicitly targets the PDF even if a search field still has focus.
+        const write = e => {
+          if (!e.clipboardData) return
+          e.preventDefault()
+          e.clipboardData.setData('text/plain', text)
+          copied()
+        }
+        document.addEventListener('copy', write, true)
+        try { document.execCommand('copy') } finally { document.removeEventListener('copy', write, true) }
+      }
       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(copied, fallback)
       else fallback()
     }

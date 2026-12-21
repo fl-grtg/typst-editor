@@ -273,6 +273,21 @@ test('local and imported layouts cannot shift a repeated paragraph onto its foot
   }
 })
 
+test('a running header cannot claim a word inside a note or a credit', () => {
+  for (const [call, printed, y] of [
+    ['Intro text#footnote[See Methods later].', 'See Methods later', 730],
+    ['Intro text#footnote[Methods].', 'Methods', 730],
+    ['#quote(block: true, attribution: [Methods])[Intro text]', '\u2014 Methods', 160],
+  ]) {
+    const src = '#set page(header: [Methods])\n' + call
+    useDoc(ctx, src, [[item('Methods', 34), item('Intro text'), item(printed, y)]])
+    const M = ctx.smMap(), ti = M.toks.findLastIndex(t => t.w === 'methods')
+    assert.equal(ctx.smResolve(M, 0, 1).at, 0)
+    assert.equal(ctx.smResolve(M, ti, 1).at, src.lastIndexOf('Methods') + 1)
+    assert.equal(ctx.smFind(M, '', src.lastIndexOf('Methods') + 1).ti, ti)
+  }
+})
+
 test('single-word notes and credits before a matching paragraph sync in both directions', () => {
   const src = '#std.footnote[Review]\nReview'
   useDoc(ctx, src, [[item('Review'), item('Review', 730)]])

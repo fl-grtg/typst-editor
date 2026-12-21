@@ -82,6 +82,22 @@ def test_images_follow_nested_include_order(page, layout):
         expect(page.locator("#pos")).to_have_text(f"Line {line}, column 2")
 
 
+def test_discarded_image_include_cannot_steal_the_visible_image(page):
+    register_api(page, "pv_hidden_image")
+    src = '#let box(body) = []\n#box(include "secret.typ")\n#image("real.png", width: 100%)'
+    doc = page.request.post("/api/docs/create", data={"title": "Visible", "content": src}).json()["id"]
+    project = page.request.get(f"/api/docs/{doc}").json()["project_id"]
+    assert put_file(page.request, project, "secret.typ", '#image("hidden.png")').ok
+    assert put_file(page.request, project, "real.png", _png("blue")).ok
+    assert put_file(page.request, project, "hidden.png", _png("red")).ok
+    page.goto("/")
+    open_project(page, "Visible")
+    expect(page.locator(".pvPage[data-done] canvas")).to_be_visible(timeout=60_000)
+    preview_click(page, 1, .4, .2)
+    expect(page.locator("#pos")).to_have_text("Line 3, column 2")
+    expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("Visible")
+
+
 @pytest.mark.parametrize("repeat", [True, False])
 def test_header_logo_never_steals_a_body_image(page, repeat):
     register_api(page, f"pv_logo_{int(repeat)}")

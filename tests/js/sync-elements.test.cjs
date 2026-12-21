@@ -92,10 +92,16 @@ test('image sources are real calls: several per line, no config, no vector art, 
   assert.deepEqual(Array.from(decorated.images, o => [o.line, o.col]), [[4, 5], [5, 24], [7, 1], [8, 20]])
 })
 
-test('an image following an include on the same line stays reachable by nearest search', () => {
+function imageCtx() {
   const c = viewCtx()
   vm.runInContext(slice(read('89-sync-map.js'), 'function smIncludes', 'function smLis'), c)
   vm.runInContext(slice(settings, 'function pvSrcImages', 'function pvImgLineHit'), c)
+  c.pvTextDone = [true]
+  return c
+}
+
+test('an image following an include on the same line stays reachable by nearest search', () => {
+  const c = imageCtx()
   c.pvImgs = [Array(5)]
   c.pvSrcList = () => [
     { key: '', text: '#include "a.typ"; #image("b.png")\n#image("c.png")' },
@@ -104,6 +110,30 @@ test('an image following an include on the same line stays reachable by nearest 
   const images = c.pvSrcImages()
   assert.deepEqual(Array.from(images, im => im.key), ['a.typ', 'a.typ', 'a.typ', '', ''])
   for (const [i, image] of images.entries()) assert.equal(c.pvImgNearest(images, image.order, new Set()), i)
+})
+
+test('an uncertain include cannot displace a direct image or taint a cached file', () => {
+  const c = imageCtx(), image = '#image("lake.png")'
+  const files = [{ key: 'outer.typ', text: '#include "inner.typ"' }, { key: 'inner.typ', text: image }]
+  for (const prefix of ['#let box(body) = []\n#box(include "outer.typ")', '#if false [#include "outer.typ"]']) {
+    c.pvSrcList = () => [{ key: '', text: `${prefix}\n${image}\n#include "outer.typ"` }, ...files]
+    c.pvImgs = [Array(2)]
+    assert.deepEqual(Array.from(c.pvSrcImages(), im => im.key), ['', 'inner.typ'])
+    c.pvImgs = [Array(3)]
+    assert.deepEqual(Array.from(c.pvSrcImages(), im => im.key), ['inner.typ', '', 'inner.typ'])
+  }
+})
+
+test('bound images draw at a code argument or code block use', () => {
+  const c = imageCtx()
+  c.pvImgs = [Array(2)]
+  for (const use of ['#box(chapter)', '#{ chapter }']) {
+    c.pvSrcList = () => [
+      { key: '', text: `#let chapter = include "a.typ"\n#image("first.png")\n${use}` },
+      { key: 'a.typ', text: '#image("second.png")' },
+    ]
+    assert.deepEqual(Array.from(c.pvSrcImages(), im => im.key), ['', 'a.typ'])
+  }
 })
 
 test('a listing as a call argument and named strings are visible text', () => {

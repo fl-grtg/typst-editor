@@ -259,6 +259,21 @@ def test_imported_layout_cannot_steal_the_footnote_or_body(page):
     expect(page.locator('#tabs [aria-selected="true"]')).to_contain_text("Notes")
 
 
+def test_running_header_does_not_jump_to_a_footnote_word(page):
+    body = "Intro text#footnote[See Methods later]."
+    _open(page, "pv_running_header", "#set page(header: [Methods])\n" + body)
+    runs = page.locator(".pvTextLayer span", has_text="Methods")
+    expect(runs).to_have_count(2)
+    for i in (1, 0):
+        runs.nth(i).evaluate("el => el.scrollIntoView({block: 'center'})")
+        still(page, n=1)
+        page.mouse.click(*_point(page, "Methods", 2, i))
+        if i:
+            expect(page.locator("#pos")).to_have_text(f"Line 2, column {body.index('Methods') + 3}")
+        else:
+            expect(page.locator("#pos")).to_contain_text("Line 1,")
+
+
 @pytest.mark.parametrize("later", [False, True])
 def test_preview_identical_footnote_and_credit_clicks(page, later):
     footnote = "Review" if later else "Review now"
@@ -300,6 +315,30 @@ def test_preview_drag_opens_include_once_and_uses_latest_endpoint(page, block):
     page.mouse.up()
     expect(page.locator("#pvCopy")).to_be_visible()
     expect(page.locator("#pvComment")).to_be_hidden()
+
+
+def test_preview_copy_button_overrides_focus_but_not_keyboard_copy(page):
+    _open(page, "pv_focus_copy", "Start with *bold* and finish here.")
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.evaluate("""() => {
+        window.readCopy = navigator.clipboard.readText.bind(navigator.clipboard)
+        Object.defineProperty(navigator, 'clipboard', {value: undefined})
+    }""")
+    _drag(page, _point(page, "with", 1), _point(page, "finish", 3))
+    page.evaluate("window.paperRange = getSelection().getRangeAt(0).cloneRange()")
+    page.keyboard.press("ControlOrMeta+f")
+    expect(page.locator("#fQ")).to_be_focused()
+    page.fill("#fQ", "search term")
+    page.locator("#fQ").select_text()
+    page.keyboard.press("ControlOrMeta+c")
+    assert page.evaluate("readCopy()") == "search term"
+    # Chromium clears the paper selection on focus. Recreate browsers retaining both.
+    page.evaluate("getSelection().removeAllRanges(); getSelection().addRange(paperRange)")
+    expect(page.locator("#fQ")).to_be_focused()
+    expect(page.locator("#pvCopy")).to_be_visible()
+    page.click("#pvCopy")
+    assert page.evaluate("readCopy()") == "ith bold and fin"
+    expect(page.locator("#fQ")).to_be_focused()
 
 
 def test_preview_drag_copy_comment_and_click(page):

@@ -71,7 +71,13 @@ function pvSrcImages(anchors = new Map()) { // image() calls that can reach the 
     return { key, words, includeSites, dynamic }
   })
   const count = pvImgs.reduce((n, page) => n + page.length, 0)
-  const stream = smStream(srcs, count, { images: true })
+  let stream = smStream(srcs, count, { images: true })
+  // A custom layout can discard its argument. Only drop uncertain includes
+  // when the direct calls account for every image on the finished paper.
+  if (stream.length > count && !pvTextDone.includes(false)) {
+    const direct = stream.filter(([, , conditional]) => !conditional)
+    if (direct.length === count) stream = direct
+  }
   let includeLine = 0
   return stream.map(([si, wi, , site], i) => {
     const { key, words } = srcs[si], { line, col } = words[wi]

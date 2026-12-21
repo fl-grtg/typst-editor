@@ -145,14 +145,15 @@ function smStream(srcs, printed, { images } = {}) { // direct includes in readin
       // A condition belongs to this include site, not the cached file.
       const conditional = !site.direct && uncertain(site.at)
       for (const word of walk(site.si, depth + 1)) {
-        if (images && !depth) out.push([word[0], word[1], false, site.line])
+        if (images && !depth) out.push([word[0], word[1], conditional || word[2], site.line])
         else out.push(conditional ? [word[0], word[1], true] : word)
       }
     }
     srcs[si].words.forEach((w, wi) => {
       if (w.note) return // out of flow: pass 2 finds it at the page bottom
       while (k < inc.length && inc[k].at <= w.raw) include(inc[k++])
-      out.push([si, wi, uncertain(w.raw)])
+      // Image calls themselves are dynamic text. Only their include path is in question.
+      out.push([si, wi, !images && uncertain(w.raw)])
     })
     while (k < inc.length) include(inc[k++])
     streams.set(si, out)
@@ -297,12 +298,20 @@ function smPass2(M, notes) { // out-of-flow text: unique runs of two and more wo
     // identical passage already assigned to the body by the first pass.
     if (hits.length > 1) hits = hits.filter(([si, wi]) => M.srcs[si].note || M.srcs[si].words[wi].note)
     if (hits.length !== 1) { i++; continue }
-    for (let j = 0; j < best; j++) own[i + j] = { si: hits[0][0], wi: hits[0][1] + j, p: 2 }
+    for (let j = 0; j < best; j++) {
+      const si = hits[0][0], wi = hits[0][1] + j
+      own[i + j] = { si, wi, p: 2 }
+      const note = notes.get(toks[i + j].w)
+      if (note?.si === si && note.wi === wi) notes.delete(toks[i + j].w)
+    }
     i += best
   }
   for (let i = 0; i < toks.length; i++) {
-    const note = notes.get(toks[i].w)
-    if (note && free(i)) own[i] = note
+    const t = toks[i], note = notes.get(t.w)
+    if (!note || !free(i)) continue
+    // A lone matching header or generated word is not evidence of a note.
+    const it = smItem(M, i), word = M.srcs[note.si].words[note.wi]
+    if (word.credit ? smCreditRow(M.pages[t.pi], t.li[0]) : it.y > it.vh / 2) own[i] = note
   }
 }
 function smCreditRow(items, ii) {
