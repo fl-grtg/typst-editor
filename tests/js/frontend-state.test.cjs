@@ -190,7 +190,7 @@ test('an older GET cannot confirm an undo, and pagehide preserves two independen
   const entries = new Map(), key = 'typst-pending-d'
   const c = vm.createContext({ docId: 'd', docRole: 'owner', user: 'alice', prov: { synced: true },
     ytext: { toString: () => c.text }, text: 'B', openedTrashed: false, ydoc: {}, Y: { encodeStateAsUpdate() {} },
-    bytesToBase64: () => 'large', localStorage: { getItem: k => entries.get(k) },
+    bytesToBase64: () => 'large', localStorage: { get length() { return entries.size }, key: i => [...entries.keys()][i], getItem: k => entries.get(k) },
     lsSet: (k, v) => { if (JSON.parse(v).update) return false; entries.set(k, v); return true },
     api: async () => ({ content: 'A' }), paintConn() {} })
   vm.runInContext(between(docs, 'let mainDirty', 'let connT') + 'mainDirty = true', c)
@@ -204,8 +204,38 @@ test('an older GET cannot confirm an undo, and pagehide preserves two independen
   vm.runInContext('mainPending = null', c)
   c.text = 'C'
   assert.equal(c.stashMain(true), true)
-  assert.equal(JSON.parse(entries.get(key)).c, 'C')
-  assert.equal(JSON.parse(entries.get(key + '-previous')).c, 'B')
+  assert.equal(entries.size, 2)
+  assert.deepEqual(Array.from(c.mainDrafts('d'), s => s.draft.c), ['C', 'B'])
+  assert.equal(JSON.parse(entries.get(key)).c, 'B') // the unclaimed draft was never overwritten
+  vm.runInContext('mainPending = null', c)
+  c.text = 'D'
+  assert.equal(c.stashMain(true), true)
+  assert.deepEqual(Array.from(c.mainDrafts('d'), s => s.draft.c), ['D', 'C', 'B'])
+})
+
+test('a shorter second draft fits without first duplicating the unclaimed one', async () => {
+  const key = 'typst-pending-d', first = JSON.stringify({ t: 1, user: 'alice', c: 'B'.repeat(500) })
+  const entries = new Map([[key, first]])
+  const c = vm.createContext({ docId: 'd', docRole: 'owner', user: 'alice', prov: { synced: true },
+    ytext: { toString: () => c.text }, text: 'C', openedTrashed: false, ydoc: {}, Y: { encodeStateAsUpdate() {} },
+    bytesToBase64: () => 'x'.repeat(900), paintConn() {}, api: async () => ({ content: c.text }),
+    localStorage: { getItem: k => entries.get(k), removeItem: k => entries.delete(k) },
+    lsSet(k, v) {
+      const size = [...entries.values()].reduce((a, b) => a + b.length, 0) - (entries.get(k)?.length || 0)
+      if (size + v.length > first.length + 100) return false
+      entries.set(k, v)
+      return true
+    } })
+  vm.runInContext(between(docs, 'let mainDirty', 'let connT') + 'mainDirty = true', c)
+  assert.equal(c.stashMain(), false)
+  assert.equal(c.stashMain(true), true)
+  c.text = 'C edited'
+  assert.equal(c.stashMain(true), true)
+  assert.equal(c.mainDrafts('d')[0].draft.c, c.text)
+  assert.equal(entries.get(key), first)
+  await c.confirmMain()
+  assert.equal(entries.size, 1)
+  assert.equal(c.mainDrafts('d')[0].raw, first)
 })
 
 test('only matching persisted text from the same room releases the offline warning', async () => {

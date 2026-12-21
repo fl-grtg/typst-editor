@@ -1070,26 +1070,37 @@ let openN = 0, openingDoc = false, synced = false // sync state ready? Else no e
 let mainDirty = false // the main room can have unsent edits while a clean file tab is visible
 let mainPending = null
 let mainRevision = 0
+function mainDrafts(id) {
+  const primary = 'typst-pending-' + id
+  const keys = [primary, primary + '-previous']
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i)
+    if (key?.startsWith(primary + ':')) keys.push(key)
+  }
+  return keys.map(key => {
+    const raw = localStorage.getItem(key)
+    let draft
+    try { draft = JSON.parse(raw) } catch (e) {} // legacy copies were plain text
+    if (typeof draft?.c !== 'string') draft = { c: raw }
+    return { key, raw, draft }
+  }).sort((a, b) => (b.draft.t || 0) - (a.draft.t || 0))
+}
 function stashMain(emergency = false) {
   if (!docId || !ytext || openedTrashed || !(mainDirty || prov?.ws?.bufferedAmount)) return true
+  let slots
+  try { slots = mainDrafts(docId) } catch (e) { return false }
+  const draft = { t: Math.max(Date.now(), (slots[0].draft.t || 0) + 1), user, c: ytext.toString() }
+  // Write directly into a free slot. Duplicating the old draft first can
+  // exhaust the quota even when the new plain text would still fit.
+  const slot = slots.find(s => s.raw === mainPending && mainPending) || slots.find(s => s.raw == null)
+  const key = slot?.key ?? 'typst-pending-' + docId + ':' + draft.t
   // Keep the original Yjs identities: the offline copy can predate edits already on the server.
-  const key = 'typst-pending-' + docId, draft = { t: Date.now(), user, c: ytext.toString() }
-  // A previous cold start may have left an unmerged recovery copy.
+  let raw
   try {
-    const previous = localStorage.getItem(key)
-    let prior
-    try { prior = JSON.parse(previous)?.c } catch (e) { prior = previous }
-    if (previous && previous !== mainPending && prior !== draft.c) {
-      if (!emergency) return false
-      // Keep the unclaimed copy available as well as the latest pagehide draft.
-      const backup = key + '-previous'
-      const saved = localStorage.getItem(backup)
-      if (saved ? saved !== previous : !lsSet(backup, previous)) return false
-    }
-  } catch (e) { return false }
-  const update = bytesToBase64(Y.encodeStateAsUpdate(ydoc))
-  let raw = JSON.stringify({ ...draft, update })
-  if (!lsSet(key, raw)) {
+    const update = bytesToBase64(Y.encodeStateAsUpdate(ydoc))
+    raw = JSON.stringify({ ...draft, update })
+  } catch (e) { /* A failed encoding must still allow emergency text recovery. */ }
+  if (!raw || !lsSet(key, raw)) {
     // Plain text is a last resort on pagehide, not permission to discard a live room.
     if (!emergency) return false
     raw = JSON.stringify(draft)
@@ -1106,9 +1117,8 @@ async function confirmMain() {
   if (room !== prov || revision !== mainRevision || !room.synced || d.trashed || d.role === 'reviewer' || d.content !== ytext.toString()) return
   mainDirty = false
   paintConn()
-  const key = 'typst-pending-' + docId
-  if (mainPending) for (const k of [key, key + '-previous']) {
-    if (localStorage.getItem(k) === mainPending) localStorage.removeItem(k)
+  if (mainPending) for (const { key, raw } of mainDrafts(docId)) {
+    if (raw === mainPending && localStorage.getItem(key) === raw) localStorage.removeItem(key)
   }
   mainPending = null
 }
@@ -1294,12 +1304,9 @@ async function openDoc(id, opts) {
       scrollApplyEditor()
     }
     try { // pagehide backup: keepalive misses 409, restore stashed edits here
-      const primary = 'typst-pending-' + id
-      const key = localStorage.getItem(primary) ? primary : primary + '-previous'
-      const raw = localStorage.getItem(key)
-      let draft
-      try { draft = JSON.parse(raw) } catch (e) { draft = { c: raw } } // legacy plain text
-      if (typeof draft?.c === 'string' && (!draft.user || draft.user === user) && !openedTrashed && docRole !== 'reviewer') {
+      const saved = mainDrafts(id).find(s => s.raw != null && (!s.draft.user || s.draft.user === user))
+      if (saved && !openedTrashed && docRole !== 'reviewer') {
+        const { key, raw, draft } = saved
         const iv = setInterval(() => { // wait for live sync, then restore stashed stand
           if (n !== openN || synced) {
             clearInterval(iv)
