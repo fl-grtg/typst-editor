@@ -447,6 +447,18 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #setPop .shortcutSettings .shortcutKbd { white-space: normal; }
   .navigator { max-height: calc(var(--visible-height, 100dvh) - 24px); margin-block: 12px auto; }
   #mCard { padding: 18px; }
+  #mExtra .vsRow, #mExtra .vsRow.vsGit, #mExtra .vsRow.vsGitTop { grid-template-columns: 1fr; } /* version settings rows stack instead of truncating labels and values */
+  #mExtra .vsGit .vsSecret { margin-top: 6px; } /* stacked: no neighbouring labels to align with */ #mCard .vsTestBtn { margin-top: 6px; min-width: 44px; }
+  #mCard #mExtra .settingPick, #mCard .vsTestBtn, #mCard .mCloseX, #mCard .vsLogToggle { min-height: 44px; }
+  #mCard .mCloseX { position: fixed; min-width: 44px; top: calc(max(16px, (var(--visible-height, 100dvh) - 600px) / 2) + 11px); right: calc((100vw - min(560px, 96vw)) / 2 + 10px); } /* fixed to the card corner: stays reachable while the stacked card scrolls */
+  #mExtra .vsStepBtn { min-width: 44px; min-height: 44px; } #mExtra .vsStepBtn:first-of-type { right: 50px; }
+  #mExtra .vsStep input[type=number] { padding-right: 98px; }
+  #mExtra .vsSwitch { min-height: 44px; }
+  #mCard #mExtra .vsSwitch > input.settingSwitch { width: 44px; max-width: 44px; height: 26px; } /* two IDs: must out-specify the :is() base rule in 75-popovers.css */
+  #mCard #mExtra .vsSwitch > input.settingSwitch::before { width: 20px; height: 20px; } #mCard #mExtra .vsSwitch > input.settingSwitch:checked::before { transform: translateX(18px); }
+  #mCard .setHelpCard:not([hidden]) { display: flex; } /* touch: the ? button toggles hidden; hover/focus alone would desync aria-expanded on blur */
+  #mExtra .vsTools button { min-width: 44px; min-height: 44px; } #mExtra .vsSecret input { padding-right: 98px; }
+  #mExtra .vsSecret:has(.vsClear[hidden]) input { padding-right: 54px; }
   #mCard:has(#galGrid) { display: flex; flex-direction: column; }
   #mCard:has(#galGrid) #mExtra { min-height: 0; display: flex; flex-direction: column; }
   #galGrid { grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); padding: 3px; max-height: min(50dvh, 400px); }

@@ -421,7 +421,7 @@ function settingPicker(label, value, options, change) {
   b.onclick = e => {
     e.stopPropagation()
     if (b.getAttribute('aria-expanded') === 'true') return window.closeMenu(true)
-    const items = options.map(([v, text, lang]) => ({ label: text, lang, run: () => choose(v) }))
+    const items = options.map(([v, text, lang, disabled]) => ({ label: text, lang, disabled: !!disabled, run: () => choose(v) }))
     window.showMenuAt(b, items, 'left', { name: 'settings', matchWidth: true })
   }
   b.onkeydown = e => {

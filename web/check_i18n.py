@@ -82,6 +82,7 @@ ALLOW_EXACT = {
     "ctrl control cmd meta mod", "ctrl control", "alt option", "shift",
     # brand
     "Typst Editor",
+    "Push failed: ", "Token test successful", "Access denied", "Repository not found", "different repository host", "cannot be read", "timed out", "Enter a repository URL", "Enter a token first", "No default token saved", "No token saved for this project", "No token to test", "Remote must be", "Remote host", "Invalid branch", "needs Git", "remote branch has commits",  # server Git log messages matched in the version settings and mapped through t()
 }
 # Starter templates (inserted document content, not UI chrome).
 ALLOW_EXACT |= {

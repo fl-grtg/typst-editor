@@ -48,6 +48,10 @@
 .pk span { display: block; margin-top: 1px; font-size: 12.5px; font-weight: 400; color: var(--sub); }
 /* Gallery: thumb cards in a grid (askNewDoc) */
 #mCard:has(#galGrid) { width: min(680px, 96vw); } /* gallery wants room: wider than plain dialogs */
+#mCard:has(form.vsCard) { width: min(560px, 96vw); position: relative; } /* version settings: anchor for the close X */
+#modal:has(form.vsCard) { align-items: flex-start; padding-top: max(16px, calc((var(--visible-height, 100dvh) - 600px) / 2)); } /* fixed top anchor: the log expands downward, the settings do not move */
+body:has(form.vsCard) :is(#menu, #submenu) { z-index: calc(var(--z-modal) + 1); } /* settingPicker menus from inside the modal render above it */
+.mCloseX { position: absolute; top: 18px; right: 10px; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--sub); font-size: 14px; box-shadow: none; } .mCloseX:hover { background: var(--hover); color: var(--text); }
 #galGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; margin-top: 6px; max-height: 50vh; overflow-y: auto; } /* fallback: never overflows the dialog */
 .pk.gal { flex-direction: column; align-items: stretch; gap: 8px; margin: 0; padding: 9px; }
 .pk.gal .wSheet { display: grid; height: 84px; margin: 0; border-radius: var(--r-sm); }
@@ -69,9 +73,48 @@
 #mExtra .vsSep + .mLabel { margin-top: 14px; }
 #mExtra .mLabel:first-child { margin-top: 4px; }
 #mExtra .vsRow { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
-#mExtra .vsRow.vsWide { grid-template-columns: 2fr 1fr; }
+#mExtra .vsRow.vsGitTop { grid-template-columns: minmax(0, 1fr) minmax(120px, .38fr); } /* line 1: repository URL wide, branch small beside it */
+#mExtra .vsRow.vsGit { grid-template-columns: 142px minmax(0, 1fr) 38px; } /* line 2: token source exactly wide enough for its longest label, token field, test icon button */
 #mExtra .off { opacity: .45; }
 #mExtra .off :is(input, select) { color: var(--faint); }
+#mHead .vsProjectName { display: inline-block; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; margin-left: 14px; color: var(--sub); font-size: 13px; font-weight: 400; }
+#mCard:has(form.vsCard) #mHead { padding-right: 36px; } /* keep the title line clear of the close X */
+#mExtra .settingPick { position: relative; width: 100%; min-width: 0; height: 38px; margin-top: 6px; padding: 8px 30px 8px 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; background: var(--field); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: none; font-size: 14px; }
+#mExtra .settingPick::after { content: ''; position: absolute; top: calc(50% - 5px); right: 13px; width: 7px; height: 7px; transform: rotate(45deg); border: solid var(--sub); border-width: 0 1.5px 1.5px 0; }
+#mExtra .settingPick:not(:disabled):hover { background: var(--hover); } #mExtra .settingPick:disabled { color: var(--faint); }
+#mExtra .settingPick[aria-expanded="true"] { border-color: var(--acc); box-shadow: var(--ring); }
+#mExtra .vsGit .vsSecret { margin-top: 35px; } /* align the label-less token input with the labelled fields beside it */
+#mCard .vsCard input:disabled { color: var(--faint); } /* disabled fields read as inactive */
+#mCard .vsCard input:is([type=text], [type=number], [type=url], [type=password]) { height: 38px; } /* every field in this dialog shares one height (pickers set theirs above) */
+#mExtra .vsStep { position: relative; margin-top: 6px; }
+#mExtra .vsStep input[type=number] { margin-top: 0; padding-right: 62px; appearance: textfield; -moz-appearance: textfield; }
+#mExtra .vsStep input::-webkit-outer-spin-button, #mExtra .vsStep input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+#mExtra .vsStepBtn { position: absolute; top: 50%; transform: translateY(-50%); right: 4px; display: inline-flex; align-items: center; justify-content: center; width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--sub); box-shadow: none; font-size: 16px; }
+#mExtra .vsStepBtn:first-of-type { right: 34px; }
+#mExtra .vsStepBtn:not(:disabled):hover { background: var(--hover); color: var(--text); } #mExtra .vsStepBtn:disabled { opacity: .45; }
+#mCard .vsCard label:not(.vsSwitch) { font-weight: 450; } /* same voice as the Settings form labels, section labels stay the loud ones */
+#mCard .vsCard .mLabel { margin-top: 16px; }
+#mCard .vsCard .mLabel:first-child { margin-top: 4px; }
+#mCard .vsCard .vsSep { margin-top: 14px; }
+#mCard .vsCard .vsSep + .mLabel { margin-top: 14px; }
+#mCard .vsGitHead { display: flex; align-items: center; gap: 2px; }
+#mCard .setHelp { position: relative; display: inline-flex; }
+#mCard .setHelpBtn { width: 22px; height: 22px; min-height: 0; padding: 0; margin: -4px 0; color: var(--faint); }
+#mCard .setHelpBtn svg { width: 14px; height: 14px; }
+#mCard .setHelp:is(:hover, :focus-within) .setHelpBtn { background: var(--hover); color: var(--text); }
+#mCard .setHelpCard { position: absolute; left: -8px; top: calc(100% + 6px); z-index: 5; display: none; flex-direction: column; gap: 6px; width: 270px; padding: 9px 12px; border-radius: var(--r-md); background: var(--card); box-shadow: var(--sh-pop); color: var(--text); font-size: 12px; font-weight: 400; line-height: 1.45; letter-spacing: normal; text-transform: none; }
+#mCard .setHelpCard::before { content: ''; position: absolute; inset: -8px 0 auto; height: 8px; } #mCard .setHelp:is(:hover, :focus-within) .setHelpCard { display: flex; }
+#mCard .setHelpCard a { align-self: flex-start; color: var(--acc); text-decoration: none; } #mCard .setHelpCard a:hover { text-decoration: underline; }
+#mCard .vsTestBtn { align-self: start; width: 38px; height: 38px; margin-top: 35px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--field); color: var(--sub); box-shadow: none; }
+#mCard .vsTestBtn svg { width: 17px; height: 17px; } #mCard .vsTestBtn:not(:disabled):hover { background: var(--hover); color: var(--text); }
+#mCard .vsTestBtn:disabled { opacity: .45; }
+#mCard .vsLogWrap { margin-top: 8px; border-top: 1px solid var(--line); } /* one quiet full-width line at the end of the Git section, not a terminal box */
+#mCard .vsLogToggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 8px 2px; border: 0; background: none; color: var(--sub); box-shadow: none; font-size: 13px; text-align: left; }
+#mCard .vsLogToggle::after { content: ''; flex: none; margin-left: auto; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .16s ease; }
+#mCard .vsLogToggle[aria-expanded="true"]::after { transform: rotate(45deg); } #mCard .vsLogToggle:hover { color: var(--text); }
+#mCard .vsLogErr { flex: none; color: var(--danger); }
+#mCard .vsLogPanel { max-height: 98px; overflow-y: auto; padding: 2px 2px 8px; }
+#mCard .vsLogLine { font-size: 13px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; } #mCard .vsLogLine.err { color: var(--danger); }
 /* Zotero modal, cite picker, settings & sidebar badge */
 .zoteroOverlay {
   position: fixed; inset: 0; height: var(--visible-height, 100dvh); z-index: calc(var(--z-modal) - 5); display: flex; align-items: center; justify-content: center;

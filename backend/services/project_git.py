@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import functools
 import ipaddress
+import json
 import logging
 import os
 import posixpath
@@ -46,6 +47,42 @@ def available() -> bool:
 
 def repo_dir(project_id: str) -> Path:
     return deps.get_files_dir().parent / "git" / project_id
+
+
+def _log_path(project_id: str) -> Path:
+    return deps.get_files_dir().parent / "git-logs" / f"{project_id}.log"  # outside git/: reap() sweeps that tree by project id
+
+
+def log_event(project_id: str, ok: bool, message: str) -> None:
+    """One Git activity line (token test or push) for the log in the version settings."""
+    path = _log_path(project_id)
+    entry = {"ts": db.now_iso(), "ok": bool(ok), "msg": " ".join(str(message).split())[:300]}
+    try:
+        with _lock:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-49:] if path.is_file() else []
+            path.write_text("".join(s + "\n" for s in [*lines, json.dumps(entry, ensure_ascii=False)]), encoding="utf-8")
+    except OSError as e:
+        log.warning("Git log for %s skipped: %s", project_id, e)
+
+
+def read_log(project_id: str, limit: int = 50) -> list[dict]:
+    with _lock:  # never read mid-rewrite: log_event replaces the file contents under the same lock
+        return _read_log(project_id, limit)
+
+
+def _read_log(project_id: str, limit: int = 50) -> list[dict]:
+    path = _log_path(project_id)
+    if not path.is_file():
+        return []
+    entries = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            e = json.loads(line)
+            entries.append({"ts": str(e.get("ts", "")), "ok": bool(e.get("ok")), "msg": str(e.get("msg", ""))})
+        except (ValueError, AttributeError):
+            entries.append({"ts": "", "ok": False, "msg": line[:300]})
+    return entries[-limit:]
 
 
 def _fernet() -> Fernet:
@@ -109,7 +146,11 @@ def check_remote(url: str) -> str:
 @functools.cache
 def _pins_supported() -> bool:
     """http.curloptResolve exists from Git 2.37 on; older Git ignores it silently."""
-    found = re.search(r"(\d+)\.(\d+)", subprocess.run(["git", "--version"], capture_output=True, text=True).stdout)
+    try:
+        out = subprocess.run(["git", "--version"], capture_output=True, text=True).stdout
+    except OSError:
+        return False  # no Git binary at all: same answer as an ancient one, never a 500
+    found = re.search(r"(\d+)\.(\d+)", out)
     return found is not None and (int(found[1]), int(found[2])) >= (2, 37)
 
 
@@ -219,17 +260,47 @@ def _commit(con: sqlite3.Connection, repo: Path, row: sqlite3.Row, owner: str) -
     return _head(repo)
 
 
+def _auth_env(remote: str, token: str) -> dict:
+    if not token:
+        return {}
+    parts = urlsplit(remote)
+    auth = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"http.{parts.scheme}://{parts.netloc}/.extraHeader",
+            "GIT_CONFIG_VALUE_0": f"Authorization: Basic {auth}"}
+
+
+def test_token(project_id: str, remote: str, branch: str, sealed_token: str) -> tuple[bool, bool, str]:
+    """Read-only `ls-remote` check: (token works, branch exists on the remote, one-line message)."""
+    token = unseal(sealed_token) if sealed_token else ""
+    if sealed_token and not token:
+        return False, False, "The saved token cannot be read; enter it again"
+    if not token:
+        return False, False, "No token to test"
+    try:
+        pin = _pin(remote)
+    except HTTPException as e:
+        return False, False, str(e.detail)
+    except OSError:
+        return False, False, "Pushing needs Git 2.37 or newer on the server"
+    repo = repo_dir(project_id)
+    repo.mkdir(parents=True, exist_ok=True)
+    try:
+        out = _git(repo, *pin, "ls-remote", remote, f"refs/heads/{branch}", env=_auth_env(remote, token), timeout=20)
+    except subprocess.TimeoutExpired:
+        return False, False, "Connection timed out"
+    except OSError:
+        return False, False, "Pushing needs Git 2.37 or newer on the server"
+    except subprocess.CalledProcessError as e:
+        return False, False, _reason((e.stderr or "") + (e.stdout or ""), token)
+    return True, bool(out.strip()), "Token works"
+
+
 def _push(repo: Path, s: dict, rev: str = "HEAD") -> str:
     """Push `rev` to the remote branch; '' on success, else a short reason."""
-    env = {}
     token = unseal(s["token"])
     if s["token"] and not token:
         return "The saved token cannot be read; enter it again"
-    if token:
-        parts = urlsplit(s["remote"])
-        auth = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-        env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"http.{parts.scheme}://{parts.netloc}/.extraHeader",
-               "GIT_CONFIG_VALUE_0": f"Authorization: Basic {auth}"}
+    env = _auth_env(s["remote"], token)
     try:
         _git(repo, *_pin(s["remote"]), "push", "-q", "--porcelain", s["remote"], f"{rev}:refs/heads/{s['branch']}", env=env, timeout=120)
     except HTTPException as e:
@@ -283,6 +354,7 @@ def _pushed(con: sqlite3.Connection, project_id: str, repo: Path, s: dict, owner
                 "pushed_hash=CASE WHEN ?='' THEN ? ELSE pushed_hash END WHERE project_id=?",
                 (status, status, db.now_iso(), status, _git(repo, "rev-parse", rev).strip(), project_id))
     con.commit()
+    log_event(project_id, not status, f"Push failed: {status}" if status else "Push successful")
     return status
 
 
@@ -500,15 +572,22 @@ def drain() -> None:
 
 
 def reap() -> int:
-    """Remove repositories of projects that no longer exist (startup sweep)."""
+    """Remove repositories and Git logs of projects that no longer exist (startup sweep)."""
     base = deps.get_files_dir().parent / "git"
-    if not base.is_dir():
+    logbase = base.parent / "git-logs"
+    ids: set[str] = set()
+    if base.is_dir():
+        ids |= {p.name for p in base.iterdir()}
+    if logbase.is_dir():  # a project can have a log without ever getting a repo directory (failed token tests)
+        ids |= {p.name.removesuffix(".log") for p in logbase.iterdir() if p.is_file()}
+    if not ids:
         return 0
     con = db.connect()
     try:
-        gone = [p for p in base.iterdir() if not con.execute("SELECT 1 FROM projects WHERE id=?", (p.name,)).fetchone()]
+        gone = [n for n in ids if not con.execute("SELECT 1 FROM projects WHERE id=?", (n,)).fetchone()]
     finally:
         con.close()
-    for p in gone:
-        shutil.rmtree(p, ignore_errors=True)
+    for n in gone:
+        shutil.rmtree(base / n, ignore_errors=True)
+        (logbase / f"{n}.log").unlink(missing_ok=True)
     return len(gone)

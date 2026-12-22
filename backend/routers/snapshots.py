@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from backend import config, db, deps, render, sync
 from backend.constants import EXPORT_MAX
-from backend.schemas import SnapNew, SnapRename, SnapRestore, SnapSelection, VersionSettings
+from backend.schemas import GitTokenTest, SnapNew, SnapRename, SnapRestore, SnapSelection, VersionSettings
 from backend.services import quota
 from backend.services.locks import _export_lock
 from backend.services.snapshots import prune_snaps
@@ -429,6 +429,59 @@ def set_versioning(project_id: str, b: VersionSettings, req: Request, user: str 
     if b.git:
         project_git.schedule(project_id)
     return out
+
+
+@router.post("/api/projects/{project_id}/versioning/test-token")
+async def test_git_token(project_id: str, b: GitTokenTest, req: Request, user: str = Depends(deps.me)) -> dict:
+    """Test the token chosen in the version settings against the entered remote, without pushing."""
+    from backend.services import project_git, project_history, projects
+    deps.limited(req, "snapshots")
+    con = db.connect()
+    try:
+        projects.require(con, project_id, user, owner=True)
+        if b.use_global:
+            row = con.execute("SELECT u.git_token FROM projects p JOIN users u ON u.name=p.owner WHERE p.id=?", (project_id,)).fetchone()
+            sealed, missing = (row[0] if row else ""), "No default token saved in Settings"
+        elif b.token:
+            sealed, missing = project_git.seal(b.token.strip()), ""
+        elif b.token is None:  # saved project token, but never send it to a new host un-saved
+            saved = project_history.settings(con, project_id)
+            sealed = saved["token"]
+            missing = "The saved token is for a different repository host; enter a token or choose Default" if sealed and b.remote.strip() and urlsplit(b.remote.strip()).netloc != urlsplit(saved["remote"]).netloc else "No token saved for this project; enter one or choose Default"  # same netloc check as on save: a saved token never goes to a new origin un-saved
+            if "different repository host" in missing:
+                sealed = ""
+        else:  # token == "": the dialog has no manual token to test
+            sealed, missing = "", "Enter a token first"
+    finally:
+        con.close()
+
+    def done(ok: bool, branch_exists: bool, message: str) -> dict:
+        project_git.log_event(project_id, ok, message)
+        return {"ok": ok, "branch_exists": branch_exists, "message": message}
+
+    if not sealed:
+        return done(False, False, missing or "No token to test")
+    try:
+        remote = project_git.check_remote(b.remote)
+        branch = project_git.check_branch(b.branch or "main")
+    except HTTPException as e:  # invalid input still lands in the log as a plain sentence, not a raw 400
+        return done(False, False, str(e.detail))
+    if not remote:
+        return done(False, False, "Enter a repository URL first")
+    ok, branch_exists, message = await asyncio.to_thread(project_git.test_token, project_id, remote, branch, sealed)
+    if ok:
+        message = "Token test successful" + ("" if branch_exists else f": branch {branch} does not exist on the remote yet")
+    return done(ok, branch_exists, message)
+
+
+@router.get("/api/projects/{project_id}/versioning/log")
+def get_git_log(project_id: str, req: Request, user: str = Depends(deps.me)) -> dict:
+    """Recent token test and push outcomes for the log in the version settings (owner only)."""
+    from backend.services import project_git, projects
+    deps.limited(req, "files_list")
+    with closing(db.connect()) as con:
+        projects.require(con, project_id, user, owner=True)
+    return {"entries": project_git.read_log(project_id)}
 
 
 @router.post("/api/projects/{project_id}/snapshots/{sid}/{action}")

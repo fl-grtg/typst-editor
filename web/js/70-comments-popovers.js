@@ -191,8 +191,8 @@ function modalInert(on) { // background not focusable while dialog open (no iner
   if (on) { a.setAttribute('inert', ''); a.setAttribute('aria-hidden', 'true') }
   else { a.inert = mobileLayout.matches && $('setPop').style.display !== 'none'; a.removeAttribute('aria-hidden') }
 }
-function ask(head, o = {}) { // custom modal not prompt/confirm (string|null, no input: true/false, o.alt: extra button -> 'alt')
-  const { value = '', ph = '', ok = t('common.ok'), danger = false, noInput = false, body = null, stem = false, selectAll = false, mentions = false } = o
+function ask(head, o = {}) { // custom modal not prompt/confirm (string|null, no input: true/false, o.alt: extra button -> 'alt', o.noCancel: hide Cancel, o.closeX: X top right = Cancel)
+  const { value = '', ph = '', ok = t('common.ok'), danger = false, noInput = false, body = null, stem = false, selectAll = false, mentions = false, noCancel = false, closeX = false } = o
   return new Promise(res => {
     if (askRes) askRes(null)
     askRes = res
@@ -202,6 +202,7 @@ function ask(head, o = {}) { // custom modal not prompt/confirm (string|null, no
     document.querySelector('#mCard .mRow').style.display = '' // show again after askPick
     $('mYes').style.display = '' // show again after askPick (Cancel stays visible there)
     $('mHead').textContent = head
+    document.querySelector('#mCard .mCloseX')?.remove() // a superseded ask never ran its done(): no leaked X from the previous dialog
     const inp = $('mInp'); inp.disabled = false; inp.style.display = (noInput || mentions) ? 'none' : ''
     inp.value = (noInput || mentions) ? '' : value; inp.placeholder = ph; inp.setAttribute('aria-label', ph || head)
     const richWrap = mentions ? el('div', 'mBody mMentionBody') : null
@@ -215,7 +216,10 @@ function ask(head, o = {}) { // custom modal not prompt/confirm (string|null, no
     yes.style.background = danger ? 'var(--danger)' : ''; yes.style.color = danger ? '#fff' : ''
     const alt = o.alt ? el('button', 'mAlt', o.alt) : null
     if (alt) yes.before(alt)
-    const done = v => { ov.style.display = 'none'; modalInert(false); askRes = null; body?.remove(); richWrap?.remove(); if (mentions) inp.id = 'mInp'; alt?.remove(); if (prev && document.contains(prev) && prev.classList && prev.classList.contains('mini')) prev.blur(); else if (prev && document.contains(prev)) prev?.focus?.(); res(v) }
+    $('mNo').style.display = noCancel ? 'none' : ''
+    const done = v => { ov.style.display = 'none'; modalInert(false); askRes = null; body?.remove(); richWrap?.remove(); if (mentions) inp.id = 'mInp'; alt?.remove(); xBtn?.remove(); $('mNo').style.display = ''; if (prev && document.contains(prev) && prev.classList && prev.classList.contains('mini')) prev.blur(); else if (prev && document.contains(prev)) prev?.focus?.(); res(v) }
+    const xBtn = closeX ? el('button', 'mCloseX', '✕') : null
+    if (xBtn) { xBtn.type = 'button'; xBtn.title = t('common.cancel'); xBtn.setAttribute('aria-label', xBtn.title); $('mCard').appendChild(xBtn); xBtn.onclick = () => done(noInput ? false : null) }
     $('mNo').onclick = () => done(noInput ? false : null)
     if (alt) alt.onclick = () => done('alt')
     yes.onclick = () => { if (rich) { rich.commitMentions?.(); if (commentTooLong(rich)) { rich.focus(); return } } done(noInput ? true : rich ? rich.value : inp.value) }
@@ -353,7 +357,7 @@ function pickPop(head, opts, anchor = null, o = {}) { // compact menu-style anch
     setTimeout(() => pop.focus({ preventScroll: true }), 10)
   })
 }
-$('modal').onclick = e => { if (e.target === $('modal')) $('mNo').click() } // click outside = cancel
+$('modal').onclick = e => { if (e.target !== $('modal')) return; const m = $('menu'); if (m && !m.hidden) { window.closeMenu?.(true); return } $('mNo').click() } // click outside = cancel, unless a dropdown is open: that click only closes the dropdown
 $('modal').addEventListener('keydown', e => { // minimal focus trap: Tab cycles in card
   if (e.key !== 'Tab') return
   const f = [...$('mCard').querySelectorAll('button,input,select,textarea,[contenteditable="true"],[tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && x.getClientRects().length) // visible only: hidden mYes/mInp excluded

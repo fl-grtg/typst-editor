@@ -308,7 +308,10 @@ function gapLabel(m) {
 async function versionSettings(project, draft = null) { // owner: rules for automatic versions and the Git mirror
   let s
   try { s = { ...await api('GET', `/api/projects/${project}/versioning`), ...draft } } catch (e) { toast(e.message); return }
-  const body = el('form', 'mBody'), box = el('div'), gitBox = el('div'); box.id = 'mExtra'; body.autocomplete = 'off'; body.onsubmit = e => e.preventDefault(); body.appendChild(box)
+  const histWasOpen = !!$('histPop') && $('histPop').style.display !== 'none' // picker menus close the popover behind the modal: restore it after the dialog
+  let projName = projects.find(p => p.id === project)?.title || ''
+  if (!projName) { try { projName = (await api('GET', `/api/projects/${project}`)).title || '' } catch {} }
+  const body = el('form', 'mBody vsCard'), box = el('div'), gitBox = el('div'); box.id = 'mExtra'; body.autocomplete = 'off'; body.onsubmit = e => e.preventDefault(); body.appendChild(box)
   const cell = (into, key, input) => {
     const c = el('div'), lb = el('label', null, t(key)); lb.htmlFor = input.id = 'vs-' + key.split('.').pop()
     c.append(lb, input); into.appendChild(c); return input
@@ -323,50 +326,123 @@ async function versionSettings(project, draft = null) { // owner: rules for auto
     lb.append(el('span', null, t(key)), sw); into.appendChild(lb); return sw
   }
   const grid = into => { const g = el('div', 'vsRow'); into.appendChild(g); return g }
-  const secret = (into, key, value, saved, fallbackPh = '') => { // the saved token never comes back: the placeholder says so, typing replaces it, X removes it
-    const c = el('div'), lb = el('label', null, t(key)), wrap = el('div', 'vsSecret'), inp = el('input'), tools = el('span', 'vsTools')
-    inp.value = value; inp.maxLength = 500; lb.htmlFor = inp.id = 'vs-' + key.split('.').pop()
+  const secret = (into, key, value, saved, fallbackPh = '', labelKey = null) => { // the saved token never comes back: the placeholder says so, typing replaces it, X removes it
+    const c = el('div'), lb = labelKey === '' ? null : el('label', null, t(labelKey || key)), wrap = el('div', 'vsSecret'), inp = el('input'), tools = el('span', 'vsTools')
+    inp.value = value; inp.maxLength = 500; inp.id = 'vs-' + key.split('.').pop(); if (lb) lb.htmlFor = inp.id; else inp.setAttribute('aria-label', t(key)); inp._box = c
     const eye = icoBtn('vsEye', ICO_EYE), clear = icoBtn('vsClear', ICO_X); eye.type = clear.type = 'button'
     clear.title = t('history.tokenClear'); clear.setAttribute('aria-label', clear.title)
     const show = tokenVisibility(inp, eye, 'history.tokenShow', 'history.tokenHide')
     const paint = () => { eye.hidden = !inp.value; clear.hidden = !inp.value && !saved; inp.placeholder = saved ? t('history.setTokenKept') : fallbackPh }
-    clear.onclick = () => { inp.forget = saved || inp.forget; saved = false; inp.value = ''; show(false); paint(); inp.focus() }
+    clear.onclick = () => { inp.forget = saved || inp.forget || s.has_token; saved = false; inp.value = ''; show(false); paint(); inp.focus() } // s.has_token: a reopened draft may show the saved placeholder although its local saved flag is false
     inp.oninput = paint
     paint()
-    tools.append(eye, clear); wrap.append(inp, tools); c.append(lb, wrap); into.appendChild(c); return inp
+    tools.append(eye, clear); wrap.append(inp, tools); if (lb) c.appendChild(lb); c.appendChild(wrap); into.appendChild(c); return inp
   }
-  box.appendChild(el('div', 'mLabel', t('history.setAuto')))
-  const auto = toggle(box, 'history.setAutoOn', s.auto)
-  const autoRow = grid(box)
-  const gap = el('select')
-  for (const m of [...new Set([...VERSION_GAPS, s.auto_minutes])].sort((a, b) => a - b)) { const o = el('option', null, gapLabel(m)); o.value = String(m); gap.appendChild(o) }
-  gap.value = String(s.auto_minutes)
-  cell(autoRow, 'history.setMinutes', gap)
-  const keep = field(autoRow, 'history.setKeep', 'number', s.auto_keep, { min: 1, max: 200, step: 1 })
-  auto.onchange = () => { gap.disabled = keep.disabled = !auto.checked; autoRow.classList.toggle('off', !auto.checked) }
-  auto.onchange()
+  box.appendChild(el('div', 'mLabel', t('history.setGeneral')))
+  const genRow = grid(box) // Keep at most and Save automatically side by side in one row
+  const keep = field(genRow, 'history.setKeep', 'number', s.auto_keep, { min: 1, max: 200, step: 1 })
+  const stepBtns = [-1, 1].map(d => { const b = el('button', 'vsStepBtn', d < 0 ? '−' : '+'); b.type = 'button'; b.setAttribute('aria-label', t(d < 0 ? 'history.decrement' : 'history.increment')); b.onclick = () => { keep.value = Math.min(200, Math.max(1, (Math.round(+keep.value) || s.auto_keep) + d)); keep.focus() }; return b })
+  const keepWrap = el('div', 'vsStep'), keepCell = keep.parentNode; keepWrap.append(keep, ...stepBtns); keepCell.appendChild(keepWrap) // own −/+ buttons instead of the native number spinners
+  let autoEnabled = !!s.auto, autoMinutes = s.auto_minutes
+  const paintKeep = () => { keep.disabled = !autoEnabled; stepBtns.forEach(b => b.disabled = !autoEnabled) }
+  const autoPicker = settingPicker(t('history.setAutoOn'), s.auto ? s.auto_minutes : 'disabled', [
+    ['disabled', t('history.autoDisabled')],
+    ...[...new Set([...VERSION_GAPS, s.auto_minutes])].sort((a, b) => a - b).map(m => [m, gapLabel(m)]),
+  ], v => { autoEnabled = v !== 'disabled'; if (autoEnabled) autoMinutes = v; paintKeep() })
+  cell(genRow, 'history.setAutoOn', autoPicker); paintKeep()
   box.appendChild(el('hr', 'vsSep'))
-  box.appendChild(el('div', 'mLabel', t('settings.gitGroup')))
+  let openIntegrationsAfterClose = false
+  const gitHead = el('div', 'mLabel vsGitHead', t('settings.gitGroup'))
+  const gitHelp = settingHelp('vsGitHelp', t('history.gitHelp'), null, t('history.gitHelpSettings'), t('history.gitHelpText')) // ? button with the Settings help card pattern
+  const gitHelpLink = el('a', 'vsGitHelpLink', t('history.gitHelpSettings')); gitHelpLink.href = '#'; gitHelpLink.onclick = e => { e.preventDefault(); openIntegrationsAfterClose = true; document.querySelector('.mCloseX')?.click() }
+  gitHelp.querySelector('.setHelpCard').appendChild(gitHelpLink) // settingHelp only appends its own link for external hrefs, so ours goes in directly
+  gitHead.appendChild(gitHelp); box.appendChild(gitHead)
   const git = toggle(box, 'history.setGit', s.git); git.disabled = !s.git_available && !s.git
-  if (!s.git_available) git.parentNode.title = t('history.setNoGit')
+  if (!s.git_available) { git.parentNode.title = t('history.setNoGit'); box.appendChild(el('p', 'sub', t('history.setNoGit'))) }
   box.appendChild(gitBox)
   const remotePh = 'https://github.com/user/repo.git'
-  const gitRow = grid(gitBox); gitRow.classList.add('vsWide')
-  const remote = field(gitRow, 'history.setRemote', 'url', s.remote, { placeholder: remotePh, maxlength: 300 })
-  const branch = field(gitRow, 'history.setBranch', 'text', s.branch || 'main', { maxlength: 100 })
-  const token = secret(gitBox, 'history.setToken', draft?.token || '', s.has_token && draft?.token !== '', s.has_global_token ? t('history.setTokenGlobal') : '')
+  const gitTop = grid(gitBox); gitTop.classList.add('vsGitTop') // line 1: repository URL and branch side by side
+  const remote = field(gitTop, 'history.setRemote', 'url', s.remote, { placeholder: remotePh, maxlength: 300 })
+  const branch = field(gitTop, 'history.setBranch', 'text', s.branch || 'main', { maxlength: 100 })
+  const gitRow = grid(gitBox); gitRow.classList.add('vsGit') // line 2: token source, token field, test icon
+  let tokenMode = draft?.token_mode || (s.has_token ? 'manual' : s.has_global_token ? 'global' : 'manual')
+  if (tokenMode === 'global' && !s.has_global_token) tokenMode = 'manual'
+  const tokenPicker = settingPicker(t('history.tokenSource'), tokenMode, [
+    ['global', s.has_global_token ? t('history.tokenDefault') : t('history.tokenDefaultNone'), undefined, !s.has_global_token],
+    ['manual', t('history.tokenManual')],
+  ], v => { tokenMode = v; paintTokenMode(); clearTest() })
+  cell(gitRow, 'history.tokenSource', tokenPicker)
+  const token = secret(gitRow, 'history.tokenManual', draft?.token || '', s.has_token && draft?.token !== '', t('history.tokenManualPh'), '')
+  token.forget = !!draft?.forget // a clear intention survives a failed save and reopen, like token_mode
+  const testBtn = el('button', 'vsTestBtn') // icon-only test button right of the token field; outcomes go to the log, never inline
+  testBtn.type = 'button'; testBtn.innerHTML = svgI('<path d="M6.5 2h3M7 2v4L3.6 12.8A1.4 1.4 0 0 0 5 14.5h6a1.4 1.4 0 0 0 1.4-1.7L9 6V2M5.9 10.5h4.2"/>')
+  testBtn.title = t('history.tokenTest'); testBtn.setAttribute('aria-label', t('history.tokenTest'))
+  gitRow.appendChild(testBtn)
+  let testSeq = 0, testing = false, logSeq = 0
+  const logWrap = el('div', 'vsLogWrap'), logToggle = el('button', 'vsLogToggle'), logErr = el('span', 'vsLogErr', t('history.gitLogError')), logPanel = el('div', 'vsLogPanel'), logBox = el('div', 'vsLog')
+  logToggle.type = 'button'; logToggle.setAttribute('aria-expanded', 'false'); logToggle.setAttribute('aria-controls', logPanel.id = 'vsGitLog')
+  logErr.hidden = true; logPanel.hidden = true; logPanel.tabIndex = 0; logPanel.setAttribute('role', 'log'); logPanel.setAttribute('aria-label', t('history.gitLog')); logBox.appendChild(el('div', 'vsLogLine', t('history.gitLogEmpty'))); logPanel.appendChild(logBox); logToggle.append(el('span', null, t('history.gitLog')), logErr); logWrap.append(logToggle, logPanel)
+  const setLogOpen = on => { logPanel.hidden = !on; logToggle.setAttribute('aria-expanded', String(on)) }
+  logToggle.onclick = () => setLogOpen(logPanel.hidden)
+  const plainLogMsg = msg => { // server messages are technical: show plain sentences instead
+    if (msg.startsWith('Push failed: ')) return plainLogMsg(msg.slice(13))
+    if (msg === 'Push successful') return t('history.gitLogPushOk')
+    const bm = msg.match(/branch (\S+) does not exist/)
+    if (msg.includes('Token test successful')) return t('history.gitLogTokenOk') + (bm ? ' ' + t('history.gitLogBranchMissing', { branch: bm[1] }) : '')
+    const hit = [['Access denied', 'history.gitLogAccessDenied'], ['Repository not found', 'history.gitLogRepoNotFound'], ['different repository host', 'history.gitLogOtherHost'], ['cannot be read', 'history.gitLogUnreadable'], ['timed out', 'history.gitLogTimeout'], ['Enter a repository URL', 'history.tokenTestNoRemote'], ['Enter a token first', 'history.tokenTestNoToken'], ['No default token saved', 'history.gitLogNoDefault'], ['No token saved for this project', 'history.gitLogNoTokenSaved'], ['No token to test', 'history.gitLogNoTokenSaved'], ['Remote must be', 'history.gitLogBadUrl'], ['Remote host', 'history.gitLogBadUrl'], ['Invalid branch', 'history.gitLogBadBranch'], ['needs Git', 'history.gitLogGitOld'], ['remote branch has commits', 'history.gitLogPushConflict']].find(([sub]) => msg.includes(sub))
+    return hit ? t(hit[1]) : t('history.gitLogUnknown') // unknown server wording never reaches the dialog raw
+  }
+  const paintLogState = ok => { logErr.hidden = ok !== false } // "Log" and the chevron stay normal; the word Error appears in red beside Log after a failure
+  const logLine = (msg, ok) => { if (logBox.children.length === 1 && logBox.firstChild.textContent === t('history.gitLogEmpty')) logBox.replaceChildren(); logBox.prepend(el('div', 'vsLogLine ' + (ok ? 'ok' : 'err'), msg)); paintLogState(ok); logPanel.scrollTop = 0 } // newest on top
+  const renderLog = entries => { // every entry gets its own line; displayed newest first, bottom is the oldest
+    logBox.replaceChildren(...(entries.length ? entries.slice().reverse().map(e => el('div', 'vsLogLine ' + (e.ok ? 'ok' : 'err'), plainLogMsg(e.msg))) : [el('div', 'vsLogLine', t('history.gitLogEmpty'))])); paintLogState(entries.length ? entries[entries.length - 1].ok : null); logPanel.scrollTop = 0
+  }
+  const refreshLog = async () => { const run = ++logSeq; try { const d = await api('GET', `/api/projects/${project}/versioning/log`); if (run !== logSeq) return true; renderLog(d.entries || []); return true } catch { return false } } // never auto-expands: the line turns red on a last error instead; a stale refresh never overwrites a newer one
+  const clearTest = () => { testSeq++ } // edits invalidate an in-flight test; log entries stay as history
+  const paintTokenMode = () => { // Default from Settings: the manual field stays visible but disabled, without its X
+    token.disabled = tokenMode !== 'manual' || !git.checked
+    token._box.querySelectorAll('.vsTools button').forEach(b => { b.disabled = token.disabled })
+    const clearBtn = token._box.querySelector('.vsClear'); if (clearBtn) clearBtn.hidden = tokenMode !== 'manual' || (!token.value && !(s.has_token && !token.forget))
+    token.placeholder = tokenMode === 'manual' ? (s.has_token && !token.forget && !token.value.trim() ? t('history.setTokenKept') : t('history.tokenManualPh')) : t('history.setTokenGlobal')
+  }
+  paintTokenMode()
+  for (const inp of [remote, branch, token]) inp.addEventListener('input', clearTest)
+  token._box.querySelector('.vsClear')?.addEventListener('click', clearTest)
+  testBtn.onclick = async () => {
+    if (testing || testBtn.disabled) return
+    const body = { remote: remote.value.trim(), branch: branch.value.trim() || 'main' } // every outcome goes through the server so it stays in the log history
+    if (tokenMode === 'global') body.use_global = true
+    else if (token.value.trim()) body.token = token.value.trim()
+    else if (s.has_token && !token.forget) body.token = null
+    else body.token = ''
+    const focusEl = !body.remote ? remote : tokenMode === 'manual' && !token.value.trim() && !(s.has_token && !token.forget) ? token : null
+    testing = true; const run = ++testSeq; testBtn.disabled = true
+    try {
+      const d = await api('POST', `/api/projects/${project}/versioning/test-token`, body)
+      if (run !== testSeq) return
+      setLogOpen(true) // open first: entries rendered into the live region while visible get announced
+      if (!await refreshLog()) logLine(plainLogMsg(d.message), d.ok)
+    } catch (e) { if (run === testSeq) { setLogOpen(true); logLine(plainLogMsg(e.message), false) } }
+    finally { testing = false; testBtn.disabled = !git.checked; focusEl?.focus() }
+  }
   const push = toggle(gitBox, 'history.setPush', s.push)
-  if (s.push_status) gitBox.appendChild(el('p', 'sub', t('history.setPushFail', { msg: s.push_status })))
-  else if (s.pushed_at) gitBox.appendChild(el('p', 'sub', t('history.setPushed', { when: new Date(s.pushed_at).toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' }) })))
-  git.onchange = () => { gitBox.classList.toggle('off', !git.checked); gitBox.querySelectorAll('input, button').forEach(x => { x.disabled = !git.checked }) }
+  box.appendChild(logWrap) // current log at the end of the Git section, above the footer
+  git.onchange = () => { clearTest(); gitBox.classList.toggle('off', !git.checked); gitBox.querySelectorAll('input, button, select').forEach(x => { x.disabled = !git.checked }); testBtn.disabled = !git.checked || testing; paintTokenMode() }
   git.onchange()
-  if (!await ask(t('history.settings'), { noInput: true, body, ok: t('common.save') })) return
-  const next = { auto: auto.checked, auto_minutes: +gap.value, auto_keep: Math.min(200, Math.max(1, Math.round(+keep.value) || s.auto_keep)), git: git.checked, remote: remote.value.trim(), branch: branch.value.trim() || 'main', push: push.checked }
-  if (token.value.trim()) next.token = token.value.trim()
+  const restoreHist = () => { if (histWasOpen && $('histPop')?.style.display === 'none') { $('histPop').style.display = ''; renderHist() } }
+  refreshLog() // fills the log; it stays collapsed and shows the red Error word when the last entry failed
+  const askPromise = ask(t('history.settings'), { noInput: true, body, ok: t('common.save'), noCancel: true, closeX: true })
+  if (projName) { const badge = el('span', 'vsProjectName', projName); badge.title = projName; $('mHead').appendChild(badge) } // plain project name right beside the dialog title, no pill and no dot, just a gap
+  if (!await askPromise) { restoreHist(); if (openIntegrationsAfterClose) { if (window.openSettingsCategory) window.openSettingsCategory('integrations'); else setTimeout(() => $('userMain')?.click(), 0) } return }
+  restoreHist()
+  const next = { auto: autoEnabled, auto_minutes: autoMinutes, auto_keep: Math.min(200, Math.max(1, Math.round(+keep.value) || s.auto_keep)), git: git.checked, remote: remote.value.trim(), branch: branch.value.trim() || 'main', push: push.checked, token_mode: tokenMode, forget: !!token.forget }
+  if (tokenMode === 'global') next.token = '' // no project token: pushes fall back to the Default from Settings
+  else if (token.value.trim()) next.token = token.value.trim()
   else if (token.forget) next.token = ''
-  try { await api('PUT', `/api/projects/${project}/versioning`, next) }
-  catch (e) { toast(e.message); versionSettings(project, next); return } // reopen with what was typed
-  if ($('histPop').style.display !== 'none') renderHist() // a lower cap prunes at once
+  const payload = { ...next }; delete payload.token_mode; delete payload.forget
+  try { await api('PUT', `/api/projects/${project}/versioning`, payload) }
+  catch (e) { toast(plainLogMsg(e.message)); versionSettings(project, next); return } // reopen with what was typed
+  if (histWasOpen) renderHist() // a lower cap prunes at once
   toast(t('history.setSaved'))
 }
 function dayLabel(iso) {
