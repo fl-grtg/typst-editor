@@ -147,6 +147,21 @@ def _cursor(page, key):
     page.keyboard.press(key)
 
 
+def _blank_page(view):
+    """Number of the undrawn page farthest from the reading spot."""
+    return view.evaluate(
+        "() => { const blank = [...document.querySelectorAll('.pvPage:not([data-done])')],"
+        " off = p => Math.abs(p.getBoundingClientRect().top);"
+        " return blank.sort((a, b) => off(b) - off(a))[0].dataset.page }"
+    )
+
+
+def _show(view, n):
+    """Scroll page n into view; return the selector of its drawn canvas."""
+    view.evaluate("n => document.querySelector(`.pvPage[data-page='${n}']`).scrollIntoView()", n)
+    return f".pvPage[data-page='{n}'][data-done] canvas"
+
+
 def _click_word(page, view, n):
     """Click Markerword<n> on its page in `view` (main window or pop-out); return the cursor's source line."""
     canvas = view.locator(f'.pvPage[data-page="{n}"] canvas')
@@ -193,16 +208,16 @@ def test_pv4_popout_follows_and_jumps_like_the_split_preview(page):
 def test_pv4_popout_draws_pages_with_their_fonts(page):
     # a page first drawn in the pop-out must look the same: the PDF's fonts live in the main document
     _popout_doc(page, "e2e_ovpop4")
-    drawn = '.pvPage[data-page="12"][data-done] canvas'
     pixels = "s => document.querySelector(s).toDataURL()"
-    expect(page.locator(drawn)).to_have_count(0)
     popup = _pop_out(page)
-    _cursor(page, "ControlOrMeta+End")
+    n = _blank_page(popup)
+    drawn = _show(popup, n)
     expect(popup.locator(drawn)).to_be_visible(timeout=PREVIEW_TIMEOUT)
     in_popout = popup.evaluate(pixels, drawn)
     page.reload()  # a fresh draw in the main window is the reference
     expect(page.locator("#preview .pvPage")).to_have_count(12, timeout=PREVIEW_TIMEOUT)
-    _cursor(page, "ControlOrMeta+End")
+    still(page)
+    _show(page, n)
     expect(page.locator(drawn)).to_be_visible(timeout=PREVIEW_TIMEOUT)
     assert page.evaluate(pixels, drawn) == in_popout, "text drawn in the pop-out differs"
 
@@ -217,13 +232,7 @@ def test_pv4_popout_draws_while_it_covers_the_main_window(page):
     _popout_doc(page, "e2e_ovpop7")
     popup = _pop_out(page)
     page.evaluate("window.__covered = true")
-    far = popup.evaluate(  # the blank page farthest from the reading spot
-        "() => { const blank = [...document.querySelectorAll('.pvPage:not([data-done])')],"
-        " off = p => Math.abs(p.getBoundingClientRect().top);"
-        " return blank.sort((a, b) => off(b) - off(a))[0].dataset.page }"
-    )
-    popup.evaluate("n => document.querySelector(`.pvPage[data-page='${n}']`).scrollIntoView()", far)
-    expect(popup.locator(f".pvPage[data-page='{far}'][data-done] canvas")).to_be_visible(timeout=PREVIEW_TIMEOUT)
+    expect(popup.locator(_show(popup, _blank_page(popup)))).to_be_visible(timeout=PREVIEW_TIMEOUT)
 
 
 def test_pv5_popout_comes_back(page):
