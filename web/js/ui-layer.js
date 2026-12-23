@@ -600,7 +600,7 @@
   window.showMenuAt = function (anchor, list, align, opts) { // anchored menu for tabs and other row-level actions
     if (openFor === anchor && (document.documentElement.classList.contains('touch-input') || matchMedia('(pointer:coarse)').matches)) { close(false); return }
     show(anchor, list, opts?.name || 'anchored', align || 'left', opts)
-    focusItem(opts && opts.focusChecked ? Math.max(0, list.findIndex(function (d) { return d.checked })) : 0)
+    focusItem(opts && opts.focusChecked ? Math.max(0, list.filter(function (d) { return !d.disabled }).findIndex(function (d) { return d.checked })) : 0) // focusItem indexes enabled rows only: count in the same space
   }
 
   document.addEventListener('click', function (e) { // capture: row clicks (open document) must not run for the menu button
@@ -697,7 +697,7 @@
         }
       }
     }
-    if (openFor && e.pointerType === 'touch' && !menu.contains(e.target) && !submenu.contains(e.target) && !openFor.contains(e.target) && !e.target.closest('#pickPop, [data-menu], [data-side-menu], #railAv')) close(false)
+    if (openFor && e.pointerType === 'touch' && !menu.contains(e.target) && !submenu.contains(e.target) && !openFor.contains(e.target) && !e.target.closest('#pickPop, [data-menu], [data-side-menu], #railAv')) { window.__menuTapAt = Date.now(); close(false) } // stamp: this classic script runs before the deferred modal bundle, so the modal backdrop handler learns menu was open at pointerdown from here
   }, { capture: true, passive: true })
   var dcEl = $('docCrumb')
   if (dcEl) dcEl.addEventListener('pointerdown', function (e) {
