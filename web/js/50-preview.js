@@ -919,7 +919,7 @@ function pvPumpDraw() { // bounded-concurrency rasterizer: prioritizes visible p
   if (!pv) return
   const anim = scrollAnims.get(pv)
   if (anim && Math.abs(anim.target - pv.scrollTop) > Math.max(1200, (pv.clientHeight || 800) * 2)) {
-    if (!pvPumpT) pvPumpT = setTimeout(() => { pvPumpT = 0; pvPumpDraw() }, 45)
+    if (!pvPumpT) pvPumpT = pvSetTimeout(() => { pvPumpT = 0; pvPumpDraw() }, 45)
     return
   }
   const todo = []
@@ -946,7 +946,7 @@ function pvPumpDraw() { // bounded-concurrency rasterizer: prioritizes visible p
 }
 function pvWatch(doc, id, myDoc, myTplName) { // draw on scroll into view (+1 viewport buffer), cancel scrolled-past rasters, sweep the rest
   if (pvObs) pvObs.disconnect()
-  if (pvPumpT) { clearTimeout(pvPumpT); pvPumpT = 0 }
+  if (pvPumpT) { pvClearTimeout(pvPumpT); pvPumpT = 0 }
   pvNear = new Set()
   pvWatchState = { doc, id, myDoc, myTplName }
   pvObs = new (window.pvWinDoc?.defaultView || window).IntersectionObserver(es => {
@@ -1962,8 +1962,8 @@ function pvModeApply() { // width/page zoom follows layout (render + resize); % 
   pvModePaint()
 }
 function pvQueueRescale() {
-  clearTimeout(pvRescaleT)
-  pvRescaleT = setTimeout(pvRescale, PV_RESCALE_MS)
+  pvClearTimeout(pvRescaleT)
+  pvRescaleT = pvSetTimeout(pvRescale, PV_RESCALE_MS)
 }
 function pvRescale() { // re-rasterize visible pages after zoom/DPR changes
   if (window.Present?.isOn() || !oldPdf || !pvSlots.length) return

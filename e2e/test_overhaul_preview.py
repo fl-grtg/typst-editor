@@ -207,6 +207,25 @@ def test_pv4_popout_draws_pages_with_their_fonts(page):
     assert page.evaluate(pixels, drawn) == in_popout, "text drawn in the pop-out differs"
 
 
+def test_pv4_popout_draws_while_it_covers_the_main_window(page):
+    # a covered window gets no frames from the browser, and pdf.js draws in the main one
+    page.add_init_script(
+        "const raf = window.requestAnimationFrame.bind(window);"
+        "window.requestAnimationFrame = cb => window.__covered ? 0 : raf(cb);"
+        "Object.defineProperty(document, 'hidden', { get: () => !!window.__covered })"
+    )
+    _popout_doc(page, "e2e_ovpop7")
+    popup = _pop_out(page)
+    page.evaluate("window.__covered = true")
+    far = popup.evaluate(  # the blank page farthest from the reading spot
+        "() => { const blank = [...document.querySelectorAll('.pvPage:not([data-done])')],"
+        " off = p => Math.abs(p.getBoundingClientRect().top);"
+        " return blank.sort((a, b) => off(b) - off(a))[0].dataset.page }"
+    )
+    popup.evaluate("n => document.querySelector(`.pvPage[data-page='${n}']`).scrollIntoView()", far)
+    expect(popup.locator(f".pvPage[data-page='{far}'][data-done] canvas")).to_be_visible(timeout=PREVIEW_TIMEOUT)
+
+
 def test_pv5_popout_comes_back(page):
     _popout_doc(page, "e2e_ovpop2")
 

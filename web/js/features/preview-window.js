@@ -55,6 +55,29 @@ function pvWinKey(ev) { // app shortcuts keep working while the preview window h
   document.body.dispatchEvent(copy)
   if (copy.defaultPrevented) ev.preventDefault()
 }
+// A preview window that covers the main window makes the browser treat the main one as hidden: its frames stop and its
+// timers crawl, and with them pdf.js, zoom and glides, which all run there. So while popped out, frames (pdf.js asks for
+// them itself) and the preview's own timers wait in both windows; the preview window's count while the main one is hidden.
+function pvWinRace(setName, clearName) {
+  const set = window[setName].bind(window), clear = window[clearName].bind(window), open = new Map()
+  let last = 0
+  return [(cb, ms) => {
+    const win = window.pvWinDoc?.defaultView
+    if (!win) return set(cb, ms)
+    const id = --last // negative: never one of the browser's own ids
+    const run = () => { if (open.has(id)) { stop(id); cb(performance.now()) } }
+    const relay = () => { if (document.hidden) run(); else if (open.has(id)) win.requestAnimationFrame(relay) }
+    open.set(id, set(run, ms))
+    win[setName](relay, ms)
+    return id
+  }, stop]
+  function stop(id) {
+    clear(open.get(id) ?? id)
+    open.delete(id)
+  }
+}
+;[window.requestAnimationFrame, window.cancelAnimationFrame] = pvWinRace('requestAnimationFrame', 'cancelAnimationFrame')
+const [pvSetTimeout, pvClearTimeout] = pvWinRace('setTimeout', 'clearTimeout')
 function pvWinToEditor() { // a click in the preview window jumped to the source: type on right there
   if (!window.pvWinDoc.hasFocus()) return
   // Browsers ignore window.focus() here. Opening this window by its name raises it, in Firefox only with a URL:
@@ -104,6 +127,7 @@ function pvWinClose(view) { // back into the main window, in `view` or the one b
   setView(view || w.view)
   pvWinPaintBtn()
   pvWinSettle(top)
+  w.win.close()
   setTimeout(() => w.win.close()) // after a reload's pagehide too: no blank window stays behind
 }
 function pvWinHold(m) { // view changes from code while popped out (another document, a template): apply on return
