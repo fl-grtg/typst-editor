@@ -174,7 +174,7 @@ async function renderHist(open = false) {
     row.append(histMarker(), tx)
     const gitRun = async (action, done) => {
       try { await api('POST', `${historyUrl(doc)}/${s.id}/${action}`); toast(t(done)); if (doc === docId && epoch === openN) renderHist() }
-      catch (e) { toast(e.message) }
+      catch (e) { const p = plainLogMsg(e.message); toast(p === t('history.gitLogUnknown') ? e.message : p) } // same plain sentences as the log; unmapped failures keep their reason
     }
     const doRestore0 = async () => {
       if (!await ask(t('history.restoreConfirm'), { noInput: true, ok: t('common.ok') })) return
@@ -305,15 +305,29 @@ function gapLabel(m) {
   if (m % 60 === 0) return t(m === 60 ? 'history.gapHour' : 'history.gapHours', { n: m / 60 })
   return t('history.gapMinutes', { n: m })
 }
+function plainLogMsg(msg) { // module level: the history popover's manual commit/push toasts share the mapping; mirrors backend wording in snapshots.py/project_git.py (+ check_i18n allowlist): new server messages must be mapped here
+  if (msg.startsWith('Push failed: ')) return plainLogMsg(msg.slice(13))
+  if (msg === 'Push successful') return t('history.gitLogPushOk')
+  const bm = msg.match(/branch (\S+) does not exist/)
+  if (msg.includes('Token test successful')) return t('history.gitLogTokenOk') + (bm ? ' ' + t('history.gitLogBranchMissing', { branch: bm[1] }) : '')
+  const hit = [['Access denied', 'history.gitLogAccessDenied'], ['Repository not found', 'history.gitLogRepoNotFound'], ['different repository host', 'history.gitLogOtherHost'], ['cannot be read', 'history.gitLogUnreadable'], ['timed out', 'history.gitLogTimeout'], ['Enter a repository URL', 'history.tokenTestNoRemote'], ['Enter a token first', 'history.tokenTestNoToken'], ['No default token saved', 'history.gitLogNoDefault'], ['No token saved for this project', 'history.gitLogNoTokenSaved'], ['No token to test', 'history.gitLogNoTokenSaved'], ['Remote must be', 'history.gitLogBadUrl'], ['Remote host not found', 'history.gitLogHostNotFound'], ['must not be a loopback', 'history.gitLogPrivateHost'], ['Remote host', 'history.gitLogBadUrl'], ['Invalid branch', 'history.gitLogBadBranch'], ['Git 2.37 or newer', 'history.gitLogGitOld'], ['remote branch has commits', 'history.gitLogPushConflict'], ['not installed on this server', 'history.setNoGit'], ['Git history of this project is full', 'history.gitLogGitFull'], ['Git failed on the server', 'history.gitLogGitFailed'], ['Unknown push error', 'history.gitLogGitFailed'], ['Version not found', 'history.gitLogVersionNotFound'], ['Commit this version first', 'history.gitLogCommitFirst'], ['Turn on Git and set a remote', 'history.gitLogTurnOnGitRemote'], ['Turn on Git', 'history.gitLogTurnOnGit']].find(([sub]) => msg.includes(sub))
+  return hit ? t(hit[1]) : t('history.gitLogUnknown') // unknown wording shows generic, with the sanitized original as a quiet detail line
+}
+let vsReturnDraft = null // unsaved edits kept while the Git help link detours into the main Settings
+let vsReopening = false // single-flight guard for the observer-driven return trip below
 async function versionSettings(project, draft = null) { // owner: rules for automatic versions and the Git mirror
-  let s
-  try { s = { ...await api('GET', `/api/projects/${project}/versioning`), ...draft } } catch (e) { toast(e.message); return }
-  const histWasOpen = !!$('histPop') && $('histPop').style.display !== 'none' // picker menus close the popover behind the modal: restore it after the dialog
+  let s, serverRemote = ''
+  const returning = !draft && vsReturnDraft?.project === project ? vsReturnDraft : null // consumed only after a successful load below: a failed reopen keeps the parked edits
+  if (returning) draft = returning.next
+  try { const fresh = await api('GET', `/api/projects/${project}/versioning`); serverRemote = fresh.remote; s = { ...fresh, ...draft }; if (returning) { clearTimeout(returning.timer); if (vsReturnDraft === returning) vsReturnDraft = null; vsReopening = false } } catch (e) { vsReopening = false; if (draft && !returning) { const dObj = { project, next: draft, timer: setTimeout(() => { if (vsReturnDraft === dObj) { vsReturnDraft = null; toast(t('history.gitLogDraftExpired')) } }, 300000) }; vsReturnDraft = dObj } toast(e.message); return } // fresh.remote: the host the saved token actually belongs to (drafts may carry an edited one); an explicit draft survives a failed load instead of vanishing
+  const histWasOpen = returning?.histWasOpen || (!!$('histPop') && $('histPop').style.display !== 'none') // picker menus close the popover behind the modal: restore it after the dialog; a Settings detour carries the original state in its draft
   let projName = projects.find(p => p.id === project)?.title || ''
   if (!projName) { try { projName = (await api('GET', `/api/projects/${project}`)).title || '' } catch {} }
   const body = el('form', 'mBody vsCard'), box = el('div'), gitBox = el('div'); box.id = 'mExtra'; body.autocomplete = 'off'; body.onsubmit = e => e.preventDefault(); body.appendChild(box)
+  body.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.target.tagName === 'INPUT' && ['text', 'url', 'number', 'password', ''].includes(e.target.type)) { e.preventDefault(); $('mYes').click() } }) // Enter in a text field saves (Save lives outside the form); switches and IME confirmation never do
   const cell = (into, key, input) => {
     const c = el('div'), lb = el('label', null, t(key)); lb.htmlFor = input.id = 'vs-' + key.split('.').pop()
+    if (input.tagName === 'BUTTON') lb.onclick = () => input.focus() // forward the label click to the picker button (focus here; label activation clicks it too)
     c.append(lb, input); into.appendChild(c); return input
   }
   const field = (into, key, type, value, attrs = {}) => {
@@ -327,13 +341,13 @@ async function versionSettings(project, draft = null) { // owner: rules for auto
   }
   const grid = into => { const g = el('div', 'vsRow'); into.appendChild(g); return g }
   const secret = (into, key, value, saved, fallbackPh = '', labelKey = null) => { // the saved token never comes back: the placeholder says so, typing replaces it, X removes it
-    const c = el('div'), lb = labelKey === '' ? null : el('label', null, t(labelKey || key)), wrap = el('div', 'vsSecret'), inp = el('input'), tools = el('span', 'vsTools')
+    const c = el('div'), lb = labelKey === '' && !mobileLayout.matches ? null : el('label', null, t(labelKey === '' ? 'history.tokenManual' : labelKey || key)), wrap = el('div', 'vsSecret'), inp = el('input'), tools = el('span', 'vsTools') // desktop: label-less beside the picker; stacked mobile keeps a distinct visible label
     inp.value = value; inp.maxLength = 500; inp.id = 'vs-' + key.split('.').pop(); if (lb) lb.htmlFor = inp.id; else inp.setAttribute('aria-label', t(key)); inp._box = c
     const eye = icoBtn('vsEye', ICO_EYE), clear = icoBtn('vsClear', ICO_X); eye.type = clear.type = 'button'
     clear.title = t('history.tokenClear'); clear.setAttribute('aria-label', clear.title)
-    const show = tokenVisibility(inp, eye, 'history.tokenShow', 'history.tokenHide')
+    const show = tokenVisibility(inp, eye, 'history.tokenShow', 'history.tokenHide'); inp._show = show // paintTokenMode re-hides a shown token when leaving manual mode
     const paint = () => { eye.hidden = !inp.value; clear.hidden = !inp.value && !saved; inp.placeholder = saved ? t('history.setTokenKept') : fallbackPh }
-    clear.onclick = () => { inp.forget = saved || inp.forget || s.has_token; saved = false; inp.value = ''; show(false); paint(); inp.focus() } // s.has_token: a reopened draft may show the saved placeholder although its local saved flag is false
+    clear.onclick = () => { let hostOk = false; try { const h = u => { const x = new URL((u || '').trim()); return x.protocol === 'https:' && !x.username && !x.password ? x.hostname.replace(/^\[(.*)\]$/, '$1') + ':' + (x.port || 443) : '' }; hostOk = s.has_token && h(remote.value) === h(serverRemote) } catch {} if (s.has_token && !remote.value.trim() && !serverRemote.trim()) hostOk = true; inp.forget = inp.forget || (hostOk && (saved || s.has_token) && !inp.value.trim()); saved = false; inp.value = ''; inp._manual = ''; show(false); paint(); inp.focus() } // forget only ever targets the saved token of the currently entered host (erasing typing for another host must not delete it; both remotes blank counts as that host); _manual dies with the clear
     inp.oninput = paint
     paint()
     tools.append(eye, clear); wrap.append(inp, tools); if (lb) c.appendChild(lb); c.appendChild(wrap); into.appendChild(c); return inp
@@ -341,21 +355,23 @@ async function versionSettings(project, draft = null) { // owner: rules for auto
   box.appendChild(el('div', 'mLabel', t('history.setGeneral')))
   const genRow = grid(box) // Keep at most and Save automatically side by side in one row
   const keep = field(genRow, 'history.setKeep', 'number', s.auto_keep, { min: 1, max: 200, step: 1 })
-  const stepBtns = [-1, 1].map(d => { const b = el('button', 'vsStepBtn', d < 0 ? '−' : '+'); b.type = 'button'; b.setAttribute('aria-label', t(d < 0 ? 'history.decrement' : 'history.increment')); b.onclick = () => { keep.value = Math.min(200, Math.max(1, (Math.round(+keep.value) || s.auto_keep) + d)); keep.focus() }; return b })
+  const keepN = () => keep.value.trim() === '' ? s.auto_keep : Math.min(200, Math.max(1, Number.isFinite(+keep.value) ? Math.round(+keep.value) : s.auto_keep)) // empty keeps the previous value (never prune to 1 by accident); an explicit 0 clamps to 1
+  const stepBtns = [-1, 1].map(d => { const b = el('button', 'vsStepBtn', d < 0 ? '−' : '+'); b.type = 'button'; b.setAttribute('aria-label', t(d < 0 ? 'history.decrement' : 'history.increment') + ': ' + t('history.setKeep')); b.onclick = () => { keep.value = Math.min(200, Math.max(1, keepN() + d)); if (!mobileLayout.matches) keep.focus() }; return b }) // no virtual keyboard surprise on touch, matching the dialog's initial focus
   const keepWrap = el('div', 'vsStep'), keepCell = keep.parentNode; keepWrap.append(keep, ...stepBtns); keepCell.appendChild(keepWrap) // own −/+ buttons instead of the native number spinners
   let autoEnabled = !!s.auto, autoMinutes = s.auto_minutes
   const paintKeep = () => { keep.disabled = !autoEnabled; stepBtns.forEach(b => b.disabled = !autoEnabled) }
   const autoPicker = settingPicker(t('history.setAutoOn'), s.auto ? s.auto_minutes : 'disabled', [
     ['disabled', t('history.autoDisabled')],
     ...[...new Set([...VERSION_GAPS, s.auto_minutes])].sort((a, b) => a - b).map(m => [m, gapLabel(m)]),
-  ], v => { autoEnabled = v !== 'disabled'; if (autoEnabled) autoMinutes = v; paintKeep() })
+  ], v => { autoEnabled = v !== 'disabled'; if (autoEnabled) autoMinutes = v; paintKeep() }, { checked: true })
   cell(genRow, 'history.setAutoOn', autoPicker); paintKeep()
   box.appendChild(el('hr', 'vsSep'))
   let openIntegrationsAfterClose = false
   const gitHead = el('div', 'mLabel vsGitHead', t('settings.gitGroup'))
   const gitHelp = settingHelp('vsGitHelp', t('history.gitHelp'), null, t('history.gitHelpSettings'), t('history.gitHelpText')) // ? button with the Settings help card pattern
-  const gitHelpLink = el('a', 'vsGitHelpLink', t('history.gitHelpSettings')); gitHelpLink.href = '#'; gitHelpLink.onclick = e => { e.preventDefault(); openIntegrationsAfterClose = true; document.querySelector('.mCloseX')?.click() }
+  const gitHelpLink = el('a', 'vsGitHelpLink', t('history.gitHelpSettings')); gitHelpLink.href = '#'; gitHelpLink.onclick = e => { e.preventDefault(); const dn = { auto: autoEnabled, auto_minutes: autoMinutes, auto_keep: keepN(), git: git.checked, remote: normRemote(remote.value.trim()), branch: branch.value.trim() || 'main', push: push.checked, token_mode: tokenMode, forget: !!token.forget, manual_token: token._manual || '', token: tokenMode === 'global' ? '' : token.value.trim() }; if (tokenMode === 'manual' && !dn.token && s.has_token && !token.forget) delete dn.token; const draftObj = { project, next: dn, histWasOpen, detour: true, timer: setTimeout(() => { if (vsReturnDraft === draftObj) { vsReturnDraft = null; toast(t('history.gitLogDraftExpired')) } }, 300000) }; vsReturnDraft = draftObj; openIntegrationsAfterClose = true; document.querySelector('.mCloseX')?.click() } // edits survive the Settings detour (bounded to 5 minutes with an announced expiry, identity-checked timer) and reopen with the dialog
   gitHelp.querySelector('.setHelpCard').appendChild(gitHelpLink) // settingHelp only appends its own link for external hrefs, so ours goes in directly
+  const ghCard = gitHelp.querySelector('.setHelpCard'), ghBtn = gitHelp.querySelector('.setHelpBtn'); ghCard.removeAttribute('role'); ghBtn.setAttribute('aria-controls', ghCard.id); if (!mobileLayout.matches) { ghBtn.setAttribute('aria-expanded', 'false'); ghBtn.addEventListener('focus', () => ghBtn.setAttribute('aria-expanded', 'true')); ghBtn.addEventListener('blur', e => { if (!ghCard.contains(e.relatedTarget)) ghBtn.setAttribute('aria-expanded', 'false') }); gitHelp.addEventListener('focusout', e => { if (!gitHelp.contains(e.relatedTarget)) ghBtn.setAttribute('aria-expanded', 'false') }) } // interactive card content is no tooltip (role off, describedby kept); visibility wiring stays with settingHelp (hover/focus on desktop, toggle on touch) because [hidden] is !important in this app, with expanded synced to keyboard focus on desktop only (touch toggles hidden itself)
   gitHead.appendChild(gitHelp); box.appendChild(gitHead)
   const git = toggle(box, 'history.setGit', s.git); git.disabled = !s.git_available && !s.git
   if (!s.git_available) { git.parentNode.title = t('history.setNoGit'); box.appendChild(el('p', 'sub', t('history.setNoGit'))) }
@@ -363,6 +379,7 @@ async function versionSettings(project, draft = null) { // owner: rules for auto
   const remotePh = 'https://github.com/user/repo.git'
   const gitTop = grid(gitBox); gitTop.classList.add('vsGitTop') // line 1: repository URL and branch side by side
   const remote = field(gitTop, 'history.setRemote', 'url', s.remote, { placeholder: remotePh, maxlength: 300 })
+  const normRemote = u => { try { return new URL(u).href } catch { return u } } // sent form is punycode-normalized like the comparison; the field keeps what was typed
   const branch = field(gitTop, 'history.setBranch', 'text', s.branch || 'main', { maxlength: 100 })
   const gitRow = grid(gitBox); gitRow.classList.add('vsGit') // line 2: token source, token field, test icon
   let tokenMode = draft?.token_mode || (s.has_token ? 'manual' : s.has_global_token ? 'global' : 'manual')
@@ -370,81 +387,89 @@ async function versionSettings(project, draft = null) { // owner: rules for auto
   const tokenPicker = settingPicker(t('history.tokenSource'), tokenMode, [
     ['global', s.has_global_token ? t('history.tokenDefault') : t('history.tokenDefaultNone'), undefined, !s.has_global_token],
     ['manual', t('history.tokenManual')],
-  ], v => { tokenMode = v; paintTokenMode(); clearTest() })
+  ], v => { if (v === 'manual') { if (token._manual && !token.value.trim()) token.value = token._manual } else { token._manual = token.value; token.value = '' } tokenMode = v; paintTokenMode(); clearTest() }, { checked: true }) // park/restore only here: paintTokenMode also runs on remote edits and must never wipe the parked token
   cell(gitRow, 'history.tokenSource', tokenPicker)
-  const token = secret(gitRow, 'history.tokenManual', draft?.token || '', s.has_token && draft?.token !== '', t('history.tokenManualPh'), '')
-  token.forget = !!draft?.forget // a clear intention survives a failed save and reopen, like token_mode
+  const token = secret(gitRow, 'history.tokenManual', draft?.token || '', s.has_token && draft?.token !== '', t('history.tokenManualPh'), '') // key gives the input its own id (vs-tokenManual) and accessible name ("Own token"); the picker beside it owns "Access token"
+  token.forget = !!draft?.forget; token._manual = draft?.manual_token || ''; if (tokenMode === 'manual' && token._manual && !token.value) token.value = token._manual // clear intention and parked manual token survive a failed save and the Settings detour, including a forced manual reopen
+  const tokHint = el('p', 'sub', t('history.gitLogOtherHost')); tokHint.hidden = true; tokHint.id = 'vsTokenHint'; token._box.appendChild(tokHint) // visible note while the entered remote is not the saved token's host (touch has no title tooltip)
   const testBtn = el('button', 'vsTestBtn') // icon-only test button right of the token field; outcomes go to the log, never inline
   testBtn.type = 'button'; testBtn.innerHTML = svgI('<path d="M6.5 2h3M7 2v4L3.6 12.8A1.4 1.4 0 0 0 5 14.5h6a1.4 1.4 0 0 0 1.4-1.7L9 6V2M5.9 10.5h4.2"/>')
-  testBtn.title = t('history.tokenTest'); testBtn.setAttribute('aria-label', t('history.tokenTest'))
+  testBtn.title = t('history.tokenTest'); testBtn.setAttribute('aria-label', t('history.tokenTest')); testBtn.dataset.label = t('history.tokenTest') // shown as text on touch layouts, where tooltips do not exist
   gitRow.appendChild(testBtn)
   let testSeq = 0, testing = false, logSeq = 0
-  const logWrap = el('div', 'vsLogWrap'), logToggle = el('button', 'vsLogToggle'), logErr = el('span', 'vsLogErr', t('history.gitLogError')), logPanel = el('div', 'vsLogPanel'), logBox = el('div', 'vsLog')
+  const logWrap = el('div', 'vsLogWrap'), logToggle = el('button', 'vsLogToggle'), logErr = el('span', 'vsLogErr', t('history.gitLogError')), logPanel = el('div', 'vsLogPanel'), logBox = el('div', 'vsLog'), logLive = el('span', 'vsLogLive')
   logToggle.type = 'button'; logToggle.setAttribute('aria-expanded', 'false'); logToggle.setAttribute('aria-controls', logPanel.id = 'vsGitLog')
-  logErr.hidden = true; logPanel.hidden = true; logPanel.tabIndex = 0; logPanel.setAttribute('role', 'log'); logPanel.setAttribute('aria-label', t('history.gitLog')); logBox.appendChild(el('div', 'vsLogLine', t('history.gitLogEmpty'))); logPanel.appendChild(logBox); logToggle.append(el('span', null, t('history.gitLog')), logErr); logWrap.append(logToggle, logPanel)
+  logErr.hidden = true; logPanel.hidden = true; logPanel.tabIndex = 0; logToggle.id = 'vsGitLogToggle'; logPanel.setAttribute('role', 'region'); logPanel.setAttribute('aria-labelledby', 'vsGitLogToggle'); logLive.setAttribute('aria-live', 'polite'); logBox.appendChild(el('div', 'vsLogLine', t('history.gitLogEmpty'))); logPanel.appendChild(logBox); logToggle.append(el('span', null, t('history.gitLog')), logErr); logWrap.append(logToggle, logLive, logPanel) // the panel itself stays quiet (wholesale re-renders); only the newest entry is announced via logLive, which lives outside the collapsible panel
   const setLogOpen = on => { logPanel.hidden = !on; logToggle.setAttribute('aria-expanded', String(on)) }
   logToggle.onclick = () => setLogOpen(logPanel.hidden)
-  const plainLogMsg = msg => { // server messages are technical: show plain sentences instead
-    if (msg.startsWith('Push failed: ')) return plainLogMsg(msg.slice(13))
-    if (msg === 'Push successful') return t('history.gitLogPushOk')
-    const bm = msg.match(/branch (\S+) does not exist/)
-    if (msg.includes('Token test successful')) return t('history.gitLogTokenOk') + (bm ? ' ' + t('history.gitLogBranchMissing', { branch: bm[1] }) : '')
-    const hit = [['Access denied', 'history.gitLogAccessDenied'], ['Repository not found', 'history.gitLogRepoNotFound'], ['different repository host', 'history.gitLogOtherHost'], ['cannot be read', 'history.gitLogUnreadable'], ['timed out', 'history.gitLogTimeout'], ['Enter a repository URL', 'history.tokenTestNoRemote'], ['Enter a token first', 'history.tokenTestNoToken'], ['No default token saved', 'history.gitLogNoDefault'], ['No token saved for this project', 'history.gitLogNoTokenSaved'], ['No token to test', 'history.gitLogNoTokenSaved'], ['Remote must be', 'history.gitLogBadUrl'], ['Remote host', 'history.gitLogBadUrl'], ['Invalid branch', 'history.gitLogBadBranch'], ['needs Git', 'history.gitLogGitOld'], ['remote branch has commits', 'history.gitLogPushConflict']].find(([sub]) => msg.includes(sub))
-    return hit ? t(hit[1]) : t('history.gitLogUnknown') // unknown server wording never reaches the dialog raw
-  }
   const paintLogState = ok => { logErr.hidden = ok !== false } // "Log" and the chevron stay normal; the word Error appears in red beside Log after a failure
-  const logLine = (msg, ok) => { if (logBox.children.length === 1 && logBox.firstChild.textContent === t('history.gitLogEmpty')) logBox.replaceChildren(); logBox.prepend(el('div', 'vsLogLine ' + (ok ? 'ok' : 'err'), msg)); paintLogState(ok); logPanel.scrollTop = 0 } // newest on top
+  const announce = msg => { logLive.textContent = ''; requestAnimationFrame(() => { logLive.textContent = msg }) } // cleared first so an identical repeated result is announced again
+  const logLine = (msg, ok, raw = '') => { if (logBox.children.length === 1 && logBox.firstChild.textContent === t('history.gitLogEmpty')) logBox.replaceChildren(); const d = el('div', 'vsLogLine ' + (ok ? 'ok' : 'err'), msg); d.append(el('span', 'vsLogTs', ' · ' + new Date().toLocaleTimeString(document.documentElement.lang || undefined, { hour: '2-digit', minute: '2-digit' }))); if (raw && msg === t('history.gitLogUnknown')) d.append(Object.assign(el('span', 'vsLogDetail', ' · ' + raw), { lang: 'en' })); logBox.prepend(d); paintLogState(ok); if (!logPanel.hidden) announce(msg); logPanel.scrollTop = 0 } // newest on top; same presentation as rendered entries (time now, raw detail when unmapped), announced only while the panel is open
   const renderLog = entries => { // every entry gets its own line; displayed newest first, bottom is the oldest
-    logBox.replaceChildren(...(entries.length ? entries.slice().reverse().map(e => el('div', 'vsLogLine ' + (e.ok ? 'ok' : 'err'), plainLogMsg(e.msg))) : [el('div', 'vsLogLine', t('history.gitLogEmpty'))])); paintLogState(entries.length ? entries[entries.length - 1].ok : null); logPanel.scrollTop = 0
+    const lines = entries.length ? entries.slice().reverse().map(e => { const plain = plainLogMsg(e.msg), d = el('div', 'vsLogLine ' + (e.ok ? 'ok' : 'err'), plain), dt = e.ts ? new Date(e.ts) : null, bits = [dt && !isNaN(dt) ? dt.toLocaleString(document.documentElement.lang || undefined) : ''].filter(Boolean); if (dt && !isNaN(dt)) d.append(el('span', 'vsLogTs', ' · ' + (dt.toDateString() === new Date().toDateString() ? dt.toLocaleTimeString(document.documentElement.lang || undefined, { hour: '2-digit', minute: '2-digit' }) : dayLabel(e.ts) + ' · ' + dt.toLocaleTimeString(document.documentElement.lang || undefined, { hour: '2-digit', minute: '2-digit' })))); if (plain === t('history.gitLogUnknown') && e.msg !== plain) d.append(Object.assign(el('span', 'vsLogDetail', ' · ' + e.msg), { lang: 'en' })); if (bits.length) d.title = bits.join(' · '); return d }) : [el('div', 'vsLogLine', t('history.gitLogEmpty'))] // quiet sentence first; time (with date when not today) always visible, sanitized server wording as detail where no plain mapping exists
+    logBox.replaceChildren(...lines); paintLogState(entries.length ? entries[entries.length - 1].ok : null); if (entries.length && !logPanel.hidden) announce(lines[0].firstChild?.textContent || ''); logPanel.scrollTop = 0 // announce the sentence only, not its time/detail suffixes
   }
-  const refreshLog = async () => { const run = ++logSeq; try { const d = await api('GET', `/api/projects/${project}/versioning/log`); if (run !== logSeq) return true; renderLog(d.entries || []); return true } catch { return false } } // never auto-expands: the line turns red on a last error instead; a stale refresh never overwrites a newer one
-  const clearTest = () => { testSeq++ } // edits invalidate an in-flight test; log entries stay as history
-  const paintTokenMode = () => { // Default from Settings: the manual field stays visible but disabled, without its X
-    token.disabled = tokenMode !== 'manual' || !git.checked
+  const refreshLog = async () => { const run = ++logSeq; try { const d = await api('GET', `/api/projects/${project}/versioning/log`); if (run !== logSeq) return true; if (d.error) return false; renderLog(d.entries || []); return true } catch { return run !== logSeq } } // never auto-expands: the line turns red on a last error instead; a stale refresh (success or failure) never overwrites a newer one
+  const clearTest = () => { testSeq++; testing = false; testBtn.disabled = !git.checked; testBtn.removeAttribute('aria-busy') } // edits invalidate an in-flight test and free the button at once; log entries stay as history
+  const paintTokenMode = () => { // Default from Settings: the manual field stays visible but disabled, without its X; a typed token is parked while away from manual mode
+    token.disabled = tokenMode !== 'manual' || !git.checked; if (tokenMode !== 'manual') token._show?.(false)
+    const eyeBtn = token._box.querySelector('.vsEye'); if (eyeBtn) eyeBtn.hidden = !token.value // secret()'s paint() only runs on token input: keep the eye in sync after parking/restoring
+    if (tokenMode === 'manual' && !token.value.trim()) token._manual = '' // deleting the restored value by keyboard must not resurrect it on the next reopen
+    const hostOf = u => { try { const x = new URL(u.trim()); return x.protocol === 'https:' && !x.username && !x.password ? x.hostname.replace(/^\[(.*)\]$/, '$1') + ':' + (x.port || 443) : '' } catch { return '' } }, savedHere = s.has_token && (hostOf(remote.value) !== '' ? hostOf(remote.value) === hostOf(serverRemote) : !remote.value.trim() && !serverRemote.trim()) // same normalized origin as the backend (https only, like check_remote): only the exact origin the token was saved against shows a "saved" state, matching what Save will keep; both blank counts as that origin, a malformed entry never does
     token._box.querySelectorAll('.vsTools button').forEach(b => { b.disabled = token.disabled })
-    const clearBtn = token._box.querySelector('.vsClear'); if (clearBtn) clearBtn.hidden = tokenMode !== 'manual' || (!token.value && !(s.has_token && !token.forget))
-    token.placeholder = tokenMode === 'manual' ? (s.has_token && !token.forget && !token.value.trim() ? t('history.setTokenKept') : t('history.tokenManualPh')) : t('history.setTokenGlobal')
+    const clearBtn = token._box.querySelector('.vsClear'); if (clearBtn) clearBtn.hidden = tokenMode !== 'manual' || (!token.value && !(savedHere && !token.forget))
+    token.placeholder = tokenMode === 'manual' ? (savedHere && !token.forget && !token.value.trim() ? t('history.setTokenKept') : t('history.tokenManualPh')) : t('history.setTokenGlobal')
+    tokHint.textContent = hostOf(remote.value) === '' && remote.value.trim() ? t('history.gitLogBadUrl') : t('history.gitLogOtherHost') // a malformed entry is a URL problem, a parsed different host is a token problem: say which
+    token.title = tokenMode === 'manual' && s.has_token && !savedHere && (remote.value.trim() || serverRemote.trim()) ? tokHint.textContent : '' // saving drops the other host's token (also when the remote was cleared): say so instead of silently
+    tokHint.hidden = !(tokenMode === 'manual' && s.has_token && !savedHere && (remote.value.trim() || serverRemote.trim()))
+    if (tokHint.hidden) token.removeAttribute('aria-describedby'); else token.setAttribute('aria-describedby', tokHint.id)
   }
   paintTokenMode()
   for (const inp of [remote, branch, token]) inp.addEventListener('input', clearTest)
-  token._box.querySelector('.vsClear')?.addEventListener('click', clearTest)
+  for (const inp of [remote, token]) inp.addEventListener('input', paintTokenMode) // host/token edits flip the saved-token state immediately (after secret()'s own paint, so this placeholder wins)
+  token._box.querySelector('.vsClear')?.addEventListener('click', () => { clearTest(); paintTokenMode() }) // secret()'s own paint ran first with its local saved flag: repaint so placeholder/X reflect the saved token again after clearing typed text
   testBtn.onclick = async () => {
     if (testing || testBtn.disabled) return
-    const body = { remote: remote.value.trim(), branch: branch.value.trim() || 'main' } // every outcome goes through the server so it stays in the log history
+    const run = ++testSeq; testing = true; testBtn.disabled = true; testBtn.setAttribute('aria-busy', 'true') // guard and sequence from the first await on: double taps cannot overlap, edits invalidate even the local paths
+    if (!remote.value.trim()) { await refreshLog(); if (run !== testSeq) return; setLogOpen(true); if (!logBox.firstChild?.textContent.startsWith(t('history.tokenTestNoRemote'))) logLine(t('history.tokenTestNoRemote'), false); else announce(t('history.tokenTestNoRemote')); testing = false; testBtn.disabled = !git.checked; testBtn.removeAttribute('aria-busy'); remote.focus(); return } // pure-empty clicks stay local: repeated clicks must not flood the capped server log, nor duplicate the open panel's top line; the refresh first keeps a late initial fetch from overwriting it
+    if (tokenMode === 'manual' && !token.value.trim() && !(s.has_token && !token.forget)) { await refreshLog(); if (run !== testSeq) return; setLogOpen(true); if (!logBox.firstChild?.textContent.startsWith(t('history.tokenTestNoToken'))) logLine(t('history.tokenTestNoToken'), false); else announce(t('history.tokenTestNoToken')); testing = false; testBtn.disabled = !git.checked; testBtn.removeAttribute('aria-busy'); token.focus(); return }
+    const body = { remote: normRemote(remote.value.trim()), branch: branch.value.trim() || 'main' } // every other outcome goes through the server so it stays in the log history
     if (tokenMode === 'global') body.use_global = true
     else if (token.value.trim()) body.token = token.value.trim()
     else if (s.has_token && !token.forget) body.token = null
     else body.token = ''
-    const focusEl = !body.remote ? remote : tokenMode === 'manual' && !token.value.trim() && !(s.has_token && !token.forget) ? token : null
-    testing = true; const run = ++testSeq; testBtn.disabled = true
+    let focusTarget = null; const focusStart = document.activeElement // run and busy state already set at handler top; empty remote/token already returned above
     try {
       const d = await api('POST', `/api/projects/${project}/versioning/test-token`, body)
       if (run !== testSeq) return
       setLogOpen(true) // open first: entries rendered into the live region while visible get announced
-      if (!await refreshLog()) logLine(plainLogMsg(d.message), d.ok)
-    } catch (e) { if (run === testSeq) { setLogOpen(true); logLine(plainLogMsg(e.message), false) } }
-    finally { testing = false; testBtn.disabled = !git.checked; focusEl?.focus() }
+      if (!await refreshLog() && run === testSeq) logLine(plainLogMsg(d.message), d.ok, d.message) // rechecked after the await: an edit during the refresh invalidates this too
+      focusTarget = !d.ok && /Invalid branch/.test(d.message || '') ? branch : !d.ok && /repository URL|Remote (must be|host)|Repository not found/.test(d.message || '') ? remote : !d.ok && /different repository host|cannot be read|Access denied|token first|No token saved|No token to test|No default token/.test(d.message || '') ? tokenMode === 'manual' ? token : tokenPicker : testBtn // applied in finally, after the button is enabled again; never a disabled field
+    } catch (e) { if (run === testSeq) { logSeq++; setLogOpen(true); logLine(plainLogMsg(e.message), false, e.message); focusTarget = testBtn } } // logSeq bump: a late initial refresh must not overwrite this line either
+    finally { if (run === testSeq) { testing = false; testBtn.disabled = !git.checked; testBtn.removeAttribute('aria-busy'); const ae = document.activeElement; if (focusTarget && (ae === focusStart || ae === document.body)) focusTarget.focus() } } // a stale completion must not clobber a newer test's state, and a completion never pulls focus from a field the user moved to meanwhile
   }
   const push = toggle(gitBox, 'history.setPush', s.push)
   box.appendChild(logWrap) // current log at the end of the Git section, above the footer
   git.onchange = () => { clearTest(); gitBox.classList.toggle('off', !git.checked); gitBox.querySelectorAll('input, button, select').forEach(x => { x.disabled = !git.checked }); testBtn.disabled = !git.checked || testing; paintTokenMode() }
   git.onchange()
-  const restoreHist = () => { if (histWasOpen && $('histPop')?.style.display === 'none') { $('histPop').style.display = ''; renderHist() } }
-  refreshLog() // fills the log; it stays collapsed and shows the red Error word when the last entry failed
+  const restoreHist = () => { if (histWasOpen && $('histPop')?.style.display === 'none') { $('histPop').style.display = ''; const hb = $('histBtn'); if (hb) { hb.setAttribute('aria-expanded', 'true'); hb.focus({ preventScroll: true }) } renderHist(); return true } return false }
+  refreshLog().then(ok => { if (!ok) logLine(t('history.gitLogFileUnreadable'), false) }) // fills the log; it stays collapsed, turns red on a last error, and a failed/unreadable fetch must not claim "no entries"
   const askPromise = ask(t('history.settings'), { noInput: true, body, ok: t('common.save'), noCancel: true, closeX: true })
-  if (projName) { const badge = el('span', 'vsProjectName', projName); badge.title = projName; $('mHead').appendChild(badge) } // plain project name right beside the dialog title, no pill and no dot, just a gap
-  if (!await askPromise) { restoreHist(); if (openIntegrationsAfterClose) { if (window.openSettingsCategory) window.openSettingsCategory('integrations'); else setTimeout(() => $('userMain')?.click(), 0) } return }
-  restoreHist()
-  const next = { auto: autoEnabled, auto_minutes: autoMinutes, auto_keep: Math.min(200, Math.max(1, Math.round(+keep.value) || s.auto_keep)), git: git.checked, remote: remote.value.trim(), branch: branch.value.trim() || 'main', push: push.checked, token_mode: tokenMode, forget: !!token.forget }
+  if (projName) { const badge = el('span', 'vsProjectName', projName); badge.title = projName; $('mHead').appendChild(badge) } if (mobileLayout.matches) { if (draft?.focusField === 'branch') branch.focus(); else if (draft?.focusField === 'remote') remote.focus(); else { $('mCard').scrollTop = 0; document.querySelector('.mCloseX')?.focus({ preventScroll: true }) } } else (draft?.focusField === 'branch' ? branch : draft?.focusField === 'remote' ? remote : keep.disabled ? autoPicker : keep).focus() // plain project name beside the title; first focus on the first field (or the field a failed save complained about, also on touch where the user just acted), not on Save (and no scroll-to-bottom surprise on a fresh open)
+  if (!await askPromise) { clearTest(); if (!openIntegrationsAfterClose) restoreHist(); if (openIntegrationsAfterClose) { if (window.openSettingsCategory) window.openSettingsCategory('integrations'); else setTimeout(() => $('userMain')?.click(), 0) } return } // detour: the draft carries histWasOpen, restore happens on the return trip instead of flashing the popover under Settings
+  clearTest() // dialog is closing: an in-flight test must not finish into detached DOM
+  const next = { auto: autoEnabled, auto_minutes: autoMinutes, auto_keep: keepN(), git: git.checked, remote: normRemote(remote.value.trim()), branch: branch.value.trim() || 'main', push: push.checked, token_mode: tokenMode, forget: !!token.forget, manual_token: token._manual || '' }
   if (tokenMode === 'global') next.token = '' // no project token: pushes fall back to the Default from Settings
   else if (token.value.trim()) next.token = token.value.trim()
   else if (token.forget) next.token = ''
-  const payload = { ...next }; delete payload.token_mode; delete payload.forget
+  const payload = { ...next }; delete payload.token_mode; delete payload.forget; delete payload.manual_token; delete payload.focusField
   try { await api('PUT', `/api/projects/${project}/versioning`, payload) }
-  catch (e) { toast(plainLogMsg(e.message)); versionSettings(project, next); return } // reopen with what was typed
-  if (histWasOpen) renderHist() // a lower cap prunes at once
+  catch (e) { const plain = plainLogMsg(e.message); toast(plain === t('history.gitLogUnknown') ? e.message : plain); next.focusField = /Invalid branch/.test(e.message || '') ? 'branch' : /Remote|repository URL/i.test(e.message || '') ? 'remote' : ''; restoreHist(); versionSettings(project, next); return } // mapped wording stays plain; unmapped failures (429, 5xx, network) keep their real reason in the toast, and the reopen focuses the offending field
+  if (histWasOpen && !restoreHist()) renderHist().then(() => $('histBtn')?.focus({ preventScroll: true })) // restore/render only after the PUT: a lowered keep cap is already pruned by then; focus lands on the history trigger either way
   toast(t('history.setSaved'))
 }
+const setPopEl = $('setPop')
+if (setPopEl) new MutationObserver(() => { if (!vsReopening && vsReturnDraft?.detour && setPopEl.style.display === 'none' && $('modal').style.display === 'none') { vsReopening = true; versionSettings(vsReturnDraft.project) } }).observe(setPopEl, { attributes: true, attributeFilter: ['style'] }) // Settings detour return trip: reopen with the parked edits when Settings closes (detour drafts only, single-flight; the 5-minute draft timer bounds the window)
 function dayLabel(iso) {
   const d = new Date(iso), now = new Date(), start = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
   const diff = Math.round((start(now) - start(d)) / 864e5)

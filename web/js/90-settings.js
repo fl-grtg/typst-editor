@@ -401,7 +401,7 @@ function appearanceChoices(label, value, options, change) {
   row.append(el('span', null, label), current, group)
   return row
 }
-function settingPicker(label, value, options, change) {
+function settingPicker(label, value, options, change, opts = {}) { // opts.checked: mark the current value in the menu (only where the caller wants it)
   const b = el('button', 'settingPick ghost'), labels = new Map(options)
   b.type = 'button'
   b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false')
@@ -414,15 +414,15 @@ function settingPicker(label, value, options, change) {
   b.setValue(value)
   const choose = v => {
     b.focus({ preventScroll: true })
-    if (v === b.value) return
+    if (String(v) === String(b.value)) return // b.value is always a string; option values can be numbers (version intervals)
     b.setValue(v)
     change(v)
   }
   b.onclick = e => {
     e.stopPropagation()
     if (b.getAttribute('aria-expanded') === 'true') return window.closeMenu(true)
-    const items = options.map(([v, text, lang, disabled]) => ({ label: text, lang, disabled: !!disabled, run: () => choose(v) }))
-    window.showMenuAt(b, items, 'left', { name: 'settings', matchWidth: true })
+    const items = options.map(([v, text, lang, disabled]) => ({ label: text, lang, disabled: !!disabled, checked: opts.checked ? String(v) === String(b.value) : undefined, run: () => choose(v) }))
+    window.showMenuAt(b, items, 'left', { name: 'settings', matchWidth: true, focusChecked: !!opts.checked })
   }
   b.onkeydown = e => {
     if (e.key === 'ArrowDown') { e.preventDefault(); b.click() }

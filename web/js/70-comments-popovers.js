@@ -219,7 +219,7 @@ function ask(head, o = {}) { // custom modal not prompt/confirm (string|null, no
     $('mNo').style.display = noCancel ? 'none' : ''
     const done = v => { ov.style.display = 'none'; modalInert(false); askRes = null; body?.remove(); richWrap?.remove(); if (mentions) inp.id = 'mInp'; alt?.remove(); xBtn?.remove(); $('mNo').style.display = ''; if (prev && document.contains(prev) && prev.classList && prev.classList.contains('mini')) prev.blur(); else if (prev && document.contains(prev)) prev?.focus?.(); res(v) }
     const xBtn = closeX ? el('button', 'mCloseX', '✕') : null
-    if (xBtn) { xBtn.type = 'button'; xBtn.title = t('common.cancel'); xBtn.setAttribute('aria-label', xBtn.title); $('mCard').appendChild(xBtn); xBtn.onclick = () => done(noInput ? false : null) }
+    if (xBtn) { xBtn.type = 'button'; xBtn.title = t('common.cancel'); xBtn.setAttribute('aria-label', xBtn.title); $('mCard').prepend(xBtn); xBtn.onclick = () => done(noInput ? false : null) } // first in tab order, like its top-right position
     $('mNo').onclick = () => done(noInput ? false : null)
     if (alt) alt.onclick = () => done('alt')
     yes.onclick = () => { if (rich) { rich.commitMentions?.(); if (commentTooLong(rich)) { rich.focus(); return } } done(noInput ? true : rich ? rich.value : inp.value) }
@@ -244,6 +244,7 @@ function askPick(head, opts) { // choice cards in modal (index|-1), opts: [title
     const ov = $('modal'); ov.style.display = 'flex'; modalInert(true)
     const card = $('mCard')
     $('mHead').textContent = head
+    document.querySelector('#mCard .mCloseX')?.remove() // a superseded ask(closeX) never ran its done(): no leaked X in pick mode either
     const top = document.createElement('div'); top.className = 'mTop' // title + Cancel on one row
     card.insertBefore(top, $('mHead')); top.appendChild($('mHead'))
     const cx = document.createElement('button'); cx.textContent = t('common.cancel'); cx.setAttribute('aria-label', t('common.cancel'))
@@ -357,10 +358,14 @@ function pickPop(head, opts, anchor = null, o = {}) { // compact menu-style anch
     setTimeout(() => pop.focus({ preventScroll: true }), 10)
   })
 }
-$('modal').onclick = e => { if (e.target !== $('modal')) return; const m = $('menu'); if (m && !m.hidden) { window.closeMenu?.(true); return } $('mNo').click() } // click outside = cancel, unless a dropdown is open: that click only closes the dropdown
+let menuTapAt = 0
+document.addEventListener('pointerdown', e => { if (e.target === $('modal') && $('menu') && !$('menu').hidden) menuTapAt = Date.now() }, true) // capture on document, registered before ui-layer's own capture closer: on touch the menu is already gone by click time, so remember it was open at pointerdown
+document.addEventListener('pointercancel', () => { menuTapAt = 0; window.__menuTapAt = 0 }, true) // an interrupted tap never produces the click: do not let its timestamp swallow the next backdrop click
+$('modal').onclick = e => { if (e.target !== $('modal')) return; const m = $('menu'); if (m && !m.hidden) { window.closeMenu?.(true); menuTapAt = 0; window.__menuTapAt = 0; return } if (Date.now() - Math.max(menuTapAt, window.__menuTapAt || 0) < 1000) { menuTapAt = 0; window.__menuTapAt = 0; return } $('mNo').click() } // click outside = cancel, unless a dropdown was open at pointerdown (own stamp or ui-layer's, which runs first as a classic script): that tap only closes the dropdown
+$('menu').addEventListener('keydown', e => { if (e.key === 'Tab' && $('modal').style.display !== 'none') window.closeMenu?.(true) }) // picker menus live outside #modal: Tab closes them instead of escaping the trap underneath
 $('modal').addEventListener('keydown', e => { // minimal focus trap: Tab cycles in card
   if (e.key !== 'Tab') return
-  const f = [...$('mCard').querySelectorAll('button,input,select,textarea,[contenteditable="true"],[tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && x.getClientRects().length) // visible only: hidden mYes/mInp excluded
+  const f = [...$('mCard').querySelectorAll('a[href],button,input,select,textarea,[contenteditable="true"],[tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && x.getClientRects().length) // visible only: hidden mYes/mInp excluded; links included so Tab order around them stays natural
   if (!f.length) return
   const i = f.indexOf(document.activeElement)
   if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus() }

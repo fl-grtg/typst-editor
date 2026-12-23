@@ -448,15 +448,18 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   .navigator { max-height: calc(var(--visible-height, 100dvh) - 24px); margin-block: 12px auto; }
   #mCard { padding: 18px; }
   #mExtra .vsRow, #mExtra .vsRow.vsGit, #mExtra .vsRow.vsGitTop { grid-template-columns: 1fr; } /* version settings rows stack instead of truncating labels and values */
-  #mExtra .vsGit .vsSecret { margin-top: 6px; } /* stacked: no neighbouring labels to align with */ #mCard .vsTestBtn { margin-top: 6px; min-width: 44px; }
+  #mExtra .vsGit .vsSecret { margin-top: 6px; } /* stacked: no neighbouring labels to align with */ #mCard .vsTestBtn { margin-top: 6px; min-width: 44px; width: auto; padding: 0 12px; gap: 8px; } #mCard .vsTestBtn::after { content: attr(data-label); font-size: 13px; } /* touch has no hover title: show the label next to the flask */
   #mCard #mExtra .settingPick, #mCard .vsTestBtn, #mCard .mCloseX, #mCard .vsLogToggle { min-height: 44px; }
-  #mCard .mCloseX { position: fixed; min-width: 44px; top: calc(max(16px, (var(--visible-height, 100dvh) - 600px) / 2) + 11px); right: calc((100vw - min(560px, 96vw)) / 2 + 10px); } /* fixed to the card corner: stays reachable while the stacked card scrolls */
+  #mCard:has(form.vsCard) .mCloseX { min-width: 44px; min-height: 44px; top: calc(max(16px, (var(--visible-height, 100dvh) - 600px) / 2, 16px + env(safe-area-inset-top)) + 6px); } /* fixed (base rule) to the card corner, 44px centered on the title line (18px card padding) */
+  #mCard:has(form.vsCard) #mHead { padding-right: 54px; } /* title + project badge clear the 44px close button, not just its 10px inset */
   #mExtra .vsStepBtn { min-width: 44px; min-height: 44px; } #mExtra .vsStepBtn:first-of-type { right: 50px; }
   #mExtra .vsStep input[type=number] { padding-right: 98px; }
   #mExtra .vsSwitch { min-height: 44px; }
   #mCard #mExtra .vsSwitch > input.settingSwitch { width: 44px; max-width: 44px; height: 26px; } /* two IDs: must out-specify the :is() base rule in 75-popovers.css */
   #mCard #mExtra .vsSwitch > input.settingSwitch::before { width: 20px; height: 20px; } #mCard #mExtra .vsSwitch > input.settingSwitch:checked::before { transform: translateX(18px); }
-  #mCard .setHelpCard:not([hidden]) { display: flex; } /* touch: the ? button toggles hidden; hover/focus alone would desync aria-expanded on blur */
+  #mCard .setHelpBtn[aria-expanded="true"] ~ .setHelpCard { display: flex; } #mCard .setHelp .setHelpCard[hidden] { display: none; } /* touch: visibility follows the toggle state, not hover/focus (equal specificity, later than the modal hover rule) */
+  #mCard .vsGitHead { flex-wrap: wrap; } #mCard .setHelp { flex: 1 1 100%; flex-direction: column; align-items: flex-start; } #mCard .setHelpCard { position: static; width: 100%; } /* touch: the card takes its own full row below the ? button instead of floating over the fields */
+  #mCard .setHelpBtn { min-width: 44px; min-height: 44px; } #mCard .setHelpCard a { display: flex; align-items: center; min-height: 44px; }
   #mExtra .vsTools button { min-width: 44px; min-height: 44px; } #mExtra .vsSecret input { padding-right: 98px; }
   #mExtra .vsSecret:has(.vsClear[hidden]) input { padding-right: 54px; }
   #mCard:has(#galGrid) { display: flex; flex-direction: column; }

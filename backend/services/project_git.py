@@ -18,6 +18,7 @@ import shutil
 import socket
 import sqlite3
 import subprocess
+import tempfile
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -61,7 +62,9 @@ def log_event(project_id: str, ok: bool, message: str) -> None:
         with _lock:
             path.parent.mkdir(parents=True, exist_ok=True)
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-49:] if path.is_file() else []
-            path.write_text("".join(s + "\n" for s in [*lines, json.dumps(entry, ensure_ascii=False)]), encoding="utf-8")
+            tmp = path.with_suffix(".tmp")  # write-then-replace: a crash mid-write can never truncate the tail
+            tmp.write_text("".join(s + "\n" for s in [*lines, json.dumps(entry, ensure_ascii=False)]), encoding="utf-8")
+            tmp.replace(path)
     except OSError as e:
         log.warning("Git log for %s skipped: %s", project_id, e)
 
@@ -73,10 +76,11 @@ def read_log(project_id: str, limit: int = 50) -> list[dict]:
 
 def _read_log(project_id: str, limit: int = 50) -> list[dict]:
     path = _log_path(project_id)
-    if not path.is_file():
+    if not path.exists():
         return []
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()  # OSError (incl. path is a directory) propagates: the endpoint reports it instead of pretending "no entries"
     entries = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in lines:
         try:
             e = json.loads(line)
             entries.append({"ts": str(e.get("ts", "")), "ok": bool(e.get("ok")), "msg": str(e.get("msg", ""))})
@@ -122,13 +126,17 @@ def _internal(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
 def _address(url: str) -> str:
     """The address Git may connect to for an https URL without credentials whose host resolves to routable
     addresses (private networks are fine, loopback and link-local such as cloud metadata are not)."""
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        host, port = parts.hostname, parts.port  # malformed IPv6/port input raises ValueError here, not a 500
+    except ValueError:
+        raise HTTPException(400, "Remote must be an https:// URL without credentials") from None
     # No whitespace, quotes or backslashes: the URL goes verbatim into an exported .git/config.
     # ASCII host only (punycode for international names): Git's resolve pin matches the ASCII name, a Unicode one would miss it.
-    if parts.scheme != "https" or not parts.hostname or not parts.hostname.isascii() or parts.username or parts.password or re.search(r'[\x00-\x20\x7f"\\]', url):
+    if parts.scheme != "https" or not host or not host.isascii() or parts.username or parts.password or re.search(r'[\x00-\x20\x7f"\\]', url):
         raise HTTPException(400, "Remote must be an https:// URL without credentials")
     try:
-        infos = socket.getaddrinfo(parts.hostname, parts.port or 443, type=socket.SOCK_STREAM)
+        infos = socket.getaddrinfo(host, port or 443, type=socket.SOCK_STREAM)
     except (OSError, UnicodeError, ValueError) as e:
         raise HTTPException(400, "Remote host not found") from e
     if any(_internal(ipaddress.ip_address(str(info[4][0]).split("%")[0])) for info in infos):
@@ -158,7 +166,7 @@ def _pin(url: str) -> list[str]:
     """Resolve again (the host may point elsewhere since it was saved) and make Git connect to exactly that
     address, without following a redirect elsewhere."""
     if not _pins_supported():
-        raise HTTPException(400, "Pushing needs Git 2.37 or newer on the server")
+        raise HTTPException(400, "Git 2.37 or newer is required on the server")
     address = ipaddress.ip_address(_address(url))
     parts = urlsplit(url)
     no_redirect = ["-c", "http.followRedirects=false"]
@@ -269,7 +277,7 @@ def _auth_env(remote: str, token: str) -> dict:
             "GIT_CONFIG_VALUE_0": f"Authorization: Basic {auth}"}
 
 
-def test_token(project_id: str, remote: str, branch: str, sealed_token: str) -> tuple[bool, bool, str]:
+def test_token(remote: str, branch: str, sealed_token: str) -> tuple[bool, bool, str]:
     """Read-only `ls-remote` check: (token works, branch exists on the remote, one-line message)."""
     token = unseal(sealed_token) if sealed_token else ""
     if sealed_token and not token:
@@ -281,15 +289,14 @@ def test_token(project_id: str, remote: str, branch: str, sealed_token: str) -> 
     except HTTPException as e:
         return False, False, str(e.detail)
     except OSError:
-        return False, False, "Pushing needs Git 2.37 or newer on the server"
-    repo = repo_dir(project_id)
-    repo.mkdir(parents=True, exist_ok=True)
-    try:
-        out = _git(repo, *pin, "ls-remote", remote, f"refs/heads/{branch}", env=_auth_env(remote, token), timeout=20)
+        return False, False, "Git 2.37 or newer is required on the server"
+    try:  # guaranteed non-repo cwd: ls-remote needs no checkout and must not inherit config from one around the data dir
+        with tempfile.TemporaryDirectory() as td:
+            out = _git(Path(td), *pin, "ls-remote", remote, f"refs/heads/{branch}", env=_auth_env(remote, token), timeout=20)
     except subprocess.TimeoutExpired:
         return False, False, "Connection timed out"
     except OSError:
-        return False, False, "Pushing needs Git 2.37 or newer on the server"
+        return False, False, "Git 2.37 or newer is required on the server"
     except subprocess.CalledProcessError as e:
         return False, False, _reason((e.stderr or "") + (e.stdout or ""), token)
     return True, bool(out.strip()), "Token works"
@@ -322,7 +329,7 @@ def _reason(output: str, token: str) -> str:
     if "not found" in text.lower():
         return "Repository not found: check the URL and the token's access"
     lines = [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.startswith("hint:")]
-    return (lines[-1].removeprefix("fatal: ").removeprefix("error: ") if lines else "Push failed")[:300]
+    return (lines[-1].removeprefix("fatal: ").removeprefix("error: ") if lines else "Unknown push error")[:300]
 
 
 _ROW = "SELECT id,content,label,kind,author,summary,editors,created_at FROM project_snapshots"
@@ -578,8 +585,10 @@ def reap() -> int:
     ids: set[str] = set()
     if base.is_dir():
         ids |= {p.name for p in base.iterdir()}
-    if logbase.is_dir():  # a project can have a log without ever getting a repo directory (failed token tests)
-        ids |= {p.name.removesuffix(".log") for p in logbase.iterdir() if p.is_file()}
+    if logbase.is_dir():  # a project can have a log (or only a crashed write's .tmp) without ever getting a repo directory (failed token tests)
+        ids |= {p.name.removesuffix(".log") for p in logbase.iterdir() if p.is_file() and p.name.endswith(".log")}
+        ids |= {p.name.removesuffix(".tmp") for p in logbase.iterdir() if p.is_file() and p.name.endswith(".tmp")}
+    ids -= {"", ".", ".."}  # a literal ".log"/"..log" file has an empty/dot stem: never let it target the git/ tree or its parent below
     if not ids:
         return 0
     con = db.connect()
@@ -590,4 +599,5 @@ def reap() -> int:
     for n in gone:
         shutil.rmtree(base / n, ignore_errors=True)
         (logbase / f"{n}.log").unlink(missing_ok=True)
+        (logbase / f"{n}.tmp").unlink(missing_ok=True)  # crashed atomic writes of deleted projects
     return len(gone)

@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import ipaddress
 import posixpath
+import socket
 import sqlite3
 from contextlib import closing
 from urllib.parse import urlsplit
@@ -18,6 +20,26 @@ from backend.services.locks import _export_lock
 from backend.services.snapshots import prune_snaps
 
 router = APIRouter()
+
+
+def _origin(u: str) -> str:
+    """Normalized host:effective-port for token ownership checks; malformed URLs (bad IPv6/port) map to ''. Scheme and userinfo are intentionally ignored here: callers must run check_remote (https only, no credentials) before trusting a match."""
+    try:
+        p = urlsplit(u)
+        if not p.hostname:
+            return ""
+        if ':' in p.hostname:
+            host = str(ipaddress.IPv6Address(p.hostname))  # compressed like the frontend URL parser
+        elif p.hostname[0].isdigit():
+            try:
+                host = str(ipaddress.IPv4Address(socket.inet_aton(p.hostname)))  # legacy IPv4 forms (127.1, hex/octal) canonicalize like WHATWG URL
+            except OSError:
+                host = p.hostname.encode('idna').decode()  # digit-leading domain (123.example.com, 3com.com): a name, not an address
+        else:
+            host = p.hostname.encode('idna').decode()  # Unicode host matches its stored punycode form, like the frontend URL parser
+        return f"{host}:{p.port if p.port is not None else 443}"  # explicit port 0 stays 0 like the frontend URL parser; _address maps it to 443 for the actual connection, so both sides compare the same effective origin
+    except (ValueError, UnicodeError, OSError):
+        return ""
 
 
 @router.get("/api/docs/{doc_id}/snapshots")
@@ -414,13 +436,13 @@ def set_versioning(project_id: str, b: VersionSettings, req: Request, user: str 
         projects.require(con, project_id, user, owner=True)
         old = project_history.settings(con, project_id)
         # A token is for its host: a new host never gets the previous one.
-        kept = old["token"] if urlsplit(remote).netloc == urlsplit(old["remote"]).netloc else ""
+        kept = old["token"] if _origin(remote) == _origin(old["remote"]) else ""  # a token is kept only for the exact origin it was saved against (both blank counts as that origin): clearing or changing the remote drops it, never rebinds it
         token = kept if b.token is None else project_git.seal(b.token.strip())
         con.execute("INSERT INTO project_versioning (project_id,auto,auto_minutes,auto_keep,git,remote,branch,token,push) VALUES (?,?,?,?,?,?,?,?,?) "
                     "ON CONFLICT(project_id) DO UPDATE SET auto=excluded.auto,auto_minutes=excluded.auto_minutes,auto_keep=excluded.auto_keep,git=excluded.git,"
                     "remote=excluded.remote,branch=excluded.branch,token=excluded.token,push=excluded.push",
                     (project_id, int(b.auto), b.auto_minutes, b.auto_keep, int(b.git), remote, branch, token, int(b.push)))
-        if remote != old["remote"] or branch != old["branch"]:
+        if remote != old["remote"] or branch != old["branch"]:  # any remote change (incl. path on the same host) resets push state; token retention above stays origin-based
             con.execute("UPDATE project_versioning SET push_status='',pushed_at='',pushed_hash='' WHERE project_id=?", (project_id,))
         project_history.retain(con, project_id)
         owner = con.execute("SELECT owner FROM projects WHERE id=?", (project_id,)).fetchone()[0]
@@ -442,36 +464,36 @@ async def test_git_token(project_id: str, b: GitTokenTest, req: Request, user: s
         if b.use_global:
             row = con.execute("SELECT u.git_token FROM projects p JOIN users u ON u.name=p.owner WHERE p.id=?", (project_id,)).fetchone()
             sealed, missing = (row[0] if row else ""), "No default token saved in Settings"
-        elif b.token:
+        elif b.token and b.token.strip():
             sealed, missing = project_git.seal(b.token.strip()), ""
         elif b.token is None:  # saved project token, but never send it to a new host un-saved
             saved = project_history.settings(con, project_id)
             sealed = saved["token"]
-            missing = "The saved token is for a different repository host; enter a token or choose Default" if sealed and b.remote.strip() and urlsplit(b.remote.strip()).netloc != urlsplit(saved["remote"]).netloc else "No token saved for this project; enter one or choose Default"  # same netloc check as on save: a saved token never goes to a new origin un-saved
-            if "different repository host" in missing:
-                sealed = ""
+            missing = "No token saved for this project; enter one or choose Default"
+            if sealed and b.remote.strip() and _origin(b.remote.strip()) != _origin(saved["remote"]):  # same origin check as on save: a saved token is only ever sent to the origin it was saved against (a malformed URL maps to '' here, clears the copy, and is then rejected by validation below before any token use)
+                missing, sealed = "The saved token is for a different repository host; enter a token or choose Default", ""
         else:  # token == "": the dialog has no manual token to test
             sealed, missing = "", "Enter a token first"
     finally:
         con.close()
 
-    def done(ok: bool, branch_exists: bool, message: str) -> dict:
-        project_git.log_event(project_id, ok, message)
+    async def done(ok: bool, branch_exists: bool, message: str) -> dict:
+        await asyncio.to_thread(project_git.log_event, project_id, ok, message)  # disk I/O off the event loop
         return {"ok": ok, "branch_exists": branch_exists, "message": message}
 
-    if not sealed:
-        return done(False, False, missing or "No token to test")
-    try:
-        remote = project_git.check_remote(b.remote)
+    if not b.remote.strip():  # URL first: message and the dialog's focus target agree
+        return await done(False, False, "Enter a repository URL first")
+    try:  # validate URL and branch before token presence, in form order
+        remote = await asyncio.to_thread(project_git.check_remote, b.remote)  # DNS resolution off the event loop
         branch = project_git.check_branch(b.branch or "main")
     except HTTPException as e:  # invalid input still lands in the log as a plain sentence, not a raw 400
-        return done(False, False, str(e.detail))
-    if not remote:
-        return done(False, False, "Enter a repository URL first")
-    ok, branch_exists, message = await asyncio.to_thread(project_git.test_token, project_id, remote, branch, sealed)
+        return await done(False, False, str(e.detail))
+    if not sealed:
+        return await done(False, False, missing or "No token to test")
+    ok, branch_exists, message = await asyncio.to_thread(project_git.test_token, remote, branch, sealed)
     if ok:
         message = "Token test successful" + ("" if branch_exists else f": branch {branch} does not exist on the remote yet")
-    return done(ok, branch_exists, message)
+    return await done(ok, branch_exists, message)
 
 
 @router.get("/api/projects/{project_id}/versioning/log")
@@ -481,7 +503,14 @@ def get_git_log(project_id: str, req: Request, user: str = Depends(deps.me)) -> 
     deps.limited(req, "files_list")
     with closing(db.connect()) as con:
         projects.require(con, project_id, user, owner=True)
-    return {"entries": project_git.read_log(project_id)}
+        s = _versioning(con, project_id)
+    try:
+        entries = project_git.read_log(project_id)
+    except OSError:
+        return {"entries": [], "error": True}  # unreadable log: say so instead of showing an empty one
+    if (s["push_status"] or s["pushed_at"]) and len(entries) < 50 and not any(e["msg"].startswith("Push ") for e in entries):  # pre-log push state shows once, until a real push entry exists; never resurrect it after older entries were evicted from the capped log
+        entries = [{"ts": s["pushed_at"] if not s["push_status"] else "", "ok": not s["push_status"], "msg": f"Push failed: {s['push_status']}" if s["push_status"] else "Push successful"}, *entries]  # pushed_at only ever holds the last success: no time on a legacy failure
+    return {"entries": entries}
 
 
 @router.post("/api/projects/{project_id}/snapshots/{sid}/{action}")
