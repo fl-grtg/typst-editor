@@ -127,7 +127,7 @@ def test_search_hit_wins_over_scroll_restore(page):
 
     page.reload()
     page.wait_for_function('window.__booted === true')
-    _open_doc(page, 'Search vs scroll')
+    expect(page.locator('#title')).to_have_text('Search vs scroll')  # the reload reopens it, which also switches the sidebar panel
     expect(page.locator('#preview .pvPage[data-done]').first).to_be_visible(timeout=PREVIEW_TIMEOUT)
     page.wait_for_timeout(600)
     restored = page.locator('#cm .cm-scroller').evaluate('el => el.scrollTop')
