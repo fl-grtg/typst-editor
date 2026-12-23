@@ -101,6 +101,7 @@
   "viewEditor": "Éditeur seul",
   "viewPreview": "Aperçu seul",
   "viewSplit": "Éditeur et aperçu",
+  "viewWindow": "Aperçu dans une fenêtre séparée",
   "zoomIn": "Augmenter le zoom de l’aperçu",
   "zoomOut": "Réduire le zoom de l’aperçu",
   "zoomReset": "Réinitialiser le zoom de l’aperçu"

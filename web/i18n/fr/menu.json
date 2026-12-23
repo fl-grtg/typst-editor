@@ -56,6 +56,7 @@
   "preview": "Options d’aperçu",
   "projectRoot": "/",
   "pvOnly": "Aperçu seul",
+  "pvWindow": "Aperçu dans une fenêtre séparée",
   "rename": "Renommer",
   "renameHint": "Nouveau nom pour {what}",
   "renameShort": "Renommer",

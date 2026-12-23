@@ -4,7 +4,7 @@
 
 ## How it works
 
-The editor shows the Typst source on one side and the compiled PDF on the other. Changes sync live between everyone in the project, and presence indicators show who is working where. The live preview compiles in each user's browser with Typst as WebAssembly. To see where rendering time goes, open the command palette (Ctrl+Shift+P) and choose **Render performance profiler**. The timings start when rendering begins, not at the keystroke.
+The editor shows the Typst source on one side and the compiled PDF on the other. Changes sync live between everyone in the project, and presence indicators show who is working where. The live preview compiles in each user's browser with Typst as WebAssembly. The window icon at the right end of the preview toolbar moves the preview into its own browser window, useful on a second monitor. It keeps following the cursor there, and a click in it still jumps to the source. Close that window, or choose the split or preview view, to bring the preview back. To see where rendering time goes, open the command palette (Ctrl+Shift+P) and choose **Render performance profiler**. The timings start when rendering begins, not at the keystroke.
 
 ### Typst navigation
 

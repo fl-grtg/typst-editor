@@ -7,7 +7,6 @@
 ;(function () {
   'use strict'
   const t = (k, p) => (window.t ? window.t(k, p) : String(k).split('.').pop())
-  const $ = id => document.getElementById(id)
   const PREV_SVG = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>'
   const NEXT_SVG = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>'
   const EXIT_SVG = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>'
@@ -83,6 +82,7 @@
   function enter() {
     if (on) return false
     if (!pages().length) { toast(t('presentation.noPages')); return false }
+    if (window.pvWinDoc) pvWinClose() // slides take over the main window
     prevView = document.body.classList.contains('read') ? 'read' : document.body.classList.contains('editonly') ? 'editor' : 'split'
     prevTop = $('preview') ? $('preview').scrollTop : 0
     on = true; seen = false; idx = firstVisible()

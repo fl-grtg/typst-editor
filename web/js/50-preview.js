@@ -290,7 +290,7 @@ const pvJobs = new Map() // worker round-trips by job id
 const PV_RASTER_MAX_PX = 12e6, PV_RASTER_BUDGET_PX = 24e6, PV_RESCALE_MS = 100 // 12 MP per page, trim distant pages above 24 MP
 let pvScale = 2, pvPageSize = null, pvSlots = [], pvObs = null, pvRescaleT = 0 // virtual list: one slot per page, only visible ones rasterized
 function pvRasterScale(w, h) {
-  const dpr = window.devicePixelRatio || 1
+  const dpr = (window.pvWinDoc?.defaultView || window).devicePixelRatio || 1
   const target = (pvZoom / 100) * dpr
   const floor = dpr > 1 ? 2 : 1.5
   return Math.min(Math.max(floor, target), Math.sqrt(PV_RASTER_MAX_PX / Math.max(1, w * h)))
@@ -834,7 +834,7 @@ async function pvDraw(slot, doc, id, detached, rescale, meta) { // rasterize one
     const c = slot.firstChild
     if (rescale && slot.dataset.done && c && Math.abs((+c.dataset.s || 0) - rs) < 0.05) return
     const rv = page.getViewport({ scale: rs })
-    const out = rescale ? document.createElement('canvas') : c
+    const out = rescale || window.pvWinDoc ? document.createElement('canvas') : c // a canvas in the preview window lacks the PDF's fonts: they are loaded into this document
     out.width = Math.ceil(rv.width); out.height = Math.ceil(rv.height) // backing = viewport at zoom * dpr
     out.dataset.s = rs
     out.setAttribute('role', 'img'); out.setAttribute('aria-label', t('preview.pageLabel', { n: p }))
@@ -854,7 +854,7 @@ async function pvDraw(slot, doc, id, detached, rescale, meta) { // rasterize one
     try { await task.promise } finally { if (tasks.get(slot) === task) tasks.delete(slot) }
     if (id < shownN || id !== pvMetaGen || (!detached && !slot.isConnected)) return
     pvFitCanvas(out) // CSS size only, not canvas.width
-    if (rescale && c && c.parentNode === slot) slot.replaceChild(out, c) // swap only once painted: no white flash on zoom
+    if (out !== c && c && c.parentNode === slot) slot.replaceChild(out, c) // swap only once painted: no white flash on zoom
     if (metaP && !td[p - 1]) {
       const res = await metaP
       if (!res || id < shownN || id !== pvMetaGen) return
@@ -919,7 +919,7 @@ function pvPumpDraw() { // bounded-concurrency rasterizer: prioritizes visible p
   if (!pv) return
   const anim = scrollAnims.get(pv)
   if (anim && Math.abs(anim.target - pv.scrollTop) > Math.max(1200, (pv.clientHeight || 800) * 2)) {
-    if (!pvPumpT) pvPumpT = setTimeout(() => { pvPumpT = 0; pvPumpDraw() }, 45)
+    if (!pvPumpT) pvPumpT = pvSetTimeout(() => { pvPumpT = 0; pvPumpDraw() }, 45)
     return
   }
   const todo = []
@@ -946,10 +946,10 @@ function pvPumpDraw() { // bounded-concurrency rasterizer: prioritizes visible p
 }
 function pvWatch(doc, id, myDoc, myTplName) { // draw on scroll into view (+1 viewport buffer), cancel scrolled-past rasters, sweep the rest
   if (pvObs) pvObs.disconnect()
-  if (pvPumpT) { clearTimeout(pvPumpT); pvPumpT = 0 }
+  if (pvPumpT) { pvClearTimeout(pvPumpT); pvPumpT = 0 }
   pvNear = new Set()
   pvWatchState = { doc, id, myDoc, myTplName }
-  pvObs = new IntersectionObserver(es => {
+  pvObs = new (window.pvWinDoc?.defaultView || window).IntersectionObserver(es => {
     if (id < shownN || id !== pvMetaGen || (myDoc !== undefined && (myDoc !== docId || myTplName !== tplName))) return
     for (const en of es) {
       const slot = en.target
@@ -1962,8 +1962,8 @@ function pvModeApply() { // width/page zoom follows layout (render + resize); % 
   pvModePaint()
 }
 function pvQueueRescale() {
-  clearTimeout(pvRescaleT)
-  pvRescaleT = setTimeout(pvRescale, PV_RESCALE_MS)
+  pvClearTimeout(pvRescaleT)
+  pvRescaleT = pvSetTimeout(pvRescale, PV_RESCALE_MS)
 }
 function pvRescale() { // re-rasterize visible pages after zoom/DPR changes
   if (window.Present?.isOn() || !oldPdf || !pvSlots.length) return
