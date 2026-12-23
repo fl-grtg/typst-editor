@@ -33,6 +33,7 @@ function pvWinPaintBtn() {
 }
 function pvWinSettle(top) { // the column changed windows: same reading spot, new size and pixel ratio
   const pv = $('preview')
+  for (const s of pvSlots) pvDraw._tasks?.get(s)?.cancel() // half-drawn pages start over with the fonts at hand
   pv.scrollTop = top
   pvSelfWrite(pv)
   if (pvPageSize) { pvModeApply(); pvRelayout() }
@@ -54,6 +55,9 @@ function pvWinKey(ev) { // app shortcuts keep working while the preview window h
   document.body.dispatchEvent(copy)
   if (copy.defaultPrevented) ev.preventDefault()
 }
+function pvWinToEditor() { // a click in the preview window jumped to the source: type on right there
+  if (window.pvWinDoc.hasFocus()) pvWin.win.open('', window.name) // browsers ignore window.focus() here, opening a window by its name brings it to the front
+}
 function pvWinOpen() {
   if (pvWin) { pvWin.win.focus(); return }
   if (mobileLayout.matches || (!docId && !tplName) || window.Present?.isOn()) return
@@ -65,6 +69,7 @@ function pvWinOpen() {
   const base = doc.createElement('base'); base.href = location.href; doc.head.append(base)
   for (const n of document.head.querySelectorAll('style, link[rel~=stylesheet], link[rel~=icon]')) doc.head.append(n.cloneNode(true))
   const view = document.body.classList.contains('read') ? 'read' : document.body.classList.contains('editonly') ? 'editor' : 'split'
+  window.name ||= 'typst-editor-' + Date.now()
   smoothStop(pv)
   const home = document.createComment('preview')
   col.replaceWith(home)

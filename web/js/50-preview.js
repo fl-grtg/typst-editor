@@ -834,7 +834,7 @@ async function pvDraw(slot, doc, id, detached, rescale, meta) { // rasterize one
     const c = slot.firstChild
     if (rescale && slot.dataset.done && c && Math.abs((+c.dataset.s || 0) - rs) < 0.05) return
     const rv = page.getViewport({ scale: rs })
-    const out = rescale ? document.createElement('canvas') : c
+    const out = rescale || window.pvWinDoc ? document.createElement('canvas') : c // a canvas in the preview window lacks the PDF's fonts: they are loaded into this document
     out.width = Math.ceil(rv.width); out.height = Math.ceil(rv.height) // backing = viewport at zoom * dpr
     out.dataset.s = rs
     out.setAttribute('role', 'img'); out.setAttribute('aria-label', t('preview.pageLabel', { n: p }))
@@ -854,7 +854,7 @@ async function pvDraw(slot, doc, id, detached, rescale, meta) { // rasterize one
     try { await task.promise } finally { if (tasks.get(slot) === task) tasks.delete(slot) }
     if (id < shownN || id !== pvMetaGen || (!detached && !slot.isConnected)) return
     pvFitCanvas(out) // CSS size only, not canvas.width
-    if (rescale && c && c.parentNode === slot) slot.replaceChild(out, c) // swap only once painted: no white flash on zoom
+    if (out !== c && c && c.parentNode === slot) slot.replaceChild(out, c) // swap only once painted: no white flash on zoom
     if (metaP && !td[p - 1]) {
       const res = await metaP
       if (!res || id < shownN || id !== pvMetaGen) return

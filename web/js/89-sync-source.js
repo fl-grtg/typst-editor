@@ -1371,6 +1371,7 @@ function cmJump(pos, holdPv, forcePv) { // smooth editor jump + brief line flash
   syncSkip = true // this selection is the jump, not a reader cursor move
   try { cm.dispatch({ selection: { anchor: Math.max(line.from, Math.min(line.to, pos)) }, effects: [setSyncLine.of(deco)] }) } finally { syncSkip = false }
   try { cm.contentDOM.focus({ preventScroll: true }) } catch (e) { cm.focus() }
+  if (window.pvWinDoc) pvWinToEditor()
   cmGlide(pos)
   if (!holdPv) { syncView = -1; syncToPv(forcePv) } // outline/find jump: both panes start their glide in the same frame
   clearTimeout(syncFlashT)

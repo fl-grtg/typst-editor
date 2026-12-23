@@ -172,6 +172,10 @@ def test_pv4_popout_follows_and_jumps_like_the_split_preview(page):
     _cursor(page, "ControlOrMeta+Home")
     popup.wait_for_function(PV_TOP + " === 0")
     assert _click_word(page, popup, 3) == in_split
+    page.keyboard.type("Typedhere")  # the cursor is in the editor text, as after a click in the split preview
+    expect(page.locator("#cm .cm-content")).to_contain_text("Typedhere")
+    page.keyboard.press("ControlOrMeta+z")
+    assert len(page.context.pages) == 2
 
     # scrolling the pop-out takes the editor along
     _cursor(page, "ControlOrMeta+Home")
@@ -182,6 +186,23 @@ def test_pv4_popout_follows_and_jumps_like_the_split_preview(page):
 
     type_source(page, POPOUT_PAGES + "\n\n#pagebreak()\n\nMarkerword13")
     expect(popup.locator("#preview .pvPage")).to_have_count(13, timeout=PREVIEW_TIMEOUT)
+
+
+def test_pv4_popout_draws_pages_with_their_fonts(page):
+    # a page first drawn in the pop-out must look the same: the PDF's fonts live in the main document
+    _popout_doc(page, "e2e_ovpop4")
+    drawn = '.pvPage[data-page="12"][data-done] canvas'
+    pixels = "s => document.querySelector(s).toDataURL()"
+    expect(page.locator(drawn)).to_have_count(0)
+    popup = _pop_out(page)
+    _cursor(page, "ControlOrMeta+End")
+    expect(popup.locator(drawn)).to_be_visible(timeout=PREVIEW_TIMEOUT)
+    in_popout = popup.evaluate(pixels, drawn)
+    page.reload()  # a fresh draw in the main window is the reference
+    expect(page.locator("#preview .pvPage")).to_have_count(12, timeout=PREVIEW_TIMEOUT)
+    _cursor(page, "ControlOrMeta+End")
+    expect(page.locator(drawn)).to_be_visible(timeout=PREVIEW_TIMEOUT)
+    assert page.evaluate(pixels, drawn) == in_popout, "text drawn in the pop-out differs"
 
 
 def test_pv5_popout_comes_back(page):
