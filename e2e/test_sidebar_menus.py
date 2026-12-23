@@ -394,6 +394,23 @@ def test_folder_upload_lands_in_that_folder(page):
     assert any(d["title"] == "main" and d["folder"] == "sub" for d in project["documents"])  # ZIP import lands in the folder
 
 
+def test_folder_upload_input_survives_garbage_collection(page):
+    register(page, "e2e_folder_upload_gc")
+    create_doc(page, "Folder upload gc")
+    pid = next(d["project_id"] for d in page.request.get("/api/docs").json()["own"] if d["title"] == "Folder upload gc")
+    assert page.request.post(f"/api/projects/{pid}/folders", data={"path": "sub"}).ok
+    page.reload()
+    page.wait_for_function("window.__booted === true")
+    page.evaluate("HTMLInputElement.prototype.click = function () { window.__picked = new WeakRef(this) }")  # no real dialog
+
+    folder = page.locator("aside .fhd.folder").filter(has=page.locator("b", has_text="sub")).first
+    hover_click(folder, folder.locator("button.mini").first)
+    page.locator("#menu button").filter(has_text="Upload file").first.click()
+    page.wait_for_function("!!window.__picked")
+    page.context.new_cdp_session(page).send("HeapProfiler.collectGarbage")
+    assert page.evaluate("window.__picked.deref()?.type") == "file"  # collected, the dialog would have nowhere to put the files
+
+
 def test_empty_trash_lives_behind_the_section_three_dot(page):
     register(page, "e2e_trash_menu")
     create_doc(page, "Trash menu doc")
