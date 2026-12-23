@@ -16,7 +16,7 @@
   "roleOwner": "Eigenaar",
   "roleReviewer": "Beoordelaar",
   "save": "Opslaan",
-  "storageFull": "Opslag vol. De oudste niet-verstuurde concepten zijn verwijderd. Sla opnieuw op.",
+  "storageFull": "De browseropslag is vol. Het concept is niet bewaard. Kopieer je tekst voordat je weggaat.",
   "today": "Vandaag",
   "yesterday": "Gisteren"
 }
