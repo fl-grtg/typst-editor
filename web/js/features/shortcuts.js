@@ -494,7 +494,7 @@ function scApply(id, combo, mode, force) {
   scSaveCustom()
   scRecordingId = ''
   scNotice = null
-  toast(t(mode === 'reset' ? 'shortcuts.resetDone' : 'shortcuts.saved'), () => { // undo: put back the previous binding and any replaced one
+  toast({ title: t(mode === 'reset' ? 'shortcuts.resetDone' : 'shortcuts.saved'), duration: 8000, replaceGroup: 'shortcut-undo', action: { label: t('shortcuts.undo'), onClick: () => { // undo: put back the previous binding and any replaced one
     if (had) scCustom[id] = prev
     else delete scCustom[id]
     if (other) {
@@ -505,7 +505,7 @@ function scApply(id, combo, mode, force) {
     renderSettings()
     scPaintTooltips()
     scFocusChange(id)
-  }, t('shortcuts.undo'), 8000)
+  } } })
   renderSettings()
   scPaintTooltips()
   scFocusChange(id)
@@ -519,14 +519,14 @@ function scClear(id) {
   scSaveCustom()
   scRecordingId = ''
   scNotice = null
-  toast(t('shortcuts.clearedName', { name: t(scAction(id).label) }), () => { // undo: one click restores the previous binding
+  toast({ title: t('shortcuts.clearedName', { name: t(scAction(id).label) }), duration: 8000, replaceGroup: 'shortcut-undo', action: { label: t('shortcuts.undo'), onClick: () => { // undo: one click restores the previous binding
     if (had) scCustom[id] = prev
     else delete scCustom[id]
     scSaveCustom()
     renderSettings()
     scPaintTooltips()
     scFocusChange(id)
-  }, t('shortcuts.undo'), 8000)
+  } } })
   renderSettings()
   scPaintTooltips()
   scFocusChange(id)

@@ -11,12 +11,15 @@
   "ok": "OK",
   "requestFailed": "Richiesta non riuscita",
   "retry": "Riprova",
+  "retryLast": "Riprova la tua ultima azione",
   "roleAria": "Ruolo",
   "roleEditor": "Editor",
   "roleOwner": "Proprietario",
   "roleReviewer": "Revisore",
   "save": "Salva",
   "storageFull": "Spazio esaurito. Le bozze non inviate più vecchie sono state eliminate. Salva di nuovo.",
+  "toastAction": "Azione",
   "today": "Oggi",
+  "unexpectedError": "Si è verificato un errore",
   "yesterday": "Ieri"
 }

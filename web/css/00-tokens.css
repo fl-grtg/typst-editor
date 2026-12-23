@@ -41,12 +41,15 @@
   --menu-row: 27px;
   --danger: #d92d20;
   --danger-soft: rgba(217, 45, 32, .10);
+  --warning: light-dark(#a15c07, #f0b65a);
   --zotero: #cc2936; /* Zotero brand red, same in both themes */
   --sync-flash: rgba(15, 17, 22, .10); /* preview -> editor jump: darken the target line in light mode */
   --ring: inset 0 0 0 1px var(--acc);
   --r-xs: 6px; --r-sm: 8px; --r-md: 10px; --r-lg: 14px; --r-xl: 18px;
   --sh-1: 0 1px 2px rgba(15, 17, 22, .06);
   --sh-pop: 0 0 0 1px rgba(15, 17, 22, .06), 0 10px 30px rgba(15, 17, 22, .14);
+  /* Tight pop shadow that fits inside the toast scrollport padding without clipping. */
+  --sh-toast: 0 6px 10px light-dark(rgba(15, 17, 22, .16), rgba(0, 0, 0, .55));
   --sh-modal: 0 0 0 1px rgba(15, 17, 22, .06), 0 28px 70px rgba(15, 17, 22, .28);
   --ui: "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", sans-serif;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", SFMono-Regular, Menlo, Consolas, monospace;

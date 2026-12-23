@@ -43,8 +43,12 @@ def test_2d_lang_switch_no_reload(page):
     expect(page.locator("html")).to_have_attribute("lang", "pl")
     page.goto("/?lang=fr")
     expect(page.locator("html")).to_have_attribute("lang", "fr")
+    assert page.evaluate("() => shellCommon('unexpectedError', 'fallback')") == "Une erreur s’est produite"
+    assert page.evaluate("() => shellCommon('retryLast', 'fallback')") == "Veuillez réessayer votre dernière action"
     page.goto("/?lang=unsupported")
     expect(page.locator("html")).to_have_attribute("lang", "pl")
+    assert page.evaluate("() => shellCommon('unexpectedError', 'fallback')") == "Coś poszło nie tak"
+    assert page.evaluate("() => shellCommon('retryLast', 'fallback')") == "Spróbuj ponownie wykonać ostatnią czynność"
 
 
 def test_regional_browser_language_at_login(browser, base_url):
@@ -53,6 +57,8 @@ def test_regional_browser_language_at_login(browser, base_url):
         page.goto("/")
         expect(page.locator("html")).to_have_attribute("lang", "es")
         expect(page.locator("#go")).to_have_text("Iniciar sesión")
+        assert page.evaluate("() => shellCommon('unexpectedError', 'fallback')") == "Algo salió mal"
+        assert page.evaluate("() => shellCommon('retryLast', 'fallback')") == "Vuelve a intentar tu última acción"
 
 
 def test_language_switch_preserves_save_status_and_spellcheck(page):

@@ -43,20 +43,204 @@
 <body>
 
 <div id="booterr" role="alert" style="display:none"></div>
+<div id="toastLivePolite" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+<div id="toastLiveAssertive" class="sr-only" role="alert" aria-live="assertive" aria-atomic="true"></div>
 <div id="offline" role="status" data-i18n="shell.offline">You're offline — changes will sync when you reconnect</div>
 <a href="#cm" class="skip" data-i18n="shell.skip">Skip to editor</a>
 <script>
+var shellI18n = null
+function shellCommon(key, fallback) {
+  try {
+    if (!shellI18n) {
+      var raw = (document.getElementById('i18n-data') || {}).textContent || ''
+      shellI18n = raw ? JSON.parse(raw) : {}
+    }
+    var data = shellI18n
+    var has = function (code) { return !!code && Object.prototype.hasOwnProperty.call(data, code) }
+    var lang = ''
+    try { var q = new URLSearchParams(location.search).get('lang'); if (has(q)) lang = q } catch (_) {}
+    if (!lang) { try { var saved = localStorage.getItem('typst_lang'); if (has(saved)) lang = saved } catch (_) {} }
+    if (!lang) {
+      var browser = String(navigator.language || 'en').toLowerCase().split('-')[0]
+      if (has(browser)) lang = browser
+    }
+    if (!lang) lang = 'en'
+    var val = data[lang] && data[lang].common && data[lang].common[key]
+    if (!val && data.en && data.en.common) val = data.en.common[key]
+    return typeof val === 'string' ? val : fallback
+  } catch (_) { return fallback }
+}
+var shellToastSeq = 0, shellToastQueue = [], shellToastTimer = 0, shellToastReturnFocus = null, shellToastLastKey = '', shellToastLastAt = 0, shellToastObserver = null, shellToastHost = null
+function shellToastContext(text) {
+  try {
+    var raw = String(text).replace(/\s+/g, ' ').trim()
+    var segmenter = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
+    var parts = segmenter ? Array.from(segmenter.segment(raw), function (s) { return s.segment }) : Array.from(raw)
+    return parts.length > 80 ? parts.slice(0, 77).join('').trimEnd() + '...' : raw
+  } catch (_) { return String(text) }
+}
+function shellSyncToastOverflow(host) {
+  try {
+    var overflowing = !!(host && host.children && host.children.length && host.scrollHeight > host.clientHeight + 1)
+    if (host && host.classList) host.classList.toggle('overflowing', overflowing)
+  } catch (_) {}
+}
+function shellWatchToastOverflow(host, item) {
+  shellSyncToastOverflow(host)
+  if (typeof ResizeObserver !== 'function' || !host || host !== document.getElementById('toast')) return
+  try {
+    if (!shellToastObserver) shellToastObserver = new ResizeObserver(function () { shellSyncToastOverflow(document.getElementById('toast')) })
+    if (shellToastHost !== host) {
+      if (shellToastHost) shellToastObserver.unobserve(shellToastHost)
+      shellToastHost = host
+      shellToastObserver.observe(host)
+    }
+    if (item && host.contains(item)) shellToastObserver.observe(item)
+  } catch (_) {}
+}
+function shellUnwatchToastOverflow(item) {
+  if (!shellToastObserver || !item) return
+  try { shellToastObserver.unobserve(item) } catch (_) {}
+}
+window.addEventListener('resize', function () { shellSyncToastOverflow(document.getElementById('toast')) })
+function shellAnnounceToast(text) {
+  if (!text) return
+  shellToastQueue.push(text)
+  if (shellToastQueue.length > 4) shellToastQueue.splice(0, shellToastQueue.length - 4)
+  if (shellToastTimer) return
+  var live = document.getElementById('toastLiveAssertive')
+  if (!live) return
+  var next = function () {
+    if (!shellToastQueue.length) { shellToastTimer = 0; return }
+    var message = shellToastQueue.shift()
+    live.textContent = ''
+    shellToastTimer = setTimeout(function () {
+      live.textContent = message
+      shellToastTimer = setTimeout(next, 120)
+    }, 0)
+  }
+  next()
+}
 window.addEventListener('error', function (e) {
   try { console.error(e.error || e.message || e) } catch (_) {}
   var msg = String((e && (e.message || (e.error && e.error.message))) || '')
   if (/ResizeObserver|Script error|ChunkLoadError|Non-Error promise rejection/i.test(msg)) return
   if (document.getElementById('app') && document.getElementById('app').classList.contains('on')) {
-    try { // after login: toast, not silence (module toast() may not exist if import failed)
-      var t = document.getElementById('toast')
-      if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t) }
-      t.setAttribute('role', 'alert')
-      t.textContent = 'Something went wrong – ' + (msg ? msg.slice(0, 120) : 'please retry your last action')
-      t.style.display = 'block'; t.style.opacity = '1'
+    try { if (window.toastUnexpectedError) { window.toastUnexpectedError(msg); return } } catch (_) {} // module helper owns locale + stack
+    var text = shellCommon('unexpectedError', 'Something went wrong') + ': ' + (msg ? msg.slice(0, 120) : shellCommon('retryLast', 'Please retry your last action'))
+    var now = Date.now()
+    if (text === shellToastLastKey && now - shellToastLastAt < 2000) return
+    shellToastLastKey = text
+    shellToastLastAt = now
+    try { if (window.toast) { window.toast(text, null, null, 5000, 'error'); return } } catch (_) {}
+    try { // import failed: append the same toast structure so the message is never silent
+      var host = document.getElementById('toast')
+      if (!host) { host = document.createElement('div'); host.id = 'toast'; document.body.appendChild(host) }
+      while (host.children.length >= 4) {
+        var victim = null
+        for (var n = 0; n < host.children.length; n++) {
+          var candidate = host.children[n]
+          // Only shell-owned items can be dismissed safely here; foreign items (e.g. from the module) keep their own cleanup.
+          if (!candidate || typeof candidate.__shellDismiss !== 'function') continue
+          if (typeof candidate.__shellProtected === 'function' && candidate.__shellProtected()) continue
+          victim = candidate
+          break
+        }
+        if (!victim) break
+        victim.__shellDismiss(true)
+      }
+      var titleId = 'toastFallbackTitle-' + (++shellToastSeq)
+      var item = document.createElement('div'); item.className = 'toast error'; item.setAttribute('role', 'group'); item.setAttribute('aria-labelledby', titleId)
+      var ico = document.createElement('span'); ico.className = 'toastIco'; ico.setAttribute('aria-hidden', 'true'); ico.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.3"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8"/></svg>'
+      item.appendChild(ico)
+      var body = document.createElement('div'); body.className = 'toastBody'
+      var title = document.createElement('div'); title.className = 'toastTitle'; title.id = titleId; title.textContent = text
+      body.appendChild(title); item.appendChild(body)
+      var closeLabel = shellCommon('close', 'Close')
+      var closeContext = shellToastContext(text)
+      var close = document.createElement('button'); close.type = 'button'; close.className = 'toastClose'; close.setAttribute('aria-label', closeContext ? closeLabel + ': ' + closeContext : closeLabel); close.title = closeLabel
+      close.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>'
+      var active = document.activeElement
+      if (active === document.body) shellToastReturnFocus = null
+      else if (active && active.isConnected !== false && !host.contains(active)) shellToastReturnFocus = active
+      var returnFocus = shellToastReturnFocus
+      var removed = false, timer = 0, startedAt = 0, remaining = 5000, paused = false, hovered = false, focused = false
+      var clearTimer = function () {
+        if (!timer) return
+        clearTimeout(timer); timer = 0
+        remaining = Math.max(0, remaining - (Date.now() - startedAt))
+      }
+      var remove = function (restoreFocus) {
+        if (removed) return
+        var hadFocus = !!(document.activeElement && item.contains(document.activeElement))
+        var next = item.nextElementSibling || host.firstElementChild
+        if (next === item) next = null
+        removed = true
+        clearTimer()
+        item.remove()
+        shellUnwatchToastOverflow(item)
+        shellSyncToastOverflow(host)
+        if (!host.children.length) host.hidden = true
+        if (restoreFocus !== false && hadFocus) {
+          var siblings = host.children ? Array.prototype.slice.call(host.children) : []
+          var start = next ? siblings.indexOf(next) : 0
+          if (start < 0) start = 0
+          for (var s = 0; s < siblings.length; s++) {
+            var sibling = siblings[(start + s) % siblings.length]
+            var nextButton = sibling && sibling.querySelector && sibling.querySelector('.toastClose')
+            if (nextButton && typeof nextButton.focus === 'function') {
+              try { nextButton.focus(); if (document.activeElement === nextButton) return } catch (_) {}
+            }
+          }
+          if (returnFocus && returnFocus.isConnected !== false && typeof returnFocus.focus === 'function') {
+            try { returnFocus.focus(); if (document.activeElement === returnFocus) return } catch (_) {}
+          }
+          if (shellToastReturnFocus && shellToastReturnFocus !== returnFocus && shellToastReturnFocus.isConnected !== false && typeof shellToastReturnFocus.focus === 'function') {
+            try { shellToastReturnFocus.focus(); if (document.activeElement === shellToastReturnFocus) return } catch (_) {}
+          }
+          var editor = document.querySelector('#cm .cm-content') || document.querySelector('#cm')
+          if (editor && typeof editor.focus === 'function') { try { editor.focus() } catch (_) {} }
+        }
+      }
+      var schedule = function () {
+        if (paused || removed) return
+        startedAt = Date.now()
+        timer = setTimeout(function () { timer = 0; remove() }, Math.max(0, remaining))
+      }
+      var syncPaused = function () {
+        if (removed) return
+        var next = hovered || focused
+        if (next === paused) return
+        if (next) { clearTimer(); paused = true }
+        else { paused = false; schedule() }
+      }
+      item.addEventListener('pointerenter', function (ev) { if (ev && ev.pointerType === 'touch') return; hovered = true; syncPaused() })
+      item.addEventListener('pointerleave', function (ev) { if (ev && ev.pointerType === 'touch') return; hovered = false; syncPaused() })
+      item.addEventListener('focusin', function (ev) {
+        focused = true
+        var related = ev && ev.relatedTarget
+        if (related && related !== document.body && related.isConnected !== false && !host.contains(related)) {
+          shellToastReturnFocus = related
+          returnFocus = related
+        }
+        syncPaused()
+      })
+      item.addEventListener('focusout', function (ev) {
+        if (ev && ev.relatedTarget && item.contains(ev.relatedTarget)) return
+        focused = false
+        syncPaused()
+      })
+      close.onclick = function (ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation()
+        remove(!ev || !(ev.detail > 0))
+      }
+      item.__shellDismiss = remove
+      item.__shellProtected = function () { return !removed && (hovered || focused) }
+      item.appendChild(close); host.appendChild(item); host.hidden = false
+      host.scrollTop = host.scrollHeight || 0
+      shellWatchToastOverflow(host, item)
+      schedule()
+      shellAnnounceToast(text)
     } catch (_) {}
     return
   }

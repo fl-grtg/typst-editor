@@ -23,7 +23,6 @@
   #exportBtn span, #shareBtn span, #histBtn span { display: none; }
   #exportBtn, #shareBtn, #histBtn, #inboxBtn { width: 32px; height: 32px; padding: 0; }
   #viewSeg button { width: 34px; height: 28px; }
-  body:not(.editonly):not(.file-view) #toast { bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
 @media (min-width: 721px) and (max-width: 1100px) and (orientation: portrait) {
   #mid { flex-direction: column; }
@@ -36,6 +35,8 @@
 }
 @media (pointer: coarse) {
   #app { height: var(--visible-height, 100dvh); padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+  #toast .toastAction { min-height: 44px; padding: 6px 14px; }
+  #toast .toastClose { width: 44px; height: 44px; margin: -8px -4px -8px 0; }
 }
 @media (pointer: coarse) and (min-width: 721px) {
   #split, #sideSplit { width: 18px; margin: 0 -8.5px; touch-action: none; }
@@ -65,12 +66,12 @@ html.touch-input .sbRail .avBtn:hover:not([aria-expanded="true"]) { box-shadow: 
 html.touch-input .sbRail .mark:hover { filter: none; }
 html.touch-input :is(.ibtn, header button, #tools button, #pvTools button, .sTop button, #pop .phead .ib, #pop .acts .ib, aside .mini, .sbRail button, .sbHead button, #presentBar button):hover:not(:active):not(.on):not([aria-expanded="true"]):not([aria-pressed="true"]):not(#shareBtn):not(#eBadge) { background: none; color: inherit; }
 html.touch-input :is(#shareBtn, .save, #mYes, #login #go, #exportPop .expAct button, #pop .sugAccept):hover:not(:active):not(:disabled) { filter: none; }
-html.touch-input :is(.btn, .row button.ghost, #mNo, #setPop .step, #setPop .btnSecondary, #media > button, aside .empty button, aside #upDoc, #userBox button, #toast button, #mExtra .zoteroFix):hover:not(:active):not(:disabled) { background: var(--card); }
+html.touch-input :is(.btn, .row button.ghost, #mNo, #setPop .step, #setPop .btnSecondary, #media > button, aside .empty button, aside #upDoc, #userBox button, #toast .toastAction, #mExtra .zoteroFix):hover:not(:active):not(:disabled) { background: var(--card); }
 html.touch-input #pvTools button.on:hover:not(:active) { background: var(--active-bg); color: var(--active-fg); }
 html.touch-input header #viewSeg button.on:hover:not(:active) { background: var(--card); color: var(--text); }
 html.touch-input .pvLinks a:hover:not(:focus-visible) { background: transparent; }
 html.touch-input aside :is(h3, .fhd, .doc):not(.cur):not(.sel):not(.menu-open):hover { background: transparent; }
-html.touch-input :is(.wsName, .qClear, .qFilter, .hitN, #ol .olFold, #userMain, #out, .fold, .mhBtn, #fToggle, #tabs .tabw:not(.on), #tabs button:not(.on), #sugBar button, .wItem, .sfItem, .reviewOption, #pickPop .pkRow, #pickPop .pkBack, #sharePop #shares button, #sharePop #readList button, #sharePop #invList button, #histPop .save, #histPop .srow:not(.histDraft), #histPop .srow button, #tplPop button, #symPop button, .mbox button, #commentsPop .cRow, #commentsPop .cTab:not(.on), #pop button.er, .reviewFile, #setPop .setNavItem:not(.active), #setPop .setOut, #setPop .shortcutResetAll, #keySecret .keySecretClose, .chgItem, .inItem, .bibList button.bibEntry:not(.on), .bibRemoveField, .mTop .zoteroClose):hover:not(:active):not(:focus-visible) { background: transparent; box-shadow: none; }
+html.touch-input :is(.wsName, .qClear, .qFilter, .hitN, #ol .olFold, #userMain, #out, .fold, .mhBtn, #fToggle, #tabs .tabw:not(.on), #tabs button:not(.on), #sugBar button, .wItem, .sfItem, .reviewOption, #pickPop .pkRow, #pickPop .pkBack, #sharePop #shares button, #sharePop #readList button, #sharePop #invList button, #histPop .save, #histPop .srow:not(.histDraft), #histPop .srow button, #tplPop button, #symPop button, .mbox button, #commentsPop .cRow, #commentsPop .cTab:not(.on), #pop button.er, .reviewFile, #setPop .setNavItem:not(.active), #setPop .setOut, #setPop .shortcutResetAll, #keySecret .keySecretClose, .chgItem, .inItem, .bibList button.bibEntry:not(.on), .bibRemoveField, .mTop .zoteroClose, #toast .toastClose):hover:not(:active):not(:focus-visible) { background: transparent; box-shadow: none; }
 html.touch-input #menu :is(button, a):hover:not(:focus-visible):not(.sub-open),
 html.touch-input #submenu :is(button, a):hover:not(:focus-visible):not(.sub-open) { background: none; }
 html.touch-input #tabs .tabw.on button.tx { opacity: 1; pointer-events: auto; width: 34px; height: 34px; left: 0; }
@@ -215,9 +216,14 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   body.keyboard #app #toolBarWrap:has(~ #editWrap #find:not([hidden])) { display: none; }
   body.keyboard #app #leftCol { height: auto !important; flex: 1 !important; max-height: none; }
   body.keyboard:not(.read) :is(#rightCol, #vsplit, #split) { display: none; }
-  body:not(.welcome) #toast { width: max-content; bottom: calc(122px + env(safe-area-inset-bottom)); pointer-events: none; }
-  body.keyboard #toast { bottom: calc(100dvh - var(--visible-height, 100dvh) + 56px); }
-  #toast button { pointer-events: auto; }
+  /* Mobile welcome keeps the base bottom offset: the dock is hidden there. */
+  body:not(.welcome) #toast { --toast-pad-x: 12px; --toast-bottom: calc(122px + env(safe-area-inset-bottom)); }
+  body.keyboard.welcome #toast,
+  body.keyboard:not(.welcome):not(.editonly):not(.file-view) #toast,
+  body.keyboard:not(.welcome):is(.editonly, .file-view) #toast {
+    --toast-bottom: calc(100dvh - var(--visible-height, 100dvh) + 56px);
+    --toast-clearance: 56px;
+  }
   aside .mini { min-width: 40px; min-height: 40px; }
   aside .doc, aside .fhd, aside h3 { height: auto; min-height: 44px; }
   /* The desktop rail stays beside its panel. The whole pair slides over the document. */
