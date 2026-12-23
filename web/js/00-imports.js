@@ -8,7 +8,7 @@ const { EditorView, Compartment, EditorState, StateField, StateEffect, RangeSet,
 
 if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdf-worker-3.11.174-feabdf309770.min.js' // pinned as above
 setTimeout(() => { try { if (window.pdfjsLib && !pdfjsLib.GlobalWorkerOptions.workerSrc) pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdf-worker-3.11.174-feabdf309770.min.js' } catch (e) {} }, 2000) // defer race: set worker late if needed
-const $ = id => document.getElementById(id)
+const $ = id => document.getElementById(id) || window.pvWinDoc?.getElementById(id) || null // the preview column may live in its own window
 // Keep the phone workspace when a touch device rotates into landscape.
 const mobileLayout = window.mobileLayout = matchMedia('(max-width:720px), (pointer:coarse) and (max-width:1000px) and (max-height:540px)')
 let toastT = 0

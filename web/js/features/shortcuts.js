@@ -104,7 +104,7 @@ const SC_ACTIONS = [
   { id: 'viewEditor', cat: 'view', label: 'shortcuts.viewEditor', def: '', run: () => scAppOn() && scUse('vEdit') },
   { id: 'viewSplit', cat: 'view', label: 'shortcuts.viewSplit', def: '', run: () => scAppOn() && scUse('vSplit') },
   { id: 'viewPreview', cat: 'view', label: 'shortcuts.viewPreview', def: '', run: () => scAppOn() && scUse('vRead') },
-  { id: 'viewWindow', cat: 'view', label: 'shortcuts.viewWindow', def: '', run: () => scAppOn() && scUse('pvWinBtn') },
+  { id: 'viewWindow', cat: 'view', label: 'shortcuts.viewWindow', def: '', run: () => { if (!scAppOn() || !scShown('pvWinBtn')) return false; pvWinOpen(); return true } },
   { id: 'presentation', cat: 'view', label: 'shortcuts.presentation', def: '', when: () => scAppOn() && scShown('dlPdf'), run: () => { if (!window.Present) return false; window.Present.toggle(); return true } },
   { id: 'toggleWrap', cat: 'view', label: 'shortcuts.toggleWrap', def: '', run: () => { if (!scAppOn()) return false; setWrap(!wrapOn); return true } },
   // Document: project-level actions
@@ -421,7 +421,7 @@ const scTipBase = new WeakMap(), scTipLast = new WeakMap()
 function scPaintTooltips() { // bound combos ride along in the static button tooltips
   for (const [sel, id] of SC_TIPS) {
     const combo = scBinding(id), keys = combo ? scComboLabel(combo) : ''
-    document.querySelectorAll(sel).forEach(node => {
+    for (const node of [document, window.pvWinDoc].flatMap(d => (d ? [...d.querySelectorAll(sel)] : []))) {
       const cur = node.title
       let base = scTipBase.get(node)
       if (base === undefined || cur !== scTipLast.get(node)) { base = cur; scTipBase.set(node, base) } // another painter owns the base text
@@ -430,7 +430,7 @@ function scPaintTooltips() { // bound combos ride along in the static button too
       scTipLast.set(node, next)
       if (combo) node.setAttribute('aria-keyshortcuts', keys)
       else node.removeAttribute('aria-keyshortcuts')
-    })
+    }
   }
 }
 function scResetRecordingState() { scRecordingId = ''; scNotice = null }

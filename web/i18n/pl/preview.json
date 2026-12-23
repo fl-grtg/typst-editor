@@ -19,6 +19,7 @@
   "tryAgain": "Spróbuj ponownie",
   "typstError": "Błąd Typst: {msg}",
   "typstErrorBare": "Błąd Typst",
+  "windowBack": "Przywróć podgląd",
   "windowBlocked": "Zezwól na wyskakujące okna z tej witryny, aby otworzyć podgląd w osobnym oknie",
   "windowTitle": "Podgląd: {title}",
   "zoomPage": "Dopasuj całą stronę",

@@ -290,7 +290,7 @@ const pvJobs = new Map() // worker round-trips by job id
 const PV_RASTER_MAX_PX = 12e6, PV_RASTER_BUDGET_PX = 24e6, PV_RESCALE_MS = 100 // 12 MP per page, trim distant pages above 24 MP
 let pvScale = 2, pvPageSize = null, pvSlots = [], pvObs = null, pvRescaleT = 0 // virtual list: one slot per page, only visible ones rasterized
 function pvRasterScale(w, h) {
-  const dpr = window.devicePixelRatio || 1
+  const dpr = (window.pvWinDoc?.defaultView || window).devicePixelRatio || 1
   const target = (pvZoom / 100) * dpr
   const floor = dpr > 1 ? 2 : 1.5
   return Math.min(Math.max(floor, target), Math.sqrt(PV_RASTER_MAX_PX / Math.max(1, w * h)))
@@ -949,7 +949,7 @@ function pvWatch(doc, id, myDoc, myTplName) { // draw on scroll into view (+1 vi
   if (pvPumpT) { clearTimeout(pvPumpT); pvPumpT = 0 }
   pvNear = new Set()
   pvWatchState = { doc, id, myDoc, myTplName }
-  pvObs = new IntersectionObserver(es => {
+  pvObs = new (window.pvWinDoc?.defaultView || window).IntersectionObserver(es => {
     if (id < shownN || id !== pvMetaGen || (myDoc !== undefined && (myDoc !== docId || myTplName !== tplName))) return
     for (const en of es) {
       const slot = en.target

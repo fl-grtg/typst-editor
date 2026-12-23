@@ -328,10 +328,10 @@ test('a height correction after a reader scroll is not a second reader scroll', 
 
 test('fit zoom skips unchanged labels and only rounds width down on phones', () => {
   const writes = []
-  const pv = { clientWidth: 632, clientHeight: 892 }
+  const pv = { clientWidth: 632, clientHeight: 892, querySelectorAll: () => [] }
   const label = { get textContent() { return writes.at(-1) }, set textContent(s) { writes.push(s) } }
   const c = vm.createContext({
-    $: id => id === 'preview' ? pv : label, document: { querySelectorAll: () => [] },
+    $: id => id === 'preview' ? pv : label,
     sizeCanvas() {}, paintSteps() {}, saveSet() {}, pvModePaint() {},
     pvPageSize: { width: 600, height: 800 }, pvZoomMode: 'page', pvZoom: 80, PV_MIN: 10, PV_MAX: 400,
   })

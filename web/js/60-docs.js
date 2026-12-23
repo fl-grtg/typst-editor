@@ -1116,6 +1116,7 @@ function closeView() { // no doc open: buttons off, empty view in
   const cb = $('crumb'); cb.textContent = ''; cb.onclick = null; cb.title = ''; cb.classList.remove('restore')
   $('roBanner').style.display = 'none'
   $('tools').style.display = 'none'; $('pvTools').style.display = 'none'
+  if (window.pvWinDoc) pvWinClose() // nothing left to read there
   setWelcome(true)
   try { sessionStorage.removeItem(LAST_DOC_KEY) } catch (e) {}
   paintFileInfo() // binary rows of the closed tab must not survive into the welcome card

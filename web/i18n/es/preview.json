@@ -19,6 +19,7 @@
   "tryAgain": "Volver a intentar",
   "typstError": "Error de Typst: {msg}",
   "typstErrorBare": "Error de Typst",
+  "windowBack": "Volver a acoplar la vista previa",
   "windowBlocked": "Permite las ventanas emergentes de este sitio para abrir la vista previa en su propia ventana",
   "windowTitle": "Vista previa: {title}",
   "zoomPage": "Ajustar página completa",

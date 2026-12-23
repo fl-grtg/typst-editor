@@ -30,7 +30,7 @@ function expMsg(raw) { // {"detail": "..."} or {"detail": {"message": ...}} -> r
 async function dlPngClient() { // page currently in view, straight from canvas
   if (!docId) return
   const doc = docId, epoch = openN, renderId = renderN, filename = dlName('.png')
-  const cs = [...document.querySelectorAll('#preview canvas')]
+  const cs = [...$('preview').querySelectorAll('canvas')]
   if (!cs.length) { toast(t('downloads.noRender'), () => $('dlPng').click()); return }
   const pr = $('preview').getBoundingClientRect()
   let c = cs[0], best = -Infinity
