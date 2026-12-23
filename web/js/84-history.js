@@ -325,6 +325,7 @@ function gitLogTime(iso) {
   const time = d.toLocaleTimeString(document.documentElement.lang || undefined, { hour: 'numeric', minute: '2-digit' })
   return d.toDateString() === new Date().toDateString() ? time : dayLabel(iso) + ', ' + time
 }
+const LOG_MIN = 64 // px, about one and a half entries: enough to see that the list scrolls
 let vsReturnDraft = null // unsaved edits kept while the Git help link detours into the main Settings
 let vsReopening = false // single-flight guard for the observer-driven return trip below
 async function versionSettings(project, draft = null) { // owner: rules for automatic versions and the Git mirror
@@ -408,22 +409,36 @@ async function versionSettings(project, draft = null) { // owner: rules for auto
   testBtn.type = 'button'; testBtn.title = t('history.tokenTestHint')
   gitRow.appendChild(testBtn)
   let testSeq = 0, log = recent.entries.slice().reverse(), notice = null, logOpen = false // log: newest first; notice: a problem with the form itself, never stored
-  const logWrap = el('div', 'vsLog'), logMore = el('button', 'vsLogMore', t('history.gitLog')), logNow = el('div'), logOld = el('div', 'vsLogOld')
+  const logWrap = el('div', 'vsLog'), logMore = el('button', 'vsLogMore', t('history.gitLog')), logNow = el('div'), logOld = el('div'), logList = el('div', 'vsLogList') // logList scrolls the newest and the older entries as one
   logMore.type = 'button'; logMore.setAttribute('aria-controls', logOld.id = 'vsLogOld'); logNow.setAttribute('role', 'status')
-  logOld.setAttribute('role', 'region'); logOld.setAttribute('aria-label', t('history.gitLog'))
-  logMore.insertAdjacentHTML('beforeend', svgI('<path d="M4.5 6.5L8 10l3.5-3.5"/>')); logWrap.append(logMore, logNow, logOld)
+  logList.setAttribute('role', 'region'); logList.setAttribute('aria-label', t('history.gitLog'))
+  logMore.insertAdjacentHTML('beforeend', svgI('<path d="M4.5 6.5L8 10l3.5-3.5"/>')); logList.append(logNow, logOld); logWrap.append(logMore, logList)
   const logLine = e => {
     const line = el('div', 'vsLogLine' + (e.ok ? '' : ' err')), ico = el('span', 'vsLogIco')
     ico.innerHTML = svgI(e.ok ? '<path d="M3.5 8.5l3 3 6-7"/>' : '<path d="M8 4.5v4.2M8 11.4v.1"/><circle cx="8" cy="8" r="6.3"/>')
     line.append(ico, el('span', 'vsLogText', e.text || gitLogText(e)), el('time', 'vsLogTs', gitLogTime(e.ts)))
     return line
   }
+  const logFade = () => {
+    logList.classList.toggle('moreAbove', logList.scrollTop > 1)
+    logList.classList.toggle('moreBelow', logList.scrollHeight - logList.clientHeight - logList.scrollTop > 1)
+  }
+  const fitLog = () => { // too little room: the entries scroll first, the whole dialog only once they are down to LOG_MIN
+    if (!body.isConnected) return removeEventListener('resize', fitLog)
+    logList.style.maxHeight = ''
+    const card = $('mCard'), over = card.scrollHeight - card.clientHeight
+    if (over > 0) logList.style.maxHeight = Math.max(LOG_MIN, logList.offsetHeight - over) + 'px'
+    logList.style.paddingRight = 16 - (logList.offsetWidth - logList.clientWidth) + 'px' // the bar takes its width from the margin, so the times stay put
+    logList.tabIndex = logList.scrollHeight > logList.clientHeight + 1 ? 0 : -1
+    logFade()
+  }
+  logList.onscroll = logFade
   const paintLog = () => {
     const all = notice ? [notice, ...log] : log
     logWrap.hidden = !all.length || !git.checked
     logNow.replaceChildren(...all.slice(0, 1).map(logLine)); logOld.replaceChildren(...all.slice(1, 4).map(logLine))
     logMore.disabled = all.length < 2; logOld.hidden = !logOpen || all.length < 2
-    logMore.setAttribute('aria-expanded', String(logOpen))
+    logMore.setAttribute('aria-expanded', String(logOpen)); fitLog()
   }
   logMore.onclick = () => { logOpen = !logOpen; paintLog() }
   const setTesting = on => { testBtn.disabled = on || !git.checked; testBtn.toggleAttribute('aria-busy', on); if (on) testBtn.setAttribute('aria-busy', 'true') }
@@ -471,6 +486,7 @@ async function versionSettings(project, draft = null) { // owner: rules for auto
   git.onchange()
   const restoreHist = () => { if (histWasOpen && $('histPop')?.style.display === 'none') { $('histPop').style.display = ''; const hb = $('histBtn'); if (hb) { hb.setAttribute('aria-expanded', 'true'); hb.focus({ preventScroll: true }) } renderHist(); return true } return false }
   const askPromise = ask(t('history.settings'), { noInput: true, body, ok: t('common.save'), noCancel: true, closeX: true })
+  addEventListener('resize', fitLog)
   if (projName) { const badge = el('span', 'vsProjectName', projName); badge.title = projName; $('mHead').appendChild(badge) } if (mobileLayout.matches) { if (draft?.focusField === 'branch') branch.focus(); else if (draft?.focusField === 'remote') remote.focus(); else { $('mCard').scrollTop = 0; document.querySelector('.mCloseX')?.focus({ preventScroll: true }) } } else (draft?.focusField === 'branch' ? branch : draft?.focusField === 'remote' ? remote : keep.disabled ? autoPicker : keep).focus() // plain project name beside the title; first focus on the first field (or the field a failed save complained about, also on touch where the user just acted), not on Save (and no scroll-to-bottom surprise on a fresh open)
   if (!await askPromise) { clearTest(); if (!openIntegrationsAfterClose) setTimeout(restoreHist); /* after this click: it counts as outside the popover and would close it again */ if (openIntegrationsAfterClose) { if (window.openSettingsCategory) window.openSettingsCategory('integrations'); else setTimeout(() => $('userMain')?.click(), 0) } return } // detour: the draft carries histWasOpen, restore happens on the return trip instead of flashing the popover under Settings
   clearTest() // dialog is closing: an in-flight test must not finish into detached DOM

@@ -116,6 +116,11 @@ body:has(form.vsCard) :is(#menu, #submenu) { z-index: calc(var(--z-modal) + 1); 
 #mCard .vsLogMore:disabled { opacity: 1; cursor: default; }
 #mCard .vsLogMore[aria-expanded="true"] svg { transform: rotate(180deg); }
 #mCard:has(form.vsCard) .mRow::before { content: ''; position: absolute; inset: auto 0 100%; height: 16px; background: linear-gradient(transparent, var(--card)); pointer-events: none; } /* small windows: the form fades out under the footer instead of being cut */
+#mCard .vsLogList { margin-right: -16px; padding-right: 16px; overflow-y: auto; } /* its scrollbar sits in the card margin, clear of the times */
+#mCard .vsLogList::-webkit-scrollbar { width: 6px; } #mCard .vsLogList::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; } #mCard .vsLogList::-webkit-scrollbar-track { background: transparent; }
+@supports not selector(::-webkit-scrollbar) { #mCard .vsLogList { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; } }
+#mCard .vsLogList.moreAbove { --fadeTop: 16px; } #mCard .vsLogList.moreBelow { --fadeBottom: 22px; }
+#mCard .vsLogList:is(.moreAbove, .moreBelow) { mask-image: linear-gradient(transparent, #000 var(--fadeTop, 0px), #000 calc(100% - var(--fadeBottom, 0px)), transparent); }
 #mCard .vsLogLine { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; font-size: 13px; line-height: 18px; }
 #mCard .vsLogIco { flex: none; display: inline-flex; margin-top: 2px; color: var(--addition); } #mCard .vsLogIco svg { width: 14px; height: 14px; }
 #mCard .vsLogLine.err .vsLogIco { color: var(--danger); } #mCard .vsLogText { flex: 1; min-width: 0; overflow-wrap: anywhere; }

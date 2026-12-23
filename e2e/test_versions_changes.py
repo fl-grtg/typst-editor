@@ -158,15 +158,29 @@ def test_version_settings_token_test_points_at_the_problem(page):
     expect(status).to_contain_text("this token can push. Branch main will be created")
     assert sent[-1] == {"remote": "https://git.example/thesis.git", "branch": "main", "token": "secret"}
     card.locator(".vsLogMore").click()
-    expect(card.locator(".vsLogOld")).to_contain_text("Access denied.")
+    expect(card.locator("#vsLogOld")).to_contain_text("Access denied.")
     button.click()  # stays unanswered
     expect(button).to_be_disabled()
     page.fill("#vs-setBranch", "drafts")
     expect(button).to_be_enabled()  # an edit gives the button back
 
     card.locator(".mCloseX").click()
-    page.route("**/versioning/log", lambda route: route.fulfill(json={"entries": [{"ts": "", "kind": "push", "ok": True, "code": "ok", "detail": ""}]}))
+    page.route("**/versioning/log", lambda route: route.fulfill(json={"entries": [{"ts": "", "kind": "push", "ok": True, "code": "ok", "detail": ""}] * 6}))
     page.locator(".histSet").click()
     # The dialog opens complete: its very first frame already shows the last push.
     first = page.wait_for_function("() => document.querySelector('.vsTestBtn') && [document.querySelector('.vsLog [role=status]').textContent]")
     assert first.json_value() == ["Pushed."]
+
+    # A window that is too low scrolls the entries first, and the whole dialog only when that is not enough.
+    scrolls = "([list, dialog]) => ['.vsLogList', '#mCard'].map(s => document.querySelector(s)).map(n => n.scrollHeight - n.clientHeight > 1).join() === [list, dialog].join()"
+    card.locator(".vsSwitch input").first.check()
+    card.locator(".vsLogMore").click()
+    expect(card.locator(".vsLogList .vsLogLine")).to_have_count(4)
+    page.wait_for_function(scrolls, arg=[False, False])
+    room = page.evaluate("document.querySelector('#mCard').offsetHeight")
+    page.set_viewport_size({"width": 1200, "height": room + 32 - 10})
+    page.wait_for_function(scrolls, arg=[True, False])
+    page.set_viewport_size({"width": 1200, "height": room - 150})
+    page.wait_for_function(scrolls, arg=[True, True])
+    page.set_viewport_size({"width": 1200, "height": 900})
+    page.wait_for_function(scrolls, arg=[False, False])
