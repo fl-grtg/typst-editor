@@ -448,8 +448,8 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   .navigator { max-height: calc(var(--visible-height, 100dvh) - 24px); margin-block: 12px auto; }
   #mCard { padding: 18px; }
   #mExtra .vsRow, #mExtra .vsRow.vsGit, #mExtra .vsRow.vsGitTop { grid-template-columns: 1fr; } /* version settings rows stack instead of truncating labels and values */
-  #mExtra .vsGit .vsSecret { margin-top: 6px; } /* stacked: no neighbouring labels to align with */ #mCard .vsTestBtn { margin-top: 6px; min-width: 44px; width: auto; padding: 0 12px; gap: 8px; } #mCard .vsTestBtn::after { content: attr(data-label); font-size: 13px; } /* touch has no hover title: show the label next to the flask */
-  #mCard #mExtra .settingPick, #mCard .vsTestBtn, #mCard .mCloseX, #mCard .vsLogToggle { min-height: 44px; }
+  #mExtra .vsGit .vsSecret { margin-top: 6px; } /* stacked: no neighbouring labels to align with */ #mCard .vsTestBtn { justify-self: start; margin-top: 8px; }
+  #mCard #mExtra .settingPick, #mCard .vsTestBtn, #mCard .mCloseX { min-height: 44px; } #mCard .vsLogMore { min-height: 44px; margin-block: -10px -4px; }
   #mCard:has(form.vsCard) .mCloseX { min-width: 44px; min-height: 44px; top: calc(max(16px, (var(--visible-height, 100dvh) - 600px) / 2, 16px + env(safe-area-inset-top)) + 6px); } /* fixed (base rule) to the card corner, 44px centered on the title line (18px card padding) */
   #mCard:has(form.vsCard) #mHead { padding-right: 54px; } /* title + project badge clear the 44px close button, not just its 10px inset */
   #mExtra .vsStepBtn { min-width: 44px; min-height: 44px; } #mExtra .vsStepBtn:first-of-type { right: 50px; }

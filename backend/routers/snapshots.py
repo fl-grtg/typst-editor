@@ -7,6 +7,7 @@ import ipaddress
 import posixpath
 import socket
 import sqlite3
+import subprocess
 from contextlib import closing
 from urllib.parse import urlsplit
 
@@ -455,61 +456,50 @@ def set_versioning(project_id: str, b: VersionSettings, req: Request, user: str 
 
 @router.post("/api/projects/{project_id}/versioning/test-token")
 async def test_git_token(project_id: str, b: GitTokenTest, req: Request, user: str = Depends(deps.me)) -> dict:
-    """Test the token chosen in the version settings against the entered remote, without pushing."""
+    """Check that a push with the entered remote, branch and token would go through, without pushing."""
     from backend.services import project_git, project_history, projects
     deps.limited(req, "snapshots")
-    con = db.connect()
-    try:
+    with closing(db.connect()) as con:
         projects.require(con, project_id, user, owner=True)
-        if b.use_global:
-            row = con.execute("SELECT u.git_token FROM projects p JOIN users u ON u.name=p.owner WHERE p.id=?", (project_id,)).fetchone()
-            sealed, missing = (row[0] if row else ""), "No default token saved in Settings"
-        elif b.token and b.token.strip():
-            sealed, missing = project_git.seal(b.token.strip()), ""
-        elif b.token is None:  # saved project token, but never send it to a new host un-saved
-            saved = project_history.settings(con, project_id)
-            sealed = saved["token"]
-            missing = "No token saved for this project; enter one or choose Default"
-            if sealed and b.remote.strip() and _origin(b.remote.strip()) != _origin(saved["remote"]):  # same origin check as on save: a saved token is only ever sent to the origin it was saved against (a malformed URL maps to '' here, clears the copy, and is then rejected by validation below before any token use)
-                missing, sealed = "The saved token is for a different repository host; enter a token or choose Default", ""
-        else:  # token == "": the dialog has no manual token to test
-            sealed, missing = "", "Enter a token first"
-    finally:
-        con.close()
-
-    async def done(ok: bool, branch_exists: bool, message: str) -> dict:
-        await asyncio.to_thread(project_git.log_event, project_id, ok, message)  # disk I/O off the event loop
-        return {"ok": ok, "branch_exists": branch_exists, "message": message}
-
-    if not b.remote.strip():  # URL first: message and the dialog's focus target agree
-        return await done(False, False, "Enter a repository URL first")
-    try:  # validate URL and branch before token presence, in form order
-        remote = await asyncio.to_thread(project_git.check_remote, b.remote)  # DNS resolution off the event loop
-        branch = project_git.check_branch(b.branch or "main")
-    except HTTPException as e:  # invalid input still lands in the log as a plain sentence, not a raw 400
-        return await done(False, False, str(e.detail))
+        saved = project_history.settings(con, project_id)
+        default = con.execute("SELECT git_token FROM users WHERE name=?", (user,)).fetchone()[0]
+    if not project_git.available():
+        raise project_git.Problem("git_old").error()
+    if not b.remote.strip():
+        raise project_git.Problem("no_remote").error()
+    remote = await asyncio.to_thread(project_git.check_remote, b.remote)  # DNS resolution off the event loop
+    branch = project_git.check_branch(b.branch or "main")
+    if b.use_global:
+        sealed = default
+    elif b.token is not None:
+        sealed = project_git.seal(b.token.strip())
+    else:
+        sealed = saved["token"]
+        if sealed and _origin(remote) != _origin(saved["remote"]):  # a saved token only ever goes to the host it was saved for
+            raise project_git.Problem("other_host").error()
     if not sealed:
-        return await done(False, False, missing or "No token to test")
-    ok, branch_exists, message = await asyncio.to_thread(project_git.test_token, remote, branch, sealed)
-    if ok:
-        message = "Token test successful" + ("" if branch_exists else f": branch {branch} does not exist on the remote yet")
-    return await done(ok, branch_exists, message)
+        raise project_git.Problem("no_token").error()
+    try:
+        problem, new_branch = await asyncio.to_thread(project_git.test_push, project_id, remote, branch, sealed)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise project_git.Problem("failed").error(500) from e
+    if new_branch:
+        return await asyncio.to_thread(project_git.log_event, project_id, "test", project_git.Problem("new_branch"), branch)
+    return await asyncio.to_thread(project_git.log_event, project_id, "test", problem)
 
 
 @router.get("/api/projects/{project_id}/versioning/log")
 def get_git_log(project_id: str, req: Request, user: str = Depends(deps.me)) -> dict:
-    """Recent token test and push outcomes for the log in the version settings (owner only)."""
+    """Recent token tests and pushes for the version settings, oldest first (owner only)."""
     from backend.services import project_git, projects
     deps.limited(req, "files_list")
     with closing(db.connect()) as con:
         projects.require(con, project_id, user, owner=True)
         s = _versioning(con, project_id)
-    try:
-        entries = project_git.read_log(project_id)
-    except OSError:
-        return {"entries": [], "error": True}  # unreadable log: say so instead of showing an empty one
-    if (s["push_status"] or s["pushed_at"]) and len(entries) < 50 and not any(e["msg"].startswith("Push ") for e in entries):  # pre-log push state shows once, until a real push entry exists; never resurrect it after older entries were evicted from the capped log
-        entries = [{"ts": s["pushed_at"] if not s["push_status"] else "", "ok": not s["push_status"], "msg": f"Push failed: {s['push_status']}" if s["push_status"] else "Push successful"}, *entries]  # pushed_at only ever holds the last success: no time on a legacy failure
+    entries = project_git.read_log(project_id)
+    if not entries and (s["push_status"] or s["pushed_at"]):  # last push from before there was a log
+        problem = project_git.Problem.of(s["push_status"]) if s["push_status"] else project_git.OK
+        entries = [{"ts": "" if problem else s["pushed_at"], "kind": "push", "ok": not problem, "code": problem.code, "detail": str(problem)}]
     return {"entries": entries}
 
 
@@ -525,15 +515,15 @@ async def git_version(project_id: str, sid: str, action: str, req: Request, user
         projects.require(con, project_id, user, owner=True)
         s = _versioning(con, project_id)
         if not con.execute("SELECT 1 FROM project_snapshots WHERE id=? AND project_id=?", (sid, project_id)).fetchone():
-            raise HTTPException(404, "Version not found")
+            raise project_git.Problem("version_not_found").error(404)
     finally:
         con.close()
     if not s["git"] or (action == "push" and not s["remote"]):
-        raise HTTPException(400, "Turn on Git and set a remote first" if action == "push" else "Turn on Git first")
+        raise project_git.Problem("git_off" if not s["git"] else "no_remote").error()
     try:
         status = await asyncio.to_thread(project_git.run_now, project_git.commit_version if action == "commit" else project_git.push_version, project_id, sid)
     except TimeoutError as e:
-        raise HTTPException(504, "Git timed out") from e
+        raise project_git.Problem("timeout", "Git timed out").error(504) from e
     if status:
-        raise HTTPException(409, status)
+        raise status.error(409)
     return {"ok": True}

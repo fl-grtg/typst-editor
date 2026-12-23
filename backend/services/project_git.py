@@ -42,6 +42,55 @@ _queued: set[str] = set()
 _lock = threading.Lock()
 
 
+# One English sentence per outcome a user can act on. The UI translates by code, never by wording.
+PROBLEMS = {
+    "access_denied": "Access denied: check the token and its push rights",
+    "bad_branch": "Invalid branch name",
+    "bad_url": "Remote must be an https:// URL without credentials",
+    "commit_first": "Commit this version first",
+    "conflict": "The remote branch has commits this project does not have; pick another branch or reset it",
+    "failed": "Git failed on the server",
+    "full": "The Git history of this project is full",
+    "git_off": "Turn on Git first",
+    "git_old": "Git 2.37 or newer is required on the server",
+    "host_not_found": "Remote host not found",
+    "no_remote": "Enter a repository URL first",
+    "no_token": "Enter a token first",
+    "other_host": "The saved token is for a different repository host; enter it again",
+    "private_host": "Remote host must not be a loopback or link-local address",
+    "repo_not_found": "Repository not found: check the URL and the token's access",
+    "timeout": "Push timed out",
+    "token_unreadable": "The saved token cannot be read; enter it again",
+    "version_not_found": "Version not found",
+}
+
+
+class Problem(str):
+    """Why a Git action failed: a readable sentence plus its code; '' means it worked."""
+    code: str
+
+    def __new__(cls, code: str, text: str = "") -> Problem:
+        p = super().__new__(cls, text or PROBLEMS.get(code, ""))
+        p.code = code
+        return p
+
+    @classmethod
+    def of(cls, text: str) -> Problem:
+        """The problem behind a stored sentence; anything unknown is Git's own wording."""
+        return cls(next((c for c, known in PROBLEMS.items() if known == text), "unknown"), text)
+
+    def error(self, status: int = 400) -> HTTPException:
+        return HTTPException(status, {"code": self.code, "message": str(self)})
+
+
+OK = Problem("ok")
+
+
+def _refused(e: HTTPException) -> Problem:
+    detail = e.detail
+    return Problem(detail["code"], detail["message"]) if isinstance(detail, dict) else Problem("unknown", str(detail))
+
+
 def available() -> bool:
     return shutil.which("git") is not None
 
@@ -54,39 +103,35 @@ def _log_path(project_id: str) -> Path:
     return deps.get_files_dir().parent / "git-logs" / f"{project_id}.log"  # outside git/: reap() sweeps that tree by project id
 
 
-def log_event(project_id: str, ok: bool, message: str) -> None:
-    """One Git activity line (token test or push) for the log in the version settings."""
+def log_event(project_id: str, kind: str, problem: Problem = OK, detail: str = "") -> dict:
+    """Add a token test or push to the activity in the version settings; returns the entry."""
     path = _log_path(project_id)
-    entry = {"ts": db.now_iso(), "ok": bool(ok), "msg": " ".join(str(message).split())[:300]}
+    entry = {"ts": db.now_iso(), "kind": kind, "ok": not problem, "code": problem.code, "detail": (detail or str(problem))[:300]}
     try:
         with _lock:
             path.parent.mkdir(parents=True, exist_ok=True)
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-49:] if path.is_file() else []
-            tmp = path.with_suffix(".tmp")  # write-then-replace: a crash mid-write can never truncate the tail
-            tmp.write_text("".join(s + "\n" for s in [*lines, json.dumps(entry, ensure_ascii=False)]), encoding="utf-8")
+            tmp = path.with_suffix(".tmp")  # write-then-replace: a crash mid-write can never truncate the log
+            tmp.write_text("".join(line + "\n" for line in [*lines, json.dumps(entry, ensure_ascii=False)]), encoding="utf-8")
             tmp.replace(path)
     except OSError as e:
         log.warning("Git log for %s skipped: %s", project_id, e)
+    return entry
 
 
-def read_log(project_id: str, limit: int = 50) -> list[dict]:
-    with _lock:  # never read mid-rewrite: log_event replaces the file contents under the same lock
-        return _read_log(project_id, limit)
-
-
-def _read_log(project_id: str, limit: int = 50) -> list[dict]:
+def read_log(project_id: str) -> list[dict]:
+    """Recent activity, oldest first."""
     path = _log_path(project_id)
-    if not path.exists():
-        return []
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()  # OSError (incl. path is a directory) propagates: the endpoint reports it instead of pretending "no entries"
+    with _lock:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
     entries = []
     for line in lines:
         try:
             e = json.loads(line)
-            entries.append({"ts": str(e.get("ts", "")), "ok": bool(e.get("ok")), "msg": str(e.get("msg", ""))})
-        except (ValueError, AttributeError):
-            entries.append({"ts": "", "ok": False, "msg": line[:300]})
-    return entries[-limit:]
+            entries.append({"ts": str(e["ts"]), "kind": str(e["kind"]), "ok": bool(e["ok"]), "code": str(e["code"]), "detail": str(e["detail"])})
+        except (ValueError, KeyError, TypeError):
+            continue  # damaged line
+    return entries
 
 
 def _fernet() -> Fernet:
@@ -130,17 +175,17 @@ def _address(url: str) -> str:
         parts = urlsplit(url)
         host, port = parts.hostname, parts.port  # malformed IPv6/port input raises ValueError here, not a 500
     except ValueError:
-        raise HTTPException(400, "Remote must be an https:// URL without credentials") from None
+        raise Problem("bad_url").error() from None
     # No whitespace, quotes or backslashes: the URL goes verbatim into an exported .git/config.
     # ASCII host only (punycode for international names): Git's resolve pin matches the ASCII name, a Unicode one would miss it.
     if parts.scheme != "https" or not host or not host.isascii() or parts.username or parts.password or re.search(r'[\x00-\x20\x7f"\\]', url):
-        raise HTTPException(400, "Remote must be an https:// URL without credentials")
+        raise Problem("bad_url").error()
     try:
         infos = socket.getaddrinfo(host, port or 443, type=socket.SOCK_STREAM)
     except (OSError, UnicodeError, ValueError) as e:
-        raise HTTPException(400, "Remote host not found") from e
+        raise Problem("host_not_found").error() from e
     if any(_internal(ipaddress.ip_address(str(info[4][0]).split("%")[0])) for info in infos):
-        raise HTTPException(400, "Remote host must not be a loopback or link-local address")
+        raise Problem("private_host").error()
     return str(infos[0][4][0]).split("%")[0]
 
 
@@ -166,7 +211,7 @@ def _pin(url: str) -> list[str]:
     """Resolve again (the host may point elsewhere since it was saved) and make Git connect to exactly that
     address, without following a redirect elsewhere."""
     if not _pins_supported():
-        raise HTTPException(400, "Git 2.37 or newer is required on the server")
+        raise Problem("git_old").error()
     address = ipaddress.ip_address(_address(url))
     parts = urlsplit(url)
     no_redirect = ["-c", "http.followRedirects=false"]
@@ -182,7 +227,7 @@ def _pin(url: str) -> list[str]:
 def check_branch(name: str) -> str:
     name = name.strip()
     if not BRANCH_RE.fullmatch(name) or ".." in name or "//" in name or name.endswith(("/", ".", ".lock")):
-        raise HTTPException(400, "Invalid branch name")
+        raise Problem("bad_branch").error()
     return name
 
 
@@ -277,59 +322,58 @@ def _auth_env(remote: str, token: str) -> dict:
             "GIT_CONFIG_VALUE_0": f"Authorization: Basic {auth}"}
 
 
-def test_token(remote: str, branch: str, sealed_token: str) -> tuple[bool, bool, str]:
-    """Read-only `ls-remote` check: (token works, branch exists on the remote, one-line message)."""
-    token = unseal(sealed_token) if sealed_token else ""
-    if sealed_token and not token:
-        return False, False, "The saved token cannot be read; enter it again"
-    if not token:
-        return False, False, "No token to test"
-    try:
-        pin = _pin(remote)
-    except HTTPException as e:
-        return False, False, str(e.detail)
-    except OSError:
-        return False, False, "Git 2.37 or newer is required on the server"
-    try:  # guaranteed non-repo cwd: ls-remote needs no checkout and must not inherit config from one around the data dir
-        with tempfile.TemporaryDirectory() as td:
-            out = _git(Path(td), *pin, "ls-remote", remote, f"refs/heads/{branch}", env=_auth_env(remote, token), timeout=20)
-    except subprocess.TimeoutExpired:
-        return False, False, "Connection timed out"
-    except OSError:
-        return False, False, "Git 2.37 or newer is required on the server"
-    except subprocess.CalledProcessError as e:
-        return False, False, _reason((e.stderr or "") + (e.stdout or ""), token)
-    return True, bool(out.strip()), "Token works"
+def test_push(project_id: str, remote: str, branch: str, sealed_token: str) -> tuple[Problem, bool]:
+    """Ask the remote whether the next push would go through, without sending anything: (problem, branch is new).
+    Reading is not enough: a read-only token can list a repository and still fail every push."""
+    repo = repo_dir(project_id)
+    if (repo / ".git").is_dir() and _head(repo):
+        return _dry_run(repo, remote, branch, sealed_token)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:  # nothing committed yet: stand in with an empty first commit
+        repo = Path(td)
+        _git(repo, "init", "-q", "-b", "main")
+        _git(repo, "-c", f"user.name={COMMITTER[0]}", "-c", f"user.email={COMMITTER[1]}", "commit", "-q", "--allow-empty", "-m", "Test")
+        return _dry_run(repo, remote, branch, sealed_token)
 
 
-def _push(repo: Path, s: dict, rev: str = "HEAD") -> str:
-    """Push `rev` to the remote branch; '' on success, else a short reason."""
+def _dry_run(repo: Path, remote: str, branch: str, sealed_token: str) -> tuple[Problem, bool]:
+    out: list[str] = []
+    problem = _push(repo, {"token": sealed_token, "remote": remote, "branch": branch}, "HEAD", out)
+    return problem, any(line.startswith("*") for line in "".join(out).splitlines())
+
+
+def _push(repo: Path, s: dict, rev: str = "HEAD", dry_run: list[str] | None = None) -> Problem:
+    """Push `rev` to the remote branch. With `dry_run`, send nothing and collect Git's per-branch report there."""
     token = unseal(s["token"])
     if s["token"] and not token:
-        return "The saved token cannot be read; enter it again"
-    env = _auth_env(s["remote"], token)
+        return Problem("token_unreadable")
+    args = ["-q"] if dry_run is None else ["--dry-run"]
     try:
-        _git(repo, *_pin(s["remote"]), "push", "-q", "--porcelain", s["remote"], f"{rev}:refs/heads/{s['branch']}", env=env, timeout=120)
+        out = _git(repo, *_pin(s["remote"]), "push", *args, "--porcelain", s["remote"], f"{rev}:refs/heads/{s['branch']}",
+                   env=_auth_env(s["remote"], token), timeout=120 if dry_run is None else 20)
     except HTTPException as e:
-        return str(e.detail)
+        return _refused(e)
     except subprocess.TimeoutExpired:
-        return "Push timed out"
+        return Problem("timeout")
     except subprocess.CalledProcessError as e:
         return _reason((e.stderr or "") + (e.stdout or ""), token)  # --porcelain puts the rejected ref on stdout
-    return ""
+    if dry_run is not None:
+        dry_run.append(out)
+    return OK
 
 
-def _reason(output: str, token: str) -> str:
+def _reason(output: str, token: str) -> Problem:
     """One readable line out of git's push output."""
-    text = output.replace(token, "***") if token else output
+    text = output  # classified before the token is masked: masking a short one could break Git's own words
     if "[rejected]" in text or "non-fast-forward" in text or "fetch first" in text:
-        return "The remote branch has commits this project does not have; pick another branch or reset it"
+        return Problem("conflict")
     if "Authentication failed" in text or "could not read Username" in text or "returned error: 403" in text:
-        return "Access denied: check the token and its push rights"
+        return Problem("access_denied")
     if "not found" in text.lower():
-        return "Repository not found: check the URL and the token's access"
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.startswith("hint:")]
-    return (lines[-1].removeprefix("fatal: ").removeprefix("error: ") if lines else "Unknown push error")[:300]
+        return Problem("repo_not_found")
+    if token:
+        text = text.replace(token, "***")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and ln.strip() != "Done" and not ln.startswith(("hint:", "To "))]
+    return Problem("unknown", (lines[-1].removeprefix("fatal: ").removeprefix("error: ") if lines else "Push failed")[:300])
 
 
 _ROW = "SELECT id,content,label,kind,author,summary,editors,created_at FROM project_snapshots"
@@ -351,7 +395,7 @@ def _record(con: sqlite3.Connection, sid: str, commit: str) -> None:
     con.commit()
 
 
-def _pushed(con: sqlite3.Connection, project_id: str, repo: Path, s: dict, owner: str, rev: str = "HEAD") -> str:
+def _pushed(con: sqlite3.Connection, project_id: str, repo: Path, s: dict, owner: str, rev: str = "HEAD") -> Problem:
     if not s["token"]:
         row = con.execute("SELECT git_token FROM users WHERE name=?", (owner,)).fetchone()
         if row and row["git_token"]:
@@ -361,7 +405,7 @@ def _pushed(con: sqlite3.Connection, project_id: str, repo: Path, s: dict, owner
                 "pushed_hash=CASE WHEN ?='' THEN ? ELSE pushed_hash END WHERE project_id=?",
                 (status, status, db.now_iso(), status, _git(repo, "rev-parse", rev).strip(), project_id))
     con.commit()
-    log_event(project_id, not status, f"Push failed: {status}" if status else "Push successful")
+    log_event(project_id, "push", status)
     return status
 
 
@@ -389,7 +433,7 @@ def sync(project_id: str) -> None:
         con.close()
 
 
-def commit_version(project_id: str, sid: str) -> str:
+def commit_version(project_id: str, sid: str) -> Problem:
     """Commit a version that has none (it predates Git being turned on): its files go on top as a new commit.
     The next version brings the newest files back on top."""
     con = db.connect()
@@ -397,30 +441,30 @@ def commit_version(project_id: str, sid: str) -> str:
         s, repo, owner = _open(con, project_id)
         row = con.execute(_ROW + " WHERE id=? AND project_id=?", (sid, project_id)).fetchone()
         if not row:
-            return "Version not found"
+            return Problem("version_not_found")
         if con.execute("SELECT commit_hash FROM project_snapshots WHERE id=?", (sid,)).fetchone()[0]:
-            return ""
+            return OK
         if s["git_head"] and row["created_at"] > s["git_head"]:  # still queued: commit the backlog in order instead
             sync(project_id)
-            return ""
+            return OK
         if _full(repo):
-            return "The Git history of this project is full"
+            return Problem("full")
         _record(con, sid, _commit(con, repo, row, owner))
         if s["remote"] and s["push"]:
             return _pushed(con, project_id, repo, s, owner)
-        return ""
+        return OK
     finally:
         con.close()
 
 
-def push_version(project_id: str, sid: str) -> str:
+def push_version(project_id: str, sid: str) -> Problem:
     """Push the commit of a version (and everything before it) to the remote branch."""
     con = db.connect()
     try:
         s, repo, owner = _open(con, project_id)
         found = con.execute("SELECT commit_hash FROM project_snapshots WHERE id=? AND project_id=?", (sid, project_id)).fetchone()
         if not found or not found[0]:
-            return "Commit this version first"
+            return Problem("commit_first")
         return _pushed(con, project_id, repo, s, owner, found[0])
     finally:
         con.close()
@@ -453,16 +497,16 @@ def schedule(project_id: str) -> None:
     _pool.submit(run)
 
 
-def run_now(fn: Callable[..., str], *args: str) -> str:
+def run_now(fn: Callable[..., Problem], *args: str) -> Problem:
     """Run a Git job on the worker, in order with the queued ones; '' on success, else a short reason."""
-    def job() -> str:
+    def job() -> Problem:
         try:
             return fn(*args)
         except subprocess.CalledProcessError as e:
             return _reason((e.stderr or "") + (e.stdout or ""), "")
         except (sqlite3.Error, OSError, ValueError, subprocess.SubprocessError) as e:
             log.warning("Git job for %s failed: %s", args[0] if args else "", e)
-            return "Git failed on the server"
+            return Problem("failed")
     return _pool.submit(job).result(timeout=180)
 
 

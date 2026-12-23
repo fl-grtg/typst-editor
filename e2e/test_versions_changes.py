@@ -125,3 +125,48 @@ def test_name_checkpoint_rename_compare_and_delete(page):
     page.get_by_role("menuitem", name="Delete version").click()
     page.click("#mYes")
     expect(page.locator("#histPop .srow", has_text="Release")).to_have_count(0)
+
+
+def test_version_settings_token_test_points_at_the_problem(page):
+    _setup(page, "gittest")
+    page.locator("#histBtn").click()
+    page.locator(".histSet").click()
+    card = page.locator("#mCard")
+    card.locator(".vsSwitch input").first.check()
+    status, button = card.locator('.vsLog [role="status"]'), card.locator(".vsTestBtn")
+    expect(card.locator(".vsLog")).to_be_hidden()  # nothing happened yet
+    button.click()
+    expect(status).to_contain_text("Enter a repository URL first.")
+    expect(page.locator("#vs-setRemote")).to_be_focused()
+    page.fill("#vs-setRemote", "https://git.example/thesis.git")
+    expect(card.locator(".vsLog")).to_be_hidden()  # the complaint is outdated
+    page.fill("#vs-tokenManual", "secret")
+
+    sent, answers = [], []
+    def answer(route):
+        sent.append(route.request.post_data_json)
+        if answers:  # otherwise the request stays pending
+            route.fulfill(json={"ts": "2026-01-05T10:00:00+00:00", "kind": "test", **answers.pop(0)})
+
+    page.route("**/versioning/test-token", answer)
+    answers.append({"ok": False, "code": "access_denied", "detail": "raw"})
+    button.click()
+    expect(status).to_contain_text("Access denied.")
+    expect(page.locator("#vs-tokenManual")).to_be_focused()
+    answers.append({"ok": True, "code": "new_branch", "detail": "main"})
+    button.click()
+    expect(status).to_contain_text("this token can push. Branch main will be created")
+    assert sent[-1] == {"remote": "https://git.example/thesis.git", "branch": "main", "token": "secret"}
+    card.locator(".vsLogMore").click()
+    expect(card.locator(".vsLogOld")).to_contain_text("Access denied.")
+    button.click()  # stays unanswered
+    expect(button).to_be_disabled()
+    page.fill("#vs-setBranch", "drafts")
+    expect(button).to_be_enabled()  # an edit gives the button back
+
+    card.locator(".mCloseX").click()
+    page.route("**/versioning/log", lambda route: route.fulfill(json={"entries": [{"ts": "", "kind": "push", "ok": True, "code": "ok", "detail": ""}]}))
+    page.locator(".histSet").click()
+    # The dialog opens complete: its very first frame already shows the last push.
+    first = page.wait_for_function("() => document.querySelector('.vsTestBtn') && [document.querySelector('.vsLog [role=status]').textContent]")
+    assert first.json_value() == ["Pushed."]
