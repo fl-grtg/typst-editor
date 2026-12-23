@@ -144,6 +144,13 @@ class VersionSettings(BaseModel):
     push: bool = False
 
 
+class GitTokenTest(BaseModel):
+    remote: str = Field(default="", max_length=300)
+    branch: str = Field(default="main", max_length=100)
+    token: str | None = Field(default=None, max_length=500)  # None: saved project token, "": none typed now
+    use_global: bool = False
+
+
 class InviteNew(BaseModel):
     role: str = Field(default="reviewer", max_length=20)  # editor | reviewer
 
