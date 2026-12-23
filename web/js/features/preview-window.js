@@ -56,7 +56,11 @@ function pvWinKey(ev) { // app shortcuts keep working while the preview window h
   if (copy.defaultPrevented) ev.preventDefault()
 }
 function pvWinToEditor() { // a click in the preview window jumped to the source: type on right there
-  if (window.pvWinDoc.hasFocus()) pvWin.win.open('', window.name) // browsers ignore window.focus() here, opening a window by its name brings it to the front
+  if (!window.pvWinDoc.hasFocus()) return
+  // Browsers ignore window.focus() here. Opening this window by its name raises it, in Firefox only with a URL:
+  // the same one with a # is a jump within the page, never a reload.
+  if (!location.href.includes('#')) history.replaceState(history.state, '', location.href + '#')
+  pvWin.win.open(location.href, window.name)
 }
 function pvWinOpen() {
   if (pvWin) { pvWin.win.focus(); return }

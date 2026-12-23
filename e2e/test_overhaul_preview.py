@@ -171,11 +171,13 @@ def test_pv4_popout_follows_and_jumps_like_the_split_preview(page):
     popup.wait_for_function(PV_LAST)
     _cursor(page, "ControlOrMeta+Home")
     popup.wait_for_function(PV_TOP + " === 0")
+    page.evaluate("window.__notReloaded = true")
     assert _click_word(page, popup, 3) == in_split
     page.keyboard.type("Typedhere")  # the cursor is in the editor text, as after a click in the split preview
     expect(page.locator("#cm .cm-content")).to_contain_text("Typedhere")
     page.keyboard.press("ControlOrMeta+z")
     assert len(page.context.pages) == 2
+    assert page.evaluate("window.__notReloaded"), "raising the editor window reloaded it"
 
     # scrolling the pop-out takes the editor along
     _cursor(page, "ControlOrMeta+Home")
