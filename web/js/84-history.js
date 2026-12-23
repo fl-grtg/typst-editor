@@ -410,7 +410,7 @@ async function versionSettings(project, draft = null) { // owner: rules for auto
   let testSeq = 0, log = recent.entries.slice().reverse(), notice = null, logOpen = false // log: newest first; notice: a problem with the form itself, never stored
   const logWrap = el('div', 'vsLog'), logMore = el('button', 'vsLogMore', t('history.gitLog')), logNow = el('div'), logOld = el('div', 'vsLogOld')
   logMore.type = 'button'; logMore.setAttribute('aria-controls', logOld.id = 'vsLogOld'); logNow.setAttribute('role', 'status')
-  logOld.tabIndex = 0; logOld.setAttribute('role', 'region'); logOld.setAttribute('aria-label', t('history.gitLog'))
+  logOld.setAttribute('role', 'region'); logOld.setAttribute('aria-label', t('history.gitLog'))
   logMore.insertAdjacentHTML('beforeend', svgI('<path d="M4.5 6.5L8 10l3.5-3.5"/>')); logWrap.append(logMore, logNow, logOld)
   const logLine = e => {
     const line = el('div', 'vsLogLine' + (e.ok ? '' : ' err')), ico = el('span', 'vsLogIco')
@@ -421,7 +421,7 @@ async function versionSettings(project, draft = null) { // owner: rules for auto
   const paintLog = () => {
     const all = notice ? [notice, ...log] : log
     logWrap.hidden = !all.length || !git.checked
-    logNow.replaceChildren(...all.slice(0, 1).map(logLine)); logOld.replaceChildren(...all.slice(1).map(logLine))
+    logNow.replaceChildren(...all.slice(0, 1).map(logLine)); logOld.replaceChildren(...all.slice(1, 4).map(logLine))
     logMore.disabled = all.length < 2; logOld.hidden = !logOpen || all.length < 2
     logMore.setAttribute('aria-expanded', String(logOpen))
   }

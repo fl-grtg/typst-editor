@@ -80,7 +80,7 @@ body:has(form.vsCard) :is(#menu, #submenu) { z-index: calc(var(--z-modal) + 1); 
 #mExtra .off :is(input, select) { color: var(--faint); }
 #mHead .vsProjectName { display: inline-block; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; margin-left: 14px; color: var(--sub); font-size: 13px; font-weight: 400; }
 #mCard:has(form.vsCard) #mHead { padding-right: 36px; } /* keep the title line clear of the close X */
-#mCard:has(form.vsCard) .mRow { position: sticky; bottom: 0; padding-top: 8px; margin-top: 10px; background: var(--card); } /* Save stays reachable while the stacked form scrolls, readable against scrolling fields */
+#mCard:has(form.vsCard) .mRow { --card-pad: 22px; position: sticky; bottom: calc(-1 * var(--card-pad)); padding: 8px 0 var(--card-pad); margin: 10px 0 calc(-1 * var(--card-pad)); background: var(--card); } /* Save stays reachable while the stacked form scrolls, readable against scrolling fields */
 #mExtra .settingPick { position: relative; width: 100%; min-width: 0; height: 38px; margin-top: 6px; padding: 8px 30px 8px 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; background: var(--field); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: none; font-size: 14px; }
 #mExtra .settingPick::after { content: ''; position: absolute; top: calc(50% - 5px); right: 13px; width: 7px; height: 7px; transform: rotate(45deg); border: solid var(--sub); border-width: 0 1.5px 1.5px 0; }
 #mExtra .settingPick:not(:disabled):hover { background: var(--hover); } #mExtra .settingPick:disabled { color: var(--faint); }
@@ -115,7 +115,7 @@ body:has(form.vsCard) :is(#menu, #submenu) { z-index: calc(var(--z-modal) + 1); 
 #mCard .vsLogMore svg { width: 12px; height: 12px; transition: transform .16s ease; } #mCard .vsLogMore:disabled svg { display: none; }
 #mCard .vsLogMore:disabled { opacity: 1; cursor: default; }
 #mCard .vsLogMore[aria-expanded="true"] svg { transform: rotate(180deg); }
-#mCard .vsLogOld { max-height: 116px; overflow-y: auto; }
+#mCard:has(form.vsCard) .mRow::before { content: ''; position: absolute; inset: auto 0 100%; height: 16px; background: linear-gradient(transparent, var(--card)); pointer-events: none; } /* small windows: the form fades out under the footer instead of being cut */
 #mCard .vsLogLine { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; font-size: 13px; line-height: 18px; }
 #mCard .vsLogIco { flex: none; display: inline-flex; margin-top: 2px; color: var(--addition); } #mCard .vsLogIco svg { width: 14px; height: 14px; }
 #mCard .vsLogLine.err .vsLogIco { color: var(--danger); } #mCard .vsLogText { flex: 1; min-width: 0; overflow-wrap: anywhere; }
