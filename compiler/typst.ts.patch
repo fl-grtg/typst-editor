@@ -1,0 +1,31 @@
+diff --git a/packages/compiler/src/lib.rs b/packages/compiler/src/lib.rs
+index a672ab1..18558e3 100644
+--- a/packages/compiler/src/lib.rs
++++ b/packages/compiler/src/lib.rs
+@@ -2,6 +2,7 @@ pub mod builder;
+ 
+ #[cfg(feature = "incr")]
+ mod incr;
++mod glyph_map;
+ pub(crate) mod utils;
+ 
+ pub use crate::builder::TypstFontResolver;
+@@ -341,6 +342,7 @@ impl TypstCompiler {
+             "vector" => 0u8,
+             "pdf" => 1,
+             "_dummy" => 2,
++            "map" => 3,
+             _ => return Err(error_once!("Unsupported fmt", fmt: fmt).into()),
+         };
+         w.get_artifact(fmt, diagnostics_format)
+@@ -424,6 +426,10 @@ impl TypstCompileWorld {
+             #[cfg(feature = "pdf")]
+             1 => PdfExport::run(&self.graph, &doc, &ExportPdfTask::default())?,
+             2 => Bytes::new([]),
++            3 => Bytes::new(glyph_map::glyph_map(
++                &self.graph.snap.world,
++                doc.pages().iter().map(|p| &p.frame),
++            )),
+             _ => {
+                 let _ = doc;
+                 return Err(error_once!("Unsupported fmt", format: fmt).into());

@@ -920,6 +920,7 @@ function leaveDoc() { // reset sync/peers/threads/media (openTpl/openDoc/del)
   if (window.suggestionDraft && !stopSuggestionDraft(false)) stopSuggestionDraft()
   ++renderN; ++tabSeq; clearTimeout(renderT); window.__pvQueued = false; clearTimeout(syncT); syncT = 0
   pvObs?.disconnect(); pvObs = null; pvSlots = []; pvTexts = []; pvTextDone = []; pvPageSize = null; pvLinks = []; pvOutline = []; pvOutlineGen = -1 // old PDF layer must never badge/link the next doc
+  paperShown(0, null)
   if (window.Present?.isOn()) window.Present.exit()
   openedTrashed = false
   clearTimeout(saveT); clearTimeout(tplT); clearTimeout(anchorT); anchorDirty.clear() // no zombie save into next doc

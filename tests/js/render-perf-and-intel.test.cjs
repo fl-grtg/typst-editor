@@ -58,7 +58,7 @@ test('preview worker uses delta shadow updates without resetShadow/c.reset and h
   const start = previewSrc.indexOf('const PV_WORKER_SRC = `') + 'const PV_WORKER_SRC = `'.length
   const end = previewSrc.indexOf('\n`\nlet pvWorker', start)
   const workerBody = previewSrc.slice(start, end)
-  const replies = []
+  const replies = [], maps = []
   const state = { resets: 0, shadowResets: 0, mapped: [], compiles: 0 }
   const T = {
     resetShadow: async () => { state.shadowResets++ },
@@ -66,12 +66,15 @@ test('preview worker uses delta shadow updates without resetShadow/c.reset and h
     addSource: async () => {},
     getCompiler: async () => ({
       reset: async () => { state.resets++ },
-      compile: async () => { state.compiles++; return { result: new Uint8Array([1, 2, 3, 4]), diagnostics: [] } },
+      compiler: { snapshot: () => ({ free() {}, get_artifact: fmt => { // 1 = pdf, 3 = letter map
+        if (fmt === 1) state.compiles++
+        return { result: new Uint8Array([1, 2, 3, 4]), diagnostics: [] }
+      } }) },
     }),
   }
   const c = vm.createContext({
     Uint8Array, Array, Number, String, Promise, performance, Date,
-    postMessage: m => replies.push(m),
+    postMessage: m => (m.kind === 'map' ? maps : replies).push(m),
   })
   c.self = c
   vm.runInContext(workerBody, c)

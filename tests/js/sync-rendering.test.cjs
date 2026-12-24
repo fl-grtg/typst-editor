@@ -13,11 +13,11 @@ function workerContext() {
   const posted = [], state = { resets: 0, mapped: 0, failCompile: false, failMap: false, seen: '' }
   const comp = {
     reset: async () => { state.resets++ },
-    compile: async o => {
-      state.main = o.mainFilePath
+    compiler: { snapshot: (_, mainPath) => ({ free() {}, get_artifact: () => {
+      state.main = mainPath
       if (state.failCompile) return { result: null, diagnostics: [{ severity: 'error', message: 'bad' }] }
       return { result: new Uint8Array([1]), diagnostics: [] }
-    }
+    } }) }
   }
   const T = {
     resetShadow: async () => { state.mapped = 0 },
@@ -26,7 +26,7 @@ function workerContext() {
     getCompiler: async () => comp
   }
   const c = vm.createContext({ self: {}, Uint8Array, TextEncoder, TextDecoder, setTimeout,
-    postMessage: m => posted.push(m) })
+    postMessage: m => { if (m.kind !== 'map') posted.push(m) } })
   vm.runInContext(src + '\n;globalThis.__setT = v => { T = v }; globalThis.__run = onmessage;', c)
   c.__setT(T)
   return { c, posted, state }
@@ -151,7 +151,7 @@ function renderContext() {
     pvScale: 2, pvZoom: 100, pvHasImages: () => false,
     pvCssW: w => w, pvBlank() {}, pvModeApply() {}, pvDraw: async () => {},
     pvAnchorRead: () => ({ page: -1 }), pvAnchorBack() {}, scrollApplyPreview() {},
-    pvWatch() {}, pvTextAll() {}, pvLoadOutline: async () => {}, syncRenderedEdit() {},
+    pvWatch() {}, pvTextAll() {}, pvLoadOutline: async () => {}, syncRenderedEdit() {}, paperShown() {}, pvSourceTexts: () => [],
     publishDiagnostics(diags) { c.__errors += diags.filter(d => d.severity === 'error').length },
   })
   c.__errors = 0

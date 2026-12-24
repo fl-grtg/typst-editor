@@ -143,7 +143,7 @@ def test_package_scoped_comments_isolated_and_cleaned(c):
                    "changes": [{"old_string": "alpha beta", "new_string": "alpha GAMMA"}]}],
     }).json()["id"]
     live_id = c.post(f"/api/docs/{did}/comments", json={
-        "anchor": 1, "text": "live", "quote": "GAMMA", "anchor_quote": "beta", "anchor_range": "AQI=.AwQ=",
+        "anchor": 1, "text": "live", "quote": "GAMMA", "anchor_quote": "beta", "anchor_range": "AQI=.AwQ=", "occurrence": 2,
     }).json()["id"]
     pkg_cid = c.post(f"/api/docs/{did}/comments", json={"anchor": 1, "quote": "GAMMA", "text": "im paket", "package_id": pkg}).json()["id"]
     # replies inherit package_id automatically
@@ -152,9 +152,10 @@ def test_package_scoped_comments_isolated_and_cleaned(c):
     assert c.post(f"/api/docs/{did}/comments", json={"anchor": 1, "text": "x", "package_id": "bogus"}).status_code == 404
     # live comments never include package comments, and vice versa
     live, = c.get(f"/api/docs/{did}/comments").json()["comments"]
-    assert (live["id"], live["quote"], live["anchor_quote"], live["anchor_range"]) == (live_id, "GAMMA", "beta", "AQI=.AwQ=")
+    assert (live["id"], live["quote"], live["anchor_quote"], live["anchor_range"], live["occurrence"]) == (live_id, "GAMMA", "beta", "AQI=.AwQ=", 2)
     assert [t["id"] for t in open_comments(did)] == [live_id]
-    assert [t["id"] for t in c.get(f"/api/projects/{pid}/comments").json()["comments"]] == [live_id]
+    assert [(t["id"], t["occurrence"]) for t in c.get(f"/api/projects/{pid}/comments").json()["comments"]] == [(live_id, 2)]
+    assert c.post(f"/api/docs/{did}/comments", json={"anchor": 1, "text": "x", "occurrence": -1}).status_code == 400
     pkg_list = c.get(f"/api/docs/{did}/comments", params={"package_id": pkg}).json()["comments"]
     assert [t["id"] for t in pkg_list] == [pkg_cid]
     assert len(pkg_list[0]["replies"]) == 1
@@ -187,8 +188,8 @@ def test_upgrade_legacy_comments_database(tmp_path, monkeypatch):
         con.execute("INSERT INTO comments (id,doc_id,username,text,created_at) VALUES ('c','d','alice','keep me','')")
     db.init_db()
     with db.tx() as con:
-        row = con.execute("SELECT text,package_id,anchor_quote,anchor_range FROM comments WHERE id='c'").fetchone()
-        assert tuple(row) == ("keep me", "", None, None)
+        row = con.execute("SELECT text,package_id,anchor_quote,anchor_range,occurrence FROM comments WHERE id='c'").fetchone()
+        assert tuple(row) == ("keep me", "", None, None, 0)
         assert any(index["name"] == "idx_comments_pkg" for index in con.execute("PRAGMA index_list(comments)"))
 
 

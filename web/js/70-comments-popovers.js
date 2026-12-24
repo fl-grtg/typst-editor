@@ -15,9 +15,13 @@ function presRoom() { // whose carets the editor shows: the document's room, a l
 let lastPres = ''
 function pushPresence() { // u/sel always (online dot), active only on editor focus (cursor bar)
   if (!prov || !prov.awareness || !ytext) return
-  const m = cm.state.selection.main, room = presRoom()
-  const active = !!room && cm.hasFocus && document.hasFocus()
-  const st = r => ({ u: { name: user, color: colOf(user || '?') }, sel: room === r ? { a: relPos(m.anchor, r.ytext), h: relPos(m.head, r.ytext) } : null, active: room === r && active }) // other buffers: positions would point into another text
+  const m = cm.state.selection.main, room = presRoom(), at = room && paperPresence() // at: a selection on the pages, or in a file the others may not have open
+  const active = !!room && (at?.paper || cm.hasFocus) && (document.hasFocus() || !!window.pvWinDoc?.hasFocus())
+  const st = r => {
+    const key = r === fileLive ? fileLive.path : '', here = at?.paper ? at.key === key : room === r // other buffers: positions would point into another text
+    const a = at?.paper ? at.from : m.anchor, h = at?.paper ? at.to : m.head
+    return { u: { name: user, color: colOf(user || '?') }, sel: here ? { a: relPos(a, r.ytext), h: relPos(h, r.ytext) } : null, active: here && active, at: key || !active || !at?.key ? null : { key: at.key, from: at.from, to: at.to } }
+  }
   const main = { prov, ytext, ydoc }, rooms = fileLive?.synced ? [main, fileLive] : [main]
   if (room && room !== fileLive) rooms[0] = room
   const states = rooms.map(st)
@@ -27,6 +31,7 @@ function pushPresence() { // u/sel always (online dot), active only on editor fo
   rooms.forEach((r, i) => r.prov.awareness.setLocalState({ ...(r.prov.awareness.getLocalState() || {}), ...states[i] })) // one update, not three
 }
 function renderPeers() { // bar only when editor active, dot for all online in doc (hover = name)
+  paperLive()
   if (!prov || !prov.awareness) return
   const room = presRoom(), aw = (room || { prov }).prov.awareness // a live file tab lists who is in that file (people from other documents too)
   const rs = [], dots = $('peers')
@@ -1271,6 +1276,7 @@ function updCNewTip() {
   $('cNew').title = tip; $('cNew').setAttribute('aria-label', tip)
 }
 $('cNew').onclick = () => {
+  if (paperSel && paperMayComment()) { paperComment(); return } // text selected on the paper
   if (!docId || (activeFile && mainThreads === null) || commentsReadOnly()) return
   const m = cm.state.selection.main // anchor at selection start so multi-line comments sit on their opening line
   openPop(lineOf(m.from), true)

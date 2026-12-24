@@ -48,7 +48,7 @@
 #cmWrap:has(.cm-tooltip-autocomplete) .cm-tooltip-hover { display: none; }
 body:has(#cmWrap .cm-tooltip-hover) > .typ-hover.err { display: none; }
 body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) { -webkit-user-select: none; user-select: none; }
-body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(#pop, .mbox, .cm-tooltip-hover, .typ-hover) { display: none !important; }
+body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(:is(#pop, #pvCard), .mbox, .cm-tooltip-hover, .typ-hover) { display: none !important; }
 #cmWrap .cm-tooltip-autocomplete { border-radius: var(--r-xs); box-shadow: 0 3px 12px #0002; }
 #cmWrap .cm-tooltip-autocomplete > ul {
   min-width: min(166px, 90vw); max-width: min(370px, 90vw); max-height: min(244px, 40vh);
@@ -117,6 +117,7 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(#pop, .m
 #cmWrap .cm-hl-resolved:hover { background: rgba(128, 134, 145, .26); }
 .typ-hover .hvSug { margin-top: 4px; font: 12px/1.45 var(--mono); }
 .typ-hover .hvAdd { color: #0e9488; font-weight: 600; }
+#cmWrap .cmPaperSel { background: rgba(47, 123, 246, .28); border-radius: 2px; } /* selected on the printed page (js/features/paper-live.js) */
 #cmWrap .cm-syncLine, #cmWrap .cm-syncMark { animation: syncFlash .8s ease-out; } /* preview -> editor: the target line lights up (dark mode) or darkens (light mode) */
 #cmWrap .cm-syncMark { border-radius: 3px; }
 @keyframes syncFlash { 0%, 55% { background-color: var(--sync-flash); } 100% { background-color: transparent; } }
@@ -266,7 +267,7 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(#pop, .m
 #suggestionToggle.on { color: var(--suggestion); background: color-mix(in srgb, var(--suggestion) 18%, transparent); }
 #tools #suggestionToggle.on:hover { color: var(--suggestion); background: color-mix(in srgb, var(--suggestion) 28%, transparent); }
 #tools #suggestionToggle.on:active { color: var(--suggestion); background: color-mix(in srgb, var(--suggestion) 36%, transparent); }
-#pop pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+:is(#pop, #pvCard) pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 #cmWrap .cm-draft-change { cursor: text; }
 .suggestionDeleted { text-decoration: line-through; text-decoration-color: rgba(149, 96, 213, .75); text-decoration-thickness: 1px; color: var(--sub); }

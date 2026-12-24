@@ -88,6 +88,7 @@ reviewFilterTools.append(reviewSearchBox, reviewReset)
 $('reviewMenu').prepend(reviewFilterTools)
 
 function paintProjectComments() {
+  paperMarksSoon()
   const count = $('reviewCount'), open = reviewThreads.filter(c => !c.resolved).length
   count.hidden = !open
   count.textContent = open > 99 ? '99+' : String(open)

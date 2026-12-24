@@ -10,7 +10,8 @@ web/js/50-preview.js. esm.sh entries are mirrored recursively: their
 absolute /pkg@ver/... imports are rewritten to relative ./<file> so the
 whole closure is self-hosted with one shared copy per module (a single
 Yjs instance for yjs + y-websocket matters for sync). Single-file assets
-(pdf.js, Typst bundle, WASM) are stored byte-identical.
+(pdf.js, Typst bundle, WASM) are stored byte-identical. The Typst compiler
+is built by compiler/build.sh and only carried over.
 
 Output: vendor/<stem>-<sha256[:12]>.<ext> plus vendor/manifest.json
 (entry name -> file, and the full servable file list for the backend).
@@ -53,8 +54,8 @@ ENTRIES: tuple[tuple[str, str, str, str, str], ...] = (
     ("typst", "https://cdn.jsdelivr.net/npm/@myriaddreamin/typst-all-in-one.ts@0.8.0-rc3/dist/esm/index.js",
      "file", "typst-all-in-one-0.8.0-rc3", ".js"),
     ("typst-compiler-wasm",
-     "https://cdn.jsdelivr.net/npm/@myriaddreamin/typst-ts-web-compiler@0.8.0-rc3/pkg/typst_ts_web_compiler_bg.wasm",
-     "file", "typst-compiler-0.8.0-rc3", ".wasm"),
+     "",  # our own build, see compiler/README.md: kept as it is
+     "local", "typst-compiler-0.8.0-rc3-map", ".wasm"),
     ("typst-renderer-wasm",
      "https://cdn.jsdelivr.net/npm/@myriaddreamin/typst-ts-renderer@0.8.0-rc3/pkg/typst_ts_renderer_bg.wasm",
      "file", "typst-renderer-0.8.0-rc3", ".wasm"),
@@ -153,6 +154,8 @@ def build() -> dict[str, object]:
     for key, url, kind, stem, ext in ENTRIES:
         if kind == "esm":
             entry[key] = mirror.mirror_esm(url)
+        elif kind == "local":
+            entry[key] = mirror.store(stem, ext, next(VENDOR.glob(f"{stem}-*{ext}")).read_bytes())
         else:
             data, _ = _get(url)
             entry[key] = mirror.store(stem, ext, data)
