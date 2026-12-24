@@ -1,4 +1,8 @@
 {
+  "browse": "Wybierz plik",
+  "createProject": "Utwórz projekt",
+  "drop": "Upuść plik tutaj",
+  "formats": ".typ do 200 KB lub .zip do {mb} MB",
   "gBlank": "Pusty",
   "gBlankSub": "Pusta strona",
   "gCv": "CV",
@@ -13,5 +17,14 @@
   "gSlidesSub": "Format panoramiczny, 2 strony",
   "gThesis": "Praca dyplomowa",
   "gThesisSub": "Strona tytułowa i rozdziały",
-  "galLabel": "Szablon"
+  "galLabel": "Szablon",
+  "invalid": "Wybierz jedno archiwum ZIP lub jeden plik .typ.",
+  "maxTyp": "Wybierz plik .typ do 200 KB.",
+  "maxZip": "Wybierz archiwum ZIP do {mb} MB.",
+  "projectName": "Nazwa projektu",
+  "reading": "Odczytywanie archiwum...",
+  "remove": "Usuń",
+  "replace": "Zmień plik",
+  "upload": "Prześlij plik",
+  "zipSize": "Pliki: {n} · {size}"
 }

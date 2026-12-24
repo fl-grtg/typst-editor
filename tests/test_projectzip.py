@@ -22,6 +22,18 @@ def files_of(c, pid):
     return {f["path"]: c.get(f"/api/projects/{pid}/files/{f['path']}").content for f in c.get(f"/api/projects/{pid}/files").json()["files"]}
 
 
+def test_zip_preview_and_both_imports_share_the_archive_limit(c, monkeypatch):
+    register_user(c, "ziplimit")
+    pid = c.post("/api/projects", json={"title": "Target"}).json()["id"]
+    data = bundle([("main.typ", "Main")])
+    # A ZIP can exceed the normal request limit, and multipart overhead is not file data.
+    monkeypatch.setattr("backend.main.MAX_REQUEST_BYTES", len(data) - 1)
+    monkeypatch.setattr("backend.services.projectzip.PROJECT_ZIP_MAX", len(data))
+    for path in ("/api/zip-preview", "/api/docs/import-zip", f"/api/projects/{pid}/import-zip"):
+        assert c.post(path, files={"f": ("test.zip", data)}).status_code == 200
+        assert c.post(path, files={"f": ("test.zip", data + b"x")}).status_code == 413
+
+
 def test_export_import_round_trip_keeps_the_tree(c):
     register_user(c, "zipuser")
     assert c.post("/api/templates", json={"name": "layout.typ", "content": '= Global layout'}).status_code == 200

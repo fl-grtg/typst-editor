@@ -161,7 +161,6 @@ def open_settings(page: Page):
 def create_doc(page: Page, title: str = "New document", *, wait_panel: bool = True) -> None:
     full_sidebar(page)
     page.click("#new")
-    page.locator("#menu button").first.click()  # "Project" entry of the + menu
     expect(page.locator("#mHead")).to_have_text("New project")
     page.fill("#mInp", title)
     page.click("#mYes")

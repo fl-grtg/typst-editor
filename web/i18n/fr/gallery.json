@@ -1,4 +1,8 @@
 {
+  "browse": "Choisir un fichier",
+  "createProject": "Créer le projet",
+  "drop": "Déposez un fichier ici",
+  "formats": ".typ jusqu’à 200 Ko ou .zip jusqu’à {mb} Mo",
   "gBlank": "Vierge",
   "gBlankSub": "Page vide",
   "gCv": "CV",
@@ -13,5 +17,14 @@
   "gSlidesSub": "Écran large, 2 pages",
   "gThesis": "Thèse",
   "gThesisSub": "Page de titre et chapitres",
-  "galLabel": "Modèle"
+  "galLabel": "Modèle",
+  "invalid": "Choisissez une seule archive ZIP ou un seul fichier .typ.",
+  "maxTyp": "Choisissez un fichier .typ de 200 Ko maximum.",
+  "maxZip": "Choisissez une archive ZIP de {mb} Mo maximum.",
+  "projectName": "Nom du projet",
+  "reading": "Lecture de l’archive...",
+  "remove": "Retirer",
+  "replace": "Changer de fichier",
+  "upload": "Téléverser un fichier",
+  "zipSize": "{n} fichiers · {size}"
 }

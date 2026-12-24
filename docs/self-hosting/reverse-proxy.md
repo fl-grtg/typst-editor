@@ -10,7 +10,7 @@ The shipped setup listens on `127.0.0.1:8978` only. To make the app reachable fr
 - Forward WebSocket upgrades. Live editing uses `/ws/...`.
 - Pass the original `Host` header unchanged. The server rejects state-changing requests whose `Origin` does not match `Host`.
 - Set `X-Forwarded-Proto` and `X-Forwarded-For`.
-- Allow request bodies of at least 32 MB, the server's own limit.
+- Allow 100 MB project ZIPs plus multipart overhead. The examples use 110 MB to accommodate both decimal and binary units. The app still limits ordinary requests to 32 MB.
 
 ## Tell the app to trust the proxy
 
@@ -43,7 +43,7 @@ Caddy handles TLS certificates, WebSockets and forwarding headers automatically:
 typst.example.com {
 	reverse_proxy 127.0.0.1:8978
 	request_body {
-		max_size 32MB
+		max_size 110MB
 	}
 }
 ```
@@ -59,7 +59,7 @@ server {
     ssl_certificate     /etc/letsencrypt/live/typst.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/typst.example.com/privkey.pem;
 
-    client_max_body_size 32m;
+    client_max_body_size 110m;
 
     location / {
         proxy_pass http://127.0.0.1:8978;

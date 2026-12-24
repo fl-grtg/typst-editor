@@ -463,16 +463,37 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #mCard .setHelpBtn { min-width: 44px; min-height: 44px; } #mCard .setHelpCard a { display: flex; align-items: center; min-height: 44px; }
   #mExtra .vsTools button { min-width: 44px; min-height: 44px; } #mExtra .vsSecret input { padding-right: 98px; }
   #mExtra .vsSecret:has(.vsClear[hidden]) input { padding-right: 54px; }
-  #mCard:has(#galGrid) { display: flex; flex-direction: column; }
-  #mCard:has(#galGrid) #mExtra { min-height: 0; display: flex; flex-direction: column; }
-  #galGrid { grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); padding: 3px; max-height: min(50dvh, 400px); }
-  #galGrid .pkTx { overflow-wrap: anywhere; }
-  #galGrid .pk.gal { padding: 7px; }
-  #galGrid .wSheet { height: 70px; }
-  #galGrid .wSheet:not([data-cover="slides"]) svg { width: 38px; }
-  body.keyboard #galGrid { display: flex; gap: 6px; overflow-x: auto; }
-  body.keyboard #galGrid .pk { width: auto; flex: none; }
-  body.keyboard #galGrid :is(.wSheet, .pkTx > span) { display: none; }
+  #mCard:has(#galGrid) {
+    height: 600px; padding: 0;
+    grid-template: "head" auto "label" auto "name" auto "rail" auto "stage" minmax(0, 1fr) "actions" auto / minmax(0, 1fr);
+  }
+  #mCard:has(#galGrid) #mHead { padding: 14px 54px 13px 18px; }
+  #mCard:has(#galGrid) .mCloseX { top: 4px; right: 6px; min-width: 44px; min-height: 44px; }
+  #mCard:has(#galGrid) #mInp { margin-inline: 18px; }
+  #mCard:has(#galGrid) .mRow { margin: 12px 18px 14px; }
+  .galName { margin: 12px 18px 6px; }
+  .galRail { margin-top: 14px; padding: 8px 10px; border-right: 0; border-block: 1px solid var(--line); }
+  .galCap { display: none; }
+  #galGrid { display: flex; flex: none; gap: 4px; overflow: auto hidden; }
+  #galGrid .galRow { flex: 1 0 68px; flex-direction: column; justify-content: center; gap: 5px; width: auto; padding: 7px 6px; font-size: 12px; text-align: center; overflow-wrap: normal; }
+  #galGrid .galRow + .galRow { margin-top: 0; }
+  .galRow { min-height: 44px; }
+  .galFoot { margin-top: 6px; padding-top: 0; border-top: 0; }
+  .galFoot .galRow { justify-content: center; border: 1px solid var(--line-2); }
+  .galFoot svg { width: 16px; }
+  .galStage { margin-top: 14px; padding-inline: 18px; }
+  .galRemove { min-height: 44px; }
+  .galFile:not(.has) .galIco { display: none; }
+  /* Landscape and open keyboard: no room for the big cover, so the whole dialog scrolls above its buttons. */
+  @media (max-height: 540px) {
+    #mCard:has(#galGrid) { height: auto; overflow-y: auto; grid-template-rows: repeat(6, auto); }
+    #mCard:has(#galGrid) .mRow { position: sticky; bottom: 0; margin: 0; padding: 10px 18px; background: var(--card); }
+    .galStage { margin-top: 0; padding-top: 12px; overflow: visible; }
+    .galStage:has(.galCover:not([hidden])) { display: none; }
+  }
+  body.keyboard .galName { margin-block: 8px 4px; }
+  body.keyboard .galRail { margin-top: 8px; padding-block: 4px; }
+  body.keyboard #galGrid .wSheet { display: none; }
   .mRow { flex-wrap: wrap; }
   #mCard .mRow button, #mInp, #mCard #mExtra input:not([type="checkbox"]), .navRow { min-height: 44px; }
   :is(#setPop, #histPop, #sharePop, #exportPop, #commentsPop, #inboxPop, #symPop, #tplPop) .sTop button,

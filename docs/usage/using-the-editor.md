@@ -16,6 +16,8 @@ Use Ctrl+Space for suggestions, including imported functions and their named arg
 
 ## Projects, documents and files
 
+Choose **New project** to start blank or from a template. To start from your own work, choose **Upload a file** or drop a `.typ` file or project ZIP anywhere on the dialog. For a ZIP, select which Typst files should open as documents. The rest stay in the project as files. **Remove** returns to the previous template without losing a project name you typed.
+
 A project is one file tree of folders, documents and files.
 
 - A **document** is a Typst text that compiles on its own. It is identified by its title and its folder, for example `Chapters/Introduction`. There is no `main.typ`; a project can contain several documents, and each one compiles independently.
@@ -121,4 +123,4 @@ In the settings you can change your password (if you forgot it, your administrat
 
 ## Limits
 
-Your administrator sets per-user quotas for documents and storage, see [Configuration](../self-hosting/configuration.md). Independent of those, a document text can be up to 200 KB, a `.bib` file up to 2 MB and any other single file up to 10 MB.
+Your administrator sets per-user quotas for documents and storage, see [Configuration](../self-hosting/configuration.md). Independent of those, a document text can be up to 200 KB, a `.bib` file up to 2 MB and any other single file up to 10 MB. Project ZIPs can be up to 100 MB, both compressed and uncompressed. The individual file limits still apply inside the archive.

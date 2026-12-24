@@ -46,19 +46,69 @@
 .pk .pkTx { flex: 1; min-width: 0; }
 .pk b { display: block; font-size: 13.5px; font-weight: 600; }
 .pk span { display: block; margin-top: 1px; font-size: 12.5px; font-weight: 400; color: var(--sub); }
-/* Gallery: thumb cards in a grid (askNewDoc) */
-#mCard:has(#galGrid) { width: min(680px, 96vw); } /* gallery wants room: wider than plain dialogs */
 #mCard:has(form.vsCard) { width: min(560px, 96vw); position: relative; max-height: calc(var(--visible-height, 100dvh) - max(16px, (var(--visible-height, 100dvh) - 600px) / 2, 16px + env(safe-area-inset-top)) - 16px - env(safe-area-inset-bottom)); } /* anchor for the close X; height derived from the same top offset so the footer can never leave the viewport */
 #modal:has(form.vsCard) { align-items: flex-start; padding-top: max(16px, calc((var(--visible-height, 100dvh) - 600px) / 2), calc(16px + env(safe-area-inset-top))); } /* fixed top anchor: the log expands downward, the settings do not move */
 body:has(form.vsCard) :is(#menu, #submenu) { z-index: calc(var(--z-modal) + 1); } /* settingPicker menus from inside the modal render above it */
 .mCloseX { position: absolute; top: 18px; right: 10px; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--sub); font-size: 14px; box-shadow: none; } .mCloseX:hover { background: var(--hover); color: var(--text); }
 #mCard:has(form.vsCard) .mCloseX { position: fixed; z-index: 6; top: calc(max(16px, (var(--visible-height, 100dvh) - 600px) / 2, 16px + env(safe-area-inset-top)) + 18px); right: calc((100vw - min(560px, 96vw, 100vw - 32px)) / 2 + 10px + (env(safe-area-inset-right) - env(safe-area-inset-left)) / 2); background: var(--card); box-shadow: var(--sh-1); } /* pinned to the card corner at every size: scrolling the form never loses the only close control, and the card background keeps it readable over scrolled fields; z-index keeps it above positioned form controls */
-#galGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; margin-top: 6px; max-height: 50vh; overflow-y: auto; } /* fallback: never overflows the dialog */
-.pk.gal { flex-direction: column; align-items: stretch; gap: 8px; margin: 0; padding: 9px; }
-.pk.gal .wSheet { display: grid; height: 84px; margin: 0; border-radius: var(--r-sm); }
-.pk.gal .wSheet:not([data-cover="slides"]) svg { width: 46px; }
-.pk.gal b { color: var(--text); }
-.pk.gal.on { border-color: var(--acc); box-shadow: var(--ring); background: var(--acc-soft); }
+/* New project and new document: the Settings layout, a panel rail beside the content */
+#mCard:has(#galGrid) {
+  position: relative; display: grid; width: min(760px, 100%); height: 560px; padding: 0; overflow: hidden;
+  grid-template: "head head" auto "rail label" auto "rail name" auto "rail stage" minmax(0, 1fr) "rail actions" auto / 204px minmax(0, 1fr);
+}
+#mCard:has(#galGrid) #mHead { grid-area: head; padding: 16px 52px 15px 22px; border-bottom: 1px solid var(--line); }
+#mCard:has(#galGrid) .mCloseX { top: 13px; right: 14px; }
+#mCard:has(#galGrid) #mInp { grid-area: name; width: auto; min-width: 0; margin: 0 22px; }
+#mCard:has(#galGrid) .mRow { grid-area: actions; margin: 16px 22px 18px; }
+#mCard.over { box-shadow: var(--sh-modal), 0 0 0 2px var(--acc); }
+.galName { grid-area: label; margin: 16px 22px 6px; font-size: 12.5px; font-weight: 600; }
+.galRail { grid-area: rail; display: flex; flex-direction: column; min-height: 0; padding: 14px 10px 10px; background: var(--panel); border-right: 1px solid var(--line); }
+.galCap { padding: 0 8px 6px; color: var(--faint); font-size: 11.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
+#galGrid { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.galRow {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 8px; border: 0; border-radius: var(--r-sm);
+  background: none; color: var(--sub); font-size: 13px; font-weight: 500; text-align: left; overflow-wrap: anywhere;
+}
+#galGrid .galRow + .galRow { margin-top: 2px; }
+.galRow:hover { background: var(--hover); color: var(--text); }
+.galRow[aria-pressed="true"] { background: var(--active-bg); color: var(--active-fg); font-weight: 600; }
+.galRow:focus-visible, .galDrop:focus-visible { outline-offset: -2px; }
+.galRow > :is(.wSheet, svg) { flex: none; width: 30px; }
+.galRow .wSheet { height: 30px; border-radius: var(--r-xs); }
+.galRow .wSheet svg { width: 15px; border-radius: 1px; box-shadow: 0 1px 2px #0002; }
+.galRow .wSheet[data-cover="slides"] svg { width: 22px; }
+.galFoot { flex: none; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.galStage { grid-area: stage; display: flex; flex-direction: column; min-width: 0; margin-top: 16px; padding: 0 22px; overflow-y: auto; overscroll-behavior: contain; }
+.galCover, .galUpload { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.galCover .wSheet { position: relative; flex: 1; min-height: 0; height: auto; }
+.galCover .wSheet svg, .galCover .wSheet[data-cover="slides"] svg {
+  position: absolute; inset: 0; width: auto; height: 78%; max-width: 84%; max-height: 240px; margin: auto; border-radius: 3px; box-shadow: 0 4px 14px #0002;
+}
+.galCover .wSheet[data-cover="slides"] svg { height: 58%; max-height: 180px; }
+.galSub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-top: 10px; color: var(--sub); font-size: 12px; }
+.galSub b { color: var(--text); font-size: 13px; font-weight: 600; }
+.galFile { display: flex; flex: 1; align-items: stretch; }
+.galDrop {
+  display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; min-width: 0; padding: 16px;
+  border: 1px dashed var(--popup-edge); border-radius: var(--r-md); background: var(--panel); color: var(--sub); text-align: center;
+}
+.galDrop:hover { background: var(--hover); }
+.galDrop > * { pointer-events: none; }
+.galIco { display: grid; place-items: center; margin-bottom: 12px; }
+.galInfo { display: grid; gap: 2px; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+.galInfo b { color: var(--text); font-size: 13.5px; font-weight: 600; }
+.galDrop .btn { margin-top: 16px; padding: 7px 16px; font-size: 13px; }
+.galFile.has { flex: none; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.galFile.has .galDrop { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 4px; border: 0; border-radius: var(--r-sm); background: none; text-align: left; }
+.galFile.has .galDrop:hover { background: var(--hover); }
+.galFile.has .galIco { flex: none; width: 32px; height: 32px; margin: 0; border-radius: var(--r-sm); background: var(--active-bg); color: var(--active-fg); }
+.galRemove { flex: none; padding: 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--acc); font-size: 12.5px; }
+.galRemove:hover { text-decoration: underline; }
+.galStatus:not(:empty) { margin-top: 12px; color: var(--sub); font-size: 13px; overflow-wrap: anywhere; }
+.galStatus.error { color: var(--danger); }
+.galUpload .zipList { max-height: none; }
+.galUpload .mText { margin-bottom: 8px; color: var(--text); font-size: 12.5px; font-weight: 550; }
+.galUpload .zipHint { flex: 0 1 auto; max-width: 45%; overflow-wrap: anywhere; }
 /* Export dialog fields */
 #mExtra select, #mExtra input:is([type=text], [type=number], [type=url], [type=password]) { width: 100%; margin-top: 6px; min-height: 38px; padding: 8px 12px; font-size: 14px; color: var(--text); background-color: var(--field); border: 1px solid var(--line-2); border-radius: var(--r-md); }
 #mExtra .sub { margin: 12px 0 0; font-size: 12px; color: var(--faint); }

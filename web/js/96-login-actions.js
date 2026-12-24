@@ -119,30 +119,36 @@ $('wsDot').onclick = async () => { // cloud click: save now, but never submit a 
   clickSaving = true; d.classList.add('is-saving')
   try { await (tplName ? flushTpl() : saveNow()) } finally { setTimeout(() => { clickSaving = false; d.classList.remove('is-saving') }, Math.max(0, 600 - (Date.now() - t0))) } // min 600ms: the spin stays visible
 }
-function askNewDoc(uploadTitle, headTitle, template = 'blank') {
+function askNewDoc({ project = false, template = 'blank' } = {}) {
   return new Promise(res => {
     if (askRes) askRes(null)
     const prev = document.activeElement
     const ov = $('modal'); ov.style.display = 'flex'; modalInert(true)
-    const head = headTitle || t('docs.newDocTitle')
+    const head = project ? t('docs.newProjectTitle') : t('docs.newDocTitle')
     $('mHead').textContent = head
-    const inp = $('mInp'); inp.style.display = ''; inp.value = uploadTitle || head; inp.placeholder = t('docs.titlePh'); inp.setAttribute('aria-label', t('docs.titlePh'))
+    const label = el('label', 'galName', project ? t('gallery.projectName') : t('docs.titlePh')); label.htmlFor = 'mInp'
+    const inp = $('mInp'); inp.style.display = ''; inp.value = head; inp.placeholder = label.textContent; inp.maxLength = 100
+    inp.removeAttribute('aria-label'); inp.before(label)
     const row = document.querySelector('#mCard .mRow'); row.style.display = ''
-    const yes = $('mYes'); yes.disabled = false; yes.textContent = t('common.create'); yes.style.background = ''; yes.style.color = ''
-    const box = document.createElement('div'); box.id = 'mExtra'
-    box.appendChild(el('label', null, t('gallery.galLabel')))
-    let selT = GALLERY.findIndex(g => g.id === template)
-    const grp = el('div'); grp.id = 'galGrid'; grp.setAttribute('role', 'radiogroup'); grp.setAttribute('aria-label', t('gallery.galLabel'))
-    GALLERY.forEach((g, i) => grp.appendChild(galleryCard(g, i === selT, () => { selT = i; grp.querySelectorAll('.pk').forEach(x => { x.classList.remove('on'); x.setAttribute('aria-pressed', 'false') }); grp.children[i].classList.add('on'); grp.children[i].setAttribute('aria-pressed', 'true') })))
-    if (!uploadTitle) box.appendChild(grp); else box.lastChild.remove()
-    $('mCard').insertBefore(box, row)
-    const done = v => { ov.style.display = 'none'; modalInert(false); box.remove(); askRes = null; prev?.focus?.(); res(v) }
+    const yes = $('mYes'); yes.disabled = false; yes.style.background = ''; yes.style.color = ''
+    yes.textContent = project ? t('gallery.createProject') : t('common.create')
+    const gallery = templateGallery(template, project, inp, yes)
+    inp.after(gallery.rail, gallery.stage)
+    const close = icoBtn('mCloseX', ICO_X); close.setAttribute('aria-label', t('common.close'))
+    $('mHead').after(close)
+    const done = v => {
+      ov.style.display = 'none'; modalInert(false); askRes = null
+      $('mNo').onclick = yes.onclick = inp.onkeydown = null
+      yes.disabled = false
+      close.remove(); label.remove(); gallery.close(); inp.removeAttribute('maxlength')
+      prev?.focus?.(); res(v)
+    }
     askRes = () => done(null)
-    $('mNo').onclick = () => done(null)
-    yes.onclick = () => { done({ title: inp.value, tpl: selT }) }
-    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); yes.onclick() } }
-    if (mobileLayout.matches && !uploadTitle) grp.children[selT]?.focus()
-    else setTimeout(() => { if (ov.style.display !== 'none') { inp.focus(); inp.select() } }, 30)
+    close.onclick = $('mNo').onclick = () => done(null)
+    yes.onclick = () => done(gallery.result())
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); yes.click() } }
+    if (mobileLayout.matches) gallery.focus()
+    else { inp.focus(); inp.select() }
   })
 }
 function askNewTpl(uploadName, headTitle) { // one dialog: name + folder radio (like askNewDoc, not 3 cascades)
@@ -165,29 +171,31 @@ function askNewTpl(uploadName, headTitle) { // one dialog: name + folder radio (
     if (inp.value) inp.setSelectionRange(nameStemStart(inp.value), nameStemEnd(inp.value)) // suggested name selected, extension stays out
   })
 }
-function openNewMenu(anchor) {
-  if (!window.showMenuAt) { $('docPick').click(); return }
-  window.showMenuAt(anchor, [
-    { label: t('docs.newProject'), title: t('docs.pickDocSub'), run: newProjectFromMenu },
-    { label: t('docs.pickUp'), title: t('docs.pickUpSub'), run: () => $('docPick').click() },
-  ], 'left', { matchWidth: anchor === $('new') })
-}
 function openNewResourceMenu(anchor) {
   if (!window.showMenuAt) { newResource('resource'); return }
   window.showMenuAt(anchor, fileTypeMenuItems(ext => newResource('resource', ext).catch(e => toast(e.message))), 'left')
 }
 async function newProjectFromMenu(template) {
-  const r = await askNewDoc(null, t('docs.newProjectTitle'), template)
+  const r = await askNewDoc({ project: true, template })
   if (!r) return
   const b = $('new'); b.disabled = true
-  try { openDoc((await api('POST', '/api/docs/create', { title: (r.title || '').trim() || t('projects.new'), content: galleryContent(r.tpl), folder: '' })).id) }
-  catch (e) { toast(e.message) } finally { b.disabled = false }
+  try {
+    const title = r.title.trim() || t('projects.new')
+    if (r.documents) {
+      const result = await importProjectZip(r.file, title, r.documents)
+      return await openImportedProject(result)
+    }
+    const content = r.file ? await r.file.text() : galleryContent(r.tpl)
+    openDoc((await api('POST', '/api/docs/create', { title, content, folder: '' })).id)
+  } catch (e) { toast(e.message) } finally { b.disabled = false }
 }
 window.newProjectFromMenu = newProjectFromMenu // menubar proxy (classic ui-layer): File > New project opens the centered dialog
-$('new').onclick = e => { e.stopPropagation(); openNewMenu($('new')) }
+$('new').onclick = e => { e.stopPropagation(); newProjectFromMenu() }
 let upBusy = false // double-click: no second doc
 $('upDoc').onclick = () => $('docPick').click()
-async function zipDocuments(f, project = '') { // every .typ of the ZIP with a checkbox: ticked ones become documents, the rest project files (null = cancelled)
+const PROJECT_ZIP_MB = 100
+async function zipPreview(f, project = '') {
+  if (f.size > PROJECT_ZIP_MB * 1024 * 1024) throw new Error(t('gallery.maxZip', { mb: PROJECT_ZIP_MB }))
   const body = new FormData(); body.append('f', f)
   const response = await fetch('/api/zip-preview', { method: 'POST', body })
   if (!response.ok) throw new Error(expMsg(await response.text()))
@@ -213,28 +221,38 @@ async function zipDocuments(f, project = '') { // every .typ of the ZIP with a c
   }
   if (!project && git.remote) box.append(el('p', 'mNote', t('docs.zipGitRemote', { remote: git.remote, branch: git.branch }))) // a new project keeps the ZIP's Git history and remote
   else if (!project && git.history) box.append(el('p', 'mNote', t('docs.zipGitHistory')))
+  return { box, count: entries.length + others.length, selected: () => checks.filter(c => c.checked).map(c => c.value) }
+}
+async function zipDocuments(f, project = '') { // ticked files become documents, the rest project files (null = cancelled)
+  const preview = await zipPreview(f, project)
   const head = project ? t('docs.zipInto', { name: f.name, project }) : t('docs.zipNew', { name: f.name.replace(/\.zip$/i, '') })
-  if (!await ask(head, { noInput: true, body: box, ok: t('docs.zipImport') })) return null
-  return checks.filter(c => c.checked).map(c => c.value)
+  if (!await ask(head, { noInput: true, body: preview.box, ok: t('docs.zipImport') })) return null
+  return preview.selected()
+}
+async function importProjectZip(f, name, documents) {
+  const body = new FormData(); body.append('f', f); body.append('name', name); body.append('documents', JSON.stringify(documents))
+  const response = await fetch('/api/docs/import-zip', { method: 'POST', body })
+  if (!response.ok) throw new Error(expMsg(await response.text()))
+  return response.json()
+}
+async function openImportedProject(result) {
+  revealProject(result.project_id); saveShut()
+  if (result.id) await openDoc(result.id)
+  await sidebar()
 }
 async function importUpload(f) {
   if (!f || upBusy) return
-  if (f.size > (TEXT_EXT.test(f.name) ? textCap(f.name) : 10 * 1024 * 1024)) { toast(t(TEXT_EXT.test(f.name) ? 'docs.maxKb' : 'docs.maxBinary')); return }
   upBusy = true
   try {
-    if (!TEXT_EXT.test(f.name) && !/\.zip$/i.test(f.name)) { await uploadToProject([f]); return }
     if (/\.zip$/i.test(f.name)) {
       const documents = await zipDocuments(f)
       if (documents == null) return
-      const body = new FormData(); body.append('f', f); body.append('name', f.name); body.append('documents', JSON.stringify(documents))
-      const response = await fetch('/api/docs/import-zip', { method: 'POST', body })
-      if (!response.ok) throw new Error(expMsg(await response.text()))
-      const result = await response.json()
-      upBusy = false // the import is done: opening and repainting must not swallow the next upload
-      revealProject(result.project_id); saveShut()
-      if (result.id) await openDoc(result.id)
-      await sidebar(); return
+      const result = await importProjectZip(f, f.name, documents)
+      upBusy = false // opening and repainting must not swallow the next upload
+      return await openImportedProject(result)
     }
+    if (f.size > (TEXT_EXT.test(f.name) ? textCap(f.name) : 10 * 1024 * 1024)) { toast(t(TEXT_EXT.test(f.name) ? 'docs.maxKb' : 'docs.maxBinary')); return }
+    if (!TEXT_EXT.test(f.name)) { await uploadToProject([f]); return }
     const txt = await f.text(), isTyp = /\.typ$/i.test(f.name), doc = docId, epoch = openN
     const targets = []
     if (isTyp) targets.push(['doc', t('docs.pickDoc'), t('docs.pickDocSub')])
@@ -253,9 +271,9 @@ async function importUpload(f) {
       await loadTpl(); sidebar(); openTpl(result.name || r.name.trim()); return
     }
     const ttl = f.name.replace(/\.typ$/i, '').slice(0, 100)
-    const r = await askNewDoc(ttl)
-    if (!r) return
-    openDoc((await api('POST', '/api/docs/create', { title: r.title.trim() || ttl, content: txt, folder: '' })).id)
+    const name = await ask(t('docs.newDocTitle'), { value: ttl, ph: t('docs.titlePh'), ok: t('common.create'), selectAll: true })
+    if (name == null) return
+    openDoc((await api('POST', '/api/docs/create', { title: name.trim() || ttl, content: txt, folder: '' })).id)
   } catch (e) { toast(e.message) } finally { upBusy = false }
 }
 $('docPick').onchange = async () => {

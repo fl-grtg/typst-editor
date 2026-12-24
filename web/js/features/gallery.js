@@ -24,15 +24,152 @@ const GALLERY = [
   { id: 'thesis', tk: 'gallery.gThesis', sk: 'gallery.gThesisSub', src: '#set page(paper: "a4", margin: 2.5cm, numbering: "1")\n#set heading(numbering: "1.")\n#align(center)[#v(3cm)#text(22pt, weight: "bold")[Thesis Title]#v(0.5cm)Bachelor Thesis]\n#pagebreak()\n= Introduction\n\nMotivation and goals.\n\n= Method\n\nApproach and implementation.\n\n= Conclusion\n\nResults and outlook.\n' },
 ]
 const galleryContent = i => ((+i >= 0 && +i < GALLERY.length) ? GALLERY[+i] : GALLERY[0]).src
-function galleryCard(g, sel, onPick) { // thumb + title + desc, keyboard-operable
-  const b = el('button', 'pk')
-  b.classList.add('gal')
-  if (sel) b.classList.add('on')
-  b.setAttribute('aria-pressed', String(!!sel))
-  const tx = document.createElement('span')
-  tx.className = 'pkTx'
-  tx.append(el('b', null, t(g.tk)), el('span', null, t(g.sk)))
-  b.append(gallerySheet(g.id), tx)
-  b.onclick = onPick
-  return b
+
+function templateGallery(template, project, inp, yes) {
+  const rail = el('div', 'galRail'), stage = el('div', 'galStage')
+  const grid = el('div'); grid.id = 'galGrid'
+  const caption = el('div', 'galCap', t('gallery.galLabel'))
+  grid.setAttribute('role', 'group'); grid.setAttribute('aria-label', caption.textContent)
+  rail.append(caption, grid)
+  const cover = el('div', 'galCover')
+  stage.append(cover)
+  let selected, upload = null
+  function select(button) {
+    upload?.clear()
+    selected = button
+    for (const row of grid.children) {
+      row.setAttribute('aria-pressed', String(row === button))
+      row.tabIndex = row === button ? 0 : -1
+    }
+    const g = GALLERY[+button.value], sub = el('div', 'galSub')
+    sub.append(el('b', null, t(g.tk)), el('span', null, t(g.sk)))
+    cover.replaceChildren(gallerySheet(g.id), sub)
+  }
+  GALLERY.forEach((g, i) => {
+    const row = el('button', 'galRow')
+    row.value = i
+    row.append(gallerySheet(g.id), t(g.tk))
+    row.onclick = () => select(row)
+    grid.append(row)
+  })
+  grid.onkeydown = e => {
+    const i = Number(e.target.value), last = grid.childElementCount - 1
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: last }[e.key]
+    if (next == null) return
+    e.preventDefault()
+    const row = grid.children[Math.max(0, Math.min(last, next))]
+    select(row); row.focus()
+  }
+  select(grid.children[GALLERY.findIndex(g => g.id === template)] || grid.firstChild)
+  const focus = () => selected.focus()
+  if (project) {
+    const open = icoBtn('galRow', welcomeIcon(wIco('upload'), 16)); open.append(t('gallery.upload'))
+    upload = projectUploadPanel(inp, yes, active => {
+      cover.hidden = active; upload.pane.hidden = !active
+      open.setAttribute('aria-pressed', String(active))
+      selected.setAttribute('aria-pressed', String(!active))
+    }, focus)
+    open.setAttribute('aria-pressed', 'false')
+    open.onclick = () => upload.open()
+    const foot = el('div', 'galFoot'); foot.append(open)
+    rail.append(foot); stage.append(upload.pane)
+  }
+  return {
+    rail, stage, focus,
+    result: () => upload?.result() || { title: inp.value, tpl: selected.value },
+    close: () => { rail.remove(); stage.remove(); upload?.close() },
+  }
+}
+
+function projectUploadPanel(inp, yes, setActive, focusTemplate) {
+  const pane = el('div', 'galUpload'); pane.hidden = true
+  const pick = el('input'); pick.type = 'file'; pick.accept = '.zip,.typ'; pick.hidden = true
+  const row = el('div', 'galFile')
+  const drop = el('button', 'galDrop'), icon = el('span', 'galIco')
+  const formats = t('gallery.formats', { mb: PROJECT_ZIP_MB })
+  const name = el('b'), hint = el('span')
+  const info = el('span', 'galInfo'); info.append(name, hint)
+  const browse = el('span', 'btn', t('gallery.browse'))
+  const remove = el('button', 'galRemove', t('gallery.remove'))
+  const status = el('div', 'galStatus'); status.setAttribute('role', 'status')
+  drop.append(icon, info, browse); row.append(drop, remove); pane.append(pick, row, status)
+
+  const defaultName = inp.value
+  let suggested = defaultName, active = false, file = null, preview = null
+  function reset() {
+    preview = null
+    pane.querySelector('.zipDocs')?.remove()
+    status.replaceChildren(); status.classList.remove('error')
+    row.classList.toggle('has', !!file)
+    remove.hidden = !file; browse.hidden = !!file
+    drop.title = file ? t('gallery.replace') : ''
+    icon.innerHTML = file ? welcomeIcon(wIco('doc'), 16) : welcomeIcon(wIco('upload'), 24)
+    name.textContent = file ? file.name : t('gallery.drop')
+    hint.textContent = file ? fmtSize(file.size) : formats
+  }
+  function open(f = null) {
+    if (active && !f) return
+    active = true; file = f
+    reset(); setActive(true)
+    yes.disabled = true; yes.textContent = t('docs.zipImport')
+  }
+  function clear() {
+    if (!active) return
+    active = false; file = null
+    reset(); setActive(false)
+    if (inp.value === suggested) inp.value = defaultName
+    suggested = defaultName
+    yes.textContent = t('gallery.createProject'); yes.disabled = false
+  }
+  remove.onclick = () => { clear(); focusTemplate() }
+
+  async function choose(files) {
+    const f = files[0]
+    if (!f) return
+    open(f)
+    const zip = /\.zip$/i.test(f.name)
+    const valid = files.length === 1 && (zip || /\.typ$/i.test(f.name))
+    if (!valid || (!zip && f.size > 200_000)) {
+      if (inp.value === suggested) inp.value = defaultName
+      suggested = defaultName
+      status.classList.add('error')
+      status.textContent = !valid ? t('gallery.invalid') : t('gallery.maxTyp')
+      return
+    }
+    const title = f.name.replace(/\.(zip|typ)$/i, '').slice(0, 100)
+    if (!inp.value.trim() || inp.value === suggested) inp.value = title
+    suggested = title
+    if (zip) {
+      status.textContent = t('gallery.reading')
+      try {
+        const result = await zipPreview(f)
+        // A replacement or a closed dialog invalidates a pending preview.
+        if (file !== f || !pane.isConnected) return
+        preview = result; status.replaceChildren(); pane.append(result.box)
+        if (result.count > 1) hint.textContent = t('gallery.zipSize', { n: result.count, size: fmtSize(f.size) })
+      } catch (e) {
+        if (file === f) { status.classList.add('error'); status.textContent = e.message }
+        return
+      }
+    }
+    yes.disabled = false
+  }
+  drop.onclick = () => pick.click()
+  pick.onchange = () => { choose(pick.files); pick.value = '' }
+  // A file can land anywhere on the dialog, whichever template is showing.
+  const card = $('mCard')
+  card.ondragover = e => {
+    if (!e.dataTransfer.types.includes('Files')) return
+    e.preventDefault(); card.classList.add('over')
+  }
+  card.ondragleave = e => { if (!card.contains(e.relatedTarget)) card.classList.remove('over') }
+  card.ondrop = e => {
+    if (!e.dataTransfer.types.includes('Files')) return
+    e.preventDefault(); card.classList.remove('over'); choose(e.dataTransfer.files)
+  }
+  return {
+    pane, clear, open: () => open(),
+    result: () => file && { file, documents: preview?.selected(), title: inp.value.trim() || suggested },
+    close: () => { card.ondragover = card.ondragleave = card.ondrop = null; card.classList.remove('over') },
+  }
 }

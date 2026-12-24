@@ -1,4 +1,8 @@
 {
+  "browse": "Elegir archivo",
+  "createProject": "Crear proyecto",
+  "drop": "Suelta un archivo aquí",
+  "formats": ".typ de hasta 200 KB o .zip de hasta {mb} MB",
   "gBlank": "En blanco",
   "gBlankSub": "Página vacía",
   "gCv": "Currículum",
@@ -13,5 +17,14 @@
   "gSlidesSub": "Formato panorámico, 2 páginas",
   "gThesis": "Tesis",
   "gThesisSub": "Portada y capítulos",
-  "galLabel": "Plantilla"
+  "galLabel": "Plantilla",
+  "invalid": "Elige un solo archivo ZIP o .typ.",
+  "maxTyp": "Elige un archivo .typ de hasta 200 KB.",
+  "maxZip": "Elige un archivo ZIP de hasta {mb} MB.",
+  "projectName": "Nombre del proyecto",
+  "reading": "Leyendo el archivo...",
+  "remove": "Quitar",
+  "replace": "Cambiar archivo",
+  "upload": "Subir un archivo",
+  "zipSize": "{n} archivos · {size}"
 }
