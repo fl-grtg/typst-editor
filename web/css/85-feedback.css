@@ -2,17 +2,19 @@
    Empty state, toast
    ========================================================================== */
 #toast {
-  --toast-width: 360px;
+  --toast-width: 320px;
   --toast-top-clearance: calc(16px + env(safe-area-inset-top));
   --toast-bottom: calc(16px + env(safe-area-inset-bottom));
   --toast-clearance: var(--toast-bottom);
-  --toast-pad-y: 20px;
+  /* The stack scrolls, so it clips at its padding edge: leave room for the whole --sh-toast. */
+  --toast-pad-y: 48px;
+  --toast-pad-left: 32px;
   --toast-pad-x: 16px;
   position: fixed; right: 0; bottom: calc(var(--toast-bottom) - var(--toast-pad-y));
-  z-index: var(--z-toast); display: flex; flex-direction: column; gap: 8px;
-  width: min(calc(var(--toast-width) + var(--toast-pad-x) + var(--toast-pad-x) + env(safe-area-inset-left) + env(safe-area-inset-right)), 100vw);
+  z-index: var(--z-toast); display: flex; flex-direction: column; gap: 10px;
+  width: min(calc(var(--toast-width) + var(--toast-pad-left) + var(--toast-pad-x) + env(safe-area-inset-left) + env(safe-area-inset-right)), 100vw);
   max-height: calc(var(--visible-height, 100dvh) - var(--toast-clearance) - var(--toast-top-clearance) + var(--toast-pad-y) + var(--toast-pad-y));
-  padding: var(--toast-pad-y) calc(var(--toast-pad-x) + env(safe-area-inset-right)) var(--toast-pad-y) calc(var(--toast-pad-x) + env(safe-area-inset-left));
+  padding: var(--toast-pad-y) calc(var(--toast-pad-x) + env(safe-area-inset-right)) var(--toast-pad-y) calc(var(--toast-pad-left) + env(safe-area-inset-left));
   margin: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
   background: none; border: 0; box-shadow: none; pointer-events: none;
 }
@@ -20,46 +22,44 @@
 #toast::-webkit-scrollbar { display: none; }
 #toast:empty, #toast[hidden] { display: none; }
 .toast {
-  position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; flex: 0 0 auto;
-  min-width: 0;
-  padding: 11px 12px 11px 14px; pointer-events: auto;
-  font-size: 13px; line-height: 1.4; white-space: pre-line;
-  background: var(--card); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r-lg);
+  display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: 11px; flex: 0 0 auto; min-width: 0;
+  padding: 13px 10px 13px 14px; pointer-events: auto;
+  font-size: 13px; line-height: 18px; white-space: pre-line;
+  background: var(--card); color: var(--text); border-radius: var(--r-lg);
   box-shadow: var(--sh-toast); animation: toastIn .18s ease-out; transition: opacity .18s ease, transform .18s ease;
 }
 @keyframes toastIn { from { opacity: 0; transform: translateY(6px) scale(.98); } }
 .toast.leaving { pointer-events: none; opacity: 0; transform: translateY(4px) scale(.98); }
-.toastIco { flex: none; display: inline-flex; width: 16px; height: 16px; margin-top: 2px; align-items: center; justify-content: center; color: var(--sub); }
-.toastIco svg { width: 16px; height: 16px; }
-.toastBody { flex: 1 1 120px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.toastTitle { min-width: 0; font-weight: 500; overflow-wrap: break-word; }
-.toastDesc { min-width: 0; font-size: 12.5px; color: var(--sub); overflow-wrap: break-word; }
-.toastBody > .toastDesc:only-child { font-size: 13px; color: var(--text); }
-.toast.error { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
-.toast.error .toastIco, .toast.error .toastTitle { color: var(--danger); }
-.toast.error .toastDesc { color: color-mix(in srgb, var(--danger) 76%, var(--text)); }
-.toast.success { border-color: color-mix(in srgb, var(--addition) 40%, var(--line)); }
+.toastIco { display: inline-flex; width: 18px; height: 18px; color: var(--sub); }
+.toastIco svg { width: 18px; height: 18px; }
+/* Solid status marks: the shape takes the status color, the glyph is cut out in the card color. */
+.toastIco path { stroke: var(--card); stroke-width: 1.7; }
+.toastIco circle, .toast.warning .toastIco path:first-child { fill: currentColor; stroke: currentColor; }
+.toast.error .toastIco { color: var(--danger); }
 .toast.success .toastIco { color: var(--addition); }
-.toast.warning { border-color: color-mix(in srgb, var(--warning) 35%, var(--line)); }
 .toast.warning .toastIco { color: var(--warning); }
 .toast.info .toastIco { color: var(--acc); }
-.toastAction { flex: none; align-self: center; margin-left: auto; white-space: nowrap; }
+/* Messages without a type get a neutral mark, so all texts line up. */
+.toast:not(:has(.toastIco))::before {
+  content: "i"; content: "i" / ""; display: grid; place-items: center; width: 16px; height: 16px; margin: 1px;
+  border-radius: 50%; background: var(--faint); color: var(--card); font: 700 11px/1 var(--ui);
+}
+.toastBody { grid-column: 2; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.toastTitle { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.toastDesc { min-width: 0; font-size: 12.5px; color: var(--sub); overflow-wrap: anywhere; }
+.toastBody > .toastDesc:only-child { font-size: 13px; color: var(--text); }
+.toastAction {
+  grid-area: 2 / 2; justify-self: start; min-height: 26px; margin: 5px 0 -3px -8px; padding: 2px 8px;
+  border: 0; border-radius: var(--r-xs); background: transparent; box-shadow: none; color: var(--acc); font-size: 13px; font-weight: 600; text-align: left;
+}
 .toastClose {
-  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
-  margin: -2px -4px -2px 0; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent;
+  grid-area: 1 / 3; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+  margin: -3px 0; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent;
   box-shadow: none; color: var(--faint);
 }
+.toastAction:hover { background: var(--hover); }
 .toastClose:hover { background: var(--hover); color: var(--text); }
 .toastClose svg { width: 14px; height: 14px; }
-.toastAction + .toastClose { margin-left: -4px; }
-@media (max-width: 420px) {
-  /* Body takes the first row when an action exists; action and close share the next row in DOM order. */
-  .toast { row-gap: 8px; }
-  .toast:has(.toastAction) .toastBody { flex-basis: 100%; }
-  .toast:has(.toastAction) .toastIco + .toastBody { flex-basis: calc(100% - 26px); }
-  .toastAction { flex: 1 1 0; margin-left: 0; }
-  #toast .toast .toastClose { align-self: center; margin: 0; }
-}
 /* Connection status (wsTxt) */
 #wsTxt.is-off { color: var(--faint); }
 

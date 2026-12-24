@@ -60,6 +60,7 @@ def _wait_toasts_settled(page):
 
 
 def _assert_shadow_fits_padding(layout):
+    """The scrolling host clips at its padding edge. Its right edge is the window edge, so that side cannot cut a visible shadow."""
     shadow = layout.get("shadow", "")
     assert shadow and shadow != "none", layout
     extents = re.findall(
@@ -71,7 +72,6 @@ def _assert_shadow_fits_padding(layout):
         x, y, blur = float(x), float(y), float(blur)
         grow = blur + max(float(spread or 0), 0)
         host = layout["host"]
-        assert x + grow <= host["padRight"] + 0.5, layout
         assert -x + grow <= host["padLeft"] + 0.5, layout
         assert y + grow <= host["padBottom"] + 0.5, layout
         assert -y + grow <= host["padTop"] + 0.5, layout
@@ -285,7 +285,6 @@ def test_ui_toast_stack_bottom_right(page):
     assert abs(layout["vw"] - second["right"] - host["padRight"]) <= 1.5, layout
     assert abs(layout["vh"] - second["bottom"] - _css_px(css["bottom"])) <= 1.5, layout
     assert abs(host["right"] - layout["vw"]) <= 0.5, layout
-    assert abs(host["padLeft"] - host["padRight"]) <= 0.5, layout
     assert abs(host["padTop"] - host["padBottom"]) <= 0.5, layout
     assert host["padLeft"] > 0 and host["padTop"] > 0, layout
     assert abs(css["maxHeight"] - (layout["vh"] - _css_px(css["clearance"]) - _css_px(css["topClearance"]) + host["padTop"] + host["padBottom"])) <= 2, layout
@@ -528,7 +527,6 @@ def test_ui_toast_mobile_layout(browser, base_url):
         assert layout["dockTop"] is not None, layout
         assert layout["cardBottom"] <= layout["dockTop"] + 0.5, layout
         assert abs(host["right"] - layout["vw"]) <= 0.5, layout
-        assert abs(host["padLeft"] - host["padRight"]) <= 0.5, layout
         assert abs(host["padTop"] - host["padBottom"]) <= 0.5, layout
         assert host["padLeft"] > 0 and host["padTop"] > 0, layout
         assert abs(css["maxHeight"] - (layout["vh"] - _css_px(css["clearance"]) - _css_px(css["topClearance"]) + host["padTop"] + host["padBottom"])) <= 2, layout
@@ -563,6 +561,7 @@ def test_ui_toast_mobile_layout(browser, base_url):
               const r = n.getBoundingClientRect(), title = n.querySelector('.toastTitle'), csItem = getComputedStyle(n)
               return {
                 left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+                bodyBottom: n.querySelector('.toastBody').getBoundingClientRect().bottom,
                 borderRight: parseFloat(csItem.borderRightWidth), paddingRight: parseFloat(csItem.paddingRight),
                 scrollWidth: n.scrollWidth, clientWidth: n.clientWidth,
                 titleOverflow: title ? title.scrollWidth - title.clientWidth : 0,
@@ -578,7 +577,7 @@ def test_ui_toast_mobile_layout(browser, base_url):
           }
         }""")
         assert narrow["host"]["left"] >= 0 and narrow["host"]["right"] <= narrow["vw"] + 0.5, narrow
-        assert narrow["host"]["top"] >= 0 and narrow["host"]["bottom"] <= narrow["vh"], narrow
+        assert narrow["host"]["top"] + narrow["host"]["padTop"] >= 0 and narrow["host"]["bottom"] <= narrow["vh"], narrow
         assert narrow["host"]["scrollWidth"] <= narrow["host"]["clientWidth"] + 1, narrow
         for item in narrow["items"]:
             assert item["left"] >= narrow["host"]["left"] + narrow["host"]["padLeft"] - 1, narrow
@@ -594,8 +593,8 @@ def test_ui_toast_mobile_layout(browser, base_url):
             if len(item["buttons"]) == 2:
                 action, close = item["buttons"]
                 assert action["cls"] == "toastAction" and close["cls"] == "toastClose", narrow
-                assert action["left"] < close["left"], narrow
-                assert abs(action["top"] - close["top"]) < close["height"], narrow
+                assert action["right"] <= close["left"], narrow
+                assert action["bottom"] > item["bodyBottom"] and close["top"] < item["bodyBottom"], narrow
             for i, first_button in enumerate(item["buttons"]):
                 for other_button in item["buttons"][i + 1:]:
                     overlap_x = first_button["left"] < other_button["right"] and other_button["left"] < first_button["right"]
@@ -604,7 +603,7 @@ def test_ui_toast_mobile_layout(browser, base_url):
         latest = narrow["items"][-1]
         assert latest["bottom"] <= narrow["host"]["bottom"] + 1 and latest["top"] >= narrow["host"]["top"] - 1, narrow
 
-        # An action toast without a type icon gives the body the full first row.
+        # A toast without a type icon lines up with the typed ones, its action sits below the text.
         page.evaluate("""() => window.toast({
           title: 'Action without icon',
           action: { label: 'Open', onClick: () => {} },
@@ -614,25 +613,23 @@ def test_ui_toast_mobile_layout(browser, base_url):
         _wait_toasts_settled(page)
         no_icon = page.evaluate("""() => {
           const item = document.querySelector('#toast .toast:last-child')
-          const r = item.getBoundingClientRect(), cs = getComputedStyle(item)
           const body = item.querySelector('.toastBody').getBoundingClientRect()
           const buttons = [...item.querySelectorAll('button')].map(b => {
             const q = b.getBoundingClientRect()
             return { cls: b.className, left: q.left, right: q.right, top: q.top, bottom: q.bottom }
           })
+          const typed = document.querySelector('#toast .toast:has(.toastIco) .toastBody').getBoundingClientRect()
           return {
-            left: r.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft),
-            right: r.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight),
-            bodyLeft: body.left, bodyRight: body.right, bodyBottom: body.bottom,
+            typedLeft: typed.left, bodyLeft: body.left, bodyBottom: body.bottom,
             icon: !!item.querySelector('.toastIco'), buttons,
           }
         }""")
         assert not no_icon["icon"], no_icon
-        assert abs(no_icon["bodyLeft"] - no_icon["left"]) <= 1 and abs(no_icon["bodyRight"] - no_icon["right"]) <= 1, no_icon
+        assert abs(no_icon["bodyLeft"] - no_icon["typedLeft"]) <= 1, no_icon
         action, close = no_icon["buttons"]
         assert action["cls"] == "toastAction" and close["cls"] == "toastClose", no_icon
-        assert action["top"] > no_icon["bodyBottom"], no_icon
-        assert action["left"] < close["left"], no_icon
+        assert action["bottom"] > no_icon["bodyBottom"] + 20, no_icon
+        assert action["right"] <= close["left"], no_icon
 
         # Tapping a toast on touch must not freeze its auto-dismiss timer.
         page.evaluate("() => window.toast({ title: 'Tap dismisses', duration: 3000 })")
@@ -721,11 +718,11 @@ def test_ui_toast_short_viewport_and_keyboard(browser, base_url):
         assert scrolled["scrollTop"] >= scrolled["maxScroll"] - 2, scrolled
         assert abs((scrolled["vh"] - scrolled["lastBottom"]) - _css_px(scrolled["bottom"])) <= 1.5, scrolled
         assert scrolled["lastTop"] >= scrolled["innerTop"] - 1 and scrolled["lastBottom"] <= scrolled["innerBottom"] + 1, scrolled
-        # Wheel input over the gap between cards scrolls the overflowing host.
+        # Wheel input over the gap between the last two cards (the ones in view) scrolls the overflowing host.
         gap = page.evaluate("""() => {
           const hostEl = document.getElementById('toast')
           const items = [...hostEl.querySelectorAll('.toast')]
-          const first = items[0].getBoundingClientRect(), second = items[1].getBoundingClientRect()
+          const [first, second] = items.slice(-2).map(n => n.getBoundingClientRect())
           return {
             x: (first.left + first.right) / 2, y: (first.bottom + second.top) / 2,
             gap: second.top - first.bottom, scrollTop: hostEl.scrollTop,
