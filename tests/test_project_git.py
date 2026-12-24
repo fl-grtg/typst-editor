@@ -66,7 +66,7 @@ def test_global_git_token_is_encrypted_kept_and_overridable(c, tmp_path, monkeyp
     monkeypatch.setattr(project_git, "check_remote", lambda url: url.strip())
     def fake_push(repo, s, rev="HEAD"):
         seen.append(project_git.unseal(s["token"]))
-        return ""
+        return project_git.OK
     monkeypatch.setattr(project_git, "_push", fake_push)
     monkeypatch.setattr(project_git, "_git", lambda repo, *args, **kw: "deadbeef\n")
     with db.tx() as con:
@@ -382,3 +382,101 @@ def test_push_refuses_a_git_that_would_ignore_the_address_pin(monkeypatch):
     with pytest.raises(Exception) as error:
         project_git._pin("https://10.0.0.5/r.git")
     assert getattr(error.value, "status_code", None) == 400
+
+
+def _test_token(c, pid, **body):
+    return c.post(f"/api/projects/{pid}/versioning/test-token", json={"remote": "https://example.org/r.git", **body})
+
+
+def test_token_test_sends_a_saved_token_only_to_its_own_host(c, monkeypatch):
+    pid, _did = _project(c)
+    monkeypatch.setattr(project_git, "check_remote", lambda url: url.strip())
+    monkeypatch.setattr(project_git, "available", lambda: True)
+    sent = []
+
+    def fake(_pid, remote, branch, sealed):
+        sent.append((remote, branch, project_git.unseal(sealed)))
+        return project_git.OK, False
+
+    monkeypatch.setattr(project_git, "test_push", fake)
+    assert _test_token(c, pid).json()["detail"]["code"] == "no_token"
+    assert _test_token(c, pid, remote="").json()["detail"]["code"] == "no_remote"
+    assert c.put(f"/api/projects/{pid}/versioning", json=_settings(remote="https://example.org/r.git", token="saved")).status_code == 200
+    for url in ("https://evil.example/r.git", "https://example.org:8443/r.git", "https://example.org.evil.example/r.git"):
+        r = _test_token(c, pid, remote=url)
+        assert (r.status_code, r.json()["detail"]["code"]) == (400, "other_host"), url
+    assert _test_token(c, pid, branch="../x").json()["detail"]["code"] == "bad_branch"
+    assert sent == []
+    assert _test_token(c, pid, remote="https://EXAMPLE.org:443/other.git").json()["ok"]  # same host, spelled differently
+    assert _test_token(c, pid, remote="https://evil.example/r.git", token="typed").json()["ok"]  # typed for this very URL
+    assert _test_token(c, pid, token="").json()["detail"]["code"] == "no_token"  # removed in the dialog, not saved yet
+    assert c.post("/api/me/git-token", json={"git_token": "default"}).status_code == 200
+    assert _test_token(c, pid, use_global=True).json()["ok"]
+    assert [token for _, _, token in sent] == ["saved", "typed", "default"]
+    log = c.get(f"/api/projects/{pid}/versioning/log")
+    assert [e["kind"] for e in log.json()["entries"]] == ["test"] * 3 and "saved" not in log.text
+    login(c, "bob")
+    assert _test_token(c, pid).status_code == 403
+    assert c.get(f"/api/projects/{pid}/versioning/log").status_code == 403
+    assert len(sent) == 3
+
+
+@needs_git
+def test_token_test_predicts_the_push_without_sending_anything(c, tmp_path, monkeypatch):
+    pid, _did = _project(c)
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    monkeypatch.setattr(project_git, "PROTOCOLS", "file")
+    monkeypatch.setattr(project_git, "check_remote", lambda url: url.strip())
+    monkeypatch.setattr(project_git, "_pin", lambda url: [])
+    url = remote.as_uri()
+
+    def refs():
+        return subprocess.run(["git", "for-each-ref"], cwd=remote, capture_output=True, text=True, check=True).stdout
+
+    before = _test_token(c, pid, remote=url, token="t").json()  # Git is still off: nothing is committed
+    assert (before["ok"], before["code"], before["detail"]) == (True, "new_branch", "main")
+    assert refs() == "" and not project_git.repo_dir(pid).exists()
+    assert c.put(f"/api/projects/{pid}/versioning", json=_settings(git=True, remote=url, push=True)).status_code == 200
+    project_git.drain()
+    pushed = refs()
+    assert "refs/heads/main" in pushed
+    assert _test_token(c, pid, remote=url, token="t").json()["code"] == "ok"
+    other = tmp_path / "other"
+    subprocess.run(["git", "clone", "-q", "-b", "main", url, str(other)], check=True)
+    subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-q", "--allow-empty", "-m", "Elsewhere"], cwd=other, check=True)
+    subprocess.run(["git", "push", "-q"], cwd=other, check=True)
+    ahead = refs()
+    clash = _test_token(c, pid, remote=url, token="t").json()
+    assert (clash["ok"], clash["code"]) == (False, "conflict"), clash["detail"]
+    assert refs() == ahead
+    assert _test_token(c, pid, remote=(tmp_path / "missing.git").as_uri(), token="t").json()["ok"] is False
+    entries = c.get(f"/api/projects/{pid}/versioning/log").json()["entries"]
+    assert [(e["kind"], e["code"]) for e in entries][:4] == [("test", "new_branch"), ("push", "ok"), ("test", "ok"), ("test", "conflict")]
+
+
+def test_a_read_only_token_fails_the_test():
+    # GitHub lets such a token list the repository but answers the push handshake with 403.
+    output = "remote: Write access to repository not granted.\nfatal: unable to access 'https://github.com/a/b/': The requested URL returned error: 403"
+    assert project_git._reason(output, "").code == "access_denied"
+
+
+def test_git_log_is_capped_survives_damage_and_goes_with_its_project(c):
+    pid, _did = _project(c)
+    with db.tx() as con:
+        con.execute("INSERT INTO project_versioning (project_id,push_status) VALUES (?,?) ON CONFLICT(project_id) DO UPDATE SET push_status=excluded.push_status",
+                    (pid, project_git.PROBLEMS["conflict"]))
+    assert c.get(f"/api/projects/{pid}/versioning/log").json()["entries"][0]["code"] == "conflict"  # a push from before the log existed
+    for n in range(55):
+        project_git.log_event(pid, "push", project_git.Problem("unknown", f"broke {n}"))
+    path = project_git._log_path(pid)
+    with path.open("a", encoding="utf-8") as f:
+        f.write("{broken\n")
+    entries = c.get(f"/api/projects/{pid}/versioning/log").json()["entries"]
+    assert (len(entries), entries[-1]["detail"], entries[-1]["ok"]) == (50, "broke 54", False)
+    project_git.reap()
+    assert path.exists()
+    gone = project_git._log_path("p_gone")
+    gone.write_text("", encoding="utf-8")
+    project_git.reap()
+    assert path.exists() and not gone.exists()

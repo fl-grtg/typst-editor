@@ -1,0 +1,22 @@
+{
+  "back": "Atrás",
+  "busyRetry": "Servidor ocupado, reintentando…",
+  "cancel": "Cancelar",
+  "close": "Cerrar",
+  "copied": "Copiado",
+  "copy": "Copiar",
+  "create": "Crear",
+  "delete": "Eliminar",
+  "nameExists": "El nombre ya existe",
+  "ok": "OK",
+  "requestFailed": "Error en la solicitud",
+  "retry": "Reintentar",
+  "roleAria": "Rol",
+  "roleEditor": "Editor",
+  "roleOwner": "Propietario",
+  "roleReviewer": "Revisor",
+  "save": "Guardar",
+  "storageFull": "El almacenamiento del navegador está lleno. El borrador no se ha guardado. Copia tu texto antes de salir.",
+  "today": "Hoy",
+  "yesterday": "Ayer"
+}

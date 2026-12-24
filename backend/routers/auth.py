@@ -17,6 +17,7 @@ from backend.constants import MAX_PW, MIN_PW, NAME_RE
 from backend.routers import share
 from backend.schemas import (
     AvatarSet,
+    DeviceName,
     GitEmail,
     GitToken,
     KeyCreate,
@@ -191,9 +192,8 @@ async def logout(req: Request, res: Response) -> dict:
 def list_sessions(req: Request, res: Response, user: str = Depends(deps.me)) -> dict:
     """The caller's sessions (Settings > Sessions).
 
-    Returns the caller's sessions as [{id, expires, current}]. id is the
-    stored token_hash (hex, not the secret itself); current marks the cookie
-    that made this call.
+    The id is the stored token_hash (hex, not the secret itself). An empty
+    name tells the client to display the short id as the device name.
     """
     deps.limited(req, "auth")
     cur_tok = deps.session_token(req)
@@ -201,8 +201,9 @@ def list_sessions(req: Request, res: Response, user: str = Depends(deps.me)) -> 
     con = db.connect()
     try:
         try:
-            rows = con.execute("SELECT token_hash, expires, os FROM sessions WHERE username=? "
-                               "ORDER BY expires DESC, rowid DESC LIMIT 20", (user,)).fetchall()
+            rows = con.execute("SELECT token_hash, expires, os, device_name FROM sessions WHERE username=? "
+                               "ORDER BY token_hash=? DESC, expires DESC, rowid DESC LIMIT 20",
+                               (user, cur_hash)).fetchall()
         except Exception as e:
             log.warning("list_sessions select failed for %s: %s", user, e)
             raise HTTPException(500, "Session list failed") from e
@@ -217,13 +218,26 @@ def list_sessions(req: Request, res: Response, user: str = Depends(deps.me)) -> 
         for r in rows:
             is_cur = bool(cur_hash) and r["token_hash"] == cur_hash
             os_name = r["os"] or (cur_os if is_cur else "")
-            out.append({"id": r["token_hash"], "expires": r["expires"], "os": os_name, "current": is_cur})
+            out.append({"id": r["token_hash"], "name": r["device_name"], "expires": r["expires"],
+                        "os": os_name, "current": is_cur})
         return {"sessions": out}
     finally:
         try:
             con.close()
         except Exception as e:
             log.warning("list_sessions close failed: %s", e)
+
+
+@router.patch("/api/sessions/{sid}")
+def rename_device(sid: str, b: DeviceName, req: Request, user: str = Depends(deps.me)) -> dict:
+    deps.limited(req, "auth")
+    name = b.name.strip()
+    with db.tx() as con:
+        cur = con.execute("UPDATE sessions SET device_name=? WHERE token_hash=? AND username=?",
+                          (name, sid, user))
+        if not cur.rowcount:
+            raise HTTPException(404, "Session gone")
+    return {"name": name}
 
 
 @router.delete("/api/sessions/{sid}")
@@ -533,7 +547,7 @@ async def change_password(b: PwChange, req: Request, res: Response, user: str = 
     check_pw(user, b.old)
     if not MIN_PW <= len(b.new) <= MAX_PW:
         raise HTTPException(400, "Password: 8-200 chars")
-    new_tok = auth.mint(user, auth.detect_os(req.headers))
+    new_tok = auth.mint(user, auth.detect_os(req.headers), inherit_device_from=auth.sha(deps.session_token(req)))
     con = db.connect()
     try:
         con.execute("UPDATE users SET hash=? WHERE name=?", (auth.hash_password(b.new), user))

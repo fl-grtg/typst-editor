@@ -1,0 +1,14 @@
+{
+  "added": "nouveau",
+  "binAdded": "Fichier binaire ajouté ({b})",
+  "binChanged": "Fichier binaire modifié ({a} → {b})",
+  "binDeleted": "Fichier binaire supprimé ({a})",
+  "bytes": "{n} o",
+  "deleted": "supprimé",
+  "expand": "Afficher les lignes masquées ({n})",
+  "files": "Fichiers modifiés : {n}",
+  "lastSeen": "Dernière consultation",
+  "none": "Aucune différence.",
+  "since": "Modifications depuis",
+  "title": "Modifications"
+}

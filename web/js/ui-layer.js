@@ -2,7 +2,7 @@
 (function () {
   'use strict'
   function t(k, p) { return window.t ? window.t(k, p) : String(k).split('.').pop() } // module (05-i18n.js) owns t(); this classic script only delegates (labels render on click, after the module ran)
-  var $ = function (id) { return document.getElementById(id) }
+  var $ = function (id) { return document.getElementById(id) || (window.pvWinDoc && window.pvWinDoc.getElementById(id)) }
   var menu = $('menu'), submenu = $('submenu'), body = document.body
   var mac = /Mac|iPhone|iPad/.test(navigator.platform || '')
   var M = mac ? '\u2318' : 'Ctrl+'
@@ -62,9 +62,10 @@
   function viewModeItems() {
     var edit = pressed('vEdit'), read = pressed('vRead')
     return [
-      it(t('menu.edOnly'), function () { click('vEdit') }, { kbd: scKey('viewEditor'), checked: edit }),
+      it(t('menu.edOnly'), function () { click('vEdit') }, { kbd: scKey('viewEditor'), checked: edit && !window.pvWinDoc }),
       it(t('menu.edSplit'), function () { click('vSplit') }, { kbd: scKey('viewSplit'), checked: !edit && !read }),
       it(t('menu.pvOnly'), function () { click('vRead') }, { kbd: scKey('viewPreview'), checked: read }),
+      it(t('menu.pvWindow'), function () { window.pvWinOpen() }, { kbd: scKey('viewWindow'), on: shown('pvWinBtn'), checked: !!window.pvWinDoc }),
       SEP,
       it(t('presentation.enter'), function () { if (window.Present) window.Present.toggle() }, { kbd: scKey('presentation'), on: shown('dlPdf'), close: true })
     ]
@@ -460,6 +461,7 @@
     b.setAttribute('role', d.checked === undefined ? 'menuitem' : 'menuitemcheckbox')
     if (d.checked !== undefined) b.setAttribute('aria-checked', String(!!d.checked))
     if (d.danger) b.className = 'danger'
+    if (d.lang) b.lang = d.lang
     if (d.title) b.title = d.title
     if (d.label) b.setAttribute('aria-label', d.label)
     var c = document.createElement('span'); c.className = 'chk'; c.setAttribute('aria-hidden', 'true'); c.textContent = d.checked ? '\u2713' : ''
@@ -581,7 +583,7 @@
     menu.hidden = false
     menu.dataset.name = name
     if (width) menu.style.width = width + 'px'
-    else if (opts && opts.matchWidth && r.width) menu.style.width = Math.round(r.width) + 'px'
+    else if (opts && opts.matchWidth && r.width) menu.style.width = r.width + 'px'
     else menu.style.removeProperty('width')
     place(anchor, align, r)
     anchor.setAttribute('aria-expanded', 'true')
@@ -599,7 +601,7 @@
   window.showMenuAt = function (anchor, list, align, opts) { // anchored menu for tabs and other row-level actions
     if (openFor === anchor && (document.documentElement.classList.contains('touch-input') || matchMedia('(pointer:coarse)').matches)) { close(false); return }
     show(anchor, list, opts?.name || 'anchored', align || 'left', opts)
-    focusItem(opts && opts.focusChecked ? Math.max(0, list.findIndex(function (d) { return d.checked })) : 0)
+    focusItem(opts && opts.focusChecked ? Math.max(0, list.filter(function (d) { return !d.disabled }).findIndex(function (d) { return d.checked })) : 0) // focusItem indexes enabled rows only: count in the same space
   }
 
   document.addEventListener('click', function (e) { // capture: row clicks (open document) must not run for the menu button
@@ -696,7 +698,7 @@
         }
       }
     }
-    if (openFor && e.pointerType === 'touch' && !menu.contains(e.target) && !submenu.contains(e.target) && !openFor.contains(e.target) && !e.target.closest('#pickPop, [data-menu], [data-side-menu], #railAv')) close(false)
+    if (openFor && e.pointerType === 'touch' && !menu.contains(e.target) && !submenu.contains(e.target) && !openFor.contains(e.target) && !e.target.closest('#pickPop, [data-menu], [data-side-menu], #railAv')) { window.__menuTapAt = Date.now(); close(false) } // stamp: this classic script runs before the deferred modal bundle, so the modal backdrop handler learns menu was open at pointerdown from here
   }, { capture: true, passive: true })
   var dcEl = $('docCrumb')
   if (dcEl) dcEl.addEventListener('pointerdown', function (e) {

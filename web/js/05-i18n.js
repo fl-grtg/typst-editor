@@ -1,7 +1,5 @@
 // --- i18n: t(key, params) over the embedded i18n-data JSON (see web/build.py) ---
-// Embedded shape: {"<lang>":{"<area>":{...}}}. Language = browser default
-// (navigator.language de -> de, else en); Settings can override it below.
-// ?lang=de|en only whitelists the same two branches (debug/testing helper).
+// Embedded shape: {"<lang>":{"<area>":{...}}}. Priority: URL, settings, browser.
 // Missing web/i18n/ builds without the tag: t() then falls back to en, then key.
 // NOTE: params are substituted raw — only pass them into innerHTML with
 // trusted (dict/authored) values, never with user data (XSS).
@@ -11,17 +9,24 @@ const I18N_DATA = (() => {
     return raw ? JSON.parse(raw) : {}
   } catch (e) { return {} }
 })()
-const I18N_LANG = (() => {
+const LANG_KEY = 'typst_lang'
+const uiLanguages = Object.keys(I18N_DATA)
+let langCur = (() => {
   try {
     const q = new URLSearchParams(location.search).get('lang')
-    if (q === 'de' || q === 'en') return q
+    if (uiLanguages.includes(q)) return q
   } catch (e) {}
   try {
-    if ((navigator.language || '').toLowerCase().startsWith('de')) return 'de'
+    const saved = localStorage.getItem(LANG_KEY)
+    if (uiLanguages.includes(saved)) return saved
+  } catch (e) {}
+  try {
+    const browser = navigator.language.toLowerCase().split('-')[0]
+    if (uiLanguages.includes(browser)) return browser
   } catch (e) {}
   return 'en'
 })()
-function t(key, params) {
+function t(key, params, language = langCur) {
   const parts = String(key).split('.')
   const get = lang => {
     let node = I18N_DATA[lang]
@@ -32,23 +37,27 @@ function t(key, params) {
     }
     return typeof node === 'string' ? node : undefined
   }
-  let s = get(I18N_LANG)
+  let s = get(language)
   if (s === undefined) s = get('en')
   if (s === undefined) return String(key)
   if (params) for (const [k, v] of Object.entries(params)) s = s.split('{' + k + '}').join(String(v))
   return s
 }
 function applyI18n() {
-  try { document.documentElement.lang = I18N_LANG } catch (e) {}
+  try { document.documentElement.lang = langCur } catch (e) {}
+  const all = sel => [document, window.pvWinDoc].flatMap(d => (d ? [...d.querySelectorAll(sel)] : []))
   try {
-    document.querySelectorAll('[data-i18n]').forEach(n => { n.textContent = t(n.getAttribute('data-i18n')) })
-    document.querySelectorAll('[data-i18n-html]').forEach(n => { n.innerHTML = t(n.getAttribute('data-i18n-html')) })
-    document.querySelectorAll('[data-i18n-ph]').forEach(n => n.setAttribute('placeholder', t(n.getAttribute('data-i18n-ph'))))
-    document.querySelectorAll('[data-i18n-title]').forEach(n => n.setAttribute('title', t(n.getAttribute('data-i18n-title'))))
-    document.querySelectorAll('[data-i18n-aria]').forEach(n => n.setAttribute('aria-label', t(n.getAttribute('data-i18n-aria'))))
+    all('[data-i18n]').forEach(n => {
+      if (n.id === 'title' && !n.classList.contains('is-empty')) return // only the welcome title is translatable
+      n.textContent = t(n.getAttribute('data-i18n'))
+    })
+    all('[data-i18n-html]').forEach(n => { n.innerHTML = t(n.getAttribute('data-i18n-html')) })
+    all('[data-i18n-ph]').forEach(n => n.setAttribute('placeholder', t(n.getAttribute('data-i18n-ph'))))
+    all('[data-i18n-title]').forEach(n => n.setAttribute('title', t(n.getAttribute('data-i18n-title'))))
+    all('[data-i18n-aria]').forEach(n => n.setAttribute('aria-label', t(n.getAttribute('data-i18n-aria'))))
   } catch (e) {}
 }
 window.t = t
-window.I18N_LANG = I18N_LANG
+window.I18N_LANG = langCur
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyI18n)
 else applyI18n()

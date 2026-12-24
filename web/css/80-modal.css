@@ -46,59 +46,68 @@
 .pk .pkTx { flex: 1; min-width: 0; }
 .pk b { display: block; font-size: 13.5px; font-weight: 600; }
 .pk span { display: block; margin-top: 1px; font-size: 12.5px; font-weight: 400; color: var(--sub); }
-/* Project and document gallery */
+#mCard:has(form.vsCard) { width: min(560px, 96vw); position: relative; max-height: calc(var(--visible-height, 100dvh) - max(16px, (var(--visible-height, 100dvh) - 600px) / 2, 16px + env(safe-area-inset-top)) - 16px - env(safe-area-inset-bottom)); } /* anchor for the close X; height derived from the same top offset so the footer can never leave the viewport */
+#modal:has(form.vsCard) { align-items: flex-start; padding-top: max(16px, calc((var(--visible-height, 100dvh) - 600px) / 2), calc(16px + env(safe-area-inset-top))); } /* fixed top anchor: the log expands downward, the settings do not move */
+body:has(form.vsCard) :is(#menu, #submenu) { z-index: calc(var(--z-modal) + 1); } /* settingPicker menus from inside the modal render above it */
+.mCloseX { position: absolute; top: 18px; right: 10px; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--sub); font-size: 14px; box-shadow: none; } .mCloseX:hover { background: var(--hover); color: var(--text); }
+#mCard:has(form.vsCard) .mCloseX { position: fixed; z-index: 6; top: calc(max(16px, (var(--visible-height, 100dvh) - 600px) / 2, 16px + env(safe-area-inset-top)) + 18px); right: calc((100vw - min(560px, 96vw, 100vw - 32px)) / 2 + 10px + (env(safe-area-inset-right) - env(safe-area-inset-left)) / 2); background: var(--card); box-shadow: var(--sh-1); } /* pinned to the card corner at every size: scrolling the form never loses the only close control, and the card background keeps it readable over scrolled fields; z-index keeps it above positioned form controls */
+/* New project and new document: the Settings layout, a panel rail beside the content */
 #mCard:has(#galGrid) {
-  position: relative; display: flex; flex-direction: column; width: min(700px, 100%); min-width: 0;
+  position: relative; display: grid; width: min(760px, 100%); height: 560px; padding: 0; overflow: hidden;
+  grid-template: "head head" auto "rail label" auto "rail name" auto "rail stage" minmax(0, 1fr) "rail actions" auto / 204px minmax(0, 1fr);
 }
-#mCard:has(#galGrid) #mHead { padding-right: 30px; font-size: 20px; letter-spacing: -.03em; }
-.galClose { position: absolute; right: 16px; top: 21px; display: grid; place-items: center; width: 32px; height: 32px; color: var(--sub); background: none; border: 0; border-radius: var(--r-sm); }
-.galClose:hover { background: var(--hover); }
-.galClose svg { width: 18px; height: 18px; }
-#mCard:has(#galGrid) #mInp { flex: none; margin: 0; }
-#mCard:has(#galGrid) .mRow { margin-top: 20px; }
-#mCard:has(#galGrid) .mRow button { min-height: 36px; padding-inline: 16px; font-size: 13px; }
-.galLabel { margin: 16px 0 7px; font-size: 12.5px; font-weight: 600; }
-.galPane { min-height: 110px; overflow-y: auto; overscroll-behavior: contain; }
-#galGrid { display: flex; gap: 7px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
-#galGrid .pk {
-  position: relative; flex: 1 0 80px; flex-direction: column; align-items: stretch; gap: 6px;
-  margin: 0; padding: 0 0 3px; border: 0; background: none; font-size: 12px; font-weight: 500; text-align: center;
+#mCard:has(#galGrid) #mHead { grid-area: head; padding: 16px 52px 15px 22px; border-bottom: 1px solid var(--line); }
+#mCard:has(#galGrid) .mCloseX { top: 13px; right: 14px; }
+#mCard:has(#galGrid) #mInp { grid-area: name; width: auto; min-width: 0; margin: 0 22px; }
+#mCard:has(#galGrid) .mRow { grid-area: actions; margin: 16px 22px 18px; }
+#mCard.over { box-shadow: var(--sh-modal), 0 0 0 2px var(--acc); }
+.galName { grid-area: label; margin: 16px 22px 6px; font-size: 12.5px; font-weight: 600; }
+.galRail { grid-area: rail; display: flex; flex-direction: column; min-height: 0; padding: 14px 10px 10px; background: var(--panel); border-right: 1px solid var(--line); }
+.galCap { padding: 0 8px 6px; color: var(--faint); font-size: 11.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
+#galGrid { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.galRow {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 8px; border: 0; border-radius: var(--r-sm);
+  background: none; color: var(--sub); font-size: 13px; font-weight: 500; text-align: left; overflow-wrap: anywhere;
 }
-#galGrid .pk:focus-visible, .galDrop:focus-visible, .galRemove:focus-visible { outline-offset: -2px; }
-#galGrid .wSheet { display: grid; height: 80px; margin: 0; color: var(--print); }
-#galGrid .wSheet:not([data-cover="slides"]) svg { width: 42px; }
-#galGrid .pk:hover .wSheet { border-color: var(--acc); }
-#galGrid .pk[aria-pressed="true"] { color: var(--acc); font-weight: 600; }
-#galGrid .pk[aria-pressed="true"] .wSheet { border-color: var(--acc); box-shadow: var(--ring); }
-#galGrid .pk > svg { display: none; }
-#galGrid .pk[aria-pressed="true"] > svg {
-  display: block; position: absolute; top: 4px; right: 4px; width: 17px; height: 17px; padding: 2px;
-  color: var(--card); background: var(--acc); border-radius: 50%; stroke-width: 2;
+#galGrid .galRow + .galRow { margin-top: 2px; }
+.galRow:hover { background: var(--hover); color: var(--text); }
+.galRow[aria-pressed="true"] { background: var(--active-bg); color: var(--active-fg); font-weight: 600; }
+.galRow:focus-visible, .galDrop:focus-visible { outline-offset: -2px; }
+.galRow > :is(.wSheet, svg) { flex: none; width: 30px; }
+.galRow .wSheet { height: 30px; border-radius: var(--r-xs); }
+.galRow .wSheet svg { width: 15px; border-radius: 1px; box-shadow: 0 1px 2px #0002; }
+.galRow .wSheet[data-cover="slides"] svg { width: 22px; }
+.galFoot { flex: none; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.galStage { grid-area: stage; display: flex; flex-direction: column; min-width: 0; margin-top: 16px; padding: 0 22px; overflow-y: auto; overscroll-behavior: contain; }
+.galCover, .galUpload { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.galCover .wSheet { position: relative; flex: 1; min-height: 0; height: auto; }
+.galCover .wSheet svg, .galCover .wSheet[data-cover="slides"] svg {
+  position: absolute; inset: 0; width: auto; height: 78%; max-width: 84%; max-height: 240px; margin: auto; border-radius: 3px; box-shadow: 0 4px 14px #0002;
 }
-.galOr { display: flex; align-items: center; gap: 12px; margin: 14px 0 16px; color: var(--faint); font-size: 12px; }
-.galOr::before, .galOr::after { content: ''; flex: 1; height: 1px; background: var(--line); }
-.galFile {
-  display: flex; align-items: center; border: 1px dashed color-mix(in srgb, var(--acc) 50%, var(--line-2));
-  border-radius: var(--r-md); background: color-mix(in srgb, var(--acc) 3%, var(--card));
-}
-.galFile:has(.galRemove:not([hidden])) { border-style: solid; border-color: var(--line-2); }
-.galFile:has(.galDrop:is(:hover, .over)) { background: var(--acc-soft); border-color: var(--acc); }
+.galCover .wSheet[data-cover="slides"] svg { height: 58%; max-height: 180px; }
+.galSub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-top: 10px; color: var(--sub); font-size: 12px; }
+.galSub b { color: var(--text); font-size: 13px; font-weight: 600; }
+.galFile { display: flex; flex: 1; align-items: stretch; }
 .galDrop {
-  display: flex; flex: 1; min-width: 0; align-items: center; gap: 14px; padding: 18px;
-  color: var(--sub); text-align: left; border: 0; border-radius: inherit; background: none;
+  display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; min-width: 0; padding: 16px;
+  border: 1px dashed var(--popup-edge); border-radius: var(--r-md); background: var(--panel); color: var(--sub); text-align: center;
 }
+.galDrop:hover { background: var(--hover); }
 .galDrop > * { pointer-events: none; }
-.galDrop svg { color: var(--acc); }
-.galInfo { display: grid; gap: 2px; font-size: 12px; overflow-wrap: anywhere; }
-.galInfo b { font-size: 13.5px; color: var(--text); font-weight: 600; }
-.galDrop .btn { margin-left: auto; white-space: nowrap; padding: 8px 14px; }
-.galRemove { color: var(--acc); font-size: 12.5px; font-weight: 550; padding: 12px 16px; border: 0; border-radius: inherit; background: none; }
+.galIco { display: grid; place-items: center; margin-bottom: 12px; }
+.galInfo { display: grid; gap: 2px; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+.galInfo b { color: var(--text); font-size: 13.5px; font-weight: 600; }
+.galDrop .btn { margin-top: 16px; padding: 7px 16px; font-size: 13px; }
+.galFile.has { flex: none; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.galFile.has .galDrop { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 4px; border: 0; border-radius: var(--r-sm); background: none; text-align: left; }
+.galFile.has .galDrop:hover { background: var(--hover); }
+.galFile.has .galIco { flex: none; width: 32px; height: 32px; margin: 0; border-radius: var(--r-sm); background: var(--active-bg); color: var(--active-fg); }
+.galRemove { flex: none; padding: 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--acc); font-size: 12.5px; }
 .galRemove:hover { text-decoration: underline; }
 .galStatus:not(:empty) { margin-top: 12px; color: var(--sub); font-size: 13px; overflow-wrap: anywhere; }
 .galStatus.error { color: var(--danger); }
 .galUpload .zipList { max-height: none; }
 .galUpload .mText { margin-bottom: 8px; color: var(--text); font-size: 12.5px; font-weight: 550; }
-.galUpload .mCheck input { accent-color: var(--acc); }
 .galUpload .zipHint { flex: 0 1 auto; max-width: 45%; overflow-wrap: anywhere; }
 /* Export dialog fields */
 #mExtra select, #mExtra input:is([type=text], [type=number], [type=url], [type=password]) { width: 100%; margin-top: 6px; min-height: 38px; padding: 8px 12px; font-size: 14px; color: var(--text); background-color: var(--field); border: 1px solid var(--line-2); border-radius: var(--r-md); }
@@ -115,9 +124,58 @@
 #mExtra .vsSep + .mLabel { margin-top: 14px; }
 #mExtra .mLabel:first-child { margin-top: 4px; }
 #mExtra .vsRow { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
-#mExtra .vsRow.vsWide { grid-template-columns: 2fr 1fr; }
+#mExtra .vsRow.vsGitTop { grid-template-columns: minmax(0, 1fr) minmax(120px, .38fr); } /* line 1: repository URL wide, branch small beside it */
+#mExtra .vsRow.vsGit { grid-template-columns: 150px minmax(0, 1fr) auto; } /* line 2: token source wide enough for its longest label in any language, token field, test button */
 #mExtra .off { opacity: .45; }
 #mExtra .off :is(input, select) { color: var(--faint); }
+#mHead .vsProjectName { display: inline-block; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; margin-left: 14px; color: var(--sub); font-size: 13px; font-weight: 400; }
+#mCard:has(form.vsCard) #mHead { padding-right: 36px; } /* keep the title line clear of the close X */
+#mCard:has(form.vsCard) .mRow { --card-pad: 22px; position: sticky; bottom: calc(-1 * var(--card-pad)); padding: 8px 0 var(--card-pad); margin: 10px 0 calc(-1 * var(--card-pad)); background: var(--card); } /* Save stays reachable while the stacked form scrolls, readable against scrolling fields */
+#mExtra .settingPick { position: relative; width: 100%; min-width: 0; height: 38px; margin-top: 6px; padding: 8px 30px 8px 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; background: var(--field); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: none; font-size: 14px; }
+#mExtra .settingPick::after { content: ''; position: absolute; top: calc(50% - 5px); right: 13px; width: 7px; height: 7px; transform: rotate(45deg); border: solid var(--sub); border-width: 0 1.5px 1.5px 0; }
+#mExtra .settingPick:not(:disabled):hover { background: var(--hover); } #mExtra .settingPick:disabled { color: var(--faint); }
+#mExtra .settingPick[aria-expanded="true"] { border-color: var(--acc); box-shadow: var(--ring); }
+#mExtra .vsGit .vsSecret { margin-top: 35px; } /* align the label-less token input with the labelled fields beside it */
+#mCard .vsCard input:disabled { color: var(--faint); } /* disabled fields read as inactive */
+#mCard .vsCard input:is([type=text], [type=number], [type=url], [type=password]) { height: 38px; } /* every field in this dialog shares one height (pickers set theirs above) */
+#mExtra .vsStep { position: relative; margin-top: 6px; }
+#mExtra .vsStep input[type=number] { margin-top: 0; padding-right: 62px; appearance: textfield; -moz-appearance: textfield; }
+#mExtra .vsStep input::-webkit-outer-spin-button, #mExtra .vsStep input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+#mExtra .vsStepBtn { position: absolute; top: 50%; transform: translateY(-50%); right: 4px; display: inline-flex; align-items: center; justify-content: center; width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--sub); box-shadow: none; font-size: 16px; }
+#mExtra .vsStepBtn:first-of-type { right: 34px; }
+#mExtra .vsStepBtn:not(:disabled):hover { background: var(--hover); color: var(--text); } #mExtra .vsStepBtn:disabled { opacity: .45; }
+#mCard .vsCard label:not(.vsSwitch) { font-weight: 450; } /* same voice as the Settings form labels, section labels stay the loud ones */
+#mCard .vsCard .mLabel { margin-top: 16px; }
+#mCard .vsCard .mLabel:first-child { margin-top: 4px; }
+#mCard .vsCard .vsSep { margin-top: 14px; }
+#mCard .vsCard .vsSep + .mLabel { margin-top: 14px; }
+#mCard .vsGitHead { display: flex; align-items: center; gap: 2px; }
+#mCard .setHelp { position: relative; display: inline-flex; }
+#mCard .setHelpBtn { width: 22px; height: 22px; min-height: 0; padding: 0; margin: -4px 0; color: var(--faint); }
+#mCard .setHelpBtn svg { width: 14px; height: 14px; }
+#mCard .setHelp:is(:hover, :focus-within) .setHelpBtn { background: var(--hover); color: var(--text); }
+#mCard .setHelpCard { position: absolute; left: -8px; top: calc(100% + 6px); z-index: 5; display: none; flex-direction: column; gap: 6px; width: 270px; padding: 9px 12px; border-radius: var(--r-md); background: var(--card); box-shadow: var(--sh-pop); color: var(--text); font-size: 12px; font-weight: 400; line-height: 1.45; letter-spacing: normal; text-transform: none; }
+#mCard .setHelpCard::before { content: ''; position: absolute; inset: -8px 0 auto; height: 8px; } #mCard .setHelp:is(:hover, :focus-within) .setHelpCard { display: flex; }
+#mCard .setHelpCard a { align-self: flex-start; color: var(--acc); text-decoration: none; } #mCard .setHelpCard a:hover { text-decoration: underline; }
+#mCard .vsTestBtn { align-self: start; height: 38px; margin-top: 35px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--card); color: var(--text); box-shadow: none; font-size: 13px; font-weight: 500; }
+#mCard .vsTestBtn:not(:disabled):hover { background: var(--hover); } #mCard .vsTestBtn:disabled { color: var(--faint); }
+#mCard .vsTestBtn[aria-busy="true"] { cursor: progress; animation: vsBusy 1s ease-in-out infinite alternate; } @keyframes vsBusy { to { opacity: .45; } }
+#mCard .vsLog { margin-top: 16px; }
+#mCard .vsLogMore { display: inline-flex; align-items: center; gap: 4px; min-height: 0; margin-bottom: 4px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--faint); font: inherit; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; } /* same look as the section labels above; with older entries it also unfolds them */
+#mCard .vsLogMore svg { width: 12px; height: 12px; transition: transform .16s ease; } #mCard .vsLogMore:disabled svg { display: none; }
+#mCard .vsLogMore:disabled { opacity: 1; cursor: default; }
+#mCard .vsLogMore[aria-expanded="true"] svg { transform: rotate(180deg); }
+#mCard:has(form.vsCard) .mRow::before { content: ''; position: absolute; inset: auto 0 100%; height: 16px; background: linear-gradient(transparent, var(--card)); pointer-events: none; } /* small windows: the form fades out under the footer instead of being cut */
+#mCard .vsLogList { margin-right: -16px; padding-right: 16px; overflow-y: auto; } /* its scrollbar sits in the card margin, clear of the times */
+#mCard .vsLogList::-webkit-scrollbar { width: 6px; } #mCard .vsLogList::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; } #mCard .vsLogList::-webkit-scrollbar-track { background: transparent; }
+@supports not selector(::-webkit-scrollbar) { #mCard .vsLogList { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; } }
+#mCard .vsLogList.moreAbove { --fadeTop: 16px; } #mCard .vsLogList.moreBelow { --fadeBottom: 22px; }
+#mCard .vsLogList:is(.moreAbove, .moreBelow) { mask-image: linear-gradient(transparent, #000 var(--fadeTop, 0px), #000 calc(100% - var(--fadeBottom, 0px)), transparent); }
+#mCard .vsLogLine { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; font-size: 13px; line-height: 18px; }
+#mCard .vsLogIco { flex: none; display: inline-flex; margin-top: 2px; color: var(--addition); } #mCard .vsLogIco svg { width: 14px; height: 14px; }
+#mCard .vsLogLine.err .vsLogIco { color: var(--danger); } #mCard .vsLogText { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#mCard .vsLog [role="status"] { color: var(--text); }
+#mCard .vsLogTs { flex: none; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
 /* Zotero modal, cite picker, settings & sidebar badge */
 .zoteroOverlay {
   position: fixed; inset: 0; height: var(--visible-height, 100dvh); z-index: calc(var(--z-modal) - 5); display: flex; align-items: center; justify-content: center;

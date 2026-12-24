@@ -1,0 +1,8 @@
+{
+  "title": "Notifications du navigateur",
+  "about": "Conditions requises pour les notifications push",
+  "hint": "Recevez des notifications pour les nouveaux éléments de votre boîte de réception même si l’éditeur est fermé. Ce réglage s’applique à ce navigateur jusqu’à la déconnexion.",
+  "blocked": "Les notifications sont bloquées. Autorisez-les dans les paramètres du site de votre navigateur.",
+  "unsupported": "Les notifications push nécessitent HTTPS et un navigateur compatible. Sur iPhone ou iPad, ajoutez l’éditeur à l’écran d’accueil et ouvrez-le depuis cet écran.",
+  "failed": "Impossible de configurer les notifications push. Vérifiez les autorisations du navigateur et réessayez."
+}

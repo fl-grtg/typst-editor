@@ -148,6 +148,7 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #mobileDock #viewSeg button:not(.on) { background: transparent; color: var(--sub); }
   #mobileDock #viewSeg button.on { font-weight: 600; }
   #mobileDock #viewSeg svg { width: 16px; height: 16px; }
+  body:not(.pvwin) #pvWinBtn { display: none; }
   @media (max-width: 427px) { #mobileDock #viewSeg svg { display: none; } }
   @media (max-width: 349px) { #mobileDock #viewSeg button { font-size: 12px; } }
   .mobileLabel { display: inline; }
@@ -320,7 +321,7 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
     width: 100% !important; height: var(--visible-height, 100dvh); max-height: none; border: 0; border-radius: 0;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); font-size: 15px;
   }
-  #setPop .sTop { padding: 4px 8px; gap: 2px; }
+  #setPop .sTop { min-height: 0; padding: 4px 8px; gap: 2px; }
   #setPop .sTop b { font-size: 17px; letter-spacing: -.02em; }
   #setPop:not(.setDetail) .sTop b { padding-left: 12px; }
   #setPop .sTop button { min-width: 44px; min-height: 44px; }
@@ -332,9 +333,9 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
     border: 0; background: var(--card); overflow-wrap: anywhere; scroll-padding-block: 12px;
   }
   #setPop .setSearch { position: sticky; top: 0; z-index: 1; padding: 14px 0 10px; background: var(--card); }
-  #setPop .setSearch svg { position: absolute; left: 12px; top: 27px; width: 17px; height: 17px; color: var(--sub); }
-  #setPop .setSearch input { width: 100%; height: 44px; padding: 0 12px 0 38px; background: var(--hover); border: 1px solid transparent; border-radius: var(--r-md); box-shadow: none; }
-  #setPop .setSearch input:focus { border-color: var(--acc); }
+  #setPop .setSearch > svg { left: 12px; width: 17px; height: 17px; }
+  #setPop .setSearch input { height: 44px; padding: 0 44px 0 38px; border-radius: var(--r-md); }
+  #setPop .setSearch .qClear { width: 40px; height: 40px; right: 2px; }
   #setPop .setNav { gap: 0; }
   #setPop .setRail .setNavItem {
     display: flex; align-items: center; flex: none; gap: 14px; min-height: 54px; padding: 5px 4px;
@@ -345,12 +346,10 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #setPop .setIcon { display: grid; place-items: center; width: 24px; flex: none; color: var(--sub); }
   #setPop .setIcon svg, #setPop .setOut svg { width: 20px; height: 20px; }
   #setPop .setName { flex: 1; min-width: 0; }
-  #setPop .setName small:not(:empty) { display: block; color: var(--sub); font-size: 13px; font-weight: 400; margin-top: 2px; }
-  #setPop .setEmpty { color: var(--sub); text-align: center; padding: 28px 0; }
+  #setPop .setName small { font-size: 13px; }
   #setPop .setNavItem[data-category="account"] { min-height: 68px; }
   #setPop .setNavItem[data-category="account"] .setIcon { width: 40px; height: 40px; border-radius: 50%; font: 650 14px var(--ui); color: white; }
-  #setPop .setRail:has(input:placeholder-shown) :is(.setGroupStart, .setOut) { margin-top: 14px; position: relative; }
-  #setPop .setRail:has(input:placeholder-shown) :is(.setGroupStart, .setOut)::before { content: ''; position: absolute; inset: -7px 0 auto; border-top: 1px solid var(--line); }
+  #setPop:has(.setSearch input:placeholder-shown) .setGroupStart { margin-top: 14px; }
   #setPop .setRail .setOut { color: var(--sub); padding-left: 6px; gap: 16px; }
   #setPop .setContent { padding-top: 16px; }
   #setPop .setView > .grp { margin: 0 0 16px; padding-bottom: 14px; }
@@ -366,9 +365,9 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #setPop .setView .settingRangeRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding-top: 6px; }
   #setPop .setView .settingRangeRow > label { min-width: 0; }
   #setPop .settingRangeRow .settingRange { display: contents; }
-  #setPop .settingRange .val { grid-area: 1 / 2; font-size: 14px; white-space: nowrap; }
+  #setPop .settingRange .val { grid-area: 1 / 2; font-size: 14px; }
   #setPop .settingRangeRow .settingRange .settingRangeInput { width: 100%; height: 44px; min-width: 0; max-width: none; }
-  #setPop .settingRange .settingReset { justify-self: end; }
+  #setPop .settingRange .settingReset { justify-self: center; }
   #setPop .settingRange .settingRangeInput::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; }
   #setPop .settingRange .settingRangeInput::-moz-range-thumb { width: 20px; height: 20px; }
   #setPop .setSample {
@@ -378,40 +377,27 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #setPop .setSample span:first-child { color: var(--tok-keyword); }
   #setPop .setSample span:nth-child(2) { color: var(--tok-func); }
   #setPop .setSample span:last-child { color: var(--tok-number); }
-  #setPop .setView .settingRow:has(select) { flex-wrap: wrap; padding: 8px 0; }
-  #setPop .setView .settingRow > select { flex: 0 1 auto; width: auto; max-width: 62%; min-width: 0; }
+  #setPop .setView .settingRow:has(.settingPick) { flex-wrap: wrap; padding: 8px 0; }
+  #menu[data-name="settings"] button { min-height: 44px; font-size: 14px; }
+  #setPop .setView .settingRow > .settingPick { flex: 0 1 auto; max-width: 62%; font-size: 15px; }
   #setPop .setView .settingRow:has(#spellSel) { flex-direction: column; align-items: stretch; }
   #setPop .setView .settingRow > #spellSel { width: 100%; max-width: none; }
-  #setPop .themeChoices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 10px; }
-  #setPop .themeChoice { display: grid; gap: 8px; padding: 0; background: none; border: none; color: var(--sub); font-size: 14px; }
-  #setPop .themeChoice[aria-pressed="true"] { font-weight: 600; color: var(--text); }
-  #setPop .themeChoice[aria-pressed="true"] .themeExample { outline: 2px solid var(--active-fg); outline-offset: 2px; }
-  #setPop .themeExample {
-    position: relative; display: block; width: 100%; height: 64px; overflow: hidden;
-    border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--line-2);
+  #setPop .paletteRow { --palette-width: 100%; margin-top: 12px; }
+  @media (max-width: 359px) {
+    #setPop .paletteRow:has(.themePreview) > span:first-child { flex-basis: 100%; }
   }
-  /* A small editor window. System shows both appearances in the same frame. */
-  #setPop .themeExample::before, #setPop .themeExample::after {
-    content: ''; position: absolute; inset: 0; color-scheme: light;
-    --pane: light-dark(#fff, #1a1a1d); --bar-bg: light-dark(#ebebee, #343438);
-    --type: light-dark(#9899a4, #a1a1ae); --mark: light-dark(#295ba0, #93b5e5);
-    background: linear-gradient(var(--mark) 0 0) 25% 37% / 38% 4px, linear-gradient(var(--type) 0 0) 40% 56% / 61% 3px,
-      linear-gradient(var(--type) 0 0) 30% 72% / 48% 3px, linear-gradient(var(--bar-bg) 12px, var(--pane) 12px);
-    background-repeat: no-repeat; border-radius: inherit; box-shadow: inset 0 0 0 1px #8884;
-  }
-  #setPop .themeExample::after { color-scheme: dark; }
-  #setPop [data-mode="light"] .themeExample::after { display: none; }
-  #setPop [data-mode="system"] .themeExample::after { clip-path: inset(0 0 0 50%); }
-  #setPop .paletteRow { margin-top: 24px; }
-  #setPop .paletteGrid { width: 100%; }
-  #setPop .setView .row.sessRow { flex-wrap: nowrap; gap: 10px; padding-block: 12px; }
-  #setPop .sessRow + .sessRow { border-top: 1px solid var(--line); }
-  #setPop .sessLeft .val { white-space: normal; }
-  #setPop .setView :is(.accountForm, .gitForm) { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  #setPop .sessRow { gap: 4px; }
+  #setPop .sessName, #setPop .sessEdit input { font-size: 16px; }
+  #setPop .sessEdit button { width: 44px; }
+  #setPop .setView .sessEdit input { min-width: 0; min-height: 0; flex: 1; }
+  #setPop .sessEdit { width: 100%; }
+  #setPop .setView.active[data-category="account"] { grid-template-columns: minmax(0, 1fr); }
+  #setPop .setView .accountForm { row-gap: 12px; }
   #setPop .accountField { font-size: 14px; }
-  #setPop .setView .accountField input { max-width: none; }
-  #setPop .setView :is(.accountForm, .gitForm) > button { width: 100%; font-size: 14px; }
+  #setPop .setView .accountForm > button { width: 100%; font-size: 14px; }
   #setPop .setView .avatarRow { flex-wrap: wrap; gap: 8px; }
+  #setPop :is(.gitForm, .zoteroKeyForm) input { font-size: 15px; }
+  #setPop :is(.gitForm, .zoteroKeyForm) label { font-size: 14px; }
   #setPop .setHead { justify-content: space-between; }
   #setPop .setView .setHelpBtn { width: 44px; margin: 0; }
   #setPop .setHelpBtn svg { width: 18px; height: 18px; }
@@ -424,6 +410,7 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #setPop .setHelpCard a { display: flex; align-items: center; min-height: 44px; }
   #setPop .setView .vsTools { gap: 0; }
   #setPop .setView .vsSecret input { padding-right: 96px; }
+  #setPop .setView .vsSecret:has(.vsClear[hidden]) input { padding-right: 52px; }
   #setPop .keyCreateRow { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   #setPop .keyFields { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 12px; }
   #setPop .keyFields label, #setPop .keyHookForm label { color: var(--sub); font-size: 14px; }
@@ -447,12 +434,10 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #setPop .keyRow .keyIconBtn svg { width: 17px; height: 17px; }
   #setPop .keyRow .keyIconBtn { border-color: var(--line); }
   #setPop .keyRow .keyRevokeBtn { color: var(--danger); }
-  #setPop .keyRow > select { min-width: 0; }
+  #setPop .keyRow > .keyRoleSel { min-height: 44px; font-size: 14px; }
   #setPop .keyCreateRow > .keyCreateBtn { grid-column: 1; }
-  #setPop .setView .keyCreateRow > .keyCreateBtn { width: 100%; font-size: 14px; }
-  #setPop .setKeyRow { flex-direction: column; align-items: stretch; }
-  #setPop .setKeyRow > button { font-size: 14px; }
-  #setPop .setView :is(input:not([type=checkbox]), select, button) { min-height: 44px; }
+  #setPop .setView :is(.keyCreateBtn, .agentCopyBtn) { width: 84px; font-size: 14px; }
+  #setPop .setView :is(input:not([type=checkbox]), button) { min-height: 44px; }
   #setPop .setView :is(.settingReset, .shortcutResetAll, .shortcutResetBtn, .shortcutClearBtn, .shortcutSearchClear, button.shortcutKbd, .keyIconBtn, .vsTools button) { min-width: 44px; }
   #setPop .shortcutSearchField input { padding-right: 48px; }
   body.settings-open #menuShade { z-index: 302; }
@@ -462,29 +447,53 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #setPop .shortcutSettings .shortcutRow + .shortcutRow { border-top: 1px solid var(--line); }
   #setPop .shortcutSettings .shortcutKbd { white-space: normal; }
   .navigator { max-height: calc(var(--visible-height, 100dvh) - 24px); margin-block: 12px auto; }
-  #mCard { padding: 18px; }
-  #mCard:has(#galGrid) .mRow button, .galRemove { min-height: 44px; }
-  .galClose { width: 44px; height: 44px; top: 11px; right: 6px; }
-  .galDrop { padding: 12px; gap: 10px; }
-  @media (max-width: 495px) {
-    .galDrop:has(.btn:not([hidden])) { flex-direction: column; text-align: center; }
-    .galDrop .btn { margin: 0; }
-    .galRemove { padding-inline: 10px; }
-    .galOr { margin: 10px 0; }
+  #mCard { padding: 18px; } #mCard:has(form.vsCard) .mRow { --card-pad: 18px; }
+  #mExtra .vsRow, #mExtra .vsRow.vsGit, #mExtra .vsRow.vsGitTop { grid-template-columns: 1fr; } /* version settings rows stack instead of truncating labels and values */
+  #mExtra .vsGit .vsSecret { margin-top: 6px; } /* stacked: no neighbouring labels to align with */ #mCard .vsTestBtn { justify-self: start; margin-top: 8px; }
+  #mCard #mExtra .settingPick, #mCard .vsTestBtn, #mCard .mCloseX { min-height: 44px; } #mCard .vsLogMore { min-height: 44px; margin-block: -10px -4px; }
+  #mCard:has(form.vsCard) .mCloseX { min-width: 44px; min-height: 44px; top: calc(max(16px, (var(--visible-height, 100dvh) - 600px) / 2, 16px + env(safe-area-inset-top)) + 6px); } /* fixed (base rule) to the card corner, 44px centered on the title line (18px card padding) */
+  #mCard:has(form.vsCard) #mHead { padding-right: 54px; } /* title + project badge clear the 44px close button, not just its 10px inset */
+  #mExtra .vsStepBtn { min-width: 44px; min-height: 44px; } #mExtra .vsStepBtn:first-of-type { right: 50px; }
+  #mExtra .vsStep input[type=number] { padding-right: 98px; }
+  #mExtra .vsSwitch { min-height: 44px; }
+  #mCard #mExtra .vsSwitch > input.settingSwitch { width: 44px; max-width: 44px; height: 26px; } /* two IDs: must out-specify the :is() base rule in 75-popovers.css */
+  #mCard #mExtra .vsSwitch > input.settingSwitch::before { width: 20px; height: 20px; } #mCard #mExtra .vsSwitch > input.settingSwitch:checked::before { transform: translateX(18px); }
+  #mCard .setHelpBtn[aria-expanded="true"] ~ .setHelpCard { display: flex; } #mCard .setHelp .setHelpCard[hidden] { display: none; } /* touch: visibility follows the toggle state, not hover/focus (equal specificity, later than the modal hover rule) */
+  #mCard .vsGitHead { flex-wrap: wrap; } #mCard .setHelp { flex: 1 1 100%; flex-direction: column; align-items: flex-start; } #mCard .setHelpCard { position: static; width: 100%; } /* touch: the card takes its own full row below the ? button instead of floating over the fields */
+  #mCard .setHelpBtn { min-width: 44px; min-height: 44px; } #mCard .setHelpCard a { display: flex; align-items: center; min-height: 44px; }
+  #mExtra .vsTools button { min-width: 44px; min-height: 44px; } #mExtra .vsSecret input { padding-right: 98px; }
+  #mExtra .vsSecret:has(.vsClear[hidden]) input { padding-right: 54px; }
+  #mCard:has(#galGrid) {
+    height: 600px; padding: 0;
+    grid-template: "head" auto "label" auto "name" auto "rail" auto "stage" minmax(0, 1fr) "actions" auto / minmax(0, 1fr);
   }
-  @media (max-width: 374px) {
-    #mCard:has(#galGrid) .mRow button { padding-inline: 10px; }
+  #mCard:has(#galGrid) #mHead { padding: 14px 54px 13px 18px; }
+  #mCard:has(#galGrid) .mCloseX { top: 4px; right: 6px; min-width: 44px; min-height: 44px; }
+  #mCard:has(#galGrid) #mInp { margin-inline: 18px; }
+  #mCard:has(#galGrid) .mRow { margin: 12px 18px 14px; }
+  .galName { margin: 12px 18px 6px; }
+  .galRail { margin-top: 14px; padding: 8px 10px; border-right: 0; border-block: 1px solid var(--line); }
+  .galCap { display: none; }
+  #galGrid { display: flex; flex: none; gap: 4px; overflow: auto hidden; }
+  #galGrid .galRow { flex: 1 0 68px; flex-direction: column; justify-content: center; gap: 5px; width: auto; padding: 7px 6px; font-size: 12px; text-align: center; overflow-wrap: normal; }
+  #galGrid .galRow + .galRow { margin-top: 0; }
+  .galRow { min-height: 44px; }
+  .galFoot { margin-top: 6px; padding-top: 0; border-top: 0; }
+  .galFoot .galRow { justify-content: center; border: 1px solid var(--line-2); }
+  .galFoot svg { width: 16px; }
+  .galStage { margin-top: 14px; padding-inline: 18px; }
+  .galRemove { min-height: 44px; }
+  .galFile:not(.has) .galIco { display: none; }
+  /* Landscape and open keyboard: no room for the big cover, so the whole dialog scrolls above its buttons. */
+  @media (max-height: 540px) {
+    #mCard:has(#galGrid) { height: auto; overflow-y: auto; grid-template-rows: repeat(6, auto); }
+    #mCard:has(#galGrid) .mRow { position: sticky; bottom: 0; margin: 0; padding: 10px 18px; background: var(--card); }
+    .galStage { margin-top: 0; padding-top: 12px; overflow: visible; }
+    .galStage:has(.galCover:not([hidden])) { display: none; }
   }
-  body.keyboard #mCard:has(#galGrid) { padding-block: 10px; }
-  body.keyboard #mCard:has(#galGrid) #mHead { font-size: 16px; }
-  body.keyboard .galClose { top: 0; }
-  body.keyboard #mCard:has(#galGrid) :is(.galPane, .mRow, #mInp, .galUpload) { margin-top: 6px; }
-  body.keyboard .galLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  body.keyboard .galPane { min-height: 44px; }
-  body.keyboard .galUpload .galDrop { min-height: 44px; justify-content: center; padding-block: 6px; }
-  body.keyboard :is(.galDrop svg, .galDrop .btn, .galInfo span, .galOr), body.keyboard #galGrid .pk > :is(.wSheet, svg) { display: none; }
-  body.keyboard #galGrid .pk { width: auto; flex: none; justify-content: center; padding: 0 12px; min-height: 44px; }
-  body.keyboard #galGrid .pk[aria-pressed="true"] { background: var(--acc-soft); }
+  body.keyboard .galName { margin-block: 8px 4px; }
+  body.keyboard .galRail { margin-top: 8px; padding-block: 4px; }
+  body.keyboard #galGrid .wSheet { display: none; }
   .mRow { flex-wrap: wrap; }
   #mCard .mRow button, #mInp, #mCard #mExtra input:not([type="checkbox"]), .navRow { min-height: 44px; }
   :is(#setPop, #histPop, #sharePop, #exportPop, #commentsPop, #inboxPop, #symPop, #tplPop) .sTop button,
@@ -536,3 +545,11 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
 }
 @media (prefers-reduced-transparency: reduce) { #pvTools, #modal, #helpOverlay { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* A narrow popup is still the desktop preview surface, not the mobile UI. */
+body.pvwin #pvTools { display: flex !important; bottom: 16px; width: auto; flex-wrap: nowrap; justify-content: center; overflow-x: auto; scrollbar-width: none; }
+body.pvwin #pvTools .grp { display: flex; }
+body.pvwin #pvTools #zoomV { display: block !important; }
+body.pvwin #pvTools button { min-width: 30px; height: 28px; }
+body.pvwin #preview { padding: 16px 16px 72px; }
+body.pvwin #preview .pvPage:last-child { margin-bottom: 16px; }

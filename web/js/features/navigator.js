@@ -315,7 +315,7 @@ function commandPalette() {
       add(item.label + ' · ' + what + ': ' + name, item.run)
     }
   }
-  for (const button of document.querySelectorAll('#tools button:not([data-menu]), #sugBar button, #pvTools button, header .hr button:not([data-menu])')) {
+  for (const button of [...document.querySelectorAll('#tools button:not([data-menu]), #sugBar button, header .hr button:not([data-menu])'), ...$('pvTools').querySelectorAll('button')]) {
     const label = button.getAttribute('aria-label') || button.title || button.textContent.trim()
     if (label && !button.disabled && button.getClientRects().length) add(label, () => button.click())
   }

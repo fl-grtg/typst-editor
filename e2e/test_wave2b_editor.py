@@ -57,7 +57,7 @@ def test_9_format_shortcut_preview_shortcuts_spell(page):
     expect(pop).to_be_visible()
     expect(pop.locator('.setNavItem[data-category="api"]')).to_have_class(re.compile(r"\bactive\b"))
     expect(pop.locator(".agentRow")).to_contain_text("Paste this prompt into your agent.")
-    pop.locator(".sTop button").nth(0).click()
+    pop.get_by_role("button", name="Close", exact=True).click()
     expect(pop).not_to_be_visible()
     page.locator('#menubar [data-menu="help"]').click()  # Help menu mirrors the same links
     help_menu = page.locator("#menu")
@@ -73,7 +73,7 @@ def test_9_format_shortcut_preview_shortcuts_spell(page):
     pop.locator('.setNavItem[data-category="editor"]').click()  # editor controls live in the Editor view
     pop.locator("#fmtSave").check()  # format on save on: Ctrl+S saves formatted
     expect(pop.locator("#fmtSave")).to_be_checked()
-    pop.locator(".sTop button").nth(0).click()  # settings overlays the editor: close before typing
+    pop.get_by_role("button", name="Close", exact=True).click()  # settings overlays the editor: close before typing
     expect(pop).not_to_be_visible()
     type_source(page, UNFORMATTED)
     page.keyboard.press("ControlOrMeta+S")
@@ -81,14 +81,16 @@ def test_9_format_shortcut_preview_shortcuts_spell(page):
         expect(page.locator("#cm .cm-content")).to_contain_text(bit)
     pop = open_settings(page)  # typing closed the dialog: reopen for spellcheck
     pop.locator('.setNavItem[data-category="editor"]').click()
-    pop.locator("#spellSel").select_option("de")  # spellcheck language per document
-    expect(pop.locator("#spellSel")).to_have_value("de")
+    pop.locator("#spellSel").click()
+    page.get_by_role("menuitem", name="German").click()
+    expect(pop.locator("#spellSel")).to_have_text("German")
     expect(page.locator('#cm .cm-content')).to_have_attribute('lang', 'de')
     assert page.eval_on_selector("#cm .cm-content", "n => n.getAttribute('spellcheck')") == "true"
     expect(page.locator('#cm .cm-content')).to_have_attribute('autocorrect', 'on')  # CodeMirror defaults these off; grammar extensions need the full set
     expect(page.locator('#cm .cm-content')).to_have_attribute('writingsuggestions', 'true')
     expect(page.locator('#cm .cm-content')).to_have_attribute('data-lt-active', 'true')
-    pop.locator("#spellSel").select_option("off")
+    pop.locator("#spellSel").click()
+    page.get_by_role("menuitem", name="Off", exact=True).click()
     expect(page.locator('#cm .cm-content')).to_have_attribute('spellcheck', 'false')
     assert page.eval_on_selector("#cm .cm-content", "n => n.getAttribute('lang')") is None
     expect(page.locator('#cm .cm-content')).to_have_attribute('autocorrect', 'off')
@@ -168,7 +170,7 @@ def test_11_shortcut_settings_conflict_reset(page):
         "docSymbols": "Navigation", "projectSymbols": "Navigation", "references": "Navigation", "renderPerf": "Preview",
         "home": "Navigation", "allProjects": "Navigation", "currentProject": "Navigation", "projectComments": "Navigation", "modules": "Navigation", "trash": "Navigation",
         "search": "Navigation", "nextTab": "Navigation", "prevTab": "Navigation", "settings": "Navigation", "openHelp": "Navigation", "closeLayer": "Navigation",
-        "toggleSidebar": "View", "toggleTheme": "View", "cycleView": "View", "viewEditor": "View", "viewSplit": "View", "viewPreview": "View",
+        "toggleSidebar": "View", "toggleTheme": "View", "cycleView": "View", "viewEditor": "View", "viewSplit": "View", "viewPreview": "View", "viewWindow": "View",
         "presentation": "View", "toggleWrap": "View",
         "save": "Document", "newProject": "Document", "comment": "Document", "history": "Document", "share": "Document", "exportPdf": "Document",
         "find": "Edit", "findNext": "Edit", "findPrev": "Edit", "bold": "Edit", "italic": "Edit", "underline": "Edit", "format": "Edit",
@@ -426,7 +428,8 @@ def test_11_shortcut_settings_conflict_reset(page):
     expect(save.locator(".shortcutKbd")).to_have_text("Ctrl+S")
 
     pop.locator('.setNavItem[data-category="appearance"]').click()  # German key names: Strg, Umschalt, Eingabe, Bild ↑/↓
-    page.select_option("#langSel", "de")
+    page.click("#langSel")
+    page.get_by_role("menuitem", name="Deutsch").click()
     pop.locator('.setNavItem[data-category="shortcuts"]').click()
     expect(pop.locator('[data-shortcut-row="save"] .shortcutKbd')).to_have_text("Strg+S")
     expect(pop.locator('[data-shortcut-row="findEnterNext"] .shortcutKbd')).to_have_text("↵")  # keys show their glyph, not a word
@@ -591,7 +594,7 @@ def test_12_shortcut_safety_and_behavior(page):
     find.locator('[data-shortcut-change="find"]').click()
     page.keyboard.press("Control+Alt+F")
     expect(find.locator(".shortcutKbd")).to_have_text("Ctrl+Alt+F")
-    page.locator(".sTop button").nth(0).click()
+    pop.get_by_role("button", name="Close", exact=True).click()
     expect(pop).not_to_be_visible()
     page.click("#cm .cm-content")
     page.keyboard.press("Control+Alt+F")
@@ -605,7 +608,7 @@ def test_12_shortcut_safety_and_behavior(page):
     find = pop.locator('[data-shortcut-row="find"]')
     find.locator('[data-shortcut-clear="find"]').click()
     expect(find.locator(".shortcutUnset")).to_have_text("Not set")
-    pop.locator(".sTop button").nth(0).click()
+    pop.get_by_role("button", name="Close", exact=True).click()
     page.click("#cm .cm-content")
     page.keyboard.press("Control+F")
     expect(page.locator("#find")).not_to_be_visible()
@@ -617,7 +620,7 @@ def test_12_shortcut_safety_and_behavior(page):
     save = pop.locator('[data-shortcut-row="save"]')
     save.locator('[data-shortcut-clear="save"]').click()
     expect(save.locator(".shortcutUnset")).to_have_text("Not set")
-    pop.locator(".sTop button").nth(0).click()
+    pop.get_by_role("button", name="Close", exact=True).click()
     page.locator('#menubar [data-menu="file"]').click()
     save_item = page.locator("#menu button").filter(has_text="Save now")
     expect(save_item).to_have_count(1)
@@ -628,7 +631,7 @@ def test_12_shortcut_safety_and_behavior(page):
     open_settings(page)
     pop.locator('.setNavItem[data-category="shortcuts"]').click()
     expect(pop.locator('[data-shortcut-row="save"] .shortcutKbd')).to_have_text("Ctrl+S")
-    pop.locator(".sTop button").nth(0).click()
+    pop.get_by_role("button", name="Close", exact=True).click()
 
     # Opening Help again while it is open keeps the original focus restore target.
     page.locator("#navToggle").focus()
@@ -648,7 +651,8 @@ def test_12_shortcut_safety_and_behavior(page):
     search.fill("ctrl+s")
     expect(pop.locator('[data-shortcut-row="save"]')).to_be_visible()
     pop.locator('.setNavItem[data-category="appearance"]').click()
-    page.select_option("#langSel", "de")
+    page.click("#langSel")
+    page.get_by_role("menuitem", name="Deutsch").click()
     pop.locator('.setNavItem[data-category="shortcuts"]').click()
     expect(search).to_have_value("")
     expect(pop.locator('[data-shortcut-row="save"]')).to_be_visible()
@@ -674,7 +678,7 @@ def test_13_shortcut_fallbacks_and_fixed_rows(page):
     expect(zoom.locator(".shortcutKbd")).to_have_text("⇥")
     zoom.locator('[data-shortcut-reset="zoomReset"]').click()
     expect(zoom.locator(".shortcutKbd")).to_have_text("Ctrl+0")
-    page.locator(".sTop button").nth(0).click()
+    pop.get_by_role("button", name="Close", exact=True).click()
 
     # The fixed editor binding still indents and dedents.
     page.click("#cm .cm-content")
@@ -692,7 +696,7 @@ def test_13_shortcut_fallbacks_and_fixed_rows(page):
     fmt.locator('[data-shortcut-change="format"]').click()
     page.keyboard.press("F3")
     expect(fmt.locator(".shortcutKbd")).to_have_text("F3")
-    page.locator(".sTop button").nth(0).click()
+    pop.get_by_role("button", name="Close", exact=True).click()
     type_source(page, UNFORMATTED)
     page.keyboard.press("F3")
     for bit in ("#let x = 1", "#let y = 2", "= Title"):

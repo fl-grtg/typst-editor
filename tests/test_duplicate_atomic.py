@@ -41,6 +41,15 @@ def test_duplicate_titles_deconflict(c):
     assert (t1, t2) == ("Deconflict (copy)", "Deconflict (copy) 2")
 
 
+def test_duplicate_names_follow_primary_language(c):
+    register_user(c, "alice")
+    did = make_doc(c, "Original")
+    for language, tag in [("fr-CA, en;q=0.8", "copie"), ("nl", "kopie"), ("pl", "kopia"), ("es", "copia"), ("ja", "copy")]:
+        result = c.post(f"/api/docs/{did}/duplicate", headers={"Accept-Language": language})
+        nid = result.json()["id"]
+        assert c.get(f"/api/docs/{nid}").json()["title"] == f"Original ({tag})"
+
+
 def test_stale_staging_swept_at_startup(c):
     stale = _files_dir() / ".tmp.dup-d_stale123"
     stale.mkdir(parents=True, exist_ok=True)

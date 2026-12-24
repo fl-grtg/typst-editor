@@ -107,16 +107,21 @@ def test_new_project_previews_dropped_zip_in_place(page):
     register(page, "gallery_zip")
     page.click("#new")
     source = _zip({"main.typ": '#include "part.typ"\nHello', "part.typ": "A"})
-    page.locator(".galDrop").evaluate("""(drop, bytes) => {
+    page.locator(".galCover").evaluate("""(cover, bytes) => {
         const dataTransfer = new DataTransfer()
         dataTransfer.items.add(new File([new Uint8Array(bytes)], 'Book.zip'))
-        drop.dispatchEvent(new DragEvent('drop', {dataTransfer}))
+        cover.dispatchEvent(new DragEvent('drop', {dataTransfer, bubbles: true, cancelable: true}))
     }""", list(source))
     expect(page.locator("#mInp")).to_have_value("Book")
     expect(page.locator('.zipList input[value="main.typ"]')).to_be_checked()
     expect(page.locator('.zipList input[value="part.typ"]')).not_to_be_checked()
     expect(page.locator("#galGrid")).to_be_visible()
     expect(page.locator(".galDrop")).to_contain_text("2 files")
+    desktop = page.viewport_size
+    page.set_viewport_size({"width": 360, "height": 400})
+    page.locator('.zipList input[value="part.typ"]').check()  # short screens scroll to the whole list
+    page.locator('.zipList input[value="part.typ"]').uncheck()
+    page.set_viewport_size(desktop)
     page.fill("#mInp", "My book")
     page.click("#mYes")
     expect(page.locator("#wsHead .fhd.project")).to_contain_text("My book")

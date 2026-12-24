@@ -134,6 +134,7 @@ function sidebarInlineRename(host, label, value, opts = {}) { // rename in place
     input.ondragstart = e => e.preventDefault() // dragging the auto-selected text must extend the selection, not start a text drag
     input.onmousedown = () => { if (input.selectionStart !== input.selectionEnd) input.setSelectionRange(input.selectionStart, input.selectionStart) } // drop the auto-selection before the browser starts a text drag
     input.onkeydown = e => {
+      if (e.isComposing) return
       if (e.key === 'Enter') { e.preventDefault(); finish(true, true) }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false, true) }
     }
@@ -291,7 +292,7 @@ function projectSwitch(cur, anchor) { // the panel's project switcher: search on
       b.append(icon, el('span', 'ppName', x.title))
       if (pins.has(x.id)) {
         const pin = navGlyph(navPinIcon); pin.classList.add('ppPin')
-        pin.setAttribute('role', 'img'); pin.setAttribute('aria-label', t('nav.pinned'))
+        pin.setAttribute('role', 'img'); pin.setAttribute('aria-label', t('nav.pinnedProject'))
         b.appendChild(pin)
       }
       const avs = el('span', 'ppAvs')
@@ -716,6 +717,7 @@ function projectMenu(p, folder = '', anchor) { // the + on a project/folder open
   if (!window.showMenuAt) return
   window.showMenuAt(anchor, projectCreateItems(p, folder, anchor), 'left', { name: 'sidebar' })
 }
+let folderPicker = null // an input outside the page needs a reference: without one the browser may collect it while its file dialog is open
 function projectCreateItems(p, folder, anchor) {
   const run = fn => () => Promise.resolve().then(fn).catch(e => toast(e.message))
   const items = [
@@ -727,9 +729,9 @@ function projectCreateItems(p, folder, anchor) {
   }
   items.push(
     { label: t('docs.pickUp'), title: t('docs.pickUpSub'), run: () => {
-      const picker = document.createElement('input'); picker.type = 'file'; picker.multiple = true
-      picker.onchange = () => uploadProjectFiles(p, [...picker.files], folder).catch(e => toast(e.message))
-      picker.click()
+      folderPicker = document.createElement('input'); folderPicker.type = 'file'; folderPicker.multiple = true
+      folderPicker.onchange = e => uploadProjectFiles(p, [...e.target.files], folder).catch(e => toast(e.message))
+      folderPicker.click()
     } },
     { label: t('projects.fromPersonal'), title: t('projects.fromPersonalHint'), keepOpen: true, run: run(async () => {
       await loadTpl()

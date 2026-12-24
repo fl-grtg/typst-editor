@@ -1,0 +1,21 @@
+{
+  "haveAccount": "Hai già un account? <b>Accedi</b>",
+  "linkInvalid": "Questo link di accesso non è valido o è stato revocato.",
+  "meSelf": "io - {name}",
+  "noAccount": "Non hai un account? <b>Registrati</b>",
+  "oidcAccessDenied": "Accesso negato dal provider di identità o dai criteri di gruppo.",
+  "oidcFailed": "Accesso SSO non riuscito. Riprova.",
+  "oidcRateLimited": "Troppi tentativi di accesso. Attendi un momento e riprova.",
+  "oidcRegDisabled": "La creazione automatica degli account è disattivata per SSO.",
+  "oidcStateInvalid": "Sessione di accesso scaduta o non valida. Riprova.",
+  "or": "o",
+  "settingsLink": "Impostazioni",
+  "signIn": "Accedi",
+  "signInSso": "Accedi con SSO",
+  "signInWith": "Accedi con {provider}",
+  "signUp": "Registrati",
+  "signingIn": "Accesso…",
+  "signingUp": "Registrazione…",
+  "ssoDefault": "SSO",
+  "joinNote": "Hai ricevuto un invito a un progetto. Accedi o crea un account per partecipare."
+}

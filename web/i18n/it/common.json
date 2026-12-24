@@ -1,0 +1,22 @@
+{
+  "back": "Indietro",
+  "busyRetry": "Server occupato, nuovo tentativo…",
+  "cancel": "Annulla",
+  "close": "Chiudi",
+  "copied": "Copiato",
+  "copy": "Copia",
+  "create": "Crea",
+  "delete": "Elimina",
+  "nameExists": "Nome già esistente",
+  "ok": "OK",
+  "requestFailed": "Richiesta non riuscita",
+  "retry": "Riprova",
+  "roleAria": "Ruolo",
+  "roleEditor": "Editor",
+  "roleOwner": "Proprietario",
+  "roleReviewer": "Revisore",
+  "save": "Salva",
+  "storageFull": "Lo spazio del browser è esaurito. La bozza non è stata conservata. Copia il testo prima di uscire.",
+  "today": "Oggi",
+  "yesterday": "Ieri"
+}

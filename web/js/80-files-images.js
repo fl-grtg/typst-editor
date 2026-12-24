@@ -170,7 +170,7 @@ async function closeTab(k) { // closing only hides the tab; the file stays in th
   if (closingActive) {
     const i = items.indexOf(k), next = items[i - 1] ?? items[i + 1]
     if (next === undefined) { // last tab: back to the empty view
-      if (!await flushTab()) return
+      if (!await flushTab() || !stashRooms()) return
       openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; closeView(); return
     }
     if (!await switchTab(next)) return
@@ -182,7 +182,7 @@ async function closeOtherTabs(k) {
   openTabs = openTabs.filter(x => x === tabAbs(k)); tabStoreSave(); tabSig = ''; paintTabs(); paintErr()
 }
 async function closeAllTabs() {
-  if (!await flushTab()) return
+  if (!await flushTab() || !stashRooms()) return
   openTabs = []; tabStoreSave(); tabSig = ''; closeView()
 }
 function tabRun(fn) { return () => Promise.resolve().then(fn).catch(e => toast(e.message)) }
@@ -318,7 +318,7 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
   }
   if (name === activeFile || !docId) { tabSeq++; return true } // a click back on the shown tab cancels a pending switch
   const my = ++tabSeq, dk = docId, epoch = openN
-  if (!nosave && !await flushTab(true)) return false // save failed: stay on the dirty tab, nothing discarded
+  if (!nosave && (!await flushTab(true) || !stashFileLive(fileLive))) return false // save failed: stay on the dirty tab, nothing discarded
   if (my !== tabSeq || dk !== docId) return false // superseded meanwhile
   clearTimeout(fileT) // old tab's pending timer must not fire into the new tab
   if (typeof cancelSyncPv === 'function') { syncEdOff = 0; syncEdX = -1; cancelSyncPv(); cancelSyncEd(); smoothStop(cm.scrollDOM) } // drop old tab's reading offset and in-flight glide
@@ -369,19 +369,11 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
   return true
 }
 function offerFileStash(dk, name) { // unsent pagehide copy vs fresh server text: user decides (mirror of the the document text stash flow)
-  let o = null
-  try {
-    const raw = localStorage.getItem(fileStashKey(dk, name))
-    if (!raw) return
-    o = JSON.parse(raw)
-  } catch (e) { return }
-  if (!o || typeof o.c !== 'string' || !(Date.now() - o.t < 86400000)) {
-    try { localStorage.removeItem(fileStashKey(dk, name)) } catch (e) {}
-    return
-  }
-  if (o.c === getT()) return
+  const key = fileStashKey(dk, name), o = liveTab(name) ? draftFor(key, fileLive.ydoc, fileLive.ytext) : readDraft(key)
+  if (!o || o.c === getT()) return
   toast(t('presentation.fileStashFound'), () => {
     if (activeFile !== name || docId !== dk || window.changeSession || window.suggestionDraft) return
+    if (o.update && liveTab(name) && tabCanEdit(name)) { Y.applyUpdate(fileLive.ydoc, draftBytes(o)); return } // merges with what others typed
     const cur = getT(), { a, b } = diffSpan(cur, o.c)
     cm.dispatch({ changes: { from: a, to: cur.length - b, insert: o.c.slice(a, o.c.length - b) } }) // a normal edit: a live room gets it through its Y.Doc, a plain file through the versioned save
     if (!liveTab(name)) tabDirty = true // a read-only tab keeps it as its local draft
@@ -400,7 +392,7 @@ async function flushTab(allowStash = false) {
     if (await askPick(t('projects.readonlyDraft'), [[t('projects.keepDraftLeave'), ''], [t('projects.stay'), '']]) !== 0) return false
     if (docId !== dk || activeFile !== key || openN !== epoch) return false
     try {
-      const stash = JSON.stringify({ t: Date.now(), c: getT(), version: tabVersions.get(key) })
+      const stash = JSON.stringify({ t: Date.now(), user, c: getT(), version: tabVersions.get(key) })
       localStorage.setItem(fileStashKey(dk, key), stash)
       if (localStorage.getItem(fileStashKey(dk, key)) !== stash) return false
     } catch (e) { toast(t('projects.draftStorageFailed')); return false }
@@ -418,7 +410,7 @@ async function flushTab(allowStash = false) {
     if (row) { row.version = result.version; row.size = bytes.length }
     if (epoch !== openN) return false
     if (activeFile === key && getT() === text) {
-      try { localStorage.removeItem(fileStashKey(dk, key)) } catch (e) {}
+      dropDraft(fileStashKey(dk, key), text)
       tabDirty = false
       fileCache.set(key, { version: result.version, bytes }) // the saved text is the server state: no refetch
       $('save').textContent = t('docs.saved')

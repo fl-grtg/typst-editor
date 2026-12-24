@@ -133,7 +133,7 @@ def limited(req: Request, scope: str, key: str = "") -> None:
 def req_lang(req: Request) -> str:
     """UI language for generated copy names (the API stays English by default)."""
     raw = (req.headers.get("accept-language") or "").strip().lower()
-    return "de" if raw.startswith("de") else "en"
+    return re.split(r"[-,;]", raw, maxsplit=1)[0].strip()
 
 
 def busy_503(what: str, e: Exception) -> HTTPException:

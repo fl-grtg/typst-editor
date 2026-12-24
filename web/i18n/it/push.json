@@ -1,0 +1,8 @@
+{
+  "title": "Notifiche del browser",
+  "about": "Requisiti per le notifiche push",
+  "hint": "Ricevi notifiche per i nuovi elementi in arrivo anche quando l’editor è chiuso. Vale per questo browser fino alla disconnessione.",
+  "blocked": "Le notifiche sono bloccate. Consentile nelle impostazioni del sito nel browser.",
+  "unsupported": "Le notifiche push richiedono HTTPS e un browser compatibile. Su iPhone o iPad aggiungi l’editor alla schermata Home e aprilo da lì.",
+  "failed": "Impossibile configurare le notifiche push. Controlla le autorizzazioni del browser e riprova."
+}

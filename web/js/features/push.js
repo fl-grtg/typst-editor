@@ -3,13 +3,14 @@ function pushSettings() {
   const label = el('label', null, t('push.title')), toggle = el('input', 'settingSwitch')
   toggle.type = 'checkbox'; toggle.setAttribute('role', 'switch'); toggle.disabled = true
   label.htmlFor = toggle.id = 'pushSet'
-  const hint = el('div', 'val', t('push.hint'))
-  hint.id = 'pushHint'; hint.setAttribute('aria-live', 'polite'); toggle.setAttribute('aria-describedby', hint.id)
-  row.append(label, toggle); section.append(row, hint)
+  row.append(label, toggle); section.append(row)
   if (!window.isSecureContext || !navigator.serviceWorker || !window.PushManager || !window.Notification) {
-    hint.textContent = t('push.unsupported')
+    toggle.setAttribute('aria-describedby', 'pushHelpCard')
     return section
   }
+  const hint = el('div', 'val', t('push.hint'))
+  hint.id = 'pushHint'; hint.setAttribute('aria-live', 'polite'); toggle.setAttribute('aria-describedby', hint.id)
+  section.append(hint)
   const url = '/api/notifications/push'
   async function refresh() {
     const status = await api('GET', url)

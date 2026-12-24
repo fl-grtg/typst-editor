@@ -109,8 +109,13 @@ def list_resources(con: sqlite3.Connection, owner: str) -> list[dict]:
              "updated_at": r["updated_at"] or ""} for r in rows]
 
 
+def copy_tag(lang: str, number: int = 1) -> str:
+    label = {"de": "Kopie", "es": "copia", "fr": "copie", "it": "copia", "nl": "kopie", "pl": "kopia"}.get(lang, "copy")
+    return f" ({label})" if number == 1 else f" ({label} {number})"
+
+
 def copy_name(name: str, number: int = 1, lang: str = "en") -> str:
     suffix = Path(name).suffix
     stem = name[:-len(suffix)] if suffix else name
-    tag = (' (Kopie)' if lang == 'de' else ' (copy)') if number == 1 else (f' (Kopie {number})' if lang == 'de' else f' (copy {number})')
+    tag = copy_tag(lang, number)
     return stem[:100 - len(tag) - len(suffix)] + tag + suffix

@@ -1,5 +1,6 @@
 {
   "title": "Browser-Benachrichtigungen",
+  "about": "Voraussetzungen für Push-Benachrichtigungen",
   "hint": "Neue Einträge auch bei geschlossenem Editor melden. Gilt für diesen Browser bis zur Abmeldung.",
   "blocked": "Benachrichtigungen sind blockiert. Erlaube sie in den Website-Einstellungen deines Browsers.",
   "unsupported": "Push benötigt HTTPS und einen unterstützten Browser. Auf dem iPhone oder iPad den Editor zum Home-Bildschirm hinzufügen und von dort öffnen.",

@@ -9,11 +9,13 @@ $('userMain').onclick = e => {
   }
 }
 kb($('userMain'), () => $('userMain').click())
-let apiKeys = null, apiKeysLoading = false, lastKeySecret = '', gitEmailSaved = '', gitSaving = false, gitHasToken = false, gitTokenForget = false
+let apiKeys = null, apiKeysLoading = false, lastKeySecret = ''
+let gitSaving = false, gitHasToken = false, gitTokenForget = false, gitTokenRevision = 0
+const gitEmail = { saved: '', draft: null, timer: 0, saving: false, pending: null, error: '', revision: 0 }
 let settingsCategory = 'account'
 const SETTINGS_CATS = [
-  ['account', 'settings.navAccount'], ['appearance', 'menu.appearance'], ['editor', 'settings.navEditor'],
-  ['shortcuts', 'settings.navShortcuts'], ['notifications', 'inbox.watchMenu'], ['sessions', 'settings.navSessions'],
+  ['account', 'settings.navAccount'], ['sessions', 'settings.navSessions'], ['notifications', 'inbox.watchMenu'],
+  ['appearance', 'menu.appearance'], ['editor', 'settings.navEditor'], ['shortcuts', 'settings.navShortcuts'],
   ['integrations', 'settings.navIntegrations'], ['api', 'settings.navApi'], ['storage', 'settings.navStorage']
 ]
 const settingsIcons = {
@@ -27,80 +29,125 @@ const settingsIcons = {
   storage: '<path d="M1 9 3 3h10l2 6"/><rect x="1" y="9" width="14" height="5" rx="1.5"/><path d="M4 11.5h.1M7 11.5h.1"/>',
 }
 function settingsOverview(rail, buttons, views, query) {
-  const field = el('label', 'setSearch'), search = el('input')
+  const mobile = mobileLayout.matches, nav = rail.querySelector('nav')
+  const field = el('div', 'setSearch'), search = el('input'), clear = icoBtn('qClear', ICO_X)
   field.innerHTML = svgI('<circle cx="7" cy="7" r="4.8"/><path d="m10.5 10.5 3.5 3.5"/>')
-  search.type = 'search'; search.id = 'setSearch'; search.placeholder = t('shell.find')
-  search.setAttribute('aria-label', t('settings.title') + ': ' + search.placeholder)
-  field.append(search); rail.prepend(field)
+  search.type = 'search'; search.id = 'setSearch'; search.placeholder = t('settings.search')
+  search.spellcheck = false
+  search.setAttribute('aria-label', search.placeholder)
+  clear.type = 'button'; clear.title = t('docs.clearSearch'); clear.setAttribute('aria-label', clear.title)
+  clear.onclick = () => { search.value = ''; filter(); search.focus() }
+  field.append(search, clear)
   const empty = el('div', 'setEmpty', t('docs.noHits')); empty.setAttribute('role', 'status')
-  rail.querySelector('nav').append(empty)
   const entries = SETTINGS_CATS.map(([id, key]) => {
-    const b = buttons[id], label = t(key), name = el('span', 'setName', label)
-    const icon = el('span', 'setIcon'), detail = el('small')
-    icon.setAttribute('aria-hidden', 'true')
-    if (id === 'account') paintAvatar(icon, user, colOf(user))
-    else icon.innerHTML = svgI(settingsIcons[id])
-    b.innerHTML = ICO_NEXT
-    if (['appearance', 'notifications', 'integrations'].includes(id)) b.classList.add('setGroupStart')
-    name.append(detail); b.prepend(icon, name)
-    // Index only visible setting names, never form values or session data.
-    const terms = [...views[id].querySelectorAll('h4, label, .paletteRow > span:first-child, .accountField > span:first-child')]
-      .map(node => node.firstChild?.textContent.trim()).filter(Boolean)
-    return { b, label, terms, detail, id }
-  })
-  const filter = () => {
-    const q = search.value.trim().toLowerCase()
-    for (const { b, label, terms, detail, id } of entries) {
-      const match = label.toLowerCase().includes(q) ? label : terms.find(term => term.toLowerCase().includes(q))
-      b.hidden = !match
-      detail.textContent = match !== label ? match || '' : id === 'account' ? user : ''
+    const b = buttons[id], label = t(key), name = el('span', 'setName')
+    if (mobile) {
+      const icon = el('span', 'setIcon')
+      icon.setAttribute('aria-hidden', 'true')
+      if (id === 'account') paintAvatar(icon, user, colOf(user))
+      else icon.innerHTML = svgI(settingsIcons[id])
+      b.innerHTML = ICO_NEXT; b.prepend(icon, name)
+    } else b.append(name)
+    // Only index label text, never form values, help popovers or session data.
+    const terms = []
+    for (const node of views[id].querySelectorAll('h4, label, .paletteRow > span:first-child, .accountField > span:first-child, .shortcutLabel')) {
+      if (node.firstChild?.nodeType === Node.TEXT_NODE) terms.push({ node, text: node.firstChild.data })
     }
-    empty.hidden = entries.some(item => !item.b.hidden)
+    return { b, label, terms, name, id }
+  })
+  const first = () => nav.querySelector('button:not([hidden])')
+  const filter = (navigate = false) => {
+    const q = search.value.trim().toLowerCase()
+    const focused = nav.contains(document.activeElement) ? document.activeElement : null
+    clear.hidden = !search.value
+    const titles = [], details = []
+    for (const { b, label, terms, name, id } of entries) {
+      let match = label.toLowerCase().includes(q) ? label : ''
+      if (match) titles.push(b)
+      else details.push(b)
+      for (const { node, text } of terms) {
+        if (q && text.toLowerCase().includes(q) && (id === 'shortcuts' || !node.closest('[hidden]'))) {
+          match ||= text
+          // Keep siblings such as help buttons intact, even in flex headings.
+          const span = el('span')
+          span.append(searchFrag(text, q)); node.firstChild.replaceWith(span)
+        } else if (node.firstChild.nodeType !== Node.TEXT_NODE) node.firstChild.replaceWith(text)
+      }
+      b.hidden = !match
+      name.replaceChildren(searchFrag(label, q))
+      if (match && match !== label) {
+        const detail = el('small')
+        detail.append(searchFrag(match, q)); name.append(detail)
+      } else if (mobile && id === 'account') name.append(el('small', null, user))
+    }
+    nav.replaceChildren(...titles, ...details, empty) // direct category matches come before settings inside other categories
+    empty.hidden = !!first()
     rail.querySelector('.setOut').hidden = !!q
     rail.scrollTop = 0
+    if (focused && !focused.hidden) focused.focus()
+    if (navigate && !mobile && q && !window.scHasPendingState?.()) first()?.click()
   }
-  search.value = query; search.oninput = filter; filter()
+  search.value = query; search.oninput = () => filter(true); filter()
   search.onkeydown = e => {
     if (e.key !== 'Enter' || e.isComposing) return
     e.preventDefault()
-    entries.find(item => !item.b.hidden)?.b.click()
+    first()?.click()
   }
+  return field
 }
 const settingsError = message => toast(message || t('common.requestFailed'), null, null, 5000, 'error')
+function paintGitEmail() {
+  const input = $('gitEmail'), status = $('gitEmailStatus')
+  if (!input) return
+  const value = gitEmail.draft ?? gitEmail.saved
+  if (input.value !== value) input.value = value
+  input.setAttribute('aria-invalid', String(!!gitEmail.error))
+  status.textContent = gitEmail.error ? t(gitEmail.error) : ''
+}
+async function saveGitEmail() {
+  clearTimeout(gitEmail.timer); gitEmail.timer = 0
+  if (gitEmail.draft === null) return
+  const value = gitEmail.draft.trim()
+  if (value && !/^[^@\s<>,]+@[^@\s<>,]+$/.test(value)) {
+    gitEmail.error = 'settings.gitEmailInvalid'; paintGitEmail()
+    return
+  }
+  gitEmail.error = ''
+  // Keep the latest validated write separate from the draft, which ends on close.
+  gitEmail.pending = value
+  if (gitEmail.saving) return
+  gitEmail.saving = true
+  while (gitEmail.pending !== null) {
+    const email = gitEmail.pending
+    gitEmail.pending = null
+    try {
+      const d = await api('POST', '/api/me/git-email', { git_email: email })
+      gitEmail.revision++
+      gitEmail.saved = d.git_email
+      if (gitEmail.draft?.trim() === email && gitEmail.pending === null) {
+        clearTimeout(gitEmail.timer); gitEmail.timer = 0; gitEmail.draft = null
+      }
+    } catch (e) {
+      if (gitEmail.pending === null) {
+        if (gitEmail.draft?.trim() === email) gitEmail.error = 'settings.gitEmailFailed'
+        settingsError(e.message)
+      }
+    }
+    paintGitEmail()
+  }
+  gitEmail.saving = false
+}
 const AGENT_PROMPT = `This setup prompt was copied from Typst Editor, a web app for Typst documents. The user may not have read it. Explain in their language what access the API key grants, then set up MCP for them.
 1. Read this skill first and install it if supported: https://raw.githubusercontent.com/fl-grtg/typst-editor/main/skills/typst-editor/SKILL.md
 2. Use ${location.origin} as the server address. If unreachable, ask for one you can reach instead.
 3. Guide the user to create a key under Settings > API and agent > API keys. Use secure input or guide them to enter it locally. Never put it in chat or commits.
 4. Configure your client: Streamable HTTP at <server address>/mcp, header "Authorization: Bearer <key>".
 5. Explain any required restart. Confirm success only after the MCP tool ls("/") succeeds.`
-// Language without reload (same module as 05-i18n: shadow t, keep ?lang helper)
-const LANG_KEY = 'typst_lang'
-function curLangInit() {
-  try { const q = new URLSearchParams(location.search).get('lang'); if (q === 'de' || q === 'en') return q } catch (e) {}
-  try { const s = localStorage.getItem(LANG_KEY); if (s === 'de' || s === 'en') return s } catch (e) {}
-  try { if ((navigator.language || '').toLowerCase().startsWith('de')) return 'de' } catch (e) {}
-  return 'en'
+const themeIcons = {
+  system: svgI('<rect x="1.5" y="2" width="13" height="9" rx="1.5"/><path d="M8 11v3M5 14h6"/>'),
+  light: '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.6v1.4M8 13v1.4M1.6 8H3M13 8h1.4M3.5 3.5l1 1M11.5 11.5l1 1M3.5 12.5l1-1M11.5 4.5l1-1"/></svg>',
+  dark: '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.4 9.6A5.6 5.6 0 0 1 6.4 2.6a5.6 5.6 0 1 0 7 7z"/></svg>'
 }
-let langCur = curLangInit()
-function tLang(key, params) {
-  const parts = String(key).split('.')
-  const get = lang => {
-    let node = null
-    try { node = I18N_DATA[lang] } catch (e) { return undefined }
-    if (!node) return undefined
-    for (const p of parts) {
-      if (node && typeof node === 'object' && Object.prototype.hasOwnProperty.call(node, p)) node = node[p]
-      else return undefined
-    }
-    return typeof node === 'string' ? node : undefined
-  }
-  let s = get(langCur)
-  if (s === undefined) s = get('en')
-  if (s === undefined) return String(key)
-  if (params) for (const [k, v] of Object.entries(params)) s = s.split('{' + k + '}').join(String(v))
-  return s
-}
-try { t = tLang; window.t = tLang; window.I18N_LANG = langCur } catch (e) {}
 function paintThemeBtn() {
   let dark = false
   try {
@@ -109,25 +156,28 @@ function paintThemeBtn() {
     dark = mode !== 'system' ? mode === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
   } catch (e) {}
   const lbl = dark ? t('menu.toLight') : t('menu.toDark')
-  const sun = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.6v1.4M8 13v1.4M1.6 8H3M13 8h1.4M3.5 3.5l1 1M11.5 11.5l1 1M3.5 12.5l1-1M11.5 4.5l1-1"/></svg>'
-  const moon = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.4 9.6A5.6 5.6 0 0 1 6.4 2.6a5.6 5.6 0 1 0 7 7z"/></svg>'
-  document.querySelectorAll('[data-rail="theme"]').forEach(b => { b.innerHTML = dark ? sun : moon; b.title = lbl; b.setAttribute('aria-label', lbl) })
+  document.querySelectorAll('[data-rail="theme"]').forEach(b => { b.innerHTML = dark ? themeIcons.light : themeIcons.dark; b.title = lbl; b.setAttribute('aria-label', lbl) })
   try { const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); if (bg) document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', bg)) } catch (e) {}
   try { window.scPaintTooltips?.() } catch (e) {}
 }
 function refreshLang() {
-  try { document.documentElement.lang = langCur } catch (e) {}
-  try {
-    document.querySelectorAll('[data-i18n]').forEach(n => { n.textContent = t(n.getAttribute('data-i18n')) })
-    document.querySelectorAll('[data-i18n-html]').forEach(n => { n.innerHTML = t(n.getAttribute('data-i18n-html')) })
-    document.querySelectorAll('[data-i18n-ph]').forEach(n => n.setAttribute('placeholder', t(n.getAttribute('data-i18n-ph'))))
-    document.querySelectorAll('[data-i18n-title]').forEach(n => n.setAttribute('title', t(n.getAttribute('data-i18n-title'))))
-    document.querySelectorAll('[data-i18n-aria]').forEach(n => n.setAttribute('aria-label', t(n.getAttribute('data-i18n-aria'))))
-  } catch (e) {}
+  applyI18n()
   try { paintThemeBtn() } catch (e) {}
   try { if (typeof paintSecs === 'function') paintSecs() } catch (e) {}
   try { if (typeof paintMe === 'function' && user) paintMe() } catch (e) {}
   try { if (typeof updPos === 'function') updPos() } catch (e) {}
+  if (docId || tplName) {
+    updConn()
+    const role = tplName ? 'owner' : docRole
+    $('role').textContent = t(({ owner: 'common.roleOwner', editor: 'common.roleEditor', reviewer: 'common.roleReviewer' })[role])
+    if (tplName) paintCrumb()
+    tabSig = ''
+    paintTabs(false)
+  } else if (trashEntryId) {
+    $('role').textContent = t('docs.trashBadge')
+    $('crumb').textContent = t('docs.trashSec')
+  }
+  paintFindOptions()
   try { if (typeof paintOutline === 'function') paintOutline() } catch (e) {}
   try { if (typeof paintBadge === 'function') paintBadge() } catch (e) {}
   if (welcomeOn()) paintWelcome() // the start page is localized too
@@ -136,12 +186,22 @@ function refreshLang() {
   try { window.scPaintTooltips?.() } catch (e) {}
 }
 function setLang(lang) {
-  if (lang !== 'de' && lang !== 'en') return
+  if (!uiLanguages.includes(lang)) return
+  // Save indicators and the unsaved-changes guard compare the localized status.
+  const save = $('save')
+  const status = ['docs.saved', 'docs.saving', 'docs.offlineRetry', 'projects.localDraft'].find(key => save.textContent === t(key))
+  const error = t('docs.saveError', { msg: '' })
+  if (status) save.textContent = t(status, null, lang)
+  else if (save.textContent.startsWith(error)) save.textContent = t('docs.saveError', { msg: save.textContent.slice(error.length) }, lang)
+  for (const key of ['shell.readOnly', 'projects.readonlyDraft']) {
+    if (save.title === t(key)) save.title = t(key, null, lang)
+  }
   langCur = lang
   try { window.I18N_LANG = langCur } catch (e) {}
   lsSet(LANG_KEY, langCur)
   refreshLang()
   try { scQuery = ''; scQueryIsCombo = false } catch (e) {} // localized labels change: a stale filter would match nothing
+  if ($('setSearch')) $('setSearch').value = ''
   try { renderSettings() } catch (e) {}
   try { const s = $('langSel'); if (s) s.focus() } catch (e) {}
 }
@@ -163,20 +223,24 @@ function setPaletteMode(p) {
   } catch (e) {}
   try { paintThemeBtn() } catch (e) {}
 }
-let sessList = null, sessLoading = false
-function loadSess() {
-  if (sessLoading) return; sessLoading = true
-  api('GET', '/api/sessions').then(d => { sessList = d.sessions || [] })
-    .catch(e => { settingsError(e.message); sessList = [] }).finally(() => { sessLoading = false; renderSettings() })
+let sessList = null, sessLoading = null
+async function loadSess() {
+  const request = sessLoading = api('GET', '/api/sessions')
+  try {
+    const d = await request
+    if (sessLoading === request) sessList = d.sessions || []
+  } catch (e) {
+    if (sessLoading === request) { settingsError(e.message); sessList = [] }
+  } finally {
+    if (sessLoading === request) { sessLoading = null; renderSettings() }
+  }
 }
 window.setLang = setLang
 window.curLang = () => langCur
 window.setThemeMode = setThemeMode
 window.setPaletteMode = setPaletteMode
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { try { paintThemeBtn() } catch (e) {}
-  try { if (langCur !== I18N_LANG) refreshLang() } catch (e) {} })
-else { try { paintThemeBtn() } catch (e) {}
-  try { if (langCur !== I18N_LANG) refreshLang() } catch (e) {} }
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paintThemeBtn)
+else paintThemeBtn()
 function loadKeys() {
   if (apiKeysLoading) return; apiKeysLoading = true
   api('GET', '/api/keys').then(d => { apiKeys = d.keys || [] })
@@ -309,7 +373,66 @@ function showKeyWebhook(k, anchor) {
   scroller?.addEventListener('scroll', onClose, { passive: true })
   inp.focus()
 }
-function settingRange(labelKey, id, min, max, def, step, get, unit, set) { // slider row: label, filled track, live value, reset
+function appearanceChoices(label, value, options, change) {
+  const row = el('div', 'paletteRow'), current = el('span', 'paletteName'), group = el('div', 'paletteGrid')
+  group.setAttribute('role', 'group'); group.setAttribute('aria-label', label)
+  for (const [mode, title, icon] of options) {
+    const button = el('button', 'paletteChoice')
+    if (icon) {
+      button.dataset.mode = mode
+      const tile = el('span', 'themePreview')
+      tile.innerHTML = icon
+      button.append(tile)
+    } else {
+      button.dataset.palette = mode
+      button.classList.add('palettePreview')
+    }
+    if (mode === value) current.textContent = title
+    button.type = 'button'
+    button.title = title; button.setAttribute('aria-label', title)
+    button.setAttribute('aria-pressed', String(mode === value))
+    button.onclick = () => {
+      change(mode)
+      current.textContent = title
+      for (const item of group.children) item.setAttribute('aria-pressed', String(item === button))
+    }
+    group.append(button)
+  }
+  row.append(el('span', null, label), current, group)
+  return row
+}
+function settingPicker(label, value, options, change, opts = {}) { // opts.checked: mark the current value in the menu (only where the caller wants it)
+  const b = el('button', 'settingPick ghost'), labels = new Map(options)
+  b.type = 'button'
+  b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false')
+  b.setValue = v => {
+    b.value = v
+    b.textContent = labels.get(v)
+    b.title = b.textContent
+    b.setAttribute('aria-label', `${label}: ${b.textContent}`)
+  }
+  b.setValue(value)
+  const choose = v => {
+    b.focus({ preventScroll: true })
+    if (String(v) === String(b.value)) return // b.value is always a string; option values can be numbers (version intervals)
+    b.setValue(v)
+    change(v)
+  }
+  b.onclick = e => {
+    e.stopPropagation()
+    if (b.getAttribute('aria-expanded') === 'true') return window.closeMenu(true)
+    const items = options.map(([v, text, lang, disabled]) => ({ label: text, lang, disabled: !!disabled, checked: opts.checked ? String(v) === String(b.value) : undefined, run: () => choose(v) }))
+    window.showMenuAt(b, items, 'left', { name: 'settings', matchWidth: true, focusChecked: !!opts.checked })
+  }
+  b.onkeydown = e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); b.click() }
+  }
+  return b
+}
+function closeSettingsMenu() {
+  if ($('menu').dataset.name === 'settings' || $('setPop').querySelector('.keyPick[aria-expanded="true"]')) window.closeMenu(false)
+}
+function settingRange(labelKey, id, min, max, def, step, get, unit, set, stops) { // slider row: label, filled track, live value, reset
   const row = el('div', 'row settingRow settingRangeRow')
   const label = el('label', null, t(labelKey)); label.htmlFor = id
   const box = el('div', 'settingRange')
@@ -320,9 +443,10 @@ function settingRange(labelKey, id, min, max, def, step, get, unit, set) { // sl
   reset.title = t('settings.resetDefault'); reset.setAttribute('aria-label', reset.title + ': ' + label.textContent)
   const paint = () => { // no re-render while dragging: the row updates itself
     const v = Math.round(+get())
-    const text = v + unit
+    const text = (stops ? stops[v] : v) + unit
     if (id === 'edSizeSet') row.style.setProperty('--ed', text)
-    input.value = v; val.textContent = text; input.setAttribute('aria-valuetext', text)
+    input.value = v; val.textContent = text
+    input.setAttribute('aria-valuetext', stops ? t('settings.tabSpaces', { n: stops[v] }) : text)
     input.style.setProperty('--fill', ((v - min) / (max - min) * 100) + '%')
     reset.disabled = v === def
   }
@@ -352,6 +476,14 @@ function settingHelp(id, label, href, linkText, ...texts) {
   texts.forEach(x => card.appendChild(el('span', null, x))); if (href) card.appendChild(link)
   box.append(btn, card)
   return box
+}
+function integrationGroup(title, help, description, body) {
+  const group = el('div', 'grp'), intro = el('div', 'integrationIntro')
+  const head = el('h4', 'setHead', title)
+  head.append(help)
+  intro.append(head, el('div', 'val', description))
+  group.append(intro, body)
+  return group
 }
 function tokenVisibility(input, eye, showLabel, hideLabel) {
   // Password managers pair type=password with nearby text fields even with autocomplete off.
@@ -399,6 +531,7 @@ function renderSettings() {
   p.setAttribute('aria-modal', String(mobile))
   const prevCat = p.querySelector('.setView.active')?.dataset.category
   const keepScroll = prevContent && prevCat === settingsCategory ? prevContent.scrollTop : 0 // changes re-render: stay at the same spot
+  closeSettingsMenu()
   $('keyHookPop')?._close?.()
   p.replaceChildren()
   const sec = (...kids) => { const d = el('div', 'sec'); kids.forEach(k => d.appendChild(k)); return d }
@@ -442,66 +575,94 @@ function renderSettings() {
   }
   back.onclick = e => {
     e.stopPropagation()
+    closeSettingsMenu()
     const pending = window.scHasPendingState?.()
     if (pending) scResetRecordingState()
     $('keyHookPop')?._close?.()
     showDetail(false)
     if (pending) renderSettings()
   }
-  categories.forEach(([id, key]) => {
-    const b = el('button', 'setNavItem', t(key)); b.type = 'button'; b.dataset.category = id
+  categories.forEach(([id]) => {
+    const b = el('button', 'setNavItem'); b.type = 'button'; b.dataset.category = id
+    if (id === 'appearance' || id === 'integrations') b.classList.add('setGroupStart')
     b.onclick = e => {
       e.stopPropagation()
+      closeSettingsMenu()
       activateSettingsCategory(id)
       if (mobile) { showDetail(true); content.scrollTop = 0 }
+      const match = views[id].querySelector('mark.qhit')
+      if (id === 'shortcuts' && match?.closest('[hidden]')) {
+        const local = views[id].querySelector('[data-shortcut-search]')
+        local.value = ''
+        local.dispatchEvent(new Event('input'))
+      }
+      match?.scrollIntoView({ block: 'nearest' })
     }
-    buttons[id] = b; nav.appendChild(b); content.appendChild(views[id])
+    buttons[id] = b; content.appendChild(views[id])
   })
   const outBtn = el('button', 'setNavItem setOut'); outBtn.type = 'button'
-  outBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 2.5H4A1.5 1.5 0 0 0 2.5 4v8A1.5 1.5 0 0 0 4 13.5h2.5"/><path d="M10 5.2L12.8 8 10 10.8M12.8 8H6"/></svg>'
+  if (mobile) outBtn.classList.add('setGroupStart')
+  const signOutIcon = svgI('<path d="M6.5 2.5H4A1.5 1.5 0 0 0 2.5 4v8A1.5 1.5 0 0 0 4 13.5h2.5"/><path d="M10 5.2L12.8 8 10 10.8M12.8 8H6"/>')
+  outBtn.innerHTML = signOutIcon
   outBtn.appendChild(el('span', null, t('shell.signOut')))
   outBtn.onclick = e => { e.stopPropagation(); p.style.display = 'none'; document.body.classList.remove('settings-open'); $('out').click() }
   rail.append(nav, outBtn); layout.append(rail, content); p.appendChild(layout)
   put('shortcuts', typeof shortcutSettingsView === 'function' ? shortcutSettingsView() : el('div')) // feature file: never break settings if it is not loaded
   const gr = mkForm('gitForm')
-  const ge = keepField(el('input'), 'gitEmail'); ge.type = 'text'; ge.inputMode = 'email'; ge.name = 'git-email'; ge.maxLength = 254; ge.placeholder = t('settings.gitEmailPh')
+  const ge = el('input'); ge.type = 'text'; ge.inputMode = 'email'; ge.name = 'git-email'; ge.maxLength = 254; ge.placeholder = t('settings.gitEmailPh')
   ge.autocapitalize = 'off'; ge.enterKeyHint = 'done'
-  const gitField = el('div', 'accountField'), geLb = el('label', null, t('settings.gitEmail'))
-  ge.id = geLb.htmlFor = 'gitEmail'; gitField.append(geLb, ge)
-  const gitTokField = el('div', 'accountField')
+  const geLb = el('label', null, t('settings.gitEmail'))
+  const geStatus = el('span', 'gitEmailStatus')
+  geStatus.id = 'gitEmailStatus'; geStatus.setAttribute('role', 'status')
+  ge.setAttribute('aria-describedby', geStatus.id)
+  ge.id = geLb.htmlFor = 'gitEmail'
+  ge.oninput = () => {
+    gitEmail.draft = ge.value; gitEmail.error = ''
+    clearTimeout(gitEmail.timer)
+    gitEmail.timer = setTimeout(saveGitEmail, 700)
+    paintGitEmail()
+  }
+  ge.onblur = () => { if (gitEmail.timer) saveGitEmail() }
+  ge.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); saveGitEmail() } }
   const gitTokLb = el('label', null, t('settings.gitToken'))
   const gitTokWrap = el('div', 'vsSecret'), gitTokTools = el('span', 'vsTools')
   const gt = keepField(el('input'), 'gitToken'); gt.maxLength = 500; gt.id = gitTokLb.htmlFor = 'gitToken'
   const gEye = icoBtn('vsEye', ICO_EYE), gClear = icoBtn('vsClear', ICO_X); gEye.type = gClear.type = 'button'
   gClear.title = t('history.tokenClear'); gClear.setAttribute('aria-label', gClear.title)
-  const gok = el('button', null, t('common.save')); gok.type = 'button' // one button for email and token: saves whatever changed
-  const emailDirty = () => ge.value.trim() !== gitEmailSaved
-  const tokenDirty = () => !!gt.value.trim() || gitTokenForget
+  const gok = el('button', 'save primary', t('common.save')); gok.type = 'button'
+  gok.title = t('settings.saveToken'); gok.setAttribute('aria-label', gok.title)
   const showGitTok = tokenVisibility(gt, gEye, 'history.tokenShow', 'history.tokenHide')
-  const paintGit = () => { const saved = gitHasToken && !gitTokenForget; gEye.hidden = !gt.value; gClear.hidden = !gt.value && !saved; gt.placeholder = saved ? t('history.setTokenKept') : ''; gok.disabled = gitSaving || (!emailDirty() && !tokenDirty()) }
-  ge._paint = gt._paint = paintGit
+  const paintGit = () => {
+    const saved = gitHasToken && !gitTokenForget
+    gClear.hidden = !gt.value && !saved
+    gt.placeholder = saved ? t('history.setTokenKept') : t('settings.gitTokenPh')
+    gt.readOnly = gClear.disabled = gitSaving
+    gok.disabled = gitSaving || (!gt.value.trim() && !gitTokenForget)
+  }
+  gt._paint = paintGit
   gClear.onclick = e => { e.stopPropagation(); if (gitHasToken) gitTokenForget = true; gt.value = ''; showGitTok(false); paintGit(); gt.focus() }
-  ge.oninput = gt.oninput = paintGit
-  gok.onclick = () => {
+  gt.oninput = paintGit
+  gok.onclick = async () => {
     if (gok.disabled) return
     gitSaving = true; paintGit()
-    const email = emailDirty() && api('POST', '/api/me/git-email', { git_email: ge.value.trim() })
-      .then(d => { gitEmailSaved = d.git_email; ge.value = d.git_email })
-    const token = tokenDirty() && api('POST', '/api/me/git-token', { git_token: gt.value.trim() })
-      .then(d => { gitHasToken = !!d.has_git_token; gitTokenForget = false; gt.value = ''; showGitTok(false) })
-    Promise.allSettled([email, token]).then(rs => { // both settle before Save is usable again: no late write of stale values
-      const err = rs.find(r => r.status === 'rejected')
-      if (err) settingsError(err.reason.message); else toast(t('settings.gitSaved'))
-      gitSaving = false; paintGit()
-    })
+    try {
+      const d = await api('POST', '/api/me/git-token', { git_token: gt.value.trim() })
+      gitTokenRevision++
+      gitHasToken = !!d.has_git_token; gitTokenForget = false
+      if ($('gitToken')) $('gitToken').value = ''
+      showGitTok(false); toast(t('settings.gitSaved'))
+    } catch (e) { settingsError(e.message) } finally {
+      gitSaving = false; $('gitToken')?._paint()
+    }
   }
-  ge.onkeydown = gt.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); gok.click() } }
+  gt.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); gok.click() } }
   paintGit()
-  gitTokTools.append(gEye, gClear); gitTokWrap.append(gt, gitTokTools); gitTokField.append(gitTokLb, gitTokWrap)
-  gr.append(gitField, gitTokField, gok)
-  const gitHelp = settingHelp('gitHelpCard', t('settings.gitAbout'), 'https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens', t('settings.gitTokenLink'), t('settings.gitAboutText'), t('settings.gitAboutEmail'), t('settings.gitAboutToken'))
-  put('integrations', grp(t('settings.gitGroup'), gitHelp, sec(gr)))
-  put('integrations', typeof zoteroSettingsView === 'function' ? zoteroSettingsView() : el('div'))
+  gitTokTools.append(gEye, gClear); gitTokWrap.append(gt, gitTokTools)
+  gr.append(geLb, ge, geStatus, gitTokLb, gitTokWrap, gok)
+  const gitHelp = settingHelp('gitHelpCard', t('settings.gitAbout'), null, null, t('settings.gitAboutText'), t('settings.gitAboutEmail'), t('settings.gitAboutToken'))
+  put('integrations', integrationGroup(t('settings.gitGroup'), gitHelp, t('settings.gitDescription'), gr))
+  paintGitEmail()
+  put('integrations', typeof zoteroSettingsView === 'function' ? zoteroSettingsView(fieldValues.get('zoteroApiKey')) : el('div'))
   const activateSettingsCategory = id => {
     if (settingsCategory !== id) {
       content.scrollTop = 0 // a new category starts at its own top, not the previous scroll position
@@ -531,76 +692,41 @@ function renderSettings() {
     fr.append(sample)
   }
   const zr = settingRange('settings.previewZoom', 'pvZoomSet', PV_MIN, PV_MAX, PV_DEF, PV_SLIDER_STEP, () => pvZoom, ' %', setPv)
-  const lr = el('div', 'row settingRow preferenceRow'); lr.append(el('label', null, t('settings.language')))
-  const ls = el('select'); ls.id = 'langSel'; ls.setAttribute('aria-label', t('settings.language'))
-  ;[['de', t('settings.langDe')], ['en', t('settings.langEn')]].forEach(([v, lab]) => { const o = el('option', null, lab); o.value = v; if (v === langCur) o.selected = true; ls.appendChild(o) })
-  ls.onchange = () => setLang(ls.value)
-  lr.append(ls)
-  const themes = [['system', t('settings.themeSystem')], ['light', t('settings.themeLight')], ['dark', t('settings.themeDark')]]
-  const hr = mobile ? el('div', 'setThemes') : el('div', 'row settingRow preferenceRow')
-  hr.append(el('label', null, t('settings.theme')))
-  if (mobile) {
-    const group = el('div', 'themeChoices')
-    group.setAttribute('role', 'group'); group.setAttribute('aria-label', t('settings.theme'))
-    for (const [mode, label] of themes) {
-      const button = el('button', 'themeChoice')
-      button.type = 'button'; button.dataset.mode = mode
-      button.setAttribute('aria-pressed', String(mode === themeMode()))
-      button.append(el('span', 'themeExample'), label)
-      button.onclick = () => {
-        setThemeMode(mode)
-        for (const item of group.children) item.setAttribute('aria-pressed', String(item === button))
-      }
-      group.append(button)
-    }
-    hr.append(group)
-  } else {
-    const hs = el('select'); hs.id = 'themeSel'; hs.setAttribute('aria-label', t('settings.theme'))
-    themes.forEach(([v, lab]) => { const o = el('option', null, lab); o.value = v; if (v === themeMode()) o.selected = true; hs.appendChild(o) })
-    hs.onchange = () => { setThemeMode(hs.value); renderSettings(); $('themeSel')?.focus() }
-    hr.append(hs)
-  }
-  const palettes = el('div', 'paletteGrid')
-  const currentPalette = el('span', 'paletteName')
-  palettes.setAttribute('role', 'group'); palettes.setAttribute('aria-label', t('settings.palette'))
+  const lr = el('div', 'row settingRow preferenceRow'), language = el('label', null, t('settings.language'))
+  const languages = uiLanguages.map(code => [code, t('settings.langName', null, code), code])
+  languages.sort((a, b) => a[1].localeCompare(b[1], 'en'))
+  const ls = settingPicker(language.textContent, langCur, languages, setLang)
+  language.htmlFor = ls.id = 'langSel'
+  lr.append(language, ls)
+  const hr = appearanceChoices(t('settings.theme'), themeMode(), [
+    ['system', t('settings.themeSystem'), themeIcons.system],
+    ['light', t('settings.themeLight'), themeIcons.light],
+    ['dark', t('settings.themeDark'), themeIcons.dark]
+  ], setThemeMode)
   const names = [t('settings.paletteDefault'), t('settings.palettePaper'), t('settings.paletteSage'), t('settings.paletteSlate'), t('settings.paletteTeal'), t('settings.paletteInk')]
-  for (const [i, name] of ['default', ...PALETTES].entries()) {
-    const button = el('button', 'paletteChoice palettePreview')
-    button.title = names[i]; button.setAttribute('aria-label', names[i])
-    if (name === paletteMode()) currentPalette.textContent = names[i]
-    button.dataset.palette = name
-    button.type = 'button'; button.setAttribute('aria-pressed', String(name === paletteMode()))
-    button.onclick = () => {
-      setPaletteMode(name)
-      currentPalette.textContent = names[i]
-      for (const item of palettes.children) item.setAttribute('aria-pressed', String(item === button))
-    }
-    palettes.append(button)
-  }
-  const paletteRow = el('div', 'paletteRow')
-  paletteRow.append(el('span', null, t('settings.palette')), currentPalette, palettes)
+  const paletteRow = appearanceChoices(t('settings.palette'), paletteMode(), ['default', ...PALETTES].map((name, i) => [name, names[i]]), setPaletteMode)
   put('appearance', grp(t('settings.preferences'), sec(lr)))
   put('appearance', grp(t('menu.appearance'), sec(hr, paletteRow)))
-  const tr = el('div', 'row settingRow'); tr.append(el('label', null, t('settings.tabWidth')))
-  const ts = el('select'); ts.setAttribute('aria-label', t('settings.tabWidth')); ts.title = t('settings.tabWidthHint')
-  ;[2, 4, 8].forEach(n => { const o = el('option', null, t('settings.tabSpaces', { n })); o.value = String(n); if (n === tabW) o.selected = true; ts.appendChild(o) })
-  ts.onchange = () => { tabW = +ts.value || 2; lsSet('typst_tab', tabW); cm.dispatch({ effects: tabComp.reconfigure([EditorState.tabSize.of(tabW), indentUnit.of(' '.repeat(tabW))]) }); renderSettings() }
-  tr.appendChild(ts)
+  const tr = settingRange('settings.tabWidth', 'tabWidthSet', 0, TAB_WIDTHS.length - 1, 0, 1, () => TAB_WIDTHS.indexOf(tabW), '', index => {
+    tabW = TAB_WIDTHS[index]; lsSet('typst_tab', tabW)
+    cm.dispatch({ effects: tabComp.reconfigure([EditorState.tabSize.of(tabW), indentUnit.of(' '.repeat(tabW))]) })
+  }, TAB_WIDTHS)
+  tr.title = t('settings.tabWidthHint')
   const wr = el('div', 'row settingRow')
   const wl = el('label', null, t('settings.lineWrap')); wl.setAttribute('for', 'wrapSet'); wl.title = t('settings.lineWrapHint')
   const wc = el('input', 'settingSwitch'); wc.type = 'checkbox'; wc.id = 'wrapSet'; wc.setAttribute('role', 'switch'); wc.checked = wrapOn
   wc.setAttribute('aria-label', t('settings.lineWrap')); wc.title = t('settings.lineWrapHint')
   wc.onchange = () => setWrap(wc.checked)
   wr.append(wl, wc)
-  const edSec = sec(fr, tr, wr)
-  for (const s of [formatSettingsSec(), spellSettingsSec()]) while (s.firstChild) edSec.appendChild(s.firstChild)
+  const edSec = sec(wr, ...formatSettingsSec().children, ...spellSettingsSec().children, fr, tr)
   put('editor', grp(t('settings.editorGroup'), edSec))
   put('editor', grp(t('shortcuts.catPreview'), sec(zr)))
-  put('notifications', grp(t('inbox.watchMenu'), pushSettings()))
+  const pushHelp = settingHelp('pushHelpCard', t('push.about'), null, null, t('push.unsupported'))
+  put('notifications', grp(t('inbox.watchMenu'), pushHelp, pushSettings()))
   const avatarActions = el('div', 'row avatarRow')
-  const im = el('img', 'av'); im.alt = t('settings.avatarAlt'); im.style.background = colOf(user || '?')
-  if (avatarV) im.src = `/api/avatar/${encodeURIComponent(user)}?v=${avatarV}`; else { im.style.display = 'none'; const fb = el('span', 'avFallback'); fb.textContent = (user || '?').slice(0, 2).toUpperCase(); fb.style.background = colOf(user || '?'); avatarActions.appendChild(fb) }
-  im.onerror = () => im.style.display = 'none'
+  const avatar = el('span', 'accountAvatar')
+  avatar.setAttribute('role', 'img'); avatar.setAttribute('aria-label', t('settings.avatarAlt'))
+  paintAvatar(avatar, user, colOf(user))
   const pick = el('button', null, t('settings.changeAvatar')); pick.onclick = e => {
     e.stopPropagation()
     const pop = $('setPop')
@@ -609,23 +735,22 @@ function renderSettings() {
       if (pop.style.display === 'none') pop.style.display = ''
     }, 120), { once: true })
   }
-  const rm = el('button', 'btnSecondary', t('settings.resetAvatar'))
+  const rm = icoBtn('settingReset', ICO_UNDO); rm.type = 'button'
+  rm.title = t('settings.resetAvatar'); rm.setAttribute('aria-label', rm.title)
   rm.disabled = !avatarV
   rm.onclick = () => api('DELETE', '/api/me/avatar')
-    .then(() => { avatarV++; paintMe(); renderPeers(); renderSettings() })
+    .then(() => { avatarV = 0; paintMe(); renderPeers(); renderSettings() })
     .catch(e => settingsError(e.message))
-  avatarActions.append(im, pick, rm); put('account', grp(t('settings.changeAvatar'), sec(avatarActions)))
+  avatarActions.append(avatar, pick, rm); put('account', grp(t('settings.changeAvatar'), sec(avatarActions)))
   const storage = el('div', 'storageUsage')
   put('storage', grp(t('settings.storageTitle'), sec(storage)))
+  const emailRevision = gitEmail.revision, tokenRevision = gitTokenRevision
   api('GET', '/api/me').then(d => {
-    gitEmailSaved = d.git_email || ''
-    const ge = p.querySelector('[data-setting-field="gitEmail"]')
-    if (ge && !fieldValues.has('gitEmail') && !ge.value) ge.value = gitEmailSaved
-    if (ge?._paint) ge._paint()
-    gitHasToken = !!d.has_git_token
-    const gtEl = p.querySelector('[data-setting-field="gitToken"]')
-    if (gtEl?._paint) gtEl._paint()
-    if (!storage.isConnected || !d.storage) return
+    if (!storage.isConnected) return
+    if (emailRevision === gitEmail.revision) gitEmail.saved = d.git_email || ''
+    if (tokenRevision === gitTokenRevision) gitHasToken = !!d.has_git_token
+    paintGitEmail(); paintGit()
+    if (!d.storage) return
     const used = Math.max(0, Number(d.storage.used) || 0), limit = Math.max(0, Number(d.storage.limit) || 0)
     const ratio = limit ? Math.min(100, used / limit * 100) : 0
     const summary = el('div', 'storageSummary')
@@ -660,7 +785,14 @@ function renderSettings() {
     const newPasswordField = el('label', 'accountField'); newPasswordField.append(el('span', null, t('settings.newPw')), pn)
     const pok = el('button', null, t('settings.changePassword')); pok.type = 'button'
     pok.onclick = () => { if (pok.disabled) return; if (!po.value || !pn.value) { settingsError(t('settings.needOldNew')); return } pok.disabled = true; api('POST', '/api/me/password', { old: po.value, new: pn.value })
-      .then(() => { po.value = pn.value = ''; toast(t('settings.pwChanged')) })
+      .then(() => {
+        for (const field of [pn, po]) {
+          const current = p.querySelector(`[data-setting-field="${field.dataset.settingField}"]`)
+          if (current?.value === field.value) current.value = ''
+        }
+        toast(t('settings.pwChanged'))
+        sessList = null; loadSess() // password changes rotate the current session and revoke the others
+      })
       .catch(e => settingsError(e.message)).finally(() => pok.disabled = false) }
     pr.append(newPasswordField, oldPasswordField, pok); put('account', grp(t('settings.pwGroup'), sec(pr)))
   }
@@ -674,7 +806,7 @@ function renderSettings() {
   agCp.onclick = () => copyTxt(AGENT_PROMPT)
   const agHelp = settingHelp('agentHelpCard', t('settings.agentAbout'), null, null, t('settings.agentAboutText'))
   const agHint = el('span', 'agentHint', t('settings.agentHint'))
-  if (!mobile) agHint.append(' ', agHelp)
+  if (!mobile) agHint.append(agHelp)
   const agRow = el('div', 'row agentRow'); agRow.append(agHint, agCp)
   const agentSection = sec(agRow)
   put('api', mobile ? grp(t('settings.agent'), agHelp, agentSection) : grp(t('settings.agent'), agentSection))
@@ -684,16 +816,12 @@ function renderSettings() {
   kn.autocapitalize = 'off'; kn.enterKeyHint = 'done'
   const roleOpts = [['reader', t('settings.keyRead')], ['reviewer', t('settings.keyCanReview')], ['editor', t('settings.keyCanEdit')], ['manager', t('settings.keyManage')]]
   const rights = role => ({ role, mode: ['reader', 'reviewer'].includes(role) ? 'propose' : 'direct' })
-  const keySel = (opts, val, label) => {
-    const s = el('select'); s.setAttribute('aria-label', label)
-    opts.forEach(([v, lab]) => { const o = el('option', null, lab); o.value = v; if (v === val) o.selected = true; s.appendChild(o) })
-    return s
-  }
-  const pickPill = (key, val, label, labels, items) => { // pill that opens the app menu (as the sidebar three-dot does); value lives in .value
+  const pickPill = (key, val, label, labels, items) => {
     const b = el('button', 'keyPick'); b.type = 'button'; b.value = val; keepField(b, key)
     b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false'); b.dataset.sideMenu = ''
-    const paint = (text = labels[b.value], hint = text) => { b.textContent = text; b.title = hint; b.setAttribute('aria-label', `${label}: ${text}`) } // title: long scopes are cut with an ellipsis
-    const set = v => { b.value = v; paint() }
+    const set = v => {
+      b.value = v; b.textContent = labels[v]; b.setAttribute('aria-label', `${label}: ${labels[v]}`)
+    }
     b.sideMenuItems = () => items(b.value, set)
     set(b.value in labels ? b.value : val)
     return b
@@ -719,6 +847,7 @@ function renderSettings() {
         ...s.folders.map(f => ({ label: f.split('/').join(' / '), checked: cur === `${s.path}/${f}/`, run: () => set(`${s.path}/${f}/`) }))], // trailing /: the folder, not a same-named document
     }),
   ])
+  sc.onpointerenter = () => { sc.title = sc.scrollWidth > sc.clientWidth ? sc.textContent : '' }
   kn.classList.add('keyGrow'); sc.classList.add('keyShrink')
   const cb = el('button', 'keyCreateBtn', t('settings.keyCreate')); cb.type = 'button'; cb.title = t('settings.keyCreateFull'); cb.setAttribute('aria-label', cb.title)
   cb.onclick = e => {
@@ -749,7 +878,6 @@ function renderSettings() {
       label.htmlFor = field.id = 'set-' + field.dataset.settingField
       line.append(label, field)
     }
-    cb.textContent = cb.title
   } else {
     const fields = { name: kn, role: rs, scope: sc, expiry: es }
     t('settings.keyLine1').split(/\{(\w+)\}/).forEach((part, i) => { if (i % 2) line.append(fields[part]); else if (part.trim()) line.append(el('span', null, part.trim())) })
@@ -772,15 +900,14 @@ function renderSettings() {
       left.append(nm, meta)
       const legacy = k.role === 'editor' && k.mode !== 'direct'
       const opts = legacy ? [...roleOpts, ['legacy', t(k.mode === 'auto' ? 'settings.keyApplyAuto' : 'settings.keyApplyPropose')]] : roleOpts
-      const rsel = keySel(opts, legacy ? 'legacy' : k.role, t('settings.roleForKey', { name: k.name }))
-      rsel.className = 'keyRoleSel'
-      rsel.onchange = () => {
+      const rsel = settingPicker(t('settings.roleForKey', { name: k.name }), legacy ? 'legacy' : k.role, opts, role => {
         rsel.disabled = true
-        api('PATCH', '/api/keys/' + encodeURIComponent(k.id), rights(rsel.value))
+        api('PATCH', '/api/keys/' + encodeURIComponent(k.id), rights(role))
           .then(d => { Object.assign(k, d); toast(t('settings.roleChanged')); renderSettings() })
-          .catch(e => { rsel.value = legacy ? 'legacy' : k.role; settingsError(e.message) })
+          .catch(e => { rsel.setValue(legacy ? 'legacy' : k.role); settingsError(e.message) })
           .finally(() => { rsel.disabled = false })
-      }
+      })
+      rsel.classList.add('keyRoleSel')
       const ht = icoBtn('keyHookBtn', ICO_LINK); ht.classList.add('keyIconBtn'); if (k.has_webhook) ht.classList.add('active')
       ht.type = 'button'; ht.disabled = !k.agent_name
       ht.setAttribute('aria-expanded', 'false')
@@ -813,20 +940,86 @@ function renderSettings() {
   } else if (!sessList.length) sSecs.push(sec(el('div', null, t('settings.noSessions'))))
   else {
     const srows = sessList.map(s => {
-      const r = el('div', 'row wrap sessRow')
-      const left = el('div', 'sessLeft')
-      const nm = el('span', 'sessName', s.current ? t('settings.thisDevice') : String(s.id || '').slice(0, 8))
-      if (!s.current) nm.title = s.id
+      const r = el('div', 'sessRow'), left = el('div', 'sessLeft'), heading = el('div', 'sessHeading')
+      const hash = s.id.slice(0, 8)
+      const nm = el('span', 'sessName')
+      const edit = icoBtn('sessRename', ICO_EDIT)
+      edit.prepend(nm)
+      edit.type = 'button'; edit.title = t('settings.renameDevice')
+      const rb = icoBtn('sessOut', signOutIcon)
+      rb.classList.add('btnSecondary')
+      rb.append(t('settings.endSession'))
+      rb.type = 'button'
+      const paintName = () => {
+        nm.textContent = nm.title = s.name || hash
+        edit.setAttribute('aria-label', `${edit.title}: ${nm.textContent}`)
+        rb.setAttribute('aria-label', `${rb.textContent}: ${nm.textContent}`)
+      }
+      paintName()
+      heading.append(edit)
+      const field = 'deviceName-' + s.id
+      const startRename = e => {
+        e?.stopPropagation() // replacing the clicked button would look like an outside click
+        const form = mkForm('sessEdit'), input = keepField(el('input'), field)
+        input.setAttribute('aria-label', edit.title)
+        input.placeholder = hash; input.maxLength = 64; input.enterKeyHint = 'done'
+        if (!fieldValues.has(field)) input.value = s.retryName ?? s.name
+        delete s.retryName
+        const save = icoBtn('ghost', ICO_CHECK), cancel = icoBtn('ghost', ICO_X)
+        save.type = 'submit'; save.title = t('common.save'); save.setAttribute('aria-label', save.title)
+        cancel.type = 'button'; cancel.title = t('common.cancel'); cancel.setAttribute('aria-label', cancel.title)
+        const ownsFocus = () => document.activeElement === document.body || form.contains(document.activeElement)
+        const finish = () => {
+          const focus = ownsFocus()
+          form.replaceWith(edit)
+          fieldValues.delete(field)
+          if (focus) edit.focus({ preventScroll: true })
+        }
+        cancel.onclick = e => { e.stopPropagation(); finish() }
+        form.onkeydown = e => {
+          if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); cancel.click() }
+        }
+        form.onsubmit = async e => {
+          e.preventDefault()
+          if (save.disabled) return
+          const name = input.value.trim()
+          if (name === s.name) return finish()
+          s.saving = save.disabled = cancel.disabled = input.disabled = true
+          try {
+            const saved = await api('PATCH', '/api/sessions/' + encodeURIComponent(s.id), { name })
+            s.name = saved.name; s.saving = false
+            if (r.isConnected) { paintName(); finish() }
+            else if (sessList?.includes(s)) renderSettings()
+          } catch (err) {
+            settingsError(err.message)
+            s.saving = save.disabled = cancel.disabled = input.disabled = false
+            if (r.isConnected) {
+              if (ownsFocus()) input.focus({ preventScroll: true })
+            } else if (sessList?.includes(s)) {
+              s.retryName = input.value
+              renderSettings()
+            }
+          }
+        }
+        form.append(input, save, cancel)
+        edit.replaceWith(form)
+        if (e) { input.focus(); input.select() }
+      }
+      edit.onclick = startRename
+      if (s.saving) edit.disabled = rb.disabled = true
+      else if (fieldValues.has(field) || s.retryName != null) startRename()
       const os = s.os || t('settings.osUnknown')
-      const ex = el('span', 'val', `${os} · ${t('settings.expires', { date: shortD(s.expires) })}`)
+      const ex = el('span', 'val')
+      if (s.current) ex.append(el('span', 'sessCurrent', t('settings.thisDevice')), ' · ')
+      const id = el('code', null, hash); id.title = s.id
+      ex.append(os, ' · ', id, ' · ', t('settings.expires', { date: shortD(s.expires) }))
       ex.title = s.expires || t('settings.never')
-      left.append(nm, ex)
-      const rb = el('button', 'btnSecondary', t('settings.endSession'))
-      rb.setAttribute('aria-label', t('settings.endSession') + ': ' + (s.current ? t('settings.thisDevice') : String(s.id || '').slice(0, 8)))
+      left.append(heading, ex)
       rb.onclick = () => {
+        if (s.current) { $('out').click(); return }
         if (rb.disabled) return; rb.disabled = true
         api('DELETE', '/api/sessions/' + encodeURIComponent(s.id))
-          .then(() => { if (s.current) location.reload(); sessList = (sessList || []).filter(x => x.id !== s.id) })
+          .then(() => { sessList = (sessList || []).filter(x => x.id !== s.id) })
           .catch(e => settingsError(e.message)).finally(() => renderSettings())
       }
       r.append(left, rb)
@@ -851,21 +1044,29 @@ function renderSettings() {
   }
   if (hasPassword) dr.append(deletePasswordField, db); else dr.append(db)
   put('account', grp(t('settings.deleteAccount'), sec(dr)))
+  const searchField = settingsOverview(rail, buttons, views, prevSearch?.value || '')
+  if (mobile) rail.prepend(searchField)
+  else close.before(searchField)
   if (mobile) {
     // Keep expanded explanations in the flow, outside the heading and its hover target.
     for (const card of p.querySelectorAll('.setHead .setHelpCard')) card.closest('.setHead').after(card)
     for (const id of expandedHelp) $(id)?.click()
-    settingsOverview(rail, buttons, views, prevSearch?.value || '')
     const detail = p.classList.contains('setDetail')
     showDetail(detail, false)
-    if (focused || !prevContent) {
-      const field = focused?.dataset.settingField
-      const restore = field ? p.querySelector(`[data-setting-field="${field}"]`) : focused?.id && $(focused.id)
-      const category = !detail && buttons[focused?.dataset.category]
-      const target = restore?.offsetWidth ? restore : category || title
-      target.focus({ preventScroll: true })
-    }
   } else p.setAttribute('aria-label', t('settings.title'))
+  // Background loads can rebuild the form mid-keystroke, including during a rename.
+  if (focused || (mobile && !prevContent)) {
+    const field = focused?.dataset.settingField
+    const restore = field ? p.querySelector(`[data-setting-field="${field}"]`) : focused?.id && $(focused.id)
+    const category = !p.classList.contains('setDetail') && buttons[focused?.dataset.category]
+    const target = restore?.offsetWidth ? restore : category || (mobile && title)
+    if (target) {
+      target.focus({ preventScroll: true })
+      if (target === restore && focused.selectionStart != null && target.value === focused.value) {
+        target.setSelectionRange(focused.selectionStart, focused.selectionEnd, focused.selectionDirection)
+      }
+    }
+  }
   content.scrollTop = keepScroll
 }
 mobileLayout.addEventListener('change', () => {
@@ -880,6 +1081,7 @@ window.openSettingsCategory = id => {
   // Deferred: the opening click may still bubble to the outside-click closer, which would hide the fresh popover.
   setTimeout(() => {
     if ($('setPop').style.display === 'none') showPop('setPop')
+    if ($('setSearch')) $('setSearch').value = ''
     $('setPop').classList.toggle('setDetail', mobileLayout.matches)
     renderSettings()
     $('setPop').querySelector(mobileLayout.matches ? '.setTitle' : '.setNavItem.active')?.focus()
@@ -901,6 +1103,8 @@ new MutationObserver(() => {
       trigger.focus({ preventScroll: true })
     }
     gitTokenForget = false
+    if (gitEmail.timer) saveGitEmail()
+    gitEmail.draft = null; gitEmail.error = ''
   }
 }).observe($('setPop'), { attributes: true, attributeFilter: ['style'] })
 $('avPick').onclick = e => e.stopPropagation()
@@ -913,7 +1117,7 @@ $('avPick').onchange = () => { // square, AV_SIZE, center
     const s = Math.min(im.width, im.height)
     c.getContext('2d').drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, AV_SIZE, AV_SIZE)
     api('POST', '/api/me/avatar', { img: c.toDataURL('image/png') })
-      .then(() => { avatarV++; paintMe(); renderPeers(); renderSettings() })
+      .then(() => { avatarV = Date.now(); paintMe(); renderPeers(); renderSettings() })
       .catch(e => settingsError(e.message))
     URL.revokeObjectURL(im.src)
   }
@@ -1175,6 +1379,7 @@ function markView(m) {
   }
 }
 function setView(m) { // 3-way segment: editor | split | read (not 1 read-mode button)
+  if (window.pvWinDoc) m = pvWinHold(m)
   document.body.classList.toggle('read', m === 'read')
   document.body.classList.toggle('editonly', m === 'editor')
   markView(m)
@@ -1186,8 +1391,7 @@ function setView(m) { // 3-way segment: editor | split | read (not 1 read-mode b
   if (popAnchor != null) movePop()
 }
 $('vEdit').onclick = () => setView('editor')
-$('vSplit').onclick = () => setView('split')
-$('vRead').onclick = () => setView('read')
+for (const [id, m] of [['vSplit', 'split'], ['vRead', 'read']]) $(id).onclick = () => { if (window.pvWinDoc) pvWinClose(m); else setView(m) } // asking for the preview here brings it back
 // editor font + preview zoom (edSize/pvZoom declared above)
 function setEd(v) { edSize = Math.max(ED_MIN, Math.min(ED_MAX, Math.round(v))); applyEd(); saveSet() }
 window.editorFont = { min: ED_MIN, max: ED_MAX, step: ED_STEP, get: () => edSize, set: setEd } // the slider rows mirror the Settings value
@@ -1211,7 +1415,7 @@ function applyPv() {
   for (const z of [$('zoomV'), $('mobileZoomValue')]) {
     if (z && z.textContent !== label) z.textContent = label
   }
-  document.querySelectorAll('#preview canvas').forEach(sizeCanvas)
+  $('preview').querySelectorAll('canvas').forEach(sizeCanvas)
   paintSteps()
 }
 function paintSteps() { // dead clicks give no feedback: disable the zoom buttons at the bounds (font slider shows its value)
@@ -1296,7 +1500,7 @@ function queueLinkPv() { if (!linkPvRaf) linkPvRaf = requestAnimationFrame(() =>
 function linkPv() { // reader scroll in the editor: preview glides along the monotonic anchor curve
   const fileTab = syncEdTab(), sc = cm.scrollDOM, pv = $('preview')
   if (!followAll || !docId || tplName || (activeFile && !fileTab) || (scrollRestore && !scrollRestore.pv)) return
-  if (!pv.scrollHeight || document.body.classList.contains('editonly')) return
+  if (!pv.scrollHeight) return // hidden (its own window counts as visible)
   cancelSyncPv()
   cancelSyncEd()
   const edge = scrollEdge(sc)
@@ -1313,7 +1517,7 @@ function queueLinkEd() { if (!linkEdRaf) linkEdRaf = requestAnimationFrame(() =>
 function linkEd() { // reader scroll in the preview: editor glides along the inverse anchor curve (live target tracks CM height measurement)
   const fileTab = syncEdTab(), pv = $('preview'), sc = cm.scrollDOM
   if (!followAll || !docId || tplName || (activeFile && !fileTab)) return
-  if (!pv.clientHeight || document.body.classList.contains('editonly')) return
+  if (!pv.clientHeight) return
   if (syncEdT) { clearTimeout(syncEdT); syncEdT = 0 }
   cancelSyncPv()
   const edge = !fileTab && scrollEdge(pv)
@@ -1361,7 +1565,7 @@ function syncToEd() {
   const fileTab = syncEdTab()
   if (!followAll || !docId || tplName || (activeFile && !fileTab)) return
   const pv = $('preview')
-  if (!pv.clientHeight || document.body.classList.contains('editonly')) return
+  if (!pv.clientHeight) return
   const edge = !fileTab && scrollEdge(pv)
   if (edge) { // the first or last page is on screen: so is the first or last line
     syncEdMiss = false
@@ -1481,7 +1685,7 @@ applySyncBtn() // F25: persisted follow state on boot
 applyFollowBtn()
 try { updPos() } catch (e) {} // F24: status filled before first keystroke
 function fitPv() { // fit paper exactly to preview width, centered via margin
-  const c = document.querySelector('#preview canvas')
+  const c = $('preview').querySelector('canvas')
   const avail = $('preview').clientWidth - 32
   if (c && avail > 0) {
     pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.round(avail / (c.width / (+c.dataset.s || 2)) * 100)))

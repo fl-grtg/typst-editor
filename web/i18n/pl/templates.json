@@ -1,0 +1,20 @@
+{
+  "delRes": "Przenieś do kosza",
+  "emptyEd": "Edytor jest pusty",
+  "insertInto": "Wstaw do dokumentu",
+  "loadTheirs": "Wczytaj drugą wersję",
+  "nameAria": "Nazwa",
+  "namePh": "nazwa.typ",
+  "newTitle": "Nowy moduł",
+  "newTpl": "Zapisz jako moduł globalny",
+  "newTplSub": "Zapisz tekst z edytora jako moduł",
+  "noTpls": "Nie ma jeszcze modułów",
+  "previewNa": "Edytuj ten plik tutaj. Podgląd zobaczysz w dokumencie, który go używa.",
+  "renameTpl": "Zmiana nazwy modułu: potem zaktualizuj w dokumentach odwołania do starej nazwy.",
+  "saveConflict": "Zmieniono w innym miejscu. Twój tekst został zachowany.",
+  "saveFail": "Nie udało się zapisać modułu: {msg}",
+  "tip": "Wstaw moduł globalny w miejscu kursora.",
+  "title": "Moduły",
+  "upOwn": "+ Prześlij własny",
+  "upOwnSub": "Zapisz plik .typ jako moduł"
+}

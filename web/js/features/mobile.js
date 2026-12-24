@@ -43,6 +43,8 @@
   })
   function arrange() {
     expand(null)
+    if (mobileLayout.matches && window.pvWinDoc) pvWinClose()
+    $('pvWinBtn').hidden = mobileLayout.matches
     for (const id of ['q', 'wsQ', 'modQ', 'reviewQ']) {
       const field = $(id)
       field.dataset.desktopPh ??= field.dataset.i18nPh

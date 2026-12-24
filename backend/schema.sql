@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     username TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
     expires TEXT NOT NULL,
-    os TEXT NOT NULL DEFAULT ''
+    os TEXT NOT NULL DEFAULT '',
+    device_name TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS push_key (

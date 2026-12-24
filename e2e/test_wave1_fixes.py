@@ -85,19 +85,17 @@ def test_8_settings_sliders_keep_dialog_open(page):
     page.wait_for_function("window.__booted === true")  # app ready (no document is open at the start)
     pop = open_settings(page)
     pop.locator('.setNavItem[data-category="editor"]').click()  # sliders live in the Editor view now
-    ranges = pop.locator("input.settingRangeInput")
-    expect(ranges).to_have_count(2)
-    font, zoom = ranges.nth(0), ranges.nth(1)
+    font, zoom = pop.locator("#edSizeSet"), pop.locator("#pvZoomSet")
     expect(font).to_have_attribute("min", "10")
     expect(font).to_have_attribute("max", "24")
     expect(font).to_have_attribute("step", "1")
     expect(zoom).to_have_attribute("min", "30")
     expect(zoom).to_have_attribute("max", "400")
     expect(zoom).to_have_attribute("step", "5")  # preview zoom moves in 5% steps
-    font_val = pop.locator(".settingRange .val").nth(0)
-    zoom_val = pop.locator(".settingRange .val").nth(1)
-    font_reset = pop.locator(".settingRange .settingReset").nth(0)
-    zoom_reset = pop.locator(".settingRange .settingReset").nth(1)
+    font_val = font.locator("..").locator(".val")
+    zoom_val = zoom.locator("..").locator(".val")
+    font_reset = font.locator("..").locator(".settingReset")
+    zoom_reset = zoom.locator("..").locator(".settingReset")
     expect(font_reset).to_be_disabled()  # already at the 14px default
     font.press("End")  # A+: max font, dialog must stay open
     expect(pop).to_be_visible()

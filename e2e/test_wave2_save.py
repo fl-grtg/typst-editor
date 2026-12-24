@@ -12,6 +12,10 @@ test_11 (offline queue): typing (and even explicit Ctrl+S) while offline must
     it. No toast while offline, only the calm status line.
 test_12 (template offline): template autosave failures stay quiet offline
     (status line only, no toast); the typed text survives.
+test_13 (offline draft): text typed offline before the tab closed is offered
+    on the next visit and merges with what the server got meanwhile.
+test_14 (refused text): text over the limit never reaches the server. The
+    status says so and leaving is blocked when the browser cannot keep it.
 """
 from helpers import create_doc, open_private_copy, register, type_source
 from playwright.sync_api import expect
@@ -122,3 +126,54 @@ def test_12_template_offline_stays_quiet(page, ctx):
         ctx.set_offline(False)
     txt = page.locator("#cm .cm-content").inner_text()
     assert txt.count("plus offline tpl") == 1, f"template offline edit lost/duplicated: {txt[-120:]!r}"
+
+
+def test_13_offline_draft_merges_after_reopening(page, ctx):
+    page.add_init_script("""window.sockets = []
+        window.WebSocket = class extends WebSocket { constructor(...a) { super(...a); window.sockets.push(this) } }""")
+    register(page, "e2e_2e_draft")
+    create_doc(page, "2E draft doc")
+    type_source(page, "baseline")
+    expect(page.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
+    doc = page.evaluate("JSON.parse(sessionStorage.getItem('typst_last_doc') || '{}').id")
+    page.wait_for_function("async id => (await (await fetch('/api/docs/' + id)).json()).content === 'baseline'", arg=doc, polling=300)
+    ctx.set_offline(True)
+    try:
+        page.evaluate("window.sockets.forEach(s => s.close())")  # set_offline only blocks new connections
+        expect(page.locator("#wsTxt")).not_to_have_text("Live", timeout=10_000)
+        _type_offline(page, " mine")
+        assert ctx.request.post(f"/api/docs/{doc}/save", data={"content": "theirs baseline", "force": True}).ok
+        page.goto("about:blank")  # the room dies here, before it could sync
+    finally:
+        ctx.set_offline(False)
+    page.goto("/")
+    expect(page.locator("#cm .cm-content")).to_have_text("theirs baseline", timeout=20_000)
+    page.locator("#toast").get_by_role("button", name="Restore").click()
+    expect(page.locator("#cm .cm-content")).to_have_text("theirs baseline mine")
+    page.wait_for_function("async id => (await (await fetch('/api/docs/' + id)).json()).content === 'theirs baseline mine'", arg=doc, polling=300)
+
+
+def test_14_refused_text_blocks_leaving_when_it_cannot_be_kept(page):
+    register(page, "e2e_2e_refused")
+    create_doc(page, "2E refused doc")
+    type_source(page, "baseline")
+    expect(page.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
+    page.evaluate("""() => {
+        const set = Storage.prototype.setItem
+        Storage.prototype.setItem = function (key, value) {
+            if (window.storageFull && key.startsWith('typst-pending-')) throw new DOMException('Full', 'QuotaExceededError')
+            return set.call(this, key, value)
+        }
+        window.storageFull = true
+    }""")
+    page.click("#cm .cm-content")
+    page.keyboard.press("ControlOrMeta+End")
+    page.keyboard.insert_text("x" * 200_001)
+    expect(page.locator("#save")).to_contain_text("200 KB")
+    page.evaluate("window.goHome()")
+    expect(page.locator("#toast")).to_contain_text("storage is full")
+    expect(page.locator("#welcome")).to_be_hidden()
+    page.evaluate("window.storageFull = false; window.goHome()")
+    expect(page.locator("#welcome")).to_be_visible()
+    drafts = page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('typst-pending-'))")
+    assert len(drafts) == 1

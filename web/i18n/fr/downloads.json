@@ -1,0 +1,20 @@
+{
+  "compilerLoading": "Chargement du compilateur en cours",
+  "expGo": "Exporter",
+  "expNone": "Par défaut (rapide)",
+  "expPages": "Pages (ex. 1-3,5)",
+  "expPagesPh": "toutes les pages",
+  "expPpi": "Résolution PNG",
+  "expServerFail": "Échec de l’export sur le serveur : {msg}",
+  "expServerNoCli": "Ces options nécessitent l’outil en ligne de commande sur le serveur. Le mode par défaut fonctionne dans le navigateur.",
+  "expStandard": "Norme PDF",
+  "expTitle": "Exporter",
+  "noRender": "Aucun rendu pour le moment",
+  "pdfError": "Erreur PDF : {msg}",
+  "pngError": "Erreur PNG",
+  "pngPage": "Page {n} sur {total} enregistrée en PNG (faites défiler pour en choisir une autre)",
+  "svgError": "Erreur SVG : {msg}",
+  "svgUnknown": "SVG non pris en charge par cette version",
+  "untitled": "document",
+  "saveBeforeExport": "Enregistrez le fichier avant de l’exporter."
+}

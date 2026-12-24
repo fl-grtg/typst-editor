@@ -1,0 +1,8 @@
+{
+  "title": "Notificaciones del navegador",
+  "about": "Requisitos de las notificaciones push",
+  "hint": "Recibe notificaciones de nuevos elementos en tu bandeja de entrada aunque el editor esté cerrado. Se aplica a este navegador hasta que cierres sesión.",
+  "blocked": "Las notificaciones están bloqueadas. Permítelas en la configuración del sitio en tu navegador.",
+  "unsupported": "Las notificaciones push requieren HTTPS y un navegador compatible. En iPhone o iPad, añade el editor a la pantalla de inicio y ábrelo desde allí.",
+  "failed": "No se pudieron configurar las notificaciones push. Comprueba los permisos del navegador e inténtalo de nuevo."
+}

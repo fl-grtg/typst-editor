@@ -4,7 +4,7 @@
 
 ## How it works
 
-The editor shows the Typst source on one side and the compiled PDF on the other. Changes sync live between everyone in the project, and presence indicators show who is working where. The live preview compiles in each user's browser with Typst as WebAssembly. To see where rendering time goes, open the command palette (Ctrl+Shift+P) and choose **Render performance profiler**. The timings start when rendering begins, not at the keystroke.
+The editor shows the Typst source on one side and the compiled PDF on the other. Changes sync live between everyone in the project, and presence indicators show who is working where. The live preview compiles in each user's browser with Typst as WebAssembly. The window icon at the right end of the preview toolbar moves the preview into its own browser window, useful on a second monitor. It keeps following the cursor there, and a click in it still jumps to the source. Close that window, or choose the split or preview view, to bring the preview back. To see where rendering time goes, open the command palette (Ctrl+Shift+P) and choose **Render performance profiler**. The timings start when rendering begins, not at the keystroke.
 
 ### Typst navigation
 
@@ -16,7 +16,7 @@ Use Ctrl+Space for suggestions, including imported functions and their named arg
 
 ## Projects, documents and files
 
-Choose **New project** to start blank, pick a template or drop a `.typ` file or project ZIP below the templates. For a ZIP, select which Typst files should open as documents. The rest stay in the project as files. **Remove** returns to the previous template without losing a project name you typed.
+Choose **New project** to start blank or from a template. To start from your own work, choose **Upload a file** or drop a `.typ` file or project ZIP anywhere on the dialog. For a ZIP, select which Typst files should open as documents. The rest stay in the project as files. **Remove** returns to the previous template without losing a project name you typed.
 
 A project is one file tree of folders, documents and files.
 
@@ -93,7 +93,7 @@ Each version stores a full copy of the project's files, so versions count toward
 
 The project owner can turn on **Save versions as Git commits** in the version settings. From then on every version, automatic or manual, becomes a commit in a repository on the server, starting with the newest version. Documents appear as `<folder>/<title>.typ` next to the project files. Unnamed versions without changes add no commit; a named version always gets one, so its name shows up in the history.
 
-- Optionally enter a remote repository (`https://` only, not loopback or link-local addresses) with a branch and an access token with push rights, for example a GitHub fine-grained token with *Contents: read and write* on that repository. You can also save a default access token once under Settings → Integrations and override it per project here. With **Push after every version** each new commit is pushed; otherwise push a version from its ⋯ menu. Tokens are stored encrypted and never shown again. The push never forces: if the remote branch has other commits, the push fails and the reason is shown.
+- Optionally enter a remote repository (`https://` only, not loopback or link-local addresses) with a branch and an access token with push rights, for example a GitHub fine-grained token with *Contents: read and write* on that repository. You can also save a default access token once under Settings → Integrations and override it per project here. **Test** checks that a push to this repository and branch would be accepted, without sending anything; the result and recent pushes are shown at the bottom of the dialog. With **Push after every version** each new commit is pushed; otherwise push a version from its ⋯ menu. Tokens are stored encrypted and never shown again. The push never forces: if the remote branch has other commits, the push fails and the reason is shown.
 - The project owner is the author of every commit. Everyone else who changed the project since the previous version is listed as `Co-authored-by`, if they entered a **Git email** under Settings → Integrations (saving or naming a version is no change). Use the address of your GitHub account to have the commits linked to your profile.
 - Versions without a commit (from before Git was turned on) can be committed from their ⋯ menu; versions the remote does not have yet can be pushed from there too.
 - Deleting or renaming a version does not change commits that already exist.
@@ -116,6 +116,8 @@ The project owner can turn on **Save versions as Git commits** in the version se
 - A whole project as ZIP. With Git turned on, the ZIP contains the project's `.git` (history, remote and branch, never the token), and so does the backup under Settings → Backup and storage.
 
 ## Account settings
+
+Under **Settings > Appearance > Language**, choose Deutsch, English, Español, Français, Italiano, Nederlands or Polski. The editor starts in your browser language if supported, otherwise in English. Changes take effect immediately and are remembered in this browser. The spell-check language is a separate account setting that uses your browser's dictionaries.
 
 In the settings you can change your password (if you forgot it, your administrator can set a new one, see [Installation](../self-hosting/installation.md#forgotten-passwords)), upload an avatar, manage API keys for agents (see [Agents and MCP](agents-and-mcp.md)) and adjust editor preferences such as the spell-check language.
 

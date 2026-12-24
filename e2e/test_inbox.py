@@ -36,6 +36,21 @@ def test_browser_push_is_opt_in_and_can_be_disabled(page):
     expect(page.locator('#inboxPop')).to_be_visible()
 
 
+def test_push_requirements_are_in_help_when_unsupported(page):
+    register(page, "push_unsupported")
+    page.evaluate("() => { window.PushManager = undefined }")
+    pop = open_settings(page)
+    pop.locator('button[data-category="notifications"]').click()
+    expect(pop.locator("#pushSet")).to_be_disabled()
+    help_card = pop.locator("#pushHelpCard")
+    expect(help_card).to_be_hidden()
+    pop.get_by_role("button", name="Push notification requirements").focus()
+    expect(help_card).to_be_visible()
+    expect(help_card).to_contain_text("Push requires HTTPS")
+    pop.locator("#setSearch").focus()
+    expect(help_card).to_be_hidden()
+
+
 def test_push_blocked_in_browser(page):
     register(page, "push_blocked")
     page.evaluate("() => { Object.defineProperty(Notification, 'permission', {value: 'denied'}) }")

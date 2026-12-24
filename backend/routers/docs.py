@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 from backend import config, db, deps, search, sync
 from backend.constants import FOLDER_MAX, MAX_TXT, TITLE_MAX
 from backend.schemas import DocCreate, DocSave, TitleSet, TrashDelete, TrashSelection
-from backend.services import project_files, projects
+from backend.services import project_files, projects, resources
 from backend.services import quota as quota_svc
 from backend.services.locks import _drop_doc_locks, _named_lock
 from backend.services.sidebar import doc_users, emit_doc, notify_sidebar
@@ -330,7 +330,7 @@ def duplicate_doc(doc_id: str, req: Request, user: str = Depends(deps.me)) -> di
                     target_owner = user
                 if con.execute("SELECT COUNT(*) FROM docs WHERE owner=?", (target_owner,)).fetchone()[0] >= max_docs:
                     raise HTTPException(400, "Too many docs")
-                base = d["title"] + (" (Kopie)" if lang == "de" else " (copy)")
+                base = d["title"] + resources.copy_tag(lang)
                 title, i = base, 2
                 pid = d["project_id"]
                 while not guest_copy and con.execute("SELECT 1 FROM docs WHERE project_id=? AND folder=? AND title=? COLLATE NOCASE AND trashed=0",

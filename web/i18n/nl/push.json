@@ -1,0 +1,8 @@
+{
+  "title": "Browsermeldingen",
+  "about": "Vereisten voor pushmeldingen",
+  "hint": "Ontvang meldingen over nieuwe items in je postvak, ook als de editor is gesloten. Dit geldt voor deze browser totdat je uitlogt.",
+  "blocked": "Meldingen zijn geblokkeerd. Sta ze toe in de site-instellingen van je browser.",
+  "unsupported": "Voor pushmeldingen heb je HTTPS en een ondersteunde browser nodig. Voeg op een iPhone of iPad de editor toe aan je beginscherm en open hem van daaruit.",
+  "failed": "Kan pushmeldingen niet instellen. Controleer de machtigingen van je browser en probeer het opnieuw."
+}
