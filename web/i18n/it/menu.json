@@ -56,6 +56,7 @@
   "preview": "Opzioni di anteprima",
   "projectRoot": "/",
   "pvOnly": "Solo anteprima",
+  "pvWindow": "Anteprima in una finestra separata",
   "rename": "Rinomina",
   "renameHint": "Nuovo nome per {what}",
   "renameShort": "Rinomina",

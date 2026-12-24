@@ -45,15 +45,16 @@ function t(key, params, language = langCur) {
 }
 function applyI18n() {
   try { document.documentElement.lang = langCur } catch (e) {}
+  const all = sel => [document, window.pvWinDoc].flatMap(d => (d ? [...d.querySelectorAll(sel)] : []))
   try {
-    document.querySelectorAll('[data-i18n]').forEach(n => {
+    all('[data-i18n]').forEach(n => {
       if (n.id === 'title' && !n.classList.contains('is-empty')) return // only the welcome title is translatable
       n.textContent = t(n.getAttribute('data-i18n'))
     })
-    document.querySelectorAll('[data-i18n-html]').forEach(n => { n.innerHTML = t(n.getAttribute('data-i18n-html')) })
-    document.querySelectorAll('[data-i18n-ph]').forEach(n => n.setAttribute('placeholder', t(n.getAttribute('data-i18n-ph'))))
-    document.querySelectorAll('[data-i18n-title]').forEach(n => n.setAttribute('title', t(n.getAttribute('data-i18n-title'))))
-    document.querySelectorAll('[data-i18n-aria]').forEach(n => n.setAttribute('aria-label', t(n.getAttribute('data-i18n-aria'))))
+    all('[data-i18n-html]').forEach(n => { n.innerHTML = t(n.getAttribute('data-i18n-html')) })
+    all('[data-i18n-ph]').forEach(n => n.setAttribute('placeholder', t(n.getAttribute('data-i18n-ph'))))
+    all('[data-i18n-title]').forEach(n => n.setAttribute('title', t(n.getAttribute('data-i18n-title'))))
+    all('[data-i18n-aria]').forEach(n => n.setAttribute('aria-label', t(n.getAttribute('data-i18n-aria'))))
   } catch (e) {}
 }
 window.t = t

@@ -101,6 +101,7 @@
   "viewEditor": "Solo editor",
   "viewPreview": "Solo anteprima",
   "viewSplit": "Editor e anteprima",
+  "viewWindow": "Anteprima in una finestra separata",
   "zoomIn": "Aumenta zoom anteprima",
   "zoomOut": "Riduci zoom anteprima",
   "zoomReset": "Reimposta zoom anteprima"

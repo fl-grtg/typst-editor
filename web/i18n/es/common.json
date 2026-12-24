@@ -17,7 +17,7 @@
   "roleOwner": "Propietario",
   "roleReviewer": "Revisor",
   "save": "Guardar",
-  "storageFull": "Almacenamiento lleno. Se han eliminado los borradores sin enviar más antiguos. Vuelve a guardar.",
+  "storageFull": "El almacenamiento del navegador está lleno. El borrador no se ha guardado. Copia tu texto antes de salir.",
   "toastAction": "Acción",
   "today": "Hoy",
   "unexpectedError": "Algo salió mal",

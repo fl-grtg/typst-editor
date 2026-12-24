@@ -1260,7 +1260,7 @@ function syncToPv(force, typing) { // force: explicit navigation (outline/find),
   if ((!followAll && !force) || !docId || tplName || (activeFile && !window.changeSession && !fileTab)) return
   if (scrollRestore && !scrollRestore.pv) return // reopened doc: saved preview spot wins over the first follow
   const pv = $('preview')
-  if (!pv.scrollHeight || document.body.classList.contains('editonly')) return
+  if (!pv.scrollHeight) return // hidden (its own window counts as visible)
   if (edge && !fileTab) { syncView = -1; syncMiss = false; smoothFollow(pv, edge < 0 ? 0 : pv.scrollHeight - pv.clientHeight); return } // the first or last line of the document is on screen: so is the first or last page
   const at = syncView >= 0 ? syncView : cm.state.selection.main.head
   const { number: line, from } = cm.state.doc.lineAt(Math.max(0, Math.min(cm.state.doc.length, at)))
@@ -1371,6 +1371,7 @@ function cmJump(pos, holdPv, forcePv) { // smooth editor jump + brief line flash
   syncSkip = true // this selection is the jump, not a reader cursor move
   try { cm.dispatch({ selection: { anchor: Math.max(line.from, Math.min(line.to, pos)) }, effects: [setSyncLine.of(deco)] }) } finally { syncSkip = false }
   try { cm.contentDOM.focus({ preventScroll: true }) } catch (e) { cm.focus() }
+  if (window.pvWinDoc) pvWinToEditor()
   cmGlide(pos)
   if (!holdPv) { syncView = -1; syncToPv(forcePv) } // outline/find jump: both panes start their glide in the same frame
   clearTimeout(syncFlashT)

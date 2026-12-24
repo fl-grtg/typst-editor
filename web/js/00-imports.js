@@ -8,7 +8,7 @@ const { EditorView, Compartment, EditorState, StateField, StateEffect, RangeSet,
 
 if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdf-worker-3.11.174-feabdf309770.min.js' // pinned as above
 setTimeout(() => { try { if (window.pdfjsLib && !pdfjsLib.GlobalWorkerOptions.workerSrc) pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdf-worker-3.11.174-feabdf309770.min.js' } catch (e) {} }, 2000) // defer race: set worker late if needed
-const $ = id => document.getElementById(id)
+const $ = id => document.getElementById(id) || window.pvWinDoc?.getElementById(id) || null // the preview column may live in its own window
 // Keep the phone workspace when a touch device rotates into landscape.
 const mobileLayout = window.mobileLayout = matchMedia('(max-width:720px), (pointer:coarse) and (max-width:1000px) and (max-height:540px)')
 const TOAST_DUP_MS = 2000, TOAST_MAX = 4, TOAST_LEAVE_MS = 180, TOAST_ANNOUNCE_GAP_MS = 120, TOAST_ANNOUNCE_MAX = 4 // same text within the window: show once (F24); cap the stack; pace and cap live-region updates
@@ -309,15 +309,9 @@ async function api(m, url, body, tries = 3) { // Error carries .status/.detail; 
   }
   throw lastErr || new Error(t('common.requestFailed'))
 }
-function lsSet(k, v) { // quota: drop oldest pending stash, retry once, else smaller stash + toast (never silent)
+function lsSet(k, v) { // full storage: say so, never make room by dropping another document's draft
   try { localStorage.setItem(k, v); return true }
   catch (e) {
-    try {
-      const olds = []
-      for (let i = 0; i < localStorage.length; i++) { const kk = localStorage.key(i); if (kk && kk.startsWith('typst-pending-')) olds.push(kk) }
-      olds.slice(0, Math.max(1, olds.length - 1)).forEach(kk => localStorage.removeItem(kk)) // keep newest draft only
-      localStorage.setItem(k, v); return true
-    } catch (e2) {}
     try { toast(t('common.storageFull')) } catch (_) {}
     return false
   }
@@ -356,7 +350,7 @@ function splitLimits() { // % range, bounded by both toolbars in px (editor hist
 function clampSplit(w) { const { min, max } = splitLimits(); return Math.max(min, Math.min(max, w)) } // fn not const: top init runs first (TDZ fix)
 const AV_SIZE = 64 // avatar px
 const SPLIT_MIN = 25, SPLIT_MAX = 85 // editor width in %
-const SPLIT_TOOLS_PX = 540, SPLIT_PV_PX = 315 // toolbar widths that may not be undercut
+const SPLIT_TOOLS_PX = 540, SPLIT_PV_PX = 350 // toolbar widths that may not be undercut (preview pill incl. pop-out button)
 const SPLIT_SNAP = .3 // dragging past a limit by this share of the shrinking pane, then releasing, switches to editor-only / preview-only
 const ED_MIN = 10, ED_MAX = 24, ED_STEP = 1, ED_DEF = 14 // editor font
 const PV_MIN = 30, PV_MAX = 400, PV_STEP = 10, PV_DEF = 100 // preview zoom (400: zoom may exceed container, preview scrolls)

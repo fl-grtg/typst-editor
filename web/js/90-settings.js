@@ -401,7 +401,7 @@ function appearanceChoices(label, value, options, change) {
   row.append(el('span', null, label), current, group)
   return row
 }
-function settingPicker(label, value, options, change) {
+function settingPicker(label, value, options, change, opts = {}) { // opts.checked: mark the current value in the menu (only where the caller wants it)
   const b = el('button', 'settingPick ghost'), labels = new Map(options)
   b.type = 'button'
   b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false')
@@ -414,15 +414,15 @@ function settingPicker(label, value, options, change) {
   b.setValue(value)
   const choose = v => {
     b.focus({ preventScroll: true })
-    if (v === b.value) return
+    if (String(v) === String(b.value)) return // b.value is always a string; option values can be numbers (version intervals)
     b.setValue(v)
     change(v)
   }
   b.onclick = e => {
     e.stopPropagation()
     if (b.getAttribute('aria-expanded') === 'true') return window.closeMenu(true)
-    const items = options.map(([v, text, lang]) => ({ label: text, lang, run: () => choose(v) }))
-    window.showMenuAt(b, items, 'left', { name: 'settings', matchWidth: true })
+    const items = options.map(([v, text, lang, disabled]) => ({ label: text, lang, disabled: !!disabled, checked: opts.checked ? String(v) === String(b.value) : undefined, run: () => choose(v) }))
+    window.showMenuAt(b, items, 'left', { name: 'settings', matchWidth: true, focusChecked: !!opts.checked })
   }
   b.onkeydown = e => {
     if (e.key === 'ArrowDown') { e.preventDefault(); b.click() }
@@ -1379,6 +1379,7 @@ function markView(m) {
   }
 }
 function setView(m) { // 3-way segment: editor | split | read (not 1 read-mode button)
+  if (window.pvWinDoc) m = pvWinHold(m)
   document.body.classList.toggle('read', m === 'read')
   document.body.classList.toggle('editonly', m === 'editor')
   markView(m)
@@ -1390,8 +1391,7 @@ function setView(m) { // 3-way segment: editor | split | read (not 1 read-mode b
   if (popAnchor != null) movePop()
 }
 $('vEdit').onclick = () => setView('editor')
-$('vSplit').onclick = () => setView('split')
-$('vRead').onclick = () => setView('read')
+for (const [id, m] of [['vSplit', 'split'], ['vRead', 'read']]) $(id).onclick = () => { if (window.pvWinDoc) pvWinClose(m); else setView(m) } // asking for the preview here brings it back
 // editor font + preview zoom (edSize/pvZoom declared above)
 function setEd(v) { edSize = Math.max(ED_MIN, Math.min(ED_MAX, Math.round(v))); applyEd(); saveSet() }
 window.editorFont = { min: ED_MIN, max: ED_MAX, step: ED_STEP, get: () => edSize, set: setEd } // the slider rows mirror the Settings value
@@ -1415,7 +1415,7 @@ function applyPv() {
   for (const z of [$('zoomV'), $('mobileZoomValue')]) {
     if (z && z.textContent !== label) z.textContent = label
   }
-  document.querySelectorAll('#preview canvas').forEach(sizeCanvas)
+  $('preview').querySelectorAll('canvas').forEach(sizeCanvas)
   paintSteps()
 }
 function paintSteps() { // dead clicks give no feedback: disable the zoom buttons at the bounds (font slider shows its value)
@@ -1500,7 +1500,7 @@ function queueLinkPv() { if (!linkPvRaf) linkPvRaf = requestAnimationFrame(() =>
 function linkPv() { // reader scroll in the editor: preview glides along the monotonic anchor curve
   const fileTab = syncEdTab(), sc = cm.scrollDOM, pv = $('preview')
   if (!followAll || !docId || tplName || (activeFile && !fileTab) || (scrollRestore && !scrollRestore.pv)) return
-  if (!pv.scrollHeight || document.body.classList.contains('editonly')) return
+  if (!pv.scrollHeight) return // hidden (its own window counts as visible)
   cancelSyncPv()
   cancelSyncEd()
   const edge = scrollEdge(sc)
@@ -1517,7 +1517,7 @@ function queueLinkEd() { if (!linkEdRaf) linkEdRaf = requestAnimationFrame(() =>
 function linkEd() { // reader scroll in the preview: editor glides along the inverse anchor curve (live target tracks CM height measurement)
   const fileTab = syncEdTab(), pv = $('preview'), sc = cm.scrollDOM
   if (!followAll || !docId || tplName || (activeFile && !fileTab)) return
-  if (!pv.clientHeight || document.body.classList.contains('editonly')) return
+  if (!pv.clientHeight) return
   if (syncEdT) { clearTimeout(syncEdT); syncEdT = 0 }
   cancelSyncPv()
   const edge = !fileTab && scrollEdge(pv)
@@ -1565,7 +1565,7 @@ function syncToEd() {
   const fileTab = syncEdTab()
   if (!followAll || !docId || tplName || (activeFile && !fileTab)) return
   const pv = $('preview')
-  if (!pv.clientHeight || document.body.classList.contains('editonly')) return
+  if (!pv.clientHeight) return
   const edge = !fileTab && scrollEdge(pv)
   if (edge) { // the first or last page is on screen: so is the first or last line
     syncEdMiss = false
@@ -1685,7 +1685,7 @@ applySyncBtn() // F25: persisted follow state on boot
 applyFollowBtn()
 try { updPos() } catch (e) {} // F24: status filled before first keystroke
 function fitPv() { // fit paper exactly to preview width, centered via margin
-  const c = document.querySelector('#preview canvas')
+  const c = $('preview').querySelector('canvas')
   const avail = $('preview').clientWidth - 32
   if (c && avail > 0) {
     pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.round(avail / (c.width / (+c.dataset.s || 2)) * 100)))

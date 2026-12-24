@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import ipaddress
 import posixpath
+import socket
 import sqlite3
+import subprocess
 from contextlib import closing
 from urllib.parse import urlsplit
 
@@ -12,12 +15,32 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from backend import config, db, deps, render, sync
 from backend.constants import EXPORT_MAX
-from backend.schemas import SnapNew, SnapRename, SnapRestore, SnapSelection, VersionSettings
+from backend.schemas import GitTokenTest, SnapNew, SnapRename, SnapRestore, SnapSelection, VersionSettings
 from backend.services import quota
 from backend.services.locks import _export_lock
 from backend.services.snapshots import prune_snaps
 
 router = APIRouter()
+
+
+def _origin(u: str) -> str:
+    """Normalized host:effective-port for token ownership checks; malformed URLs (bad IPv6/port) map to ''. Scheme and userinfo are intentionally ignored here: callers must run check_remote (https only, no credentials) before trusting a match."""
+    try:
+        p = urlsplit(u)
+        if not p.hostname:
+            return ""
+        if ':' in p.hostname:
+            host = str(ipaddress.IPv6Address(p.hostname))  # compressed like the frontend URL parser
+        elif p.hostname[0].isdigit():
+            try:
+                host = str(ipaddress.IPv4Address(socket.inet_aton(p.hostname)))  # legacy IPv4 forms (127.1, hex/octal) canonicalize like WHATWG URL
+            except OSError:
+                host = p.hostname.encode('idna').decode()  # digit-leading domain (123.example.com, 3com.com): a name, not an address
+        else:
+            host = p.hostname.encode('idna').decode()  # Unicode host matches its stored punycode form, like the frontend URL parser
+        return f"{host}:{p.port if p.port is not None else 443}"  # explicit port 0 stays 0 like the frontend URL parser; _address maps it to 443 for the actual connection, so both sides compare the same effective origin
+    except (ValueError, UnicodeError, OSError):
+        return ""
 
 
 @router.get("/api/docs/{doc_id}/snapshots")
@@ -414,13 +437,13 @@ def set_versioning(project_id: str, b: VersionSettings, req: Request, user: str 
         projects.require(con, project_id, user, owner=True)
         old = project_history.settings(con, project_id)
         # A token is for its host: a new host never gets the previous one.
-        kept = old["token"] if urlsplit(remote).netloc == urlsplit(old["remote"]).netloc else ""
+        kept = old["token"] if _origin(remote) == _origin(old["remote"]) else ""  # a token is kept only for the exact origin it was saved against (both blank counts as that origin): clearing or changing the remote drops it, never rebinds it
         token = kept if b.token is None else project_git.seal(b.token.strip())
         con.execute("INSERT INTO project_versioning (project_id,auto,auto_minutes,auto_keep,git,remote,branch,token,push) VALUES (?,?,?,?,?,?,?,?,?) "
                     "ON CONFLICT(project_id) DO UPDATE SET auto=excluded.auto,auto_minutes=excluded.auto_minutes,auto_keep=excluded.auto_keep,git=excluded.git,"
                     "remote=excluded.remote,branch=excluded.branch,token=excluded.token,push=excluded.push",
                     (project_id, int(b.auto), b.auto_minutes, b.auto_keep, int(b.git), remote, branch, token, int(b.push)))
-        if remote != old["remote"] or branch != old["branch"]:
+        if remote != old["remote"] or branch != old["branch"]:  # any remote change (incl. path on the same host) resets push state; token retention above stays origin-based
             con.execute("UPDATE project_versioning SET push_status='',pushed_at='',pushed_hash='' WHERE project_id=?", (project_id,))
         project_history.retain(con, project_id)
         owner = con.execute("SELECT owner FROM projects WHERE id=?", (project_id,)).fetchone()[0]
@@ -429,6 +452,55 @@ def set_versioning(project_id: str, b: VersionSettings, req: Request, user: str 
     if b.git:
         project_git.schedule(project_id)
     return out
+
+
+@router.post("/api/projects/{project_id}/versioning/test-token")
+async def test_git_token(project_id: str, b: GitTokenTest, req: Request, user: str = Depends(deps.me)) -> dict:
+    """Check that a push with the entered remote, branch and token would go through, without pushing."""
+    from backend.services import project_git, project_history, projects
+    deps.limited(req, "snapshots")
+    with closing(db.connect()) as con:
+        projects.require(con, project_id, user, owner=True)
+        saved = project_history.settings(con, project_id)
+        default = con.execute("SELECT git_token FROM users WHERE name=?", (user,)).fetchone()[0]
+    if not project_git.available():
+        raise project_git.Problem("git_old").error()
+    if not b.remote.strip():
+        raise project_git.Problem("no_remote").error()
+    remote = await asyncio.to_thread(project_git.check_remote, b.remote)  # DNS resolution off the event loop
+    branch = project_git.check_branch(b.branch or "main")
+    if b.use_global:
+        sealed = default
+    elif b.token is not None:
+        sealed = project_git.seal(b.token.strip())
+    else:
+        sealed = saved["token"]
+        if sealed and _origin(remote) != _origin(saved["remote"]):  # a saved token only ever goes to the host it was saved for
+            raise project_git.Problem("other_host").error()
+    if not sealed:
+        raise project_git.Problem("no_token").error()
+    try:
+        problem, new_branch = await asyncio.to_thread(project_git.test_push, project_id, remote, branch, sealed)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise project_git.Problem("failed").error(500) from e
+    if new_branch:
+        return await asyncio.to_thread(project_git.log_event, project_id, "test", project_git.Problem("new_branch"), branch)
+    return await asyncio.to_thread(project_git.log_event, project_id, "test", problem)
+
+
+@router.get("/api/projects/{project_id}/versioning/log")
+def get_git_log(project_id: str, req: Request, user: str = Depends(deps.me)) -> dict:
+    """Recent token tests and pushes for the version settings, oldest first (owner only)."""
+    from backend.services import project_git, projects
+    deps.limited(req, "files_list")
+    with closing(db.connect()) as con:
+        projects.require(con, project_id, user, owner=True)
+        s = _versioning(con, project_id)
+    entries = project_git.read_log(project_id)
+    if not entries and (s["push_status"] or s["pushed_at"]):  # last push from before there was a log
+        problem = project_git.Problem.of(s["push_status"]) if s["push_status"] else project_git.OK
+        entries = [{"ts": "" if problem else s["pushed_at"], "kind": "push", "ok": not problem, "code": problem.code, "detail": str(problem)}]
+    return {"entries": entries}
 
 
 @router.post("/api/projects/{project_id}/snapshots/{sid}/{action}")
@@ -443,15 +515,15 @@ async def git_version(project_id: str, sid: str, action: str, req: Request, user
         projects.require(con, project_id, user, owner=True)
         s = _versioning(con, project_id)
         if not con.execute("SELECT 1 FROM project_snapshots WHERE id=? AND project_id=?", (sid, project_id)).fetchone():
-            raise HTTPException(404, "Version not found")
+            raise project_git.Problem("version_not_found").error(404)
     finally:
         con.close()
     if not s["git"] or (action == "push" and not s["remote"]):
-        raise HTTPException(400, "Turn on Git and set a remote first" if action == "push" else "Turn on Git first")
+        raise project_git.Problem("git_off" if not s["git"] else "no_remote").error()
     try:
         status = await asyncio.to_thread(project_git.run_now, project_git.commit_version if action == "commit" else project_git.push_version, project_id, sid)
     except TimeoutError as e:
-        raise HTTPException(504, "Git timed out") from e
+        raise project_git.Problem("timeout", "Git timed out").error(504) from e
     if status:
-        raise HTTPException(409, status)
+        raise status.error(409)
     return {"ok": True}

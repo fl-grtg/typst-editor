@@ -170,7 +170,7 @@ def test_11_shortcut_settings_conflict_reset(page):
         "docSymbols": "Navigation", "projectSymbols": "Navigation", "references": "Navigation", "renderPerf": "Preview",
         "home": "Navigation", "allProjects": "Navigation", "currentProject": "Navigation", "projectComments": "Navigation", "modules": "Navigation", "trash": "Navigation",
         "search": "Navigation", "nextTab": "Navigation", "prevTab": "Navigation", "settings": "Navigation", "openHelp": "Navigation", "closeLayer": "Navigation",
-        "toggleSidebar": "View", "toggleTheme": "View", "cycleView": "View", "viewEditor": "View", "viewSplit": "View", "viewPreview": "View",
+        "toggleSidebar": "View", "toggleTheme": "View", "cycleView": "View", "viewEditor": "View", "viewSplit": "View", "viewPreview": "View", "viewWindow": "View",
         "presentation": "View", "toggleWrap": "View",
         "save": "Document", "newProject": "Document", "comment": "Document", "history": "Document", "share": "Document", "exportPdf": "Document",
         "find": "Edit", "findNext": "Edit", "findPrev": "Edit", "bold": "Edit", "italic": "Edit", "underline": "Edit", "format": "Edit",

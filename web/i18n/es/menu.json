@@ -56,6 +56,7 @@
   "preview": "Opciones de vista previa",
   "projectRoot": "/",
   "pvOnly": "Solo vista previa",
+  "pvWindow": "Vista previa en una ventana independiente",
   "rename": "Cambiar nombre",
   "renameHint": "Nuevo nombre para {what}",
   "renameShort": "Cambiar nombre",

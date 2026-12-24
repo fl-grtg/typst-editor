@@ -17,7 +17,7 @@
   "roleOwner": "Właściciel",
   "roleReviewer": "Recenzent",
   "save": "Zapisz",
-  "storageFull": "Brak miejsca. Usunięto najstarsze niewysłane wersje robocze. Spróbuj zapisać ponownie.",
+  "storageFull": "Pamięć przeglądarki jest pełna. Wersja robocza nie została zachowana. Skopiuj tekst przed wyjściem.",
   "toastAction": "Akcja",
   "today": "Dzisiaj",
   "unexpectedError": "Coś poszło nie tak",

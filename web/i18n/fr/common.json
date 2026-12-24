@@ -17,7 +17,7 @@
   "roleOwner": "Propriétaire",
   "roleReviewer": "Réviseur",
   "save": "Enregistrer",
-  "storageFull": "Espace de stockage saturé. Les plus anciens brouillons non envoyés ont été supprimés. Réessayez d’enregistrer.",
+  "storageFull": "Le stockage du navigateur est saturé. Le brouillon n’a pas été conservé. Copiez votre texte avant de quitter.",
   "toastAction": "Action",
   "today": "Aujourd’hui",
   "unexpectedError": "Une erreur s’est produite",
