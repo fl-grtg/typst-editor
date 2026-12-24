@@ -11,12 +11,15 @@
   "ok": "OK",
   "requestFailed": "Verzoek mislukt",
   "retry": "Opnieuw proberen",
+  "retryLast": "Probeer je laatste actie opnieuw",
   "roleAria": "Rol",
   "roleEditor": "Bewerker",
   "roleOwner": "Eigenaar",
   "roleReviewer": "Beoordelaar",
   "save": "Opslaan",
   "storageFull": "De browseropslag is vol. Het concept is niet bewaard. Kopieer je tekst voordat je weggaat.",
+  "toastAction": "Actie",
   "today": "Vandaag",
+  "unexpectedError": "Er is iets misgegaan",
   "yesterday": "Gisteren"
 }

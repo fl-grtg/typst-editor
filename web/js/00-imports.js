@@ -11,12 +11,287 @@ setTimeout(() => { try { if (window.pdfjsLib && !pdfjsLib.GlobalWorkerOptions.wo
 const $ = id => document.getElementById(id) || window.pvWinDoc?.getElementById(id) || null // the preview column may live in its own window
 // Keep the phone workspace when a touch device rotates into landscape.
 const mobileLayout = window.mobileLayout = matchMedia('(max-width:720px), (pointer:coarse) and (max-width:1000px) and (max-height:540px)')
-let toastT = 0
-let toastHideT = 0
-let lastToastM = '', lastToastT = 0
-const TOAST_DUP_MS = 2000 // same text within this window: show once (F24)
-function toast(m, retry, label, ms, kind) { if (!retry && m === lastToastM && Date.now() - lastToastT < TOAST_DUP_MS) return; lastToastM = m; lastToastT = Date.now(); let box = $('toast'); if (!box) { box = document.createElement('div'); box.id = 'toast'; document.body.appendChild(box) } const alert = !!retry || kind === 'error'; box.classList.toggle('error', kind === 'error'); box.setAttribute('role', alert ? 'alert' : 'status'); box.setAttribute('aria-live', alert ? 'assertive' : 'polite'); box.replaceChildren(); const tm = document.createElement('span'); tm.textContent = m; box.appendChild(tm); if (retry) { const b = document.createElement('button'); b.textContent = label || t('common.retry'); b.onclick = () => { clearTimeout(toastT); clearTimeout(toastHideT); box.style.display = 'none'; retry() }; box.appendChild(b) } box.style.opacity = '1'; box.style.display = retry ? 'flex' : 'block'; clearTimeout(toastT); clearTimeout(toastHideT); toastT = setTimeout(() => { box.style.opacity = '0'; toastHideT = setTimeout(() => box.style.display = 'none', 400) }, ms || (retry ? 5000 : 3500)) }
+const TOAST_DUP_MS = 2000, TOAST_MAX = 4, TOAST_LEAVE_MS = 180, TOAST_ANNOUNCE_GAP_MS = 120, TOAST_ANNOUNCE_MAX = 4 // same text within the window: show once (F24); cap the stack; pace and cap live-region updates
+const TOAST_ICONS = {
+  error: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.3"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8"/></svg>',
+  success: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.3"/><path d="M4.9 8.2l2.1 2.1 4.2-4.5"/></svg>',
+  warning: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.1l6.1 11H1.9z"/><path d="M8 6.2v3.2M8 11.4v.1"/></svg>',
+  info: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.3"/><path d="M8 7.2v3.3M8 5.1v.1"/></svg>',
+}
+const TOAST_CLOSE_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>'
+const TOAST_SEGMENTER = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
+function toastContext(text) {
+  const raw = String(text).replace(/\s+/g, ' ').trim()
+  const parts = TOAST_SEGMENTER ? Array.from(TOAST_SEGMENTER.segment(raw), s => s.segment) : Array.from(raw)
+  return parts.length > 80 ? parts.slice(0, 77).join('').trimEnd() + '...' : raw
+}
+function toastAnnouncement(title, desc, action) {
+  const parts = []
+  if (title && String(title).trim()) parts.push(String(title).trim())
+  if (desc && String(desc).trim()) parts.push(String(desc).trim())
+  if (action) parts.push(t('common.toastAction') + ': ' + action.label)
+  if (!parts.length) return ''
+  let out = parts[0]
+  for (let i = 1; i < parts.length; i++) out += (/[.!?:;]$/.test(out) ? ' ' : '. ') + parts[i]
+  return out
+}
+function syncToastOverflow(box) {
+  const overflowing = !!(box && box.children && box.children.length && box.scrollHeight > box.clientHeight + 1)
+  if (box && box.classList) box.classList.toggle('overflowing', overflowing)
+}
+let toastOverflowObserver = null, toastOverflowHost = null
+function watchToastOverflow(box, item) {
+  syncToastOverflow(box)
+  if (typeof ResizeObserver !== 'function' || !box || box !== $('toast')) return
+  if (!toastOverflowObserver) toastOverflowObserver = new ResizeObserver(() => syncToastOverflow($('toast')))
+  if (toastOverflowHost !== box) {
+    if (toastOverflowHost) { try { toastOverflowObserver.unobserve(toastOverflowHost) } catch (e) {} }
+    toastOverflowHost = box
+    toastOverflowObserver.observe(box)
+  }
+  if (item && box.contains(item)) toastOverflowObserver.observe(item)
+}
+function unwatchToastOverflow(item) {
+  if (!toastOverflowObserver || !item) return
+  try { toastOverflowObserver.unobserve(item) } catch (e) {}
+}
+let lastToastKey = '', lastToastAt = 0, toastSeq = 0, toastReturnFocus = null
+const activeToasts = []
+const toastAnnounce = {
+  toastLivePolite: { queue: [], timer: 0, live: null },
+  toastLiveAssertive: { queue: [], timer: 0, live: null },
+}
+function announceToast(text, assertive) {
+  if (!text || typeof document === 'undefined') return
+  const id = assertive ? 'toastLiveAssertive' : 'toastLivePolite'
+  let live = $(id)
+  if (!live) {
+    live = document.createElement('div')
+    live.id = id
+    live.className = 'sr-only'
+    live.setAttribute('role', assertive ? 'alert' : 'status')
+    live.setAttribute('aria-live', assertive ? 'assertive' : 'polite')
+    live.setAttribute('aria-atomic', 'true')
+    document.body.appendChild(live)
+  }
+  const state = toastAnnounce[id]
+  state.live = live
+  state.queue.push(text)
+  if (state.queue.length > TOAST_ANNOUNCE_MAX) state.queue.splice(0, state.queue.length - TOAST_ANNOUNCE_MAX)
+  if (state.timer) return
+  const next = () => {
+    if (!state.queue.length) { state.timer = 0; return }
+    const message = state.queue.shift()
+    state.live.textContent = ''
+    state.timer = setTimeout(() => {
+      state.live.textContent = message
+      state.timer = setTimeout(next, TOAST_ANNOUNCE_GAP_MS)
+    }, 0)
+  }
+  next()
+}
+function toast(input, retry, label, ms, kind) {
+  const legacy = typeof input !== 'object' || input === null
+  const o = legacy ? { message: input, kind } : input
+  const rawType = String(o.type || o.kind || '').toLowerCase()
+  const type = Object.prototype.hasOwnProperty.call(TOAST_ICONS, rawType) ? rawType : ''
+  const rawTitle = o.title != null ? String(o.title) : o.message != null ? String(o.message) : ''
+  const rawDesc = o.description != null ? String(o.description) : ''
+  let title = rawTitle.trim() ? rawTitle : ''
+  const desc = rawDesc.trim() ? rawDesc : ''
+  if (!title && !desc) {
+    if (!legacy) return
+    title = t('common.unexpectedError')
+  }
+  let action = null
+  if (legacy) {
+    if (typeof retry === 'function') action = { label: label || t('common.retry'), run: retry }
+  } else if (o.action && typeof o.action === 'object' && typeof o.action.onClick === 'function') {
+    action = { label: o.action.label || t('common.retry'), run: o.action.onClick }
+  }
+  // Duplicate key includes the normalized type on purpose: a same-text error must not be suppressed by an earlier plain or success notice (diverges from the old message-only key).
+  const key = type + '\n' + title + '\n' + desc
+  const now = Date.now()
+  if (!action && key === lastToastKey && now - lastToastAt < TOAST_DUP_MS) return
+  lastToastKey = key
+  lastToastAt = now
+  const defaultMs = legacy ? (action ? 5000 : 3500) : (action || type === 'error' ? 5000 : 3500) // legacy ms || (retry ? 5000 : 3500)
+  let duration = legacy ? (ms ? Number(ms) : defaultMs) : (o.duration == null ? defaultMs : Number(o.duration))
+  if (!Number.isFinite(duration)) duration = defaultMs
+  let immediate = false
+  if (legacy && duration < 0) { immediate = true; duration = 0 } // legacy negative timeout expired at once
+  else if (!legacy && duration < 0) duration = defaultMs
+  // Uniform card design: every toast gets a close button by default; structured callers may opt out with close: false.
+  const close = o.close != null ? !!o.close : true
+  // Explicit replacement group (structured calls only, used by shortcut undo): a new toast in the same group
+  // replaces earlier ones, whose undo snapshot would be stale. All other toasts stack, including legacy actions
+  // such as save retries and trash restores, whose callbacks stay independent.
+  const replaceGroup = !legacy && typeof o.replaceGroup === 'string' && o.replaceGroup ? o.replaceGroup : ''
+  if (replaceGroup) {
+    const priors = activeToasts.filter(entry => entry.replaceGroup() === replaceGroup)
+    const focused = priors.find(entry => entry.hasFocus())
+    for (const prior of priors) if (prior !== focused) prior.dismiss(true, false)
+    if (focused) focused.dismiss(true, true)
+  }
+  while (activeToasts.length >= TOAST_MAX) {
+    const victim = activeToasts.find(entry => !entry.protected())
+    if (!victim) break
+    victim.dismiss(true)
+  }
+  let box = $('toast')
+  if (!box) { box = document.createElement('div'); box.id = 'toast'; document.body.appendChild(box) }
+  const item = document.createElement('div')
+  item.className = 'toast' + (type ? ' ' + type : '')
+  const alert = !!action || type === 'error'
+  const tid = ++toastSeq
+  const titleId = title ? 'toastTitle-' + tid : ''
+  const descId = desc ? 'toastDesc-' + tid : ''
+  const labelId = titleId || descId
+  item.setAttribute('role', 'group')
+  if (labelId) item.setAttribute('aria-labelledby', labelId)
+  if (type) { const ico = document.createElement('span'); ico.className = 'toastIco'; ico.setAttribute('aria-hidden', 'true'); ico.innerHTML = TOAST_ICONS[type]; item.appendChild(ico) }
+  const body = document.createElement('div')
+  body.className = 'toastBody'
+  if (title) { const n = document.createElement('div'); n.className = 'toastTitle'; n.id = titleId; n.textContent = title; body.appendChild(n) }
+  if (desc) { const n = document.createElement('div'); n.className = 'toastDesc'; n.id = descId; n.textContent = desc; body.appendChild(n) }
+  item.appendChild(body)
+  let timer = 0, hideTimer = 0, startedAt = 0, remaining = duration, paused = false, hovered = false, focused = false, removed = false, leaving = false
+  const current = document.activeElement
+  if (current === document.body) toastReturnFocus = null
+  else if (current && current.isConnected !== false && !box.contains(current)) toastReturnFocus = current
+  let returnFocus = toastReturnFocus
+  let actionBtn = null, closeBtn = null
+  const entry = {
+    dismiss: (immediate, restoreFocus) => dismiss(immediate, restoreFocus),
+    replaceGroup: () => replaceGroup,
+    protected: () => !removed && !leaving && (hovered || focused),
+    hasFocus: () => !removed && !!(document.activeElement && item.contains(document.activeElement)),
+    canFocus: () => !removed && !leaving && !!(actionBtn || closeBtn),
+    focus: () => {
+      const target = actionBtn || closeBtn
+      if (!target || typeof target.focus !== 'function') return false
+      try { target.focus() } catch (e) { return false }
+      return document.activeElement === target
+    },
+  }
+  function clearTimers() { clearTimeout(timer); timer = 0; clearTimeout(hideTimer); hideTimer = 0 }
+  function focusAfterRemoval(index) {
+    if (activeToasts.length) {
+      for (let n = 0; n < activeToasts.length; n++) {
+        const candidate = activeToasts[(index + n) % activeToasts.length]
+        if (candidate.canFocus() && candidate.focus()) return
+      }
+    }
+    const previous = returnFocus
+    if (previous && previous.isConnected !== false && typeof previous.focus === 'function') {
+      try { previous.focus(); if (document.activeElement === previous) return } catch (e) {}
+    }
+    // Fall back to the newest external target captured by any toast (a later toast may have superseded this one's snapshot).
+    const newest = toastReturnFocus
+    if (newest && newest !== previous && newest.isConnected !== false && typeof newest.focus === 'function') {
+      try { newest.focus(); if (document.activeElement === newest) return } catch (e) {}
+    }
+    const fallback = (document.querySelector && (document.querySelector('#cm .cm-content') || document.querySelector('#cm'))) || $('cm')
+    if (fallback && typeof fallback.focus === 'function') { try { fallback.focus() } catch (e) {} }
+  }
+  function removeNow(restoreFocus) {
+    if (removed) return
+    const hadFocus = !!(document.activeElement && item.contains(document.activeElement))
+    const i = activeToasts.indexOf(entry)
+    removed = true
+    clearTimers()
+    if (i >= 0) activeToasts.splice(i, 1)
+    if (item.parentNode) item.parentNode.removeChild(item)
+    unwatchToastOverflow(item)
+    if (box.children && !box.children.length) box.hidden = true
+    watchToastOverflow(box)
+    if (restoreFocus !== false && hadFocus) focusAfterRemoval(i >= 0 ? i : 0)
+  }
+  function dismiss(immediate, restoreFocus) {
+    if (removed) return
+    if (immediate) { removeNow(restoreFocus); return }
+    if (leaving) return
+    leaving = true
+    clearTimers()
+    item.classList.add('leaving')
+    item.setAttribute('aria-hidden', 'true')
+    item.setAttribute('inert', '')
+    hideTimer = setTimeout(() => removeNow(restoreFocus), TOAST_LEAVE_MS)
+  }
+  function schedule() {
+    if (paused || removed || leaving || !(duration > 0) || duration === Infinity) return
+    startedAt = Date.now()
+    timer = setTimeout(() => dismiss(false), remaining)
+  }
+  function syncPaused() {
+    if (removed || leaving) return
+    const next = hovered || focused
+    if (next === paused) return
+    if (next) {
+      if (timer) { clearTimeout(timer); timer = 0; remaining = Math.max(0, remaining - (Date.now() - startedAt)) }
+      paused = true
+    } else {
+      paused = false
+      schedule()
+    }
+  }
+  item.addEventListener('pointerenter', e => { if (e.pointerType === 'touch') return; hovered = true; syncPaused() })
+  item.addEventListener('pointerleave', e => { if (e.pointerType === 'touch') return; hovered = false; syncPaused() })
+  item.addEventListener('focusin', e => {
+    focused = true
+    const related = e.relatedTarget
+    if (related && related !== document.body && related.isConnected !== false && !box.contains(related)) {
+      toastReturnFocus = related
+      returnFocus = related
+    }
+    syncPaused()
+  })
+  item.addEventListener('focusout', e => {
+    if (e.relatedTarget && item.contains(e.relatedTarget)) return
+    focused = false
+    syncPaused()
+  })
+  if (action) {
+    const b = document.createElement('button')
+    actionBtn = b
+    b.type = 'button'; b.className = 'toastAction'; b.textContent = action.label
+    const context = [titleId, descId].filter(Boolean).join(' ')
+    if (context) b.setAttribute('aria-describedby', context)
+    b.onclick = e => {
+      const keyboard = !e || !(e.detail > 0) // pointer clicks must not pull focus back or reopen the mobile keyboard
+      e?.stopPropagation?.(); dismiss(true, keyboard); action.run()
+    }
+    item.appendChild(b)
+  }
+  if (close) {
+    const b = document.createElement('button')
+    const closeText = t('common.close')
+    const closeContext = toastContext([title, desc].filter(Boolean).join(' '))
+    closeBtn = b
+    b.type = 'button'; b.className = 'toastClose'
+    b.setAttribute('aria-label', closeContext ? closeText + ': ' + closeContext : closeText)
+    b.title = closeText
+    b.innerHTML = TOAST_CLOSE_ICON
+    b.onclick = e => {
+      const keyboard = !e || !(e.detail > 0)
+      e?.stopPropagation?.(); dismiss(true, keyboard)
+    }
+    item.appendChild(b)
+  }
+  box.hidden = false
+  box.appendChild(item)
+  activeToasts.push(entry)
+  box.scrollTop = box.scrollHeight || 0 // keep the newest toast in view when the stack overflows
+  watchToastOverflow(box, item)
+  announceToast(toastAnnouncement(title, desc, action), alert)
+  if (immediate) dismiss(false)
+  else schedule()
+}
 window.toast = toast // classic scripts (ui-layer) surface rejected menu actions through the same row
+window.toastUnexpectedError = msg => {
+  const detail = msg ? String(msg).slice(0, 120) : t('common.retryLast')
+  toast({ title: t('common.unexpectedError') + ': ' + detail, kind: 'error', duration: 5000 })
+}
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 async function api(m, url, body, tries = 3) { // Error carries .status/.detail; GET auto-retries 503 with backoff (idempotent only, never 429: a limit hit must surface, not re-hit the bucket)
   let lastErr = null

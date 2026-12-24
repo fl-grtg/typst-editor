@@ -11,12 +11,15 @@
   "ok": "OK",
   "requestFailed": "Żądanie nie powiodło się",
   "retry": "Spróbuj ponownie",
+  "retryLast": "Spróbuj ponownie wykonać ostatnią czynność",
   "roleAria": "Rola",
   "roleEditor": "Edytor",
   "roleOwner": "Właściciel",
   "roleReviewer": "Recenzent",
   "save": "Zapisz",
   "storageFull": "Pamięć przeglądarki jest pełna. Wersja robocza nie została zachowana. Skopiuj tekst przed wyjściem.",
+  "toastAction": "Akcja",
   "today": "Dzisiaj",
+  "unexpectedError": "Coś poszło nie tak",
   "yesterday": "Wczoraj"
 }

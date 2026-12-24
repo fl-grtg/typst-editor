@@ -11,12 +11,15 @@
   "ok": "OK",
   "requestFailed": "Error en la solicitud",
   "retry": "Reintentar",
+  "retryLast": "Vuelve a intentar tu última acción",
   "roleAria": "Rol",
   "roleEditor": "Editor",
   "roleOwner": "Propietario",
   "roleReviewer": "Revisor",
   "save": "Guardar",
   "storageFull": "El almacenamiento del navegador está lleno. El borrador no se ha guardado. Copia tu texto antes de salir.",
+  "toastAction": "Acción",
   "today": "Hoy",
+  "unexpectedError": "Algo salió mal",
   "yesterday": "Ayer"
 }

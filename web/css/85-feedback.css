@@ -2,17 +2,64 @@
    Empty state, toast
    ========================================================================== */
 #toast {
-  position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%);
-  z-index: var(--z-toast); display: none; max-width: min(440px, calc(100vw - 32px));
-  padding: 7px 12px; font-size: 12.5px; line-height: 1.35; white-space: pre-line;
-  background: var(--card); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: var(--sh-pop); transition: opacity .3s ease;
-  align-items: center; gap: 8px;
+  --toast-width: 320px;
+  --toast-top-clearance: calc(16px + env(safe-area-inset-top));
+  --toast-bottom: calc(16px + env(safe-area-inset-bottom));
+  --toast-clearance: var(--toast-bottom);
+  /* The stack scrolls, so it clips at its padding edge: leave room for the whole --sh-toast. */
+  --toast-pad-y: 48px;
+  --toast-pad-left: 32px;
+  --toast-pad-x: 16px;
+  position: fixed; right: 0; bottom: calc(var(--toast-bottom) - var(--toast-pad-y));
+  z-index: var(--z-toast); display: flex; flex-direction: column; gap: 10px;
+  width: min(calc(var(--toast-width) + var(--toast-pad-left) + var(--toast-pad-x) + env(safe-area-inset-left) + env(safe-area-inset-right)), 100vw);
+  max-height: calc(var(--visible-height, 100dvh) - var(--toast-clearance) - var(--toast-top-clearance) + var(--toast-pad-y) + var(--toast-pad-y));
+  padding: var(--toast-pad-y) calc(var(--toast-pad-x) + env(safe-area-inset-right)) var(--toast-pad-y) calc(var(--toast-pad-left) + env(safe-area-inset-left));
+  margin: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  background: none; border: 0; box-shadow: none; pointer-events: none;
 }
-#toast span { min-width: 0; }
-body:not(.editonly):not(.file-view) #toast { bottom: calc(68px + env(safe-area-inset-bottom)); }
-#toast.error { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
-#toast button { margin-left: 4px; flex: none; white-space: nowrap; background: color-mix(in srgb, currentColor 13%, transparent); color: inherit; border: 0; border-radius: var(--r-xs); box-shadow: none; min-height: 24px; padding: 2px 9px; font-size: 12px; font-weight: 500; }
-#toast button:hover { background: color-mix(in srgb, currentColor 22%, transparent); }
+#toast.overflowing { pointer-events: auto; }
+#toast::-webkit-scrollbar { display: none; }
+#toast:empty, #toast[hidden] { display: none; }
+.toast {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: 11px; flex: 0 0 auto; min-width: 0;
+  padding: 13px 10px 13px 14px; pointer-events: auto;
+  font-size: 13px; line-height: 18px; white-space: pre-line;
+  background: var(--card); color: var(--text); border-radius: var(--r-lg);
+  box-shadow: var(--sh-toast); animation: toastIn .18s ease-out; transition: opacity .18s ease, transform .18s ease;
+}
+@keyframes toastIn { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+.toast.leaving { pointer-events: none; opacity: 0; transform: translateY(4px) scale(.98); }
+.toastIco { display: inline-flex; width: 18px; height: 18px; color: var(--sub); }
+.toastIco svg { width: 18px; height: 18px; }
+/* Solid status marks: the shape takes the status color, the glyph is cut out in the card color. */
+.toastIco path { stroke: var(--card); stroke-width: 1.7; }
+.toastIco circle, .toast.warning .toastIco path:first-child { fill: currentColor; stroke: currentColor; }
+.toast.error .toastIco { color: var(--danger); }
+.toast.success .toastIco { color: var(--addition); }
+.toast.warning .toastIco { color: var(--warning); }
+.toast.info .toastIco { color: var(--acc); }
+/* Messages without a type get a neutral mark, so all texts line up. */
+.toast:not(:has(.toastIco))::before {
+  content: "i"; content: "i" / ""; display: grid; place-items: center; width: 16px; height: 16px; margin: 1px;
+  border-radius: 50%; background: var(--faint); color: var(--card); font: 700 11px/1 var(--ui);
+}
+.toastBody { grid-column: 2; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.toastTitle { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.toastDesc { min-width: 0; font-size: 12.5px; color: var(--sub); overflow-wrap: anywhere; }
+.toastBody > .toastDesc:only-child { font-size: 13px; color: var(--text); }
+.toastAction {
+  grid-area: 2 / 2; justify-self: start; min-height: 26px; margin: 5px 0 -3px -8px; padding: 2px 8px;
+  border: 0; border-radius: var(--r-xs); background: transparent; box-shadow: none; color: var(--acc); font-size: 13px; font-weight: 600; text-align: left;
+}
+.toastClose {
+  grid-area: 1 / 3; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+  margin: -3px 0; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent;
+  box-shadow: none; color: var(--faint);
+}
+.toastAction:hover { background: var(--hover); }
+.toastClose:hover { background: var(--hover); color: var(--text); }
+.toastClose svg { width: 14px; height: 14px; }
 /* Connection status (wsTxt) */
 #wsTxt.is-off { color: var(--faint); }
 

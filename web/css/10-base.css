@@ -65,7 +65,7 @@ select option { background: var(--card); color: var(--text); }
 /* Buttons: default = quiet tinted, primary = ink, danger */
 .btn, #preview .empty button, .row button, #mYes, #mNo, .mTop button, .save, #login #go,
 #setPop .step, #setPop .btnSecondary, #setPop .btnDanger, #media > button,
-#histPop .srow button, aside .empty button, aside #new, aside #upDoc, #userBox button, #toast button {
+#histPop .srow button, aside .empty button, aside #new, aside #upDoc, #userBox button {
   border: 1px solid var(--line-2); border-radius: var(--r-sm);
   background: var(--card); color: var(--text);
   font-weight: 500; font-size: 12.5px; padding: 5px 12px; min-height: 30px;

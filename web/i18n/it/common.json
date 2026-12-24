@@ -11,12 +11,15 @@
   "ok": "OK",
   "requestFailed": "Richiesta non riuscita",
   "retry": "Riprova",
+  "retryLast": "Riprova la tua ultima azione",
   "roleAria": "Ruolo",
   "roleEditor": "Editor",
   "roleOwner": "Proprietario",
   "roleReviewer": "Revisore",
   "save": "Salva",
   "storageFull": "Lo spazio del browser è esaurito. La bozza non è stata conservata. Copia il testo prima di uscire.",
+  "toastAction": "Azione",
   "today": "Oggi",
+  "unexpectedError": "Si è verificato un errore",
   "yesterday": "Ieri"
 }

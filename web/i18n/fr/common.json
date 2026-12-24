@@ -11,12 +11,15 @@
   "ok": "OK",
   "requestFailed": "Échec de la requête",
   "retry": "Réessayer",
+  "retryLast": "Veuillez réessayer votre dernière action",
   "roleAria": "Rôle",
   "roleEditor": "Éditeur",
   "roleOwner": "Propriétaire",
   "roleReviewer": "Réviseur",
   "save": "Enregistrer",
   "storageFull": "Le stockage du navigateur est saturé. Le brouillon n’a pas été conservé. Copiez votre texte avant de quitter.",
+  "toastAction": "Action",
   "today": "Aujourd’hui",
+  "unexpectedError": "Une erreur s’est produite",
   "yesterday": "Hier"
 }

@@ -235,8 +235,8 @@ def test_11_shortcut_settings_conflict_reset(page):
     page.keyboard.press("Control+Alt+K")  # rebind and persist
     expect(fmt.locator(".shortcutKbd")).to_have_text("Ctrl+Alt+K")
     toast = page.locator("#toast")
-    expect(toast.locator("button")).to_have_text("Undo")  # a changed binding can be undone
-    toast.locator("button").click()  # undo keeps Settings open
+    expect(toast.locator(".toastAction")).to_have_text("Undo")  # a changed binding can be undone
+    toast.locator(".toastAction").click()  # undo keeps Settings open
     assert page.evaluate("() => !('format' in JSON.parse(localStorage.getItem('typst_shortcuts') || '{}'))")
     expect(pop).to_be_visible()
     fmt = pop.locator('[data-shortcut-row="format"]')
@@ -300,8 +300,8 @@ def test_11_shortcut_settings_conflict_reset(page):
     expect(save.locator(".shortcutUnset")).to_have_text("Not set")
     expect(fmt.locator(".shortcutKbd")).to_have_text("Ctrl+S")
     toast = page.locator("#toast")
-    expect(toast.locator("button")).to_have_text("Undo")
-    toast.locator("button").click()  # undo restores the replaced binding too
+    expect(toast.locator(".toastAction")).to_have_text("Undo")
+    toast.locator(".toastAction").click()  # undo restores the replaced binding too
     expect(pop).to_be_visible()  # undo never closes Settings
     fmt = pop.locator('[data-shortcut-row="format"]')
     save = pop.locator('[data-shortcut-row="save"]')
@@ -327,8 +327,9 @@ def test_11_shortcut_settings_conflict_reset(page):
     page.keyboard.press("Control+Alt+K")
     fmt.locator('[data-shortcut-reset="format"]').click()
     expect(fmt.locator(".shortcutKbd")).to_have_text("Alt+Shift+F")
-    expect(page.locator("#toast button")).to_have_text("Undo")
-    page.locator("#toast button").click()  # undo a reset restores the custom binding
+    expect(page.locator("#toast .toastAction")).to_have_text("Undo")
+    page.locator("#toast .toastAction").hover()
+    page.locator("#toast .toastAction").click()  # undo a reset restores the custom binding
     expect(pop).to_be_visible()  # undo keeps Settings open
     fmt = pop.locator('[data-shortcut-row="format"]')
     expect(fmt.locator(".shortcutKbd")).to_have_text("Ctrl+Alt+K")
@@ -553,13 +554,13 @@ def test_12_shortcut_safety_and_behavior(page):
     expect(fmt.locator(".shortcutKbd.recording")).to_have_count(0)
     expect(fmt.locator(".shortcutKbd")).to_have_text("Alt+Shift+F")
 
-    # Clearing a binding offers undo in the toast. The toast hides after 8 s: read its content from the
-    # DOM (hidden is fine) and click the button directly, so a stalled runner cannot miss the window.
+    # Clearing a binding offers undo in the toast. Hovering pauses its 8 s timer while we act.
     fmt.locator('[data-shortcut-clear="format"]').click()
-    expect(fmt.locator(".shortcutUnset")).to_have_text("Not set")
     toast = page.locator("#toast")
-    expect(toast.locator("button")).to_have_text("Undo")
-    toast.locator("button").evaluate("b => b.click()")
+    toast.locator(".toastAction").hover()
+    expect(fmt.locator(".shortcutUnset")).to_have_text("Not set")
+    expect(toast.locator(".toastAction")).to_have_text("Undo")
+    toast.locator(".toastAction").click()
     assert page.evaluate("() => !('format' in JSON.parse(localStorage.getItem('typst_shortcuts') || '{}'))")
     expect(pop).to_be_visible()  # undo keeps Settings open
     fmt = pop.locator('[data-shortcut-row="format"]')
@@ -620,14 +621,16 @@ def test_12_shortcut_safety_and_behavior(page):
     save = pop.locator('[data-shortcut-row="save"]')
     save.locator('[data-shortcut-clear="save"]').click()
     expect(save.locator(".shortcutUnset")).to_have_text("Not set")
-    pop.get_by_role("button", name="Close", exact=True).click()
-    page.locator('#menubar [data-menu="file"]').click()
+    # Hover pauses the undo toast timer; the intervening clicks go through DOM clicks so the pointer (and pause) stays put.
+    page.locator("#toast .toastAction").hover()
+    pop.get_by_role("button", name="Close", exact=True).evaluate("b => b.click()")
+    page.locator('#menubar [data-menu="file"]').evaluate("b => b.click()")
     save_item = page.locator("#menu button").filter(has_text="Save now")
     expect(save_item).to_have_count(1)
     expect(save_item.locator(".kbd")).to_have_count(0)
     page.keyboard.press("Escape")
-    expect(page.locator("#toast button")).to_be_visible()
-    page.locator("#toast button").click()
+    expect(page.locator("#toast .toastAction")).to_be_visible()
+    page.locator("#toast .toastAction").click()
     open_settings(page)
     pop.locator('.setNavItem[data-category="shortcuts"]').click()
     expect(pop.locator('[data-shortcut-row="save"] .shortcutKbd')).to_have_text("Ctrl+S")
