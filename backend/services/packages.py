@@ -34,6 +34,7 @@ THUMB_MAX = 2 * 1024 * 1024
 CACHE_MAX = 1024 * 1024 * 1024  # all archives together, the least recently used ones go first
 INDEX_TTL = 600  # the registry's own max-age
 DEADLINE = 60  # seconds for one whole download (httpx only limits each read); the preview gives up after 90
+THUMB_DEADLINE = 15
 RETRY_AFTER = 15  # no new attempt this soon after a failure, whoever asks; browsers wait as long (PKG_PAUSE in 50-preview.js)
 MISSING_FOR = 60
 TMP_PREFIX = ".tmp-"
@@ -41,6 +42,7 @@ TMP_PREFIX = ".tmp-"
 _running: dict[Path, asyncio.Task[None]] = {}
 _failed: dict[Path, tuple[float, int, str]] = {}  # file (or its folder: whole registry) -> (until, status, detail)
 _slots = asyncio.Semaphore(8)
+_thumb_slots = asyncio.Semaphore(3)  # pictures never keep a package waiting
 _prune_lock = threading.Lock()
 
 
@@ -100,17 +102,22 @@ def _fail(key: Path, seconds: int, status: int, detail: str) -> HTTPException:
 
 
 async def _download(name: str, path: Path) -> None:
-    async with _slots:
-        for key in (path, path.parent):
+    # A dialog asks for dozens of pictures at once. They wait among themselves, and one that finds no connection
+    # stops only the other pictures: the next package still gets its own attempt.
+    thumb = name.endswith(".webp")
+    registry = path.parent
+    down = registry / "thumbnails" if thumb else registry
+    async with _thumb_slots if thumb else _slots:
+        for key in (path, down, registry):
             until, status, detail = _failed.get(key, (0.0, 0, ""))
             if time.monotonic() < until:
                 raise HTTPException(status, detail)
         try:
-            async with asyncio.timeout(DEADLINE):
+            async with asyncio.timeout(THUMB_DEADLINE if thumb else DEADLINE):
                 await _fetch(name, path)
         except (httpx.ConnectError, httpx.ConnectTimeout) as e:
             log.warning("package registry unreachable: %r", e)
-            raise _fail(path.parent, RETRY_AFTER, 502, "Could not reach the package registry") from e
+            raise _fail(down, RETRY_AFTER, 502, "Could not reach the package registry") from e
         except (httpx.HTTPError, TimeoutError, ValueError) as e:
             log.warning("package download failed (%s): %r", name, e)
             raise _fail(path, RETRY_AFTER, 502, "Package download failed") from e

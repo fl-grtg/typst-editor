@@ -44,6 +44,29 @@ def test_list_has_each_package_once_with_the_newest_version_first(c, listed):
     assert listed.asked == ["index.json"]
 
 
+def test_malformed_entries_do_not_break_the_list(c, listed):
+    template = {"path": "t", "entrypoint": "main.typ"}
+    odd = [entry("a", "1.0.0", template=template) | {"authors": 5, "categories": "cv", "keywords": {"x": 1}, "disciplines": True},
+           entry("b", "1.0.0", template=template) | {"authors": ["Ann", 5, None], "categories": [["cv"], "cv"], "keywords": [1], "disciplines": ["law"]},
+           entry("d", "1.0.0", compiler="9" * 5000, description="half a character: \ud800"),
+           entry("c", "1.0.0") | {"name": 7}, None, 3, ["x"]]
+    listed.files["index.json"] = json.dumps(odd + INDEX).encode()
+    found = {p["name"]: p.get("template") for p in c.get("/api/packages").json()}
+    assert set(found) == {"a", "b", "d", "cetz", "alpha"}
+    assert found["a"] == {"version": "1.0.0", "license": "MIT", "authors": [], "categories": [], "keywords": []}
+    assert found["b"] == {"version": "1.0.0", "license": "MIT", "authors": ["Ann"], "categories": ["cv"], "keywords": ["law"]}
+    r = c.post("/api/packages/project", json={"name": "nope", "version": "1.0.0", "title": "x"})
+    assert (r.status_code, r.json()["detail"]) == (404, "Template not found")
+
+
+def test_list_is_limited_per_user(c, listed, monkeypatch):
+    monkeypatch.setenv("RATE_PACKAGES_PER_MIN", "1")
+    assert [c.get("/api/packages").status_code for _ in range(2)] == [200, 429]
+    c.post("/api/logout")
+    register_user(c, "bob")
+    assert c.get("/api/packages").status_code == 200
+
+
 def test_list_follows_a_new_index(c, listed, monkeypatch):
     c.get("/api/packages")
     listed.files["index.json"] = json.dumps([entry("other", "2.0.0")]).encode()

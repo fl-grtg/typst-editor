@@ -22,13 +22,14 @@ from backend.services import packages, projectzip
 TYPST_VERSION = (0, 15, 1)  # the compiler we ship (Dockerfile, vendor/)
 UNPACKED_MAX = 256 * 1024 * 1024  # a whole archive while reading it, its template may have EXPORT_MAX of that
 MEMBERS_MAX = 20_000
+HEADERS_MAX = 256 * 1024  # what one entry may have besides its content (long names, attributes): tarfile keeps it in memory
 
 _lock = threading.Lock()
 _list: tuple[tuple[str, int], bytes] | None = None  # (index path, mtime) -> gzipped compact list
 
 
 def _version(raw: str) -> tuple[int, ...]:
-    nums = [int(n) for n in re.findall(r"\d+", raw)[:3]]
+    nums = [int(n) for n in re.findall(r"\d{1,9}", raw)[:3]]
     return tuple(nums + [0] * (3 - len(nums)))
 
 
@@ -40,12 +41,16 @@ def _person(raw: str) -> str:
     return re.sub(r"\s*<[^>]*>", "", raw).strip()  # without e-mail or web address
 
 
+def _texts(value: Any) -> list[str]:
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
 def compact(index: list[Any]) -> list[dict[str, Any]]:
     """One entry per package, versions newest first. The index repeats everything for each version and is far
     larger. Packages with many releases come first: the registry has no download numbers."""
     by_name: dict[str, list[dict[str, Any]]] = {}
     for e in index:
-        if isinstance(e, dict) and packages.ARCHIVE_RE.fullmatch(f"{e.get('name')}-{e.get('version')}.tar.gz"):
+        if isinstance(e, dict) and isinstance(e.get("name"), str) and packages.ARCHIVE_RE.fullmatch(f"{e.get('name')}-{e.get('version')}.tar.gz"):
             by_name.setdefault(e["name"], []).append(e)
     out = []
     for name, entries in by_name.items():
@@ -58,9 +63,9 @@ def compact(index: list[Any]) -> list[dict[str, Any]]:
         if isinstance(best.get("template"), dict) and _supported(best):
             item["template"] = {
                 "version": best["version"], "license": str(best.get("license") or ""),
-                "authors": [_person(str(a)) for a in best.get("authors") or []],
-                "categories": best.get("categories") or [],
-                "keywords": [*(best.get("keywords") or []), *(best.get("disciplines") or [])]}
+                "authors": [_person(a) for a in _texts(best.get("authors"))],
+                "categories": _texts(best.get("categories")),
+                "keywords": _texts(best.get("keywords")) + _texts(best.get("disciplines"))}
         out.append(item)
     out.sort(key=lambda p: (-len(p["versions"]), p["name"]))
     return out
@@ -77,7 +82,7 @@ def _build(path: Path) -> bytes:
         key = (str(path), path.stat().st_mtime_ns)
         if _list is None or _list[0] != key:
             body = json.dumps(compact(json.loads(path.read_bytes())), ensure_ascii=False, separators=(",", ":"))
-            _list = key, gzip.compress(body.encode(), 6, mtime=0)
+            _list = key, gzip.compress(body.encode(errors="replace"), 6, mtime=0)
         return _list[1]
 
 
@@ -85,12 +90,17 @@ class _Capped:
     """Reads a decompressed archive up to a limit, so a small download cannot unpack without end."""
 
     def __init__(self, stream: gzip.GzipFile) -> None:
-        self.stream, self.left = stream, UNPACKED_MAX
+        self.stream, self.pos, self.end = stream, 0, HEADERS_MAX
+
+    def allow(self, content_end: int) -> None:
+        """Up to the end of this entry's content and the next header."""
+        self.end = min(content_end + HEADERS_MAX, UNPACKED_MAX)
 
     def read(self, size: int = -1) -> bytes:
-        data = self.stream.read(size if 0 <= size <= self.left else self.left + 1)
-        self.left -= len(data)
-        if self.left < 0:
+        left = self.end - self.pos
+        data = self.stream.read(size if 0 <= size <= left else left + 1)
+        self.pos += len(data)
+        if self.pos > self.end:
             raise HTTPException(413, "Template too large")
         return data
 
@@ -105,9 +115,11 @@ def _template_zip(archive: Path, folder: str, out: IO[bytes]) -> None:
     prefix = "" if folder == "." else folder + "/"
     count = total = 0
     try:
-        with gzip.GzipFile(archive) as raw, tarfile.open(fileobj=cast(IO[bytes], _Capped(raw)), mode="r|") as tar, \
+        with gzip.GzipFile(archive) as raw, tarfile.open(fileobj=cast(IO[bytes], capped := _Capped(raw)), mode="r|") as tar, \
                 zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
             for seen, member in enumerate(tar):
+                capped.allow(tar.offset)  # where the next header starts
+                tar.members.clear()  # type: ignore[attr-defined]  # it would keep every header until the end
                 if seen >= MEMBERS_MAX:
                     raise HTTPException(413, "Too many files in the package")
                 name = member.name.removeprefix("./")
@@ -125,7 +137,7 @@ def _template_zip(archive: Path, folder: str, out: IO[bytes]) -> None:
                 source = tar.extractfile(member)
                 assert source is not None  # a regular file always has content
                 z.writestr(name[len(prefix):], source.read())
-    except (tarfile.TarError, EOFError, OSError, ValueError) as e:
+    except (tarfile.TarError, EOFError, OSError, ValueError, RecursionError) as e:  # recursion: endless chain of long names
         raise HTTPException(502, "Could not read the package") from e
 
 
@@ -141,7 +153,8 @@ async def create_project(user: str, name: str, version: str, title: str) -> dict
 
 
 def _find(index: Path, name: str, version: str) -> dict[str, Any] | None:
-    return next((e for e in json.loads(index.read_bytes()) if e.get("name") == name and e.get("version") == version), None)
+    return next((e for e in json.loads(index.read_bytes())
+                 if isinstance(e, dict) and e.get("name") == name and e.get("version") == version), None)
 
 
 def _create(user: str, archive: Path, template: dict[str, Any], title: str) -> dict[str, Any]:

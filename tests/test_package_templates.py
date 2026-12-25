@@ -1,6 +1,7 @@
 """Projects from Typst Universe templates (fake registry, no network)."""
 from __future__ import annotations
 
+import gzip
 import io
 import json
 import tarfile
@@ -106,6 +107,31 @@ def test_limits_while_reading(c, universe, monkeypatch, limit, value, status):
     universe.publish(tar({"template/main.typ": b"123456", "outside.bin": b"0" * 100_000, "template/z.typ": b""}))
     monkeypatch.setattr(package_index, limit, value)
     assert create(c).status_code == status
+
+
+def header(kind: bytes, size: int = 0) -> bytes:
+    info = tarfile.TarInfo("template/x")
+    info.type, info.size = kind, size
+    return info.tobuf(tarfile.GNU_FORMAT)
+
+
+@pytest.mark.parametrize("kind", [tarfile.GNUTYPE_LONGNAME, tarfile.XHDTYPE], ids=["long name", "pax"])
+def test_large_headers_are_not_read_into_memory(c, universe, monkeypatch, kind):
+    read, normal = [], package_index._Capped.read
+    monkeypatch.setattr(package_index._Capped, "read", lambda self, size=-1: read.append(len(data := normal(self, size))) or data)
+    size = 20 * 1024 * 1024
+    first = tar({"template/main.typ": b"x", "template/big.bin": b"x" * 1024 * 1024})  # content does not count as header
+    universe.publish(gzip.compress(gzip.decompress(first).rstrip(b"\0") + header(kind, size) + b"a" * size))
+    r = create(c)
+    assert (r.status_code, r.json()["detail"]) == (413, "Template too large")
+    assert 1024 * 1024 < sum(read) < 2 * 1024 * 1024
+
+
+def test_endless_chain_of_long_names_is_refused(c, universe):
+    universe.publish(gzip.compress(header(tarfile.GNUTYPE_LONGNAME) * 500))
+    r = create(c)
+    assert (r.status_code, r.json()["detail"]) == (502, "Could not read the package")
+    assert "My CV" not in [p["title"] for p in c.get("/api/projects").json()["projects"]]
 
 
 def test_file_count_is_limited(c, universe, monkeypatch):
