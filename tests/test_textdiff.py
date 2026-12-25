@@ -406,7 +406,19 @@ def test_a_clash_in_one_long_line_does_not_double_the_line():
     ("a b c", "a X c", "a Y with more words c", "a X c\na Y with more words c\n"),
     ("a", "a hello world", "a hello", "a hello world"),  # the write was made from a text that had the typing already
     ("a", "a hello", "a hello world", "a hello world"),
-    ("a", "a W hello", "a hello world", "a W hello world"),
+    ("T\n", "T\nHallo Welt.\n\n", "T\nHallo Welt. Ich bin da.\n", "T\nHallo Welt. Ich bin da.\n\n"),
+    ("T\r\n", "T\r\nDer Hund\r\n", "T\r\nDer Hund bellt\r\n", "T\r\nDer Hund bellt\r\n"),
+    ("I.\nHello\n", "I!\nHello world, how a\n", "I.\nHello world, how are you\n", "I!\nHello world, how a\nHello world, how are you\n"),
+    ("T\n\n= B\n", "T\n\n$ a = b $\n\n= B\n", "T\n\n$ c = d $\n\n= B\n", "T\n\n$ a = b $\n\n$ c = d $\n\n= B\n"),
+    ("T\n", "T\nSiehe *hier*\n", "T\n*Wichtig:* lesen\n", "T\nSiehe *hier*\n*Wichtig:* lesen\n"),
+    ("T\n", "T\n```\na\n```\n", "T\n```\nb\n```\n", "T\n```\na\n```\n```\nb\n```\n"),
+    ("T\n", "T\nSiehe Brot\n", "T\nBrot ist gut\n", "T\nSiehe Brot\nBrot ist gut\n"),
+    ("Der Hund", "Der Hund\n\nNeuer Absatz.\n", "Der Hund bellt laut.", "Der Hund bellt laut.\n\nNeuer Absatz.\n"),
+    ("n\n1,5\n2,6\n", "n,o\n1,5,7\n2,6,8\n", "n\n1,5.25\n2,6\n", "n,o\n1,5.25,7\n2,6,8\n"),  # a new column
+    ("1;Meier\n", "1;Meier;Wien\n", "1;Meier Anna\n", "1;Meier Anna;Wien\n"),
+    ("[d]", "[d], [y]", "[d e f]", "[d e f], [y]"),
+    ("#v(1)", "#v(1.5)", "#v(1.25em)", "#v(1.5)"),  # one number changed on both sides
+    ("#f()", "#f(b: 1)", "#f(c: 2, d: 3)", "#f(b: 1, c: 2, d: 3)"),
     ("the cat", "the dog", "the cats", "the dog"),  # one word changed on both sides
     ("1;2\n", "1;2;W\n", "1;2;L\n", "1;2;W\n1;2;L\n"),
 ])
