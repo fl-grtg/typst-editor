@@ -28,6 +28,7 @@
   "typstValue": "Typst-waarde van het type {v}",
   "unfold": "Uitklappen",
   "csvPasteLarge": "Te veel cellen om te plakken. Splits ze op in kleinere blokken.",
+  "tablePasteLarge": "Te veel cellen voor een tabel. Als tekst geplakt.",
   "citeLibrary": "Citeren uit bibliotheek",
   "citation": "Bronverwijzing",
   "source": "Bron",

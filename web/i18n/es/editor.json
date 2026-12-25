@@ -28,6 +28,7 @@
   "typstValue": "Valor Typst de tipo {v}",
   "unfold": "Expandir",
   "csvPasteLarge": "Demasiadas celdas para pegar. Divídelas en bloques más pequeños.",
+  "tablePasteLarge": "Demasiadas celdas para una tabla. Se han pegado como texto.",
   "citeLibrary": "Citar desde la biblioteca",
   "citation": "Cita",
   "source": "Fuente",
