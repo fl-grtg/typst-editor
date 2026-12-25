@@ -64,6 +64,7 @@ class CommentNew(BaseModel):
     package_id: str = Field(default="", max_length=80)
     anchor_quote: str | None = Field(default=None, max_length=500)
     anchor_range: str | None = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$")
+    occurrence: int = Field(default=0, ge=0, le=1000000)  # printed copy the comment was made on, 0 = made in the source
     replaces_id: str | None = Field(default=None, max_length=100)
     deleted: bool = False
     resolved: bool | None = None  # with replaces_id: proposed thread state, None = unchanged

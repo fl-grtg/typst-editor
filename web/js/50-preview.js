@@ -2,15 +2,24 @@
 let renderN = 0, shownN = 0, pvMetaGen = 0, renderT = 0, oldPdf = null, pvTexts = [] // renderN: newest request, shownN: newest result on screen, pvMetaGen: render that owns the page state (text anchors below)
 let pvLinks = [], pvOutline = [], pvOutlineGen = -1 // PDF layer: link boxes per page (viewport units) + outline with resolved pages + render generation it belongs to
 let pvImgs = [], pvImgNeed = 0 // image boxes per page (operator list), only filled when the document actually draws images
+// Printed text on the preview (js/features/paper*.js). Declared here because opening a document needs it before those files ran.
+let paperJob = null, paperOld = null // { id, sources, main, P } on screen; the model the selection was made on
+const paperRaw = new Map() // render id -> origin map of the compiler, waiting to be read
+let paperSel = null // selected letters { from, to, all, touch }
+let paperDrag = null, paperTouch = null, paperSkip = 0, paperPaintT = 0, paperInk = null, paperBarOn = false
+let paperCard = null // { fresh: { … } } a new comment, or { ids: [thread id, …] } open threads
+let paperGlow = [], paperGlowKey = '' // selections from the editor and co-authors, drawn on the pages
+let paperMarkList = [], paperMarkKey = '', paperMarkT = 0, paperMarkOf = null, paperHot = [] // paperHot: ids of the marks under the mouse
+let paperTipT = 0, paperTipKey = '' // the comment shown under the mouse
 let cmpWait = 0, lastInfra = false // compiler missing / last render infra error (watchdog heals)
 const typstReady = () => !!typstMod // The bundle sets window.$typst before fonts and local WASM URLs are configured.
 const PV_WORKER_URL = '/vendor/typst-all-in-one-0.8.0-rc3-89646b6f5523.js' // pinned, self-hosted (see vendor/); bundles Typst 0.15.1 (= CLI 0.15.1), RC chosen deliberately for compiler parity
-const PV_WORKER_WASM = '/vendor/typst-compiler-0.8.0-rc3-85a071522388.wasm' // worker compiles only: no renderer WASM needed (pdf.js draws)
+const PV_WORKER_WASM = '/vendor/typst-compiler-0.8.0-rc3-map-8d4689f3ae93.wasm' // patched to report letter origins (compiler/README.md); worker compiles only: no renderer WASM needed (pdf.js draws)
 // measured 10.10.: no `new Worker` anywhere in web/ — compile + full raster ran on the main thread, typing stalled on big docs
 const PV_WORKER_SRC = `
 self.window = self // typst bundle touches bare window at import time (renderer heritage): alias it, compile never needs DOM
 var T = null, M = null, baseFontBytes = [], loadedFontSig = '|'
-var lastKey = '', lastPdf = null, lastDiags = []
+var lastKey = '', lastPdf = null, lastDiags = [], lastMap = null
 function nowMs() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now() }
 function fix(v, n) {
   if (typeof v === 'bigint') return Number(v)
@@ -44,6 +53,9 @@ async function applyWorkerFonts(j) {
   return true
 }
 var queued = [], initFailed = false
+function sendMap(id) { // where every printed letter comes from (see compiler/glyph_map.rs): after the PDF, so it never waits
+  if (lastMap) { var b = lastMap.slice(); postMessage({ kind: 'map', id: id, map: b }, [b.buffer]) }
+}
 onmessage = function (e) {
   var j = e.data || {}
   if (j.cmd === 'init') {
@@ -87,6 +99,7 @@ onmessage = function (e) {
         var copy = lastPdf.slice()
         postMessage({ kind: 'done', id: j.id, pdf: copy, diags: lastDiags, mapped: true, fontsApplied: true, cacheHit: true,
           perf: { fontsMs: fontsMs, shadowMs: 0, resetMs: 0, compileMs: 0, diagMs: 0, pdfBytes: copy.length, full: false, deltaFiles: 0, totalMs: nowMs() - t0 } }, [copy.buffer])
+        sendMap(j.id)
         return
       }
       var ts = nowMs()
@@ -105,7 +118,8 @@ onmessage = function (e) {
       var c = await T.getCompiler()
       if (j.full) { var tr = nowMs(); await c.reset(); resetMs = nowMs() - tr } // remapped shadow only: resetting every keystroke drops the incremental cache
       var tc = nowMs()
-      var r = await c.compile({ mainFilePath: j.mainPath, format: 1, diagnostics: 'full' })
+      var w = c.compiler.snapshot(undefined, j.mainPath, undefined) // kept open: PDF and map come from the same compiled pages
+      var r = w.get_artifact(1, 3) // 1 = pdf, 3 = full diagnostics
       compileMs = nowMs() - tc
       var pdf = r.result
       var td = nowMs()
@@ -116,6 +130,9 @@ onmessage = function (e) {
       if (pdf && pdf.length) {
         lastKey = cacheKey; lastPdf = pdf.slice(); lastDiags = diags
         postMessage({ kind: 'done', id: j.id, pdf: pdf, diags: diags, mapped: mapped, fontsApplied: fontsApplied, perf: perf }, [pdf.buffer])
+        lastMap = null
+        try { lastMap = w.get_artifact(3, 3).result; w.free() } catch (e5) {}
+        sendMap(j.id)
       } else { // content error: resolved without bytes — diags carry the positions, message tops the empty state
         lastKey = ''; lastPdf = null; lastDiags = []
         var firstMsg = ''
@@ -316,7 +333,7 @@ function ensureTypst() {
     if (!window.$typst) window.$typst = m.$typst || m.default || m
     // bundle default points to missing WASM (404): pin explicitly (see docs example)
     const fontLoader = (m.preloadRemoteFonts || m.loadFonts)(mainBaseFonts, { assets: false }) // local fonts, no remote fetch
-    window.$typst.setCompilerInitOptions({ getModule: () => '/vendor/typst-compiler-0.8.0-rc3-85a071522388.wasm', beforeBuild: [fontLoader] })
+    window.$typst.setCompilerInitOptions({ getModule: () => '/vendor/typst-compiler-0.8.0-rc3-map-8d4689f3ae93.wasm', beforeBuild: [fontLoader] })
     window.$typst.setRendererInitOptions({ getModule: () => '/vendor/typst-renderer-0.8.0-rc3-b6947e0293db.wasm', beforeBuild: [fontLoader] })
     typstMod = m
   }).catch(e => {
@@ -379,6 +396,7 @@ function pvEnsureWorker() { // compile worker (Blob URL: no shell/backend change
       if (m.fail && docId) render() // worker dead on arrival: fall back without waiting for the watchdog
       return
     }
+    if (m.kind === 'map') { paperMapped(m.id, m.map); return }
     if (m.kind !== 'done') return
     const j = pvJobs.get(m.id)
     if (!j) return
@@ -629,6 +647,15 @@ function pvSrcList() { // live source texts for honest cross-file anchors: [{key
   } catch (e) {}
   return out
 }
+function pvSourceTexts(inputs) { // exactly the texts this render was compiled from
+  const out = []
+  for (const { name, bytes } of inputs) {
+    if (!/\.typ$/i.test(name)) continue
+    if (!pvDecoded.has(bytes)) pvDecoded.set(bytes, new TextDecoder().decode(bytes))
+    out.push([name, pvDecoded.get(bytes)])
+  }
+  return out
+}
 function pvMetaClaim(id) { // the shared page state can only be taken by a result at least as new as the last one
   if (id < pvMetaGen) return false
   pvMetaGen = id
@@ -766,6 +793,7 @@ async function renderNow(id) {
     const anchor = pvAnchorRead(preview) // at swap time: the awaits above take seconds, an early anchor goes stale
     shownN = id // a compiled result newer than the screen wins, even when another render is still queued
     pvShownKey = renderKey; pvShownDoc = myDoc
+    paperShown(job.id, new Map([['', main], ...pvSourceTexts(pf.inputs)]))
     pvSlots = nextSlots; pvTexts = nextTexts; pvTextDone = nextTextDone; pvLinks = nextLinks; pvImgs = nextImgs
     preview.replaceChildren(...pvSlots)
     try { oldPdf?.destroy() } catch (e) {} // only the document that was really on screen may be released here
@@ -1634,6 +1662,7 @@ async function renderDirect(id, preview) { // fallback: no worker (exotic browse
   if (!typstReady()) { noteCompiler(preview); lastInfra = true; ensureTypst().then(() => { if (docId) render() }).catch(() => {}); return } // loads in background, renders after
   if (!window.pdfjsLib) { $('cdnLine').style.display = 'block'; lastInfra = true; setTimeout(() => { if (docId) render() }, 3000); return } // lib blocked: retry later
   if (pvObs) pvObs.disconnect() // only now: an early return above keeps the visible pages, their observer and their slots
+  paperShown(id, null) // the emergency renderer reports no letter origins
   pvSlots = []; pvPageSize = null // bare canvases below: drop slot state (zoom clicks size them directly)
   cmpWait = 0; typstT0 = 0; $('cdnLine').style.display = 'none'
   let doc = null

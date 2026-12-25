@@ -84,3 +84,4 @@ The Dockerfile installs the pinned Typst CLI for `amd64` and `arm64`.
 - [`scripts/login_token.py`](../../scripts/login_token.py): create, list and revoke persistent `#token=` login links for a user. These links are not exposed in the web UI. Run it with the same `DATA_DIR` as the app.
 - [`scripts/reset_password.py`](../../scripts/reset_password.py): set a new password for a locked-out user and sign out all their sessions, see [Installation](../self-hosting/installation.md#forgotten-passwords).
 - [`scripts/vendor.py`](../../scripts/vendor.py): refresh pinned frontend assets in `vendor/`.
+- [`compiler/`](../../compiler/README.md): build the patched Typst compiler the preview uses.

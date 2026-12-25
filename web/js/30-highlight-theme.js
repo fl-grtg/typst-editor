@@ -91,7 +91,7 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       }
       return Decoration.set(quiet, true)
     }),
-    editableComp.of(EditorView.editable.of(true)), spellComp.of([]), intelComp.of([]), hlComp.of(hlField), peerField, findField, errLineField, syncLineField, dropField,
+    editableComp.of(EditorView.editable.of(true)), spellComp.of([]), intelComp.of([]), hlComp.of(hlField), peerField, findField, errLineField, syncLineField, dropField, paperField,
     EditorView.scrollMargins.of(view => $('find').hidden ? null : { top: view.documentPadding.top }),
     linter(null, { tooltipFilter: diagnostics => {
       const warnings = diagnostics.filter(d => d.severity === 'warning')
@@ -111,7 +111,7 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       if (u.docChanged) errKey = '' // re-anchor mapped marks even if the next compile reports identical positions
       if (u.docChanged || u.selectionSet || u.focusChanged || CMV.completionStatus(u.startState) !== CMV.completionStatus(u.state)) scheduleErrTip()
       if (u.docChanged || u.selectionSet || u.focusChanged) { if (typeof sigHelpSchedule === 'function') sigHelpSchedule(u.view) }
-      if (u.selectionSet || u.docChanged || u.focusChanged) pushPresence()
+      if (u.selectionSet || u.docChanged || u.focusChanged) { pushPresence(); paperLive() }
       if (u.selectionSet) try { updCNewTip() } catch (e) {}
       if (u.docChanged && !applying) { cmSelT = Date.now(); queueSyncPvEdit() } // typing: wait for the matching preview
       else if (u.selectionSet && !u.docChanged) { cmSelT = Date.now(); queueSyncPv() }
@@ -439,8 +439,7 @@ function commentY() { // the Y text comment ranges are relative to: the document
   if (mainThreads !== null) return fileLive?.synced ? fileLive : null
   return synced && ytext ? { ydoc, ytext } : null
 }
-function saveCommentRange(from, to) {
-  const y = commentY()
+function saveCommentRange(from, to, y = commentY()) {
   if (!y || to <= from) return null
   const encode = (pos, assoc) => btoa(String.fromCharCode(...Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(y.ytext, pos, assoc))))
   return encode(from, 1) + '.' + encode(to, -1)

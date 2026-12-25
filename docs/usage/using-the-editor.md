@@ -72,6 +72,7 @@ Downgrading a member from editor to reviewer takes effect immediately, including
 ## Review
 
 - **Comments** are attached to lines. Open the comments sidebar to see discussions across the project. Select a comment to jump to its file and line, reply or resolve it.
+- **On the pages**: select text in the preview to copy it or comment on it. Drag, double-click a word, triple-click a paragraph, or hold on a phone. Your selection lights up in the editor at the same time and the other way round, and co-authors see it live. The editor opens the file the text is written in; for text from several files it shows the one that includes them. A click ends the selection, the next one jumps to the source. Click a marked passage to open its discussion; a click anywhere else closes it again, unless you have typed something you have not sent yet.
 - **Mentions**: write `@username` in a comment to notify someone.
 - **Proposals**: reviewers (and agents in proposal mode) hand in their changes as a proposal. Owners and editors look at the diff and accept or discard it change by change, or accept all changes at once. Nothing changes before a human accepts it.
 - **Inbox**: mentions, proposals and review results arrive in your inbox.

@@ -122,7 +122,7 @@ def reject_suggestion(doc_id: str, cid: str, req: Request, user: str = Depends(d
 
 
 _COLS = ("id, username, author, anchor, quote, text, parent_id, resolved, created_at, suggestion_old, replacement, "
-         "suggestion_status, package_id, anchor_quote, anchor_range, replaces_id, deleted, resolve, path")
+         "suggestion_status, package_id, anchor_quote, anchor_range, replaces_id, deleted, resolve, path, occurrence")
 
 
 @router.get("/api/projects/{project_id}/comments")
@@ -133,7 +133,7 @@ def project_comments(project_id: str, req: Request, user: str = Depends(deps.me)
         projects.require(con, project_id, user)
         rows = con.execute("""
             SELECT c.id, c.parent_id, c.doc_id, d.title AS doc_title, d.folder AS doc_folder,
-                   c.path, c.anchor, c.author, c.username, c.text, c.quote, c.resolved, c.created_at, c.suggestion_status
+                   c.path, c.anchor, c.author, c.username, c.text, c.quote, c.anchor_quote, c.occurrence, c.resolved, c.created_at, c.suggestion_status
             FROM docs d JOIN comments c ON c.doc_id=d.id
             WHERE d.project_id=? AND c.package_id='' AND COALESCE(c.replaces_id,'')=''
               AND ((c.path='' AND d.trashed=0) OR (c.path!='' AND EXISTS (
@@ -253,9 +253,9 @@ def add_comment(doc_id: str, b: CommentNew, req: Request, user: str = Depends(de
         anchor = max(1, b.anchor)  # 1-based (UI); 0 = top alias -> line 1
         con.execute(
             "INSERT INTO comments (id, doc_id, username, author, anchor, quote, text, parent_id, package_id, anchor_quote, "
-            "anchor_range, path, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "anchor_range, path, occurrence, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (cid, doc_id, user, agent, anchor, q if q.strip() else "", text, b.parent_id, pkg,
-             b.anchor_quote, None if pkg or b.parent_id else b.anchor_range, path, db.now_iso()),
+             b.anchor_quote, None if pkg or b.parent_id else b.anchor_range, path, b.occurrence, db.now_iso()),
         )
         if path:
             _emit(con, doc_id, user)

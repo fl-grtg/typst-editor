@@ -1628,7 +1628,7 @@ try { $('preview').addEventListener('scroll', () => { // reader scroll: the edit
 }, { passive: true }) } catch (e) {}
 const pvClickReady = cv => { const pi = pvCanvasList().indexOf(cv); return pi >= 0 && !!((pvTexts[pi] || []).length || pvTextDone[pi]) } // a click before the page's text index is ignored
 window.__pvClickReady = pvClickReady // test hook: click once the page can map it, then wait for __pvClicks instead of sleeping
-let pvTouchDown = null, pvTouchSyncedAt = 0
+let pvClickT = 0, pvTouchDown = null, pvTouchSyncedAt = 0
 $('preview').addEventListener('pointerdown', e => {
   if (e.pointerType !== 'touch') return
   if (!e.isPrimary) { pvTouchDown = null; return }
@@ -1640,12 +1640,17 @@ $('preview').addEventListener('pointerup', e => {
   if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || Date.now() - d.t > 500) return
   if (e.target.closest && e.target.closest('.pvLinks a')) return
   pvTouchSyncedAt = Date.now()
+  if (paperTap(e)) return
   pvClickSync(e).finally(pvClicked)
 }, { passive: true })
 $('preview').addEventListener('pointercancel', () => { pvTouchDown = null }, { passive: true })
 $('preview').addEventListener('click', e => {
   if (Date.now() - pvTouchSyncedAt < 400) return
-  if (!(e.target.closest && e.target.closest('.pvLinks a'))) pvClickSync(e).finally(pvClicked)
+  if (e.target.closest && e.target.closest('.pvLinks a') || paperTap(e)) return
+  clearTimeout(pvClickT)
+  const go = () => pvClickSync(e).finally(() => { if (paperSel) $('preview').focus({ preventScroll: true }); pvClicked() }) // a second click may have selected the word by now
+  if (window.pvWinDoc && paperJob) pvClickT = setTimeout(go, 160) // the jump raises the editor's window, a second click would miss the preview
+  else go()
 }) // PDF link: native open or internal jump, never source sync
 async function pvClickSync(e) { // preview -> editor: the word, formula or picture under the click, free space takes the nearest line
   if (window.Present?.isOn()) return // slides: a preview click must not move the hidden editor

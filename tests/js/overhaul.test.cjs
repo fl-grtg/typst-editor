@@ -264,7 +264,7 @@ test('the Typst formatter is unavailable for bibliography and CSV buffers', () =
 test('late fallback diagnostics cannot paint a different document', async () => {
   const pending = deferred()
   let painted = false
-  const c = context({ activeFile: '', renderN: 1, pvObs: null, window: { pdfjsLib: {} }, synced: true, openedTrashed: false,
+  const c = context({ activeFile: '', renderN: 1, pvObs: null, window: { pdfjsLib: {} }, synced: true, paperShown() {}, openedTrashed: false,
     typstReady: () => true, cmpDiags: [], errDiags: () => pending.promise,
     publishDiagnostics: () => { painted = true }, shadowAll: async () => { throw new Error('compile unavailable') },
   })

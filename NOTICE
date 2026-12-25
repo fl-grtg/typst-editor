@@ -29,7 +29,8 @@ Third-party components:
    RC chosen deliberately: latest stable (0.7.0) still bundles Typst 0.14.2.
 
 7. @myriaddreamin/typst-ts-web-compiler 0.8.0-rc3 - Apache-2.0
-   Typst compiler WASM, loaded from jsDelivr.
+   Typst compiler WASM with an added glyph map, self-hosted in vendor/.
+   The changes are in compiler/.
 
 8. @myriaddreamin/typst-ts-renderer 0.8.0-rc3 - Apache-2.0
    Typst renderer WASM, loaded from jsDelivr.
