@@ -130,7 +130,7 @@ def _clear(e: HTTPException) -> HTTPException:
     """The errors of the document without the folders of the server, the first one as the message."""
     if e.status_code != 422 or not isinstance(e.detail, dict) or not e.detail.get("diagnostics"):
         return e
-    found = [{**d, "file": (d["file"] or "").replace("\\", "/").split("export-doc-")[-1].partition("/")[2] or None} for d in e.detail["diagnostics"]]
+    found = [{**d, "file": re.sub(r"^.*export-doc-[^/]*/", "", (d["file"] or "").replace("\\", "/")) or None} for d in e.detail["diagnostics"]]
     for d in found:
         d["message"] = re.sub(r"\S*export-doc-\w+[\\/]?", "", d["message"])
     first = found[0]

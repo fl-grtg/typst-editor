@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 
 const source = fs.readFileSync('web/js/features/doc-export.js', 'utf8')
-const names = 'EXPORT_LOSSES, EXPORT_FINE, EXPORT_ERRORS, exportLosses'
+const names = 'EXPORT_LOSSES, EXPORT_ERRORS, exportLosses'
 function load(globals = {}) {
   const window = {}, buttons = {}, toasts = []
   const $ = id => buttons[id] ||= { classList: { toggle(name, on) { this[name] = on } }, setAttribute(name, value) { this[name] = value } }
@@ -19,7 +19,8 @@ test('every issue code of the server is a loss with a sentence or known to be fi
     ...[...read('pandoc_export/main.lua').matchAll(/issue\('(\w+)'/g)].map(m => m[1]),
     ...[...read('convert_export.py').matchAll(/issues\["(\w+)"\]/g)].map(m => m[1]),
   ])
-  assert.deepEqual([...Object.keys(app.EXPORT_LOSSES), ...app.EXPORT_FINE].sort(), [...issues].sort())
+  const fine = ['picture', 'too_many_images'] // a drawing as a picture is no loss; pictures beyond the limit also count as image
+  assert.deepEqual([...Object.keys(app.EXPORT_LOSSES), ...fine].sort(), [...issues].sort())
   const known = read('pandoc.py') + read('convert_export.py') + read('services/doc_import.py')
   for (const code of Object.keys(app.EXPORT_ERRORS)) assert.ok(known.includes(`"${code}"`), code)
 })
