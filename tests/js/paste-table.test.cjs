@@ -28,8 +28,8 @@ test('a grid of text becomes a readable table with header and right-aligned numb
 })
 
 test('dates, codes and mixed columns stay left', () => {
-  for (const text of ['01.02.2024', '2024-01-02', '007', '1.2.3', 'n/a', '-', 'ISO 9001', '1E', '#N/A', '+49 30 1234', '1 2']) assert.equal(c.pasteNumber(text), false, text)
-  for (const text of ['0', '-0.5', '+7', '12', '2024', '1.234,56', '1 234', '€ 5', '5%', '$1,000', '(1,234.50)', '1,23E+15', 'CHF 5.00', '5 EUR', '$-5', '-$5', '1’000']) assert.equal(c.pasteNumber(text), true, text)
+  for (const text of ['01.02.2024', '2024-01-02', '007', '1.2.3', 'n/a', '-', 'ISO 9001', '1E', '#N/A', '+49 30 1234', '1 2', '5 (300)', 'a (5)']) assert.equal(c.pasteNumber(text), false, text)
+  for (const text of ['0', '-0.5', '+7', '12', '2024', '1.234,56', '1 234', '€ 5', '5%', '$1,000', '(1,234.50)', '$ (99.00)', '(5) €', '1,23E+15', 'CHF 5.00', '5 EUR', '$-5', '-$5', '1’000']) assert.equal(c.pasteNumber(text), true, text)
 })
 
 test('accounting zeros and error values keep a number column, but do not make one', () => {
@@ -76,7 +76,7 @@ test('empty edges are cut before cells are counted', () => {
 test('cell text skips scripts, breaks at blocks and knows when all of it is bold', () => {
   const text = data => ({ nodeType: 3, nodeName: '#text', data }), node = (nodeName, ...childNodes) => ({ nodeType: 1, nodeName, childNodes })
   const read = (...nodes) => plain(c.htmlCell(node('TD', ...nodes)))
-  assert.deepEqual(read(node('SCRIPT', text('x()')), node('B', node('FONT', text(' a\n  b')), node('BR'), text('c'))), { text: 'a b\nc', bold: true })
+  assert.deepEqual(read(node('SCRIPT', text('x()')), node('COMMENT', text('note')), node('B', node('FONT', text(' a\n  b')), node('BR'), text('c'))), { text: 'a b\nc', bold: true })
   assert.deepEqual(read(node('P', text('a')), text('b'), node('DIV', node('B', text('c')))), { text: 'a\nb\nc', bold: false })
   assert.equal(read(...Array.from({ length: 50000 }, () => node('DIV', text(' '))), text('x')).text, 'x')
   assert.deepEqual([...vm.runInContext('boldClasses', c)('.a {color:red}\n.b {x:y;font-weight:700} .c{font-weight:400}' + '.a{'.repeat(200000))], ['b'])

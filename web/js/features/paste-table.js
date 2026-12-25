@@ -16,7 +16,7 @@ const pasteClean = text => text.replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, '\n')
 const PASTE_MONEY = '(?:[€$£¥]|CHF|EUR|USD|GBP|JPY|CNY|INR|CAD|AUD|SEK|NOK|DKK|PLN|CZK|HUF|zł|Kč|kr)'
 const PASTE_NUMBER = new RegExp(`^[-+−]?\\s?${PASTE_MONEY}?\\s?[-+−]?\\s?(0|[1-9]\\d{0,2}([.,'’ \u00a0\u202f]\\d{3})+|[1-9]\\d*)([.,]\\d+)?(E[-+]?\\d+)?\\s?(%|${PASTE_MONEY})?$`)
 const PASTE_BLANK = new RegExp(`^((${PASTE_MONEY}\\s*)?[-−–](\\s*${PASTE_MONEY})?|#(N/A|NV|[\\p{Lu}\\d/]+[!?])|Err:\\d+)$`, 'u') // an accounting zero or an error value
-function pasteNumber(text) { return PASTE_NUMBER.test(text.replace(/^\((.*)\)$/, '$1')) }
+function pasteNumber(text) { return PASTE_NUMBER.test(text.replace(/^([^\d(]*)\(([^()]*)\)(\D*)$/, '$1$2$3')) }
 
 function tsvCells(text) { // Excel quotes only cells with a line break, tab or quote; a lone quote inside a cell (5" pipe) is text
   const rows = [[]], field = /"((?:[^"]|"")*)"(?=[\t\r\n]|$)|[^\t\r\n]*/y
@@ -96,7 +96,7 @@ function htmlCell(td) { // its text, and whether all of it is bold
       out += node.data.replace(/[ \t\r\n]+/g, ' ')
       if (node.data.trim()) { fresh = false; bold &&= strong }
     } else if (node.nodeName === 'BR') { out += '\n'; fresh = true }
-    else if (node.nodeType === 1 && !/^(STYLE|SCRIPT)$/.test(node.nodeName)) {
+    else if (node.nodeType === 1 && !/^(STYLE|SCRIPT|COMMENT)$/.test(node.nodeName)) {
       const block = /^(P|DIV|TR)$/.test(node.nodeName)
       if (block) newline()
       node.childNodes.forEach(n => walk(n, strong || /^(B|STRONG)$/.test(node.nodeName)))
