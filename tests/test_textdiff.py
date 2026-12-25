@@ -273,3 +273,82 @@ def test_hunks_of_a_long_table_stay_unique():
         out += base[at:start] + hunk["new_string"]
         at = start + len(hunk["old_string"])
     assert out + base[at:] == "".join(new)
+
+
+@pytest.mark.parametrize("seed", range(4))
+@pytest.mark.parametrize("budget", [None, 0])
+def test_a_live_cell_stays_in_its_row_when_the_write_adds_a_column_and_moves_rows(monkeypatch, seed, budget):
+    """One row removed and one added: as many rows as before, but those between are not at the same place."""
+    monkeypatch.setattr(sync, "PAIRED", 100_000)
+    r = random.Random(seed)
+    rows = [[str(r.randint(0, 3)) for _ in range(3)] for _ in range(300)]
+    live, extra = [row[:] for row in rows], [str(r.randint(0, 3)) for _ in rows]
+    live[150][1] = "LIVE"
+
+    def text(table: list) -> str:
+        return "".join(";".join(row) + "\n" for row in table)
+
+    def written(table: list) -> str:
+        table = [row + [new] for row, new in zip(table, extra, strict=True)]
+        return text(table[:40] + table[41:260] + [["7", "8", "9", "5"]] + table[260:])
+
+    work = None if budget is None else textdiff.Work(budget)
+    assert sync.merge3(text(rows), written(rows), text(live), work) == written(live)
+    # Changed all over, without a column to recognise: the cell may go, but never to another row.
+    noise = "".join(";".join(str(r.randint(0, 3)) for _ in range(4)) + "\n" for _ in rows)
+    merged = sync.merge3(text(rows), noise, text(live), None if budget is None else textdiff.Work(budget)).splitlines()
+    assert all("LIVE" not in line or line == ";".join(live[150]) for line in merged)
+
+
+@pytest.mark.parametrize(("base", "ours", "theirs", "right"), [
+    ("0;1;2\n9;3;4\n0;20;5;6\n", "0;1;2\n9;3;4\n0;16;5;6\n", "0;1;2\n0;20;5;6\n", "0;1;2\n0;16;5;6\n"),
+    ("eine Zeile\nweg damit\nein Kunde\n", "eine Zeile\nweg damit\nein Gast\n", "eine Zeile\nein Kunde\n", "eine Zeile\nein Gast\n"),
+    ("a;b;c\nd;e;f\n", "a;b;c;neu\nd;e;f\n", "a;b;LIVE\nd;e;f\n", "a;b;LIVE;neu\nd;e;f\n"),
+])
+def test_a_linear_merge_changes_no_neighbouring_word(base, ours, theirs, right):
+    assert sync.merge3(base, ours, theirs, textdiff.Work(0)) == right
+    assert sync.merge3(base, theirs, ours, textdiff.Work(0)) == right
+
+
+def test_a_linear_merge_keeps_both_lines_of_a_clash_whole():
+    merged = sync.merge3("1;2\n3;4\n5;6\n", "1;2\n3;S\n5;6\n", "1;2\n3;L\n5;6\n", textdiff.Work(0))
+    assert merged == "1;2\n3;S\n3;L\n5;6\n"
+
+
+def _tables(r: random.Random) -> tuple[str, str, str, str]:
+    """(base, write, live, the right merge): both sides changed different rows of a table or different paragraphs."""
+    kind = r.choice(["low", "high", "period", "prose"])
+    glue, sep = ("\n\n", " ") if kind == "prose" else ("\n", ";")
+    rows = [{"low": f"{r.randint(0, 3)};{r.randint(0, 3)};{r.randint(0, 3)}", "high": f"{r.randint(0, 99)};{r.randint(0, 99)}",
+             "period": f"{i % 7};{i % 3};wert {i % 2}", "prose": " ".join(r.choice(WORDS) for _ in range(20))}[kind] for i in range(r.choice([8, 40, 120]))]
+    picked = r.sample(range(len(rows)), min(len(rows), r.choice([4, 8, 20])))
+    sides: list[dict[int, list[str]]] = [{}, {}]
+    for n, i in enumerate(picked):
+        side, cells, how = n % 3 == 0, rows[i].split(sep), r.random()
+        mark = f"{'WL'[side]}{n}x"
+        if how < 0.6:
+            cells[r.randrange(len(cells))] = mark
+        elif how < 0.8:
+            cells.insert(r.randint(0, len(cells)), mark)
+        sides[side][i] = [sep.join(cells)] if how < 0.8 else [f"{mark}{sep}neu", rows[i]]
+
+    def text(*some: dict[int, list[str]]) -> str:
+        changed = {i: new for side in some for i, new in side.items()}
+        return glue.join(x for i, row in enumerate(rows) for x in changed.get(i, [row])) + "\n"
+
+    return text(), text(sides[0]), text(sides[1]), text(*sides)
+
+
+def test_no_live_text_lands_in_another_row_or_inside_a_word():
+    """Against a known right merge: a line that nobody wrote is a value in the wrong row, or a glued or doubled word."""
+    r = random.Random(12)
+    worse = better = 0
+    for _ in range(400):
+        base, write, live, right = _tables(r)
+        written = {line for text in (base, write, live, right) for line in text.splitlines()}
+        merged, plain = sync.merge3(base, write, live), plain_merge(base, write, live)
+        for text in (merged, sync.merge3(base, write, live, textdiff.Work(0))):
+            assert set(text.splitlines()) <= written, (base, write, live)
+        worse += plain == right != merged
+        better += merged == right != plain
+    assert not worse and better > 5

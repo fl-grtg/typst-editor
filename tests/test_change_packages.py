@@ -672,7 +672,7 @@ def test_many_changes_are_found_like_few(monkeypatch):
         text = "".join(r.choice(["a", "ab", "b\n", "ß", "😀 ", "aaaaaaaaaaaaaaaaaaaa"]) for _ in range(r.randint(0, 200)))
         passages = [text[i:i + r.randint(1, 60)] for i in (r.randrange(len(text) + 1) for _ in range(40))]
         passages += ["", "a", "aa", "nicht da", "nicht da, und lang genug für jedes Fenster darin"]
-        assert change_packages.occurrences(text, passages) == [(text.count(p), text.find(p)) for p in passages]
+        assert change_packages.occurrences(text, passages) == [(min(text.count(p), 2), text.find(p)) for p in passages]
     lines = [f"Zeile {i} mit Text\n" for i in range(5000)]
     base = "".join(lines)
     changes = [{"old_string": line, "new_string": "neu " + line} for line in lines]

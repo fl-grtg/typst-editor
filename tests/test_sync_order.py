@@ -448,3 +448,22 @@ def test_a_merge_too_long_for_both_sides_keeps_a_copy_in_the_trash(c, monkeypatc
         assert db.connect().execute("SELECT COUNT(*) FROM trash_entries").fetchone()[0] == 1
     finally:
         sync._unpin(r)
+
+
+def test_an_embedded_object_counts_as_typed_into_the_edit():
+    assert sync._shift([(50, 51, "x")], [{"retain": 3}, {"insert": {"image": "a.png"}}]) is None
+
+
+def test_a_refused_edit_does_not_carry_its_subscription_away(c):
+    """Its exception goes to another thread, and pycrdt wants a subscription freed where it was made."""
+    register_user(c, "alice")
+    did = make_doc(c, "D", "a")
+
+    def refuse(_old: str) -> str:
+        raise HTTPException(409, "no")
+
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(sync.edit_doc(did, refuse))
+    frames = [entry.frame.f_locals for entry in e.traceback]
+    assert any("watch" in names for names in frames)
+    assert not any(type(value).__name__ == "Subscription" for names in frames for value in names.values())

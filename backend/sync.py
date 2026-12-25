@@ -572,7 +572,7 @@ def _fine_spans(old: str, new: str, work: textdiff.Work) -> list[tuple[int, int,
             pos.append(pos[-1] + len(t))
         little = size <= 10_000  # cheap enough to do exactly in any case
         ranges = textdiff.changes(a, b, textdiff.Work() if little else work)
-        if size > PAIRED or (work.left <= 0 and not little):
+        if size > PAIRED or (work.left <= 0 and (not little or "\n" in old[s:e] + n)):
             ranges = textdiff.solid(a, b, ranges)
         out += [(s + pos[i1], s + pos[i2], "".join(b[j1:j2])) for i1, i2, j1, j2 in ranges]
     return out
@@ -627,7 +627,7 @@ def _whole_words(old: str, spans: list[tuple[int, int, str]]) -> list[tuple[int,
 
 def merge3(base: str, ours: str, theirs: str, work: textdiff.Work | None = None, both: bool = True, mine: list[tuple[int, int, str]] | None = None) -> str:
     """Their changes (base -> theirs) on top of ours (base -> ours); where both touched the same span, ours wins.
-    When the diff was cut short, spans can hold more than the clash: then both texts stay (both=False: ours wins there too).
+    When the diff was cut short, spans can hold more than the clash: then their lines stay below ours (both=False: ours wins there too).
     mine: _linear_spans(base, ours) when known, for a merge without a budget."""
     if ours == base or theirs == ours:
         return theirs
@@ -639,12 +639,12 @@ def merge3(base: str, ours: str, theirs: str, work: textdiff.Work | None = None,
         spans = _fine_spans(base, ours, work), _fine_spans(base, theirs, work)
         if work.out:
             spans = _whole_words(base, spans[0]), _whole_words(base, spans[1])
-        merged, clash, size = _merge(ours, *spans, both and work.out, not work.out)
+        merged, clash, size = _merge(base, ours, theirs, *spans, both and work.out, not work.out)
         if not clash and size <= 1000:
             return merged
     # Rows that repeat can mislead the diff: into a clash that is none, a row at the wrong place, a doubled passage.
     # Item by item both texts of a clash stay, so nothing is lost by taking that merge when it changes much less.
-    tight, clash_too, size_too = _merge(ours, mine or _linear_spans(base, ours), _linear_spans(base, theirs), both, False)
+    tight, clash_too, size_too = _merge(base, ours, theirs, mine or _linear_spans(base, ours), _linear_spans(base, theirs), both, False)
     return tight if not exact or size_too * 2 < size or (clash and not clash_too) else merged
 
 
@@ -652,26 +652,43 @@ def _linear_spans(old: str, new: str) -> list[tuple[int, int, str]]:
     return _whole_words(old, _fine_spans(old, new, textdiff.Work(0)))
 
 
-def _merge(ours: str, mine: list[tuple[int, int, str]], others: list[tuple[int, int, str]], both: bool, touching: bool) -> tuple[str, bool, int]:
+def _merge(base: str, ours: str, theirs: str, mine: list[tuple[int, int, str]], others: list[tuple[int, int, str]], both: bool,
+           touching: bool) -> tuple[str, bool, int]:
     """(merged text, whether both sides changed one place, how much text the two diffs change).
-    touching: an insertion right at a change is a clash too. Spans of whole words can stand side by side instead."""
+    both: their lines of such a place stay as lines of their own below ours; inside a line they would break words and table cells.
+    touching: an insertion right at a change is such a place too. Spans of whole words can stand side by side instead."""
+    def clashing(ts: int, te: int, new: str, ms: int, me: int, n: str) -> bool:
+        if max(ts, ms) < min(te, me) or (touching and (ts == te or ms == me)):
+            return True
+        left = n if me <= ts else new
+        return ts < ms < te or ms < ts < me or ts == te == ms == me or ("\n" in left and left[-1] != "\n")  # the last: it would go on in another line
     starts, ends = [s for s, _, _ in mine], [e for _, e, _ in mine]  # both rise, so only the neighbours can clash
     moved = [0, *accumulate(len(n) - (e - s) for s, e, n in mine)]
-    out, at, clash = [], 0, False
+    out, at, clash, size, grown, kept_to = [], 0, False, 0, 0, 0
+    kept: list[tuple[int, str]] = []
     for ts, te, new in others:
         first, last = bisect_left(ends, ts), bisect_right(starts, te)  # overlaps or touches
-        if any(max(ts, ms) < min(te, me) or ((ts == te or ms == me) and (touching or ts < ms < te or ms < ts < me or (ts, te) == (ms, me))) for ms, me, _ in mine[first:last]):
+        if any(clashing(ts, te, new, *span) for span in mine[first:last]):
             if (ts, te, new) not in mine[first:last]:
                 clash = True
                 if both and new.strip() and all(new != n for _, _, n in mine[first:last]):
-                    end = ends[last - 1] + moved[last]
-                    out += [ours[at:end], new]
-                    at = end
-            continue
-        d = moved[bisect_right(ends, ts)]
-        out += [ours[at:ts + d], new]
-        at = te + d
-    return "".join([*out, ours[at:]]), clash, sum(e - s + len(n) for s, e, n in [*mine, *others])
+                    top, low = max(kept_to, theirs.rfind("\n", 0, ts + grown) + 1), theirs.find("\n", ts + grown + len(new)) + 1 or len(theirs)
+                    before = set(base[base.rfind("\n", 0, ts) + 1:base.find("\n", te) + 1 or len(base)].splitlines())
+                    kept.append((size + max(0, ends[last - 1] + moved[last] - at), "".join(x.rstrip("\r\n") + "\n" for x in theirs[top:low].splitlines() if x not in before)))
+                    kept_to = low
+        else:
+            d = moved[bisect_right(ends, ts)]
+            out += [ours[at:ts + d], new]
+            size += ts + d - at + len(new)
+            at = te + d
+        grown += len(new) - (te - ts)
+    merged = "".join([*out, ours[at:]])
+    parts, at = [], 0
+    for place, lines in kept:
+        end = place if merged[max(0, place - 1):place] in ("", "\n") else merged.find("\n", place) + 1 or len(merged)
+        parts += [merged[at:end], "\n" if lines and end and merged[end - 1] != "\n" else "", lines]
+        at = end
+    return "".join([*parts, merged[at:]]), clash, sum(e - s + len(n) for s, e, n in [*mine, *others])
 
 
 def _apply(r: Room, text: Text, places: list[Place], ready: Callable[[], None], done: Callable[[str, str], None]) -> None:
@@ -704,13 +721,14 @@ def _try_over_typing(r: Room, spans: Callable[[str, textdiff.Work], list[tuple[i
     with r.doc_lock:
         text = r.doc.get("typst", type=Text)
         old = str(text)
-        watch = text.observe(lambda event: typed.append(event.delta))
+        watch: Any = text.observe(lambda event: typed.append(event.delta))
     places: list[Place] | None = None
     try:
         places = _places(old, spans(old, textdiff.Work()))
     finally:
         with r.doc_lock:
             text.unobserve(watch)
+            watch = None  # freed here: an exception carries this frame to another thread, and pycrdt wants it freed where it was made
             for delta in typed:
                 places = _shift(places, delta) if places is not None and keep else None
             if places and typed and len(str(text).encode()) + sum(len(new.encode()) - (b1 - b0) for b0, b1, new in places) > r.max_len:
@@ -1143,6 +1161,8 @@ def _shift(places: list[Place], delta: list[dict]) -> list[Place] | None:
     """The places after an edit reported by the room (a Yjs delta); None when the edit touched one of them."""
     at, edits = 0, list[tuple[int, int, int]]()  # (start, end, growth) in the text before the edit
     for op in delta:
+        if not isinstance(op.get("insert", ""), str):
+            return None  # an embedded object
         size = op.get("retain") or op.get("delete") or 0
         if "retain" not in op:
             edits.append((at, at + size, len(op.get("insert", "").encode()) - size))

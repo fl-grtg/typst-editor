@@ -71,28 +71,33 @@ def snapshot(con, project: str, file: dict) -> str | None:
 
 
 def occurrences(text: str, passages: list[str]) -> list[tuple[int, int]]:
-    """(how often, where first) for each passage, like text.count and text.find. Many passages share one walk over the text."""
+    """(how often, where first) for each passage, like text.count and text.find; 2 stands for any more. Many passages share one
+    walk over the text: where the first characters of some occur, each length among those is looked up once, however many there are."""
     if len(passages) < 30:
-        return [(text.count(p), text.find(p)) for p in passages]
-    starts: dict[int, dict[str, list[int]]] = {}  # by length: the first characters of the passages, and where those occur
-    size_of = [next((n for n in (32, 16, 8, 4) if len(p) >= n), 0) for p in passages]
-    for passage, size in zip(passages, size_of, strict=True):
-        if size:
-            starts.setdefault(size, {})[passage[:size]] = []
-    for size, found in starts.items():
+        return [(min(text.count(p), 2), text.find(p)) for p in passages]
+    seen = {p: (0, -1) if p else (min(len(text) + 1, 2), 0) for p in passages}
+    heads: dict[int, dict[str, dict[int, set[str]]]] = {}  # by size of the head, head, length: the passages still looked for
+    for p in filter(None, seen):
+        size = next(n for n in (32, 8, 4, 2, 1) if len(p) >= n)
+        heads.setdefault(size, {}).setdefault(p[:size], {}).setdefault(len(p), set()).add(p)
+    for size, found in heads.items():
         for at in range(len(text) - size + 1):
-            hits = found.get(text[at:at + size])
-            if hits is not None and len(hits) < 100:
-                hits.append(at)
-    out = []
-    for passage, size in zip(passages, size_of, strict=True):
-        hits = starts[size][passage[:size]] if size else []
-        if not size or len(hits) == 100:
-            out.append((text.count(passage), text.find(passage)))
-            continue
-        places = [at for at in hits if text.startswith(passage, at)]
-        out.append((text.count(passage) if len(places) > 1 else len(places), places[0] if places else -1))
-    return out
+            group = found.get(text[at:at + size])
+            if not group:
+                continue
+            for length in list(group):
+                p = text[at:at + length]
+                if p not in group[length]:
+                    continue
+                count, first = seen[p]
+                if not count:
+                    seen[p] = 1, at
+                elif at >= first + length:  # count does not let them overlap
+                    seen[p] = 2, first
+                    group[length].remove(p)
+                    if not group[length]:
+                        del group[length]
+    return [seen[p] for p in passages]
 
 
 def apply_changes(text: str, changes: list[dict]) -> str:
@@ -103,7 +108,7 @@ def apply_changes(text: str, changes: list[dict]) -> str:
             # Occurrence hint for whatever stays hard-failing (draft
             # validation, whole-package accept): 0 usually means the
             # passage was already applied or removed meanwhile.
-            raise HTTPException(409, f"Original passage changed or is ambiguous ({count} occurrences found)")
+            raise HTTPException(409, f"Original passage changed or is ambiguous ({text.count(old)} occurrences found)")
         spans.append((at, at + len(old), new))
     spans.sort()
     if any(b[0] < a[1] or b[0] == a[0] for a, b in zip(spans, spans[1:], strict=False)):
@@ -116,7 +121,7 @@ def apply_changes(text: str, changes: list[dict]) -> str:
 
 
 def _inserted_already(base: str, current: str, changes: list[dict]) -> bool:
-    """An insertion of the proposal was made by hand meanwhile."""
+    """An insertion of the proposal was made by hand meanwhile. In base it is there once at most, like the passage it holds."""
     new = [c["new_string"] for c in changes if c["old_string"] in c["new_string"]]
     return any(now[0] > before[0] for now, before in zip(occurrences(current, new), occurrences(base, new), strict=True))
 
@@ -562,6 +567,16 @@ def _pending_modify(file: dict, content: str, changes: list[dict]) -> dict:
     return pending
 
 
+def _prepare(file: dict, current: str, selected: list[dict]) -> tuple[str, list[dict], bool, str | HTTPException]:
+    """The slow part of accepting changes: (current, selected, an insertion is there already, new text or why not)."""
+    if current != file["base"] and _inserted_already(file["base"], current, selected):
+        return current, selected, True, ""
+    try:
+        return current, selected, False, apply_changes(current, selected)
+    except HTTPException as e:
+        return current, selected, False, e
+
+
 def accept(
     user: str, project: str, package: str, revision: int, file_id: str = "", change_id: str = "", cell: dict | None = None,
     field_edit: dict | None = None, include_dependencies: bool = False, *, edits: list[dict] | None = None, dry_run: bool = False,
@@ -581,6 +596,13 @@ def accept(
                 for file in edits:
                     if file["doc_id"]:
                         snapshot(con, project, file)  # verify membership before opening a room
+            ready = {}  # done before anybody has to wait for the locks; used below when text and changes are still the same
+            for file in preliminary["files"]:
+                if edits is None and not change_id and cell is None and field_edit is None and file["action"] == "modify" and file.get("changes") and (not file_id or file["id"] == file_id):
+                    try:
+                        ready[file["id"]] = _prepare(file, snapshot(con, project, file) or "", file["changes"])
+                    except HTTPException:
+                        pass  # gone or not allowed: refused below
         finally:
             con.close()
         documents = sorted({f["doc_id"] for f in preliminary["files"] if f.get("doc_id")})
@@ -668,24 +690,26 @@ def accept(
                             selected = [c for c in file["changes"] if selected_ids is None or c["id"] in selected_ids]
                             if not selected:
                                 raise HTTPException(409, "Change is no longer pending")
-                            if current != file.get("base") and _inserted_already(file["base"], current or "", selected):
+                            done = ready.get(file["id"])
+                            if done is None or done[0] != (current or "") or done[1] != selected:
+                                done = _prepare(file, current or "", selected)
+                            _, _, inserted, applied = done
+                            if inserted:
                                 raise HTTPException(409, "Original passage changed; insertion already applied")  # made by hand meanwhile: accepting would insert it twice
-                            if current == file.get("base") or not file_id:
-                                # Exact re-match or a whole-package accept that
-                                # still gives all-or-nothing: a drifted old_string
-                                # hard-fails instead of silently skipping text.
-                                content = apply_changes(current or "", selected)
-                            else:
-                                try:
-                                    content = apply_changes(current or "", selected)
-                                except HTTPException:
-                                    # Selected change drifted out of the live text.
-                                    # Same graceful path as an unrebasable sibling:
-                                    # skip the file, mark it stale for the UI; the
-                                    # rest of the selection still applies.
-                                    remaining.append({**file, "stale": True})
-                                    stale_marked = True
-                                    continue
+                            if isinstance(applied, HTTPException):
+                                if current == file.get("base") or not file_id:
+                                    # Exact re-match or a whole-package accept that
+                                    # still gives all-or-nothing: a drifted old_string
+                                    # hard-fails instead of silently skipping text.
+                                    raise applied
+                                # Selected change drifted out of the live text.
+                                # Same graceful path as an unrebasable sibling:
+                                # skip the file, mark it stale for the UI; the
+                                # rest of the selection still applies.
+                                remaining.append({**file, "stale": True})
+                                stale_marked = True
+                                continue
+                            content = applied
                             taken = {id(c) for c in selected}
                             rest = [c for c in file["changes"] if id(c) not in taken]
                             if rest:
