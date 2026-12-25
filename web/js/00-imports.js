@@ -332,14 +332,14 @@ function splitToolsMin() { // one toolbar row, the flexible spacer may collapse
     if (!c.getClientRects().length) continue
     if (!c.classList.contains('tsp')) { // the spacer may collapse to zero, its gap stays
       const s = getComputedStyle(c)
-      w += c.getBoundingClientRect().width + (parseFloat(s.marginLeft) || 0) + (parseFloat(s.marginRight) || 0)
+      w += layRect(c).width + (parseFloat(s.marginLeft) || 0) + (parseFloat(s.marginRight) || 0)
     }
     w += n++ ? gap : 0
   }
   return n ? Math.ceil(w) + 2 : SPLIT_TOOLS_PX
 }
 function splitLimits() { // % range, bounded by both toolbars in px (editor history/format, preview zoom pill)
-  const total = $('mid').getBoundingClientRect().width
+  const total = layRect($('mid')).width
   if (!total) return { min: SPLIT_MIN, max: SPLIT_MAX }
   if (mobileLayout.matches || getComputedStyle($('pvTools')).overflowX === 'auto') return { min: 35, max: 65 } // touch toolbars adapt to their pane
   // Reserve the preview pill first: the editor can collapse its secondary tools.
@@ -355,13 +355,28 @@ const SPLIT_SNAP = .3 // dragging past a limit by this share of the shrinking pa
 const ED_MIN = 10, ED_MAX = 24, ED_STEP = 1, ED_DEF = 14 // editor font
 const PV_MIN = 30, PV_MAX = 400, PV_STEP = 10, PV_DEF = 100 // preview zoom (400: zoom may exceed container, preview scrolls)
 const PV_SLIDER_STEP = 5 // settings slider granularity (toolbar buttons keep PV_STEP)
+const UI_MIN = 50, UI_MAX = 200, UI_STEP = 5, UI_DEF = 100 // interface size in % (100 = as designed)
 const SIDE_MIN = 240, SIDE_MAX = 480 // rail + slot width in px
-let edSize = mobileLayout.matches ? 16 : ED_DEF, pvZoom = PV_DEF
+let edSize = mobileLayout.matches ? 16 : ED_DEF, pvZoom = PV_DEF, uiScale = UI_DEF
 const TAB_WIDTHS = [2, 4, 8]
 let tabW = TAB_WIDTHS[0]
 let wrapOn = true // F26: line wrapping; off: long lines scroll horizontally (persisted below)
 try { const e = +localStorage.getItem('typst_ed'); if (e >= ED_MIN && e <= ED_MAX) edSize = e } catch (err) {}
 try { const z = +localStorage.getItem('typst_pv'); if (z >= PV_MIN && z <= PV_MAX) pvZoom = z } catch (err) {}
+try { const u = +localStorage.getItem('typst_ui'); if (u >= UI_MIN && u <= UI_MAX) uiScale = Math.round(u / UI_STEP) * UI_STEP } catch (err) {}
 try { const t = +localStorage.getItem('typst_tab'); if (TAB_WIDTHS.includes(t)) tabW = t } catch (err) {}
 try { const w = localStorage.getItem('typst_wrap'); if (w === '0' || w === '1') wrapOn = w === '1' } catch (err) {}
 const saveSet = () => { lsSet('typst_ed', edSize); if (pvZoomMode === 'pct') lsSet('typst_pv', pvZoom) } // fit modes derive the zoom, they must not fake an explicit %
+function layRect(el) { // rect in layout px: under CSS zoom getBoundingClientRect stays in screen px while styles and offsets live in layout px
+  const r = el.getBoundingClientRect(), z = uiScale / 100
+  return z === 1 ? r : { x: r.x / z, y: r.y / z, left: r.left / z, top: r.top / z, right: r.right / z, bottom: r.bottom / z, width: r.width / z, height: r.height / z }
+}
+function layCoords(c) { // CM coordsAtPos boxes are client (screen) coords too
+  const z = uiScale / 100
+  return !c || z === 1 ? c : { left: c.left / z, right: c.right / z, top: c.top / z, bottom: c.bottom / z }
+}
+const layW = () => innerWidth * 100 / uiScale, layH = () => innerHeight * 100 / uiScale // layout viewport size (innerWidth/Height stay screen px under CSS zoom)
+function layVV() { // visual viewport in layout px, same shape the popover sites clamp against
+  const vv = window.visualViewport, z = uiScale / 100
+  return { w: (vv ? Math.min(innerWidth, vv.width) : innerWidth) / z, h: (vv ? Math.min(innerHeight, vv.height) : innerHeight) / z, x: (vv ? vv.offsetLeft : 0) / z, y: (vv ? vv.offsetTop : 0) / z }
+}

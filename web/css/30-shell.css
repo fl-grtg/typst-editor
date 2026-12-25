@@ -1,7 +1,7 @@
 /* ==========================================================================
    Shell: rail | side | main
    ========================================================================== */
-#app { display: none; height: 100vh; height: 100dvh; }
+#app { display: none; height: 100vh; height: var(--visible-height, 100dvh); } /* var is layout px (fitKeyboard): 100dvh would ignore CSS zoom and crop the shell */
 #app.on { display: flex; }
 main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
 #mid { flex: 1; display: flex; min-height: 0; }

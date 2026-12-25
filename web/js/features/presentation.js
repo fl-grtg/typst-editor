@@ -141,7 +141,7 @@
     show(idx + d)
   }, true)
   document.addEventListener('fullscreenchange', () => { if (on && fullscreenOwned && !document.fullscreenElement) exit(); else fit() })
-  document.addEventListener('mousemove', e => { if (on && bar) bar.classList.toggle('near', e.clientY > innerHeight - 100 && Math.abs(e.clientX - innerWidth / 2) < 240) })
+  document.addEventListener('mousemove', e => { if (on && bar) bar.classList.toggle('near', e.clientY > innerHeight - 100 * uiScale / 100 && Math.abs(e.clientX - innerWidth / 2) < 240 * uiScale / 100) })
   let tx0 = null
   document.addEventListener('touchstart', e => { if (on && e.touches.length === 1) tx0 = e.touches[0].clientX }, { passive: true })
   document.addEventListener('touchend', e => { // swipe between pages (buttons stay for a11y)

@@ -66,10 +66,10 @@ function editorDropPreview(text, kind, image, name) {
 function editorDropPlace(mark) {
   const { layer, guide, caret, preview, before, after, pos, pointer, image } = mark
   const spot = editorDropAt(pointer, image), { at, inline, fill, below } = spot
-  const c = cm.coordsAtPos(at, 1)
+  const c = layCoords(cm.coordsAtPos(at, 1))
   if (!c) { layer.hidden = true; mark.spot = null; return }
   layer.hidden = false
-  const wrap = layer.getBoundingClientRect(), box = cm.contentDOM.getBoundingClientRect()
+  const wrap = layRect(layer), box = layRect(cm.contentDOM), py = pointer.clientY * 100 / uiScale
   const doc = cm.state.doc, line = doc.lineAt(at), row = inline || fill
   if (mark.spot?.at !== at || mark.spot.inline !== inline || mark.spot.below !== below || mark.doc !== doc) {
     const ln = line.number + (below ? 1 : 0)
@@ -97,8 +97,8 @@ function editorDropPlace(mark) {
   preview.style.maxWidth = ''
   const x = Math.max(8, Math.min(left, wrap.width - preview.offsetWidth - 8)), h = preview.offsetHeight
   const gap = cm.defaultLineHeight + 6
-  const above = Math.min(y - gap, pointer.clientY - wrap.top - 24) - h
-  const under = Math.max(c.bottom - wrap.top + gap, pointer.clientY - wrap.top + 24)
+  const above = Math.min(y - gap, py - wrap.top - 24) - h
+  const under = Math.max(c.bottom - wrap.top + gap, py - wrap.top + 24)
   const top = above >= 8 ? above : Math.min(under, wrap.height - h - 8)
   preview.style.transform = `translate(${x}px, ${Math.max(8, top)}px)`
 }
@@ -106,7 +106,7 @@ function editorDropScroll() { // native dragover can pause while the pointer res
   editorScrollFrame = 0
   const mark = editorDropMark
   if (!mark?.pointer || !editorDropOpen()) return
-  const sc = cm.scrollDOM, box = sc.getBoundingClientRect(), y = mark.pointer.clientY
+  const sc = cm.scrollDOM, box = layRect(sc), y = mark.pointer.clientY * 100 / uiScale
   const edge = 32, step = y < box.top + edge ? y - box.top - edge : Math.max(0, y - box.bottom + edge)
   if (!step) return
   const old = sc.scrollTop

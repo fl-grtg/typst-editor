@@ -495,7 +495,7 @@ function scheduleErrTip(line = null) {
     const mark = line?.querySelector('.cm-errMark')
     if (!mark?.isConnected) return
     const anchor = line.querySelector('.cm-lintRange-error, .cm-lintPoint-error') || mark
-    const r = anchor.getBoundingClientRect(), bounds = cm.scrollDOM.getBoundingClientRect()
+    const r = layRect(anchor), bounds = layRect(cm.scrollDOM)
     if (r.bottom < bounds.top || r.top > bounds.bottom) return
     errTipHover = line
     const tip = errTipEl = el('div', 'typ-hover err')
@@ -520,10 +520,7 @@ function scheduleErrTip(line = null) {
     }
     tip.onmouseleave = errTipLeave
     document.body.appendChild(tip)
-    const vv = window.visualViewport
-    const vw = vv ? Math.min(innerWidth, vv.width) : innerWidth
-    const vh = vv ? Math.min(innerHeight, vv.height) : innerHeight
-    const ox = vv ? vv.offsetLeft : 0, oy = vv ? vv.offsetTop : 0
+    const { w: vw, h: vh, x: ox, y: oy } = layVV()
     tip.style.left = Math.max(ox + 8, Math.min(r.left, ox + vw - tip.offsetWidth - 8)) + 'px'
     const below = r.bottom + 6
     tip.style.top = Math.max(oy + 8, below + tip.offsetHeight < oy + vh - 8 ? below : r.top - tip.offsetHeight - 6) + 'px'

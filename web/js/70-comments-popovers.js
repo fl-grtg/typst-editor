@@ -319,16 +319,16 @@ function pickPop(head, opts, anchor = null, o = {}) { // compact menu-style anch
     window.__menuPopOrigin = null
     const ref = anchor && anchor.getClientRects?.().length ? anchor : null
     const w = pop.offsetWidth || 200, h = pop.offsetHeight || 160
-    let left = Math.round((innerWidth - w) / 2), topY = Math.min(88, Math.max(12, Math.round((innerHeight - h) / 3)))
+    let left = Math.round((layW() - w) / 2), topY = Math.min(88, Math.max(12, Math.round((layH() - h) / 3)))
     if (origin) {
       let l = origin.left
-      if (origin.anchorLeft != null && l + w > innerWidth - 8) l = origin.anchorLeft - w - 3
-      left = Math.max(8, Math.min(l, innerWidth - w - 8))
-      topY = Math.max(8, Math.min(origin.top, innerHeight - h - 8))
+      if (origin.anchorLeft != null && l + w > layW() - 8) l = origin.anchorLeft - w - 3
+      left = Math.max(8, Math.min(l, layW() - w - 8))
+      topY = Math.max(8, Math.min(origin.top, layH() - h - 8))
     } else if (ref) {
-      const r = ref.getBoundingClientRect()
-      left = Math.max(8, Math.min(r.left, innerWidth - w - 8))
-      topY = r.bottom + 6 + h <= innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - h - 6)
+      const r = layRect(ref)
+      left = Math.max(8, Math.min(r.left, layW() - w - 8))
+      topY = r.bottom + 6 + h <= layH() - 8 ? r.bottom + 6 : Math.max(8, r.top - h - 6)
     }
     pop.style.left = left + 'px'; pop.style.top = topY + 'px'
     const onDown = e => { if (!pop.contains(e.target)) done(-1, !e.target.closest?.('#menu, #submenu, #railAv')) }
@@ -625,7 +625,7 @@ function showPop(id) { // toggle one popup, close rest (one helper not 5 blocks)
 function anchorPop(p, btn, align = 'left') { // popover under its trigger: getBoundingClientRect, clamped (no framework)
   try {
     if (!btn || !p.offsetParent) return
-    const r = btn.getBoundingClientRect(), pr = p.offsetParent.getBoundingClientRect()
+    const r = layRect(btn), pr = layRect(p.offsetParent)
     const w = p.offsetWidth || 300
     const raw = align === 'right' ? r.right - pr.left - w : typeof align === 'number' ? r.left - pr.left + align : r.left - pr.left
     const left = Math.max(8, Math.min(raw, pr.width - w - 8))
@@ -647,10 +647,10 @@ function movePop() {
   const target = window.suggestionPopup || (popFresh && !selection.empty ? selection : thread && threadEditorRange(thread))
   const from = target?.from ?? posOfLine(text, popAnchor)
   const to = target?.to ?? from
-  const r = $('editWrap').getBoundingClientRect(), editor = cm.scrollDOM.getBoundingClientRect()
-  const first = cm.coordsAtPos(Math.min(from, text.length)), last = cm.coordsAtPos(Math.min(to, text.length))
+  const r = layRect($('editWrap')), editor = layRect(cm.scrollDOM)
+  const first = layCoords(cm.coordsAtPos(Math.min(from, text.length))), last = layCoords(cm.coordsAtPos(Math.min(to, text.length)))
   const nodes = window.suggestionPopup?.nodes || []
-  const boxes = nodes.map(connectedNode).filter(Boolean).map(node => node.getBoundingClientRect())
+  const boxes = nodes.map(connectedNode).filter(Boolean).map(node => layRect(node))
   if ($('cmWrap').hidden && boxes.length) {
     const anchor = boxes[0], above = Math.max(0, anchor.top - r.top - 8), below = Math.max(0, r.bottom - anchor.bottom - 8)
     const up = above > below, available = Math.max(above, below), height = Math.min(pop.scrollHeight, 360, available)

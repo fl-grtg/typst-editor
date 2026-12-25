@@ -353,11 +353,8 @@ function wireMentions(inp) {
     })
     inp.parentNode.appendChild(box); mark(0)
     document.addEventListener?.('selectionchange', onSelChange)
-    const r = inp.getBoundingClientRect() // fixed: the comment popover scrolls and would clip an absolute list
-    const vv = window.visualViewport
-    const vw = vv ? Math.min(innerWidth, vv.width) : innerWidth
-    const vh = vv ? Math.min(innerHeight, vv.height) : innerHeight
-    const ox = vv ? vv.offsetLeft : 0, oy = vv ? vv.offsetTop : 0
+    const r = layRect(inp) // fixed: the comment popover scrolls and would clip an absolute list
+    const { w: vw, h: vh, x: ox, y: oy } = layVV()
     const below = r.bottom + 4 + box.offsetHeight <= oy + vh
     box.style.left = Math.max(ox + 8, Math.min(r.left, ox + vw - box.offsetWidth - 8)) + 'px'
     box.style.top = Math.max(oy + 8, below ? r.bottom + 4 : r.top - 4 - box.offsetHeight) + 'px'
