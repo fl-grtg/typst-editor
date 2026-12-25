@@ -11,6 +11,7 @@ function placement(top, bottom, height = 200, popUp = null, popup = null, dom = 
   const cm = { state: { selection: { main: { empty: true } } }, contentDOM: { style: {} }, scrollDOM: { getBoundingClientRect: () => bounds },
     coordsAtPos: pos => pos === 10 ? { top, bottom: top + 20, left: 100 } : { top: bottom - 20, bottom, left: 300 }, dispatch: () => {}, dom }
   const c = vm.createContext({ mainThreads: null, window: { suggestionPopup: popup }, CSS: { escape: v => v }, popAnchor: 1, popFresh: false, popLayoutTries: 0, popThreadId: 'c', popHomeId: 'c', popUp, getT: () => 'x'.repeat(100),
+    layRect: el => el.getBoundingClientRect(), layCoords: box => box, uiScale: 100,
     mobileLayout: { matches: false }, threads: [{ id: 'c', a: 10, b: 50 }], threadEditorRange: th => ({ from: th.a, to: th.b }),
     cm, $: id => id === 'pop' ? pop : { getBoundingClientRect: () => bounds }, requestAnimationFrame: () => {}, EditorView: { scrollIntoView: () => ({}) } })
   vm.runInContext(source.slice(source.indexOf('function connectedNode'), source.indexOf('function renderPop()')), c)
