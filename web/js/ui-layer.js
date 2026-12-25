@@ -132,6 +132,7 @@
         it(t('menu.saveNow'), function () { scRun('save') }, { kbd: scKey('save', M + 'S'), on: window.canSaveNow() }),
         SEP,
         it(t('menu.export'), null, { submenu: exportItems, on: shown('dlTyp') }),
+        ...(window.importNotes?.() ? [it(t('import.summary'), function () { window.showImportNotes() })] : []),
         SEP,
         it(t('menu.moveTrash'), function () { click('del') }, { on: shown('del'), danger: true })
       ]

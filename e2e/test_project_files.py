@@ -6,7 +6,7 @@ import zlib
 
 from playwright.sync_api import expect
 
-from e2e.helpers import doc_project, expand_project, file_paths, put_file, put_source, register
+from e2e.helpers import doc_project, expand_project, file_paths, put_file, put_source, register, wait_until
 
 
 def _png() -> bytes:
@@ -177,6 +177,52 @@ def test_a_zip_with_one_typ_file_still_asks_and_keeps_the_file_name(page):
     expect(page.locator("#title")).to_have_text("letter")
     project = _project_named(page, "Letter")
     assert [d["title"] for d in project["documents"]] == ["letter"]
+
+
+def test_word_file_is_converted_in_the_dialog(page):
+    """A failed conversion keeps the file, the summary comes once and stays in the menu, closing the dialog loses nothing."""
+    register(page, "import_word")
+    held = []
+    page.route("**/api/docs/import-file", lambda route: route.fulfill(status=422, json={"detail": {"code": "conversion_failed", "message": "x"}}))
+    page.set_input_files("#docPick", {"name": "Thesis.docx", "mimeType": "application/octet-stream", "buffer": b"PK"})
+    status = page.locator(".galUpload [role=status]")
+    expect(status).to_contain_text("Your Word file is converted")
+    expect(page.locator("#mInp")).to_have_value("Thesis")
+    page.fill("#mInp", "My thesis")
+    page.press("#mInp", "Enter")
+    expect(status).to_contain_text("could not be converted")
+    expect(page.locator(".galDrop")).to_contain_text("Thesis.docx")
+
+    page.unroute("**/api/docs/import-file")
+    page.route("**/api/docs/import-file", lambda route: held.append(route))
+    page.click("#mYes")
+    expect(status).to_contain_text("Converting your file")
+    expect(page.locator("#mYes")).to_be_disabled()
+    page.press("#mInp", "Enter")  # no second start
+    wait_until(page, lambda: held, "the upload")
+    held.pop().continue_()
+    summary = page.get_by_role("dialog", name="Import summary")
+    expect(summary.get_by_role("list", name="Left out").get_by_role("listitem")).to_have_text(["Comments 2", "Text in headers and footers"])
+    expect(summary.get_by_role("list", name="Please check")).to_have_text("Equations kept as plain text 3")
+    page.keyboard.press("Enter")
+    expect(summary).to_be_hidden()
+    expect(page.locator("#wsHead .fhd.project")).to_contain_text("My thesis")
+    expect(page.locator("#cm .cm-content")).to_contain_text("Imported text")
+    page.click('#menubar [data-menu="file"]')
+    page.get_by_role("menuitem", name="Import summary").click()
+    expect(summary).to_be_visible()
+    page.keyboard.press("Escape")
+
+    page.set_input_files("#docPick", {"name": "Notes.md", "mimeType": "text/markdown", "buffer": b"# Hi"})
+    page.click("#mYes")
+    wait_until(page, lambda: held, "the upload")
+    page.keyboard.press("Escape")
+    expect(page.locator("#modal")).to_be_hidden()
+    held.pop().continue_()
+    page.locator(".toast", has_text="“Notes” was imported").get_by_role("button", name="Open").click()
+    expect(page.locator("#wsHead .fhd.project")).to_contain_text("Notes")
+    expect(page.locator("#modal")).to_be_hidden()  # nothing was lost: no summary
+    assert not held
 
 
 def test_universe_template_becomes_a_project(page):

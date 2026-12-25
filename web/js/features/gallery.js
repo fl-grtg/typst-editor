@@ -81,6 +81,8 @@ function templateGallery(template, project, inp, yes) {
   }
   return {
     rail, stage, focus,
+    choose: file => upload.choose([file]),
+    convert: () => !!upload?.convert(),
     result: () => upload?.result() || { title: inp.value, tpl: selected.value },
     close: () => { rail.remove(); stage.remove(); upload?.close() },
   }
@@ -88,10 +90,10 @@ function templateGallery(template, project, inp, yes) {
 
 function projectUploadPanel(inp, yes, setActive, focusTemplate) {
   const pane = el('div', 'galUpload'); pane.hidden = true
-  const pick = el('input'); pick.type = 'file'; pick.accept = '.zip,.typ'; pick.hidden = true
+  const pick = el('input'); pick.type = 'file'; pick.accept = '.zip,.typ' + (importReady ? ',.docx,.md,.markdown' : ''); pick.hidden = true
   const row = el('div', 'galFile')
   const drop = el('button', 'galDrop'), icon = el('span', 'galIco')
-  const formats = t('gallery.formats', { mb: PROJECT_ZIP_MB })
+  const formats = importReady ? t('import.formats') : t('gallery.formats', { mb: PROJECT_ZIP_MB })
   const name = el('b'), hint = el('span')
   const info = el('span', 'galInfo'); info.append(name, hint)
   const browse = el('span', 'btn', t('gallery.browse'))
@@ -100,9 +102,9 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
   drop.append(icon, info, browse); row.append(drop, remove); pane.append(pick, row, status)
 
   const defaultName = inp.value
-  let suggested = defaultName, active = false, file = null, preview = null
+  let suggested = defaultName, active = false, file = null, preview = null, converts = false
   function reset() {
-    preview = null
+    preview = null; converts = false
     pane.querySelector('.zipDocs')?.remove()
     status.replaceChildren(); status.classList.remove('error')
     row.classList.toggle('has', !!file)
@@ -128,21 +130,22 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
   }
   remove.onclick = () => { clear(); focusTemplate() }
 
-  const creating = () => document.querySelector('.galRail').inert // a Typst Universe project is on its way
+  const creating = () => document.querySelector('.galRail').inert // a project is on its way
   async function choose(files) {
     const f = files[0]
     if (!f || creating()) return
     open(f)
     const zip = /\.zip$/i.test(f.name)
-    const valid = files.length === 1 && (zip || /\.typ$/i.test(f.name))
-    if (!valid || (!zip && f.size > 200_000)) {
+    const text = importable(f.name)
+    const valid = files.length === 1 && (zip || text || /\.typ$/i.test(f.name))
+    if (!valid || (!zip && f.size > (text ? IMPORT_MB * 1024 * 1024 : 200_000))) {
       if (inp.value === suggested) inp.value = defaultName
       suggested = defaultName
       status.classList.add('error')
-      status.textContent = !valid ? t('gallery.invalid') : t('gallery.maxTyp')
+      status.textContent = !valid ? t(importReady ? 'import.invalid' : 'gallery.invalid') : text ? t('import.tooLarge', { mb: IMPORT_MB }) : t('gallery.maxTyp')
       return
     }
-    const title = f.name.replace(/\.(zip|typ)$/i, '').slice(0, 100)
+    const title = f.name.replace(/\.(zip|typ|docx|md|markdown)$/i, '').slice(0, 100)
     if (!inp.value.trim() || inp.value === suggested) inp.value = title
     suggested = title
     if (zip) {
@@ -151,14 +154,45 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
         const result = await zipPreview(f)
         // A replacement or a closed dialog invalidates a pending preview.
         if (file !== f || !pane.isConnected) return
-        preview = result; status.replaceChildren(); pane.append(result.box)
+        converts = !!result.text
+        if (converts) status.textContent = importNote(f, result.text)
+        else { preview = result; status.replaceChildren(); pane.append(result.box) }
         if (result.count > 1) hint.textContent = t('gallery.zipSize', { n: result.count, size: fmtSize(f.size) })
       } catch (e) {
         if (file === f) { status.classList.add('error'); status.textContent = e.message }
         return
       }
     }
+    if (text) { converts = true; status.textContent = importNote(f) }
     yes.disabled = false
+  }
+  function busy(on) {
+    const rail = document.querySelector('.galRail')
+    yes.disabled = row.inert = inp.readOnly = on
+    if (rail) rail.inert = on
+    $('mNo').textContent = t(on ? 'common.close' : 'common.cancel') // closing does not stop the conversion
+  }
+  function convert() { // the dialog stays open, so a failed file can be tried again
+    if (converts && !creating()) convertFile(file, inp.value.trim() || suggested).catch(e => toast(e.message))
+    return converts
+  }
+  async function convertFile(f, title) {
+    const who = user, wait = el('p', 'galWait')
+    busy(true)
+    wait.append(el('span', 'spin'), t('import.converting'))
+    status.classList.remove('error'); status.replaceChildren(wait, t('import.wait'))
+    let result
+    try { result = await importFile(f, title) } catch (e) {
+      if (!pane.isConnected) { if (user === who) toast({ title: t('import.notImported', { name: title }), description: e.message, type: 'error', duration: 15000 }); return }
+      busy(false)
+      status.classList.add('error'); status.textContent = e.message
+      if (document.activeElement === document.body) yes.focus()
+      return
+    }
+    if (user !== who) return
+    if (pane.isConnected) { askRes(); return openImportedFile(result) }
+    await sidebar() // closed meanwhile: keep what is open
+    toast({ title: t('import.imported', { name: title }), type: 'success', duration: 15000, action: { label: t('import.open'), onClick: () => openImportedFile(result).catch(e => toast(e.message)) } })
   }
   drop.onclick = () => pick.click()
   pick.onchange = () => { choose(pick.files); pick.value = '' }
@@ -174,8 +208,8 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
     e.preventDefault(); card.classList.remove('over'); choose(e.dataTransfer.files)
   }
   return {
-    pane, clear, open: () => open(),
+    pane, clear, choose, convert, open: () => open(),
     result: () => file && { file, documents: preview?.selected(), title: inp.value.trim() || suggested },
-    close: () => { card.ondragover = card.ondragleave = card.ondrop = null; card.classList.remove('over') },
+    close: () => { card.ondragover = card.ondragleave = card.ondrop = null; card.classList.remove('over'); busy(false) },
   }
 }

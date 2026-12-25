@@ -61,6 +61,14 @@ def command() -> list[str]:
     return [exe]
 
 
+def available() -> bool:
+    """The interface offers the import only then. The compiler worker runs from the same image as the app."""
+    try:
+        return bool(command())
+    except HTTPException:
+        return False
+
+
 def _limits() -> None:
     import resource
     res: Any = resource

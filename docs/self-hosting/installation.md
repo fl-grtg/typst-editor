@@ -142,7 +142,7 @@ Notes:
 
 - Keep `--workers 1`. Live sync keeps its rooms in memory, so the server refuses to start with more than one worker.
 - Install the Typst CLI (the version pinned as `TYPST_VERSION` in the [`Dockerfile`](../../Dockerfile)) and put it on `PATH`. Without it, server-side export and rendering for agents are unavailable. Editing and the in-browser preview still work.
-- Install [Pandoc](https://github.com/jgm/pandoc/releases) 3.15 or newer and put it on `PATH` to import Word and Markdown files. Without it, that import answers with a clear error and everything else works.
+- Install [Pandoc](https://github.com/jgm/pandoc/releases) 3.15 or newer and put it on `PATH` to import Word and Markdown files. Without it, the dialog does not offer these files and everything else works.
 - Install `git` if projects should be able to save their versions as Git commits. Without it, that setting is unavailable.
 - Without Docker, the invite code is not generated for you. Set `REGISTRATION_INVITE_TOKEN` in `config.toml` or the environment before creating accounts.
 - For development with auto-reload, see [Development](../development/development.md).

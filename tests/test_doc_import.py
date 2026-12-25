@@ -4,6 +4,7 @@ import threading
 import tracemalloc
 import zipfile
 from collections import Counter
+from unittest.mock import Mock
 
 import pytest
 from conftest import register_user
@@ -25,8 +26,8 @@ def bundle(files) -> bytes:
     return out.getvalue()
 
 
-def send(c, name, data):
-    return c.post("/api/docs/import-file", files={"f": (name, data)})
+def send(c, filename, data, **form):
+    return c.post("/api/docs/import-file", files={"f": (filename, data)}, data=form)
 
 
 def projects(c):
@@ -62,6 +63,25 @@ def test_a_word_file_becomes_a_project(c, fake):
     project = c.get(f"/api/projects/{body['project_id']}").json()
     assert project["title"] == "Mein Bericht"
     assert [f["path"] for f in project["files"]] == ["images/a.png", "references.bib"]
+
+
+def test_the_dialog_can_name_the_project(c, fake):
+    assert send(c, "a.md", b"x", name="  My thesis ").status_code == 200
+    assert send(c, "b.md", b"x", name="  ").status_code == 200
+    assert sorted(projects(c)) == ["My thesis", "b"]
+
+
+def test_the_interface_knows_whether_files_can_be_converted(c, monkeypatch):
+    register_user(c, "alice")
+    for answer in (["pandoc"], pandoc.problem(501, "pandoc_missing", "x")):
+        monkeypatch.setattr(pandoc, "command", Mock(side_effect=[answer]))
+        assert c.get("/api/me").json()["import_files"] is isinstance(answer, list)
+
+
+def test_a_zip_made_by_macos_has_no_second_document(c, fake):
+    data = bundle({"Paper/a.md": "Hi", "__MACOSX/Paper/._a.md": b"\0\xff", "__MACOSX/._Paper": b"\0"})
+    assert c.post("/api/zip-preview", files={"f": ("a.zip", data)}).json()["others"] == ["Paper/a.md"]
+    assert send(c, "a.zip", data).status_code == 200
 
 
 def test_a_markdown_zip_keeps_its_other_files(c, fake):

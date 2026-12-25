@@ -700,6 +700,7 @@ async function uploadProjectFiles(p, files, folder = '') {
   }
 }
 async function uploadToProject(files) {
+  if (files.length === 1 && importable(files[0].name)) return newProjectFromMenu('blank', files[0])
   const choices = projects.filter(projectEditable).slice().sort((a, b) => Number(b.id === docProject) - Number(a.id === docProject))
   const i = await pickPop(t('files.uploadTarget'), [...choices.map(projectPickOpt), [t('projects.new'), '']], $('upDoc'))
   if (i == null || i < 0) return

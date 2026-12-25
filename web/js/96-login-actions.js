@@ -67,7 +67,7 @@ async function login(u, p) {
     const d = await api('POST', regMode ? '/api/register' : '/api/login', body)
     user = d.user // session via cookie only (HttpOnly)
     $('p').value = ''; $('inv').value = ''; if ($('u')) $('u').value = ''
-    try { const who = user, me = await api('GET', '/api/me'); avatarV = me.hasAvatar ? 1 : 0; hasPassword = me.has_password !== false; loadSpell(me.spell_language, who) } catch (e) {} // avatar must show without reload
+    try { const who = user, me = await api('GET', '/api/me'); avatarV = me.hasAvatar ? 1 : 0; hasPassword = me.has_password !== false; importReady = !!me.import_files; loadSpell(me.spell_language, who) } catch (e) {} // avatar must show without reload
     const loginEl = $('login'); if (loginEl) { loginEl.style.display = 'none'; loginEl.remove?.() }
     $('app').classList.add('on')
     for (const id of ['q', 'wsQ', 'modQ', 'reviewQ', 'fQ', 'fR', 'mInp']) { const n = $(id); if (n) { n.disabled = false; n.value = '' } }
@@ -119,7 +119,7 @@ $('wsDot').onclick = async () => { // cloud click: save now, but never submit a 
   clickSaving = true; d.classList.add('is-saving')
   try { await (tplName ? flushTpl() : saveNow()) } finally { setTimeout(() => { clickSaving = false; d.classList.remove('is-saving') }, Math.max(0, 600 - (Date.now() - t0))) } // min 600ms: the spin stays visible
 }
-function askNewDoc({ project = false, template = 'blank' } = {}) {
+function askNewDoc({ project = false, template = 'blank', file = null } = {}) {
   return new Promise(res => {
     if (askRes) askRes(null)
     const prev = document.activeElement
@@ -145,10 +145,11 @@ function askNewDoc({ project = false, template = 'blank' } = {}) {
     }
     askRes = () => done(null)
     close.onclick = $('mNo').onclick = () => done(null)
-    yes.onclick = () => done(gallery.result())
+    yes.onclick = () => { if (!gallery.convert()) done(gallery.result()) }
     inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); yes.click() } }
     if (mobileLayout.matches) gallery.focus()
     else { inp.focus(); inp.select() }
+    if (file) gallery.choose(file)
   })
 }
 function askNewTpl(uploadName, headTitle) { // one dialog: name + folder radio (like askNewDoc, not 3 cascades)
@@ -175,8 +176,8 @@ function openNewResourceMenu(anchor) {
   if (!window.showMenuAt) { newResource('resource'); return }
   window.showMenuAt(anchor, fileTypeMenuItems(ext => newResource('resource', ext).catch(e => toast(e.message))), 'left')
 }
-async function newProjectFromMenu(template) {
-  const r = await askNewDoc({ project: true, template })
+async function newProjectFromMenu(template, file) {
+  const r = await askNewDoc({ project: true, template, file })
   if (!r) return
   const b = $('new'); b.disabled = true
   try {
@@ -221,10 +222,10 @@ async function zipPreview(f, project = '') {
   }
   if (!project && git.remote) box.append(el('p', 'mNote', t('docs.zipGitRemote', { remote: git.remote, branch: git.branch }))) // a new project keeps the ZIP's Git history and remote
   else if (!project && git.history) box.append(el('p', 'mNote', t('docs.zipGitHistory')))
-  return { box, count: entries.length + others.length, selected: () => checks.filter(c => c.checked).map(c => c.value) }
+  return { box, text: importZipText(entries, others, f.size), count: entries.length + others.length, selected: () => checks.filter(c => c.checked).map(c => c.value) }
 }
-async function zipDocuments(f, project = '') { // ticked files become documents, the rest project files (null = cancelled)
-  const preview = await zipPreview(f, project)
+async function zipDocuments(f, project = '', preview = null) { // ticked files become documents, the rest project files (null = cancelled)
+  preview ||= await zipPreview(f, project)
   const head = project ? t('docs.zipInto', { name: f.name, project }) : t('docs.zipNew', { name: f.name.replace(/\.zip$/i, '') })
   if (!await ask(head, { noInput: true, body: preview.box, ok: t('docs.zipImport') })) return null
   return preview.selected()
@@ -244,8 +245,11 @@ async function importUpload(f) {
   if (!f || upBusy) return
   upBusy = true
   try {
+    if (importable(f.name)) { newProjectFromMenu('blank', f); return }
     if (/\.zip$/i.test(f.name)) {
-      const documents = await zipDocuments(f)
+      const preview = await zipPreview(f)
+      if (preview.text) { newProjectFromMenu('blank', f); return }
+      const documents = await zipDocuments(f, '', preview)
       if (documents == null) return
       const result = await importProjectZip(f, f.name, documents)
       upBusy = false // opening and repainting must not swallow the next upload
@@ -427,7 +431,7 @@ if (readTok) {
       .then(() => api('GET', '/api/me'))
   }
   bootSession().then(async d => { // session via cookie only (HttpOnly)
-    user = d.user; avatarV = d.hasAvatar ? 1 : 0; hasPassword = d.has_password !== false; loadSpell(d.spell_language) // persist avatar across reloads
+    user = d.user; avatarV = d.hasAvatar ? 1 : 0; hasPassword = d.has_password !== false; importReady = !!d.import_files; loadSpell(d.spell_language) // persist avatar across reloads
     const loginEl = $('login'); if (loginEl) { loginEl.style.display = 'none'; loginEl.remove?.() }
     $('app').classList.add('on')
     for (const id of ['q', 'wsQ', 'modQ', 'reviewQ', 'fQ', 'fR', 'mInp']) { const n = $(id); if (n) { n.disabled = false; n.value = '' } }
