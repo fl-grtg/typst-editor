@@ -186,12 +186,18 @@ def test_universe_template_becomes_a_project(page):
     packages = [{"name": "nice-cv", "description": "A résumé", "versions": ["1.2.0"], "template": template},
                 {"name": "big-book", "description": "Chapters", "versions": ["1.2.0"], "template": template | {"categories": ["book"]}},
                 {"name": "cetz", "description": "Drawing", "versions": ["0.5.2"]}]
-    asked = []
+    asked, late = [], []
 
     def project(route):
         asked.append(route.request.post_data_json)
         if len(asked) == 1:
             return route.fulfill(status=502, json={"detail": "Could not reach the package registry"})
+        # Until the answer is there, a dropped file changes nothing.
+        page.evaluate("""() => {
+          const files = new DataTransfer(); files.items.add(new File(['= Late'], 'Late.typ'))
+          document.querySelector('.galUniverse').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: files }))
+        }""")
+        late.append((page.input_value("#mInp"), page.is_visible(".galUniverse"), page.is_disabled("#mYes")))
         response = page.request.post("/api/docs/create", data={"title": "Job", "content": "= From the template"})
         did = response.json()["id"]
         return route.fulfill(json={"id": did, "project_id": doc_project(page.request, did), "documents": [did], "files": 0})
@@ -239,3 +245,4 @@ def test_universe_template_becomes_a_project(page):
     page.click("#mYes")
     expect(page.locator("#cm .cm-content")).to_contain_text("From the template")
     assert asked == [{"name": "nice-cv", "version": "1.2.0", "title": "Job"}] * 2
+    assert late == [("Job", True, True)]

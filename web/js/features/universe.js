@@ -1,7 +1,7 @@
 // New project dialog: templates from Typst Universe. The package list is searched here, the server builds the project.
 // Shown first until someone searches or picks a category: general-purpose templates that were compiled here once.
-const UNIVERSE_FIRST = ['charged-ieee', 'clean-math-thesis', 'modern-cv', 'diatypst', 'ilm', 'appreciated-letter',
-  'elsearticle', 'classicthesis', 'basic-resume', 'touying-aqua', 'wonderous-book', 'modernpro-coverletter']
+const UNIVERSE_FIRST = ['charged-ieee', 'clean-math-thesis', 'modern-cv', 'diatypst', 'wonderous-book', 'appreciated-letter',
+  'elsearticle', 'classicthesis', 'basic-resume', 'touying-aqua', 'ilm', 'modernpro-coverletter']
 function universeHits(templates, query, category) {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length && !category) {
@@ -34,12 +34,20 @@ function universePanel(inp, yes, setActive) {
   const suggest = name => { if (!inp.value.trim() || inp.value === suggested) inp.value = name; suggested = name }
   const failure = e => !e.status || e.status === 502 || e.status === 503 ? t('gallery.offline') : e.message
 
+  // loading="lazy" starts thousands of pixels ahead, so a page of results would ask for all its pictures at once.
+  let near = null
+  const loadNear = img => {
+    near ||= new IntersectionObserver(seen => {
+      for (const e of seen) if (e.isIntersecting) { near.unobserve(e.target); e.target.src = e.target.dataset.src }
+    }, { scrollMargin: '300px' }) // browsers without it load a picture once it scrolls into view
+    near.observe(img)
+  }
   function picture(p, cls) { // served by us: the page loads nothing from other hosts
     const box = el('span', cls), img = el('img')
-    img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'
+    img.alt = ''; img.decoding = 'async'
     img.onerror = () => { box.innerHTML = welcomeIcon(wIco('doc'), 24) }
-    img.src = `/api/packages/thumbnails/${p.name}-${p.template.version}-small.webp`
-    box.append(img)
+    img.dataset.src = `/api/packages/thumbnails/${p.name}-${p.template.version}-small.webp`
+    box.append(img); loadNear(img)
     return box
   }
   function paintMore() {
@@ -57,7 +65,7 @@ function universePanel(inp, yes, setActive) {
   }
   function paint() {
     hits = universeHits(templates, search.value, cat.value)
-    shown = 0; grid.replaceChildren(); paintMore()
+    shown = 0; near?.disconnect(); grid.replaceChildren(); paintMore()
     pane.parentElement.scrollTop = 0
     say(hits.length ? '' : t('gallery.noTemplates'))
   }

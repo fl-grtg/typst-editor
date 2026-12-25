@@ -128,9 +128,10 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
   }
   remove.onclick = () => { clear(); focusTemplate() }
 
+  const creating = () => document.querySelector('.galRail').inert // a Typst Universe project is on its way
   async function choose(files) {
     const f = files[0]
-    if (!f) return
+    if (!f || creating()) return
     open(f)
     const zip = /\.zip$/i.test(f.name)
     const valid = files.length === 1 && (zip || /\.typ$/i.test(f.name))
@@ -165,7 +166,7 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
   const card = $('mCard')
   card.ondragover = e => {
     if (!e.dataTransfer.types.includes('Files')) return
-    e.preventDefault(); card.classList.add('over')
+    e.preventDefault(); card.classList.toggle('over', !creating())
   }
   card.ondragleave = e => { if (!card.contains(e.relatedTarget)) card.classList.remove('over') }
   card.ondrop = e => {
