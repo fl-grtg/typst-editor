@@ -1,0 +1,82 @@
+{
+ "status": "ok",
+ "message-type": "work",
+ "message-version": "1.0.0",
+ "message": {
+  "publisher": "American Physical Society (APS)",
+  "issue": "19",
+  "short-container-title": [
+   "Phys. Rev. Lett."
+  ],
+  "DOI": "10.1103/physrevlett.114.191803",
+  "type": "journal-article",
+  "title": [
+   "Combined Measurement of the Higgs Boson Mass in\n                    <mml:math xmlns:mml=\"http://www.w3.org/1998/Math/MathML\" display=\"inline\">\n                      <mml:mi>p</mml:mi>\n                      <mml:mi>p</mml:mi>\n                    </mml:math>\n                    Collisions at\n                    <mml:math xmlns:mml=\"http://www.w3.org/1998/Math/MathML\" display=\"inline\">\n                      <mml:msqrt>\n                        <mml:mi>s</mml:mi>\n                      </mml:msqrt>\n                      <mml:mo>=</mml:mo>\n                      <mml:mn>7</mml:mn>\n                    </mml:math>\n                    and 8 TeV with the ATLAS and CMS Experiments"
+  ],
+  "volume": "114",
+  "author": [
+   {
+    "given": "G.",
+    "family": "Aad",
+    "sequence": "first"
+   },
+   {
+    "given": "B.",
+    "family": "Abbott",
+    "sequence": "additional"
+   },
+   {
+    "given": "J.",
+    "family": "Abdallah",
+    "sequence": "additional"
+   },
+   {
+    "name": "ATLAS Collaboration",
+    "sequence": "additional"
+   },
+   {
+    "name": "CMS Collaboration",
+    "sequence": "additional"
+   }
+  ],
+  "published-online": {
+   "date-parts": [
+    [
+     2015,
+     5,
+     14
+    ]
+   ]
+  },
+  "container-title": [
+   "Physical Review Letters"
+  ],
+  "language": "en",
+  "subtitle": [],
+  "issued": {
+   "date-parts": [
+    [
+     2015,
+     5,
+     14
+    ]
+   ]
+  },
+  "URL": "https://doi.org/10.1103/physrevlett.114.191803",
+  "relation": {},
+  "ISSN": [
+   "0031-9007",
+   "1079-7114"
+  ],
+  "published": {
+   "date-parts": [
+    [
+     2015,
+     5,
+     14
+    ]
+   ]
+  },
+  "article-number": "191803"
+ }
+}

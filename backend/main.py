@@ -23,6 +23,7 @@ from backend.mcp_server import mcp_http_app as _mcp_app
 from backend.routers import (
     auth,
     change_packages,
+    cite_lookup,
     comments,
     docs,
     events,
@@ -275,5 +276,6 @@ app.include_router(readmode.router)
 app.include_router(packages.router)
 app.include_router(package_index.router)
 app.include_router(zotero.router)
+app.include_router(cite_lookup.router)
 app.include_router(system.router)
 app.include_router(frontend.router)

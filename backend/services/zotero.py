@@ -14,7 +14,7 @@ from fastapi import HTTPException
 
 from backend import db
 from backend.constants import MAX_BIB_TXT
-from backend.services import project_files, project_git, projects, quota, zotero_bib, zotero_client
+from backend.services import bib_append, project_files, project_git, projects, quota, zotero_bib, zotero_client
 from backend.services.locks import _named_lock
 
 log = logging.getLogger("typst.zotero")
@@ -475,16 +475,18 @@ def _same_work(entry: dict[str, Any], biblatex: str) -> bool:
     if _same_text(entry, biblatex):
         return True
     other = zotero_bib.parse(biblatex)
-    if not other:
-        return False
-    fa, fb = zotero_bib.plain(entry), zotero_bib.plain(other[0])
+    return bool(other) and same_entry(entry, other[0])
+
+
+def same_entry(entry: dict[str, Any], other: dict[str, Any]) -> bool:
+    fa, fb = zotero_bib.plain(entry), zotero_bib.plain(other)
     da, db_ = _norm_doi(fa.get("doi", "")), _norm_doi(fb.get("doi", ""))
     if da and db_:
         return da == db_
-    (ta, ya), (tb, yb) = _title_year(entry), _title_year(other[0])
+    (ta, ya), (tb, yb) = _title_year(entry), _title_year(other)
     if not ta or ta != tb or not ya or ya != yb:
         return False
-    ca, cb = _creator_ids(entry), _creator_ids(other[0])
+    ca, cb = _creator_ids(entry), _creator_ids(other)
     return bool(ca) and ca == cb
 
 
@@ -943,78 +945,27 @@ async def cite_into_project(project_id: str, user: str, *, library_type: str, li
     citekey = fetched["citekey"]
     entry_text = fetched["biblatex"]
 
-    def _validate_bib(path: str, raw: bytes) -> str:
-        try:
-            text = raw.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise HTTPException(409, f"{path} is not valid UTF-8 - save it as UTF-8 before adding citations") from exc
-        try:
-            zotero_bib.parse(text, strict=True, allow_macros=True)
-        except ValueError as exc:
-            raise HTTPException(409, f"{path} has a BibLaTeX syntax error near: {exc} - fix it before adding citations") from exc
-        return text
+    def pick(files: dict[str, bytes]) -> tuple[str, str, str | None]:
+        # Inspect EVERY project bibliography file (and every entry in each) before reusing or appending.
+        reusable = []
+        for path, raw in files.items():
+            text = raw.decode("utf-8", errors="replace")
+            if path.lower().endswith(".bib"):
+                macro_keys: set[str] = set()
+                matches = [e for e in zotero_bib.parse(text, macro_keys=macro_keys) if e["key"] == citekey]
+                if len(matches) > 1:
+                    raise HTTPException(409, f"@{citekey} appears multiple times in {path} - remove the duplicate first")
+                if len(matches) == 1:
+                    if citekey in macro_keys or not _same_work(matches[0], entry_text):
+                        raise HTTPException(409, f"@{citekey} in {path} is a different work - rename one of the two citation keys first")
+                    reusable.append(path)
+            elif _yaml_has_bib_key(text, citekey):
+                raise HTTPException(409, f"@{citekey} already exists in {path} - rename one of the two citation keys or cite it from {path}")
+        if len(reusable) > 1:
+            raise HTTPException(409, f"@{citekey} exists in multiple bibliography files ({', '.join(reusable)}) - remove the duplicate first")
+        if reusable:
+            bib_append.valid_text(reusable[0], files[reusable[0]])
+            return citekey, reusable[0], None
+        return citekey, cleaned_path, entry_text
 
-    def _append() -> tuple[dict[str, Any], str | None]:
-        backups: project_files.Backups = {}
-        with project_files.lock(project_id):
-            try:
-                with db.tx() as con:
-                    projects.require(con, project_id, user, edit=True)
-                    target_raw: bytes | None = None
-                    reusable: list[tuple[str, str, bytes]] = []
-                    # Inspect EVERY project bibliography file (and every entry in each) before reusing or appending.
-                    for pf in con.execute("SELECT path, version FROM project_files WHERE project_id=? ORDER BY path", (project_id,)).fetchall():
-                        op, ov = pf["path"], pf["version"]
-                        low = op.lower()
-                        if op == cleaned_path:
-                            target_raw = project_files.read(project_id, op)
-                            scan_raw = target_raw
-                        elif low.endswith((".bib", ".yaml", ".yml")):
-                            scan_raw = project_files.read(project_id, op)
-                        else:
-                            continue
-                        if low.endswith(".bib"):
-                            macro_keys: set[str] = set()
-                            matches = [e for e in zotero_bib.parse(scan_raw.decode("utf-8", errors="replace"), macro_keys=macro_keys) if e["key"] == citekey]
-                            if len(matches) > 1:
-                                raise HTTPException(409, f"@{citekey} appears multiple times in {op} - remove the duplicate first")
-                            if len(matches) == 1:
-                                if citekey in macro_keys or not _same_work(matches[0], entry_text):
-                                    raise HTTPException(409, f"@{citekey} in {op} is a different work - rename one of the two citation keys first")
-                                reusable.append((op, ov, scan_raw))
-                        elif low.endswith((".yaml", ".yml")):
-                            if _yaml_has_bib_key(scan_raw.decode("utf-8", errors="replace"), citekey):
-                                raise HTTPException(409, f"@{citekey} already exists in {op} - rename one of the two citation keys or cite it from {op}")
-                    if len(reusable) > 1:
-                        raise HTTPException(409, f"@{citekey} exists in multiple bibliography files ({', '.join(p for p, _, _ in reusable)}) - remove the duplicate first")
-                    if len(reusable) == 1:
-                        rp, rv, rraw = reusable[0]
-                        _validate_bib(rp, rraw)
-                        return {"key": citekey, "bib_path": rp, "added": False, "version": rv}, None
-                    if target_raw is not None:
-                        target_text = _validate_bib(cleaned_path, target_raw)
-                        if con.execute("SELECT 1 FROM zotero_links WHERE project_id=? AND path=?", (project_id, cleaned_path)).fetchone():
-                            raise HTTPException(409, "This .bib mirrors a Zotero library: add the item there, or cite into another .bib")
-                        new_text = (target_text.rstrip() + "\n\n" if target_text.strip() else "") + entry_text + "\n"
-                    else:
-                        project_files.check_depth(cleaned_path)
-                        new_text = entry_text + "\n"
-                    data = new_text.encode("utf-8")
-                    v = project_files.put(con, project_id, cleaned_path, data, backups)
-                    owner = project_files.owner_of(con, project_id)
-                    quota.check_quota(owner, 0, con)
-            except Exception:
-                project_files.undo(backups)
-                raise
-        return {
-            "key": citekey,
-            "bib_path": cleaned_path,
-            "added": True,
-            "version": v,
-        }, owner
-
-    result, owner = await asyncio.to_thread(_append)
-    if owner is not None:
-        quota.invalidate_quota_cache(owner)
-        await asyncio.to_thread(projects.notify, project_id)
-    return result
+    return await bib_append.add_entry(project_id, user, cleaned_path, pick)

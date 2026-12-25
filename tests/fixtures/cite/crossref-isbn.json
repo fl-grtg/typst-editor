@@ -1,0 +1,84 @@
+{
+ "status": "ok",
+ "message-type": "work-list",
+ "message-version": "1.0.0",
+ "message": {
+  "facets": {},
+  "total-results": 1,
+  "items": [
+   {
+    "publisher-location": "Cham",
+    "publisher": "Springer International Publishing",
+    "published-print": {
+     "date-parts": [
+      [
+       2015
+      ]
+     ]
+    },
+    "DOI": "10.1007/978-3-319-24574-4",
+    "type": "book",
+    "title": [
+     "Medical Image Computing and Computer-Assisted Intervention – MICCAI 2015"
+    ],
+    "container-title": [
+     "Lecture Notes in Computer Science"
+    ],
+    "language": "en",
+    "subtitle": [
+     "18th International Conference, Munich, Germany, October 5-9, 2015, Proceedings, Part III"
+    ],
+    "editor": [
+     {
+      "given": "Nassir",
+      "family": "Navab",
+      "sequence": "first"
+     },
+     {
+      "given": "Joachim",
+      "family": "Hornegger",
+      "sequence": "additional"
+     },
+     {
+      "given": "William M.",
+      "family": "Wells",
+      "sequence": "additional"
+     },
+     {
+      "given": "Alejandro F.",
+      "family": "Frangi",
+      "sequence": "additional"
+     }
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2015
+      ]
+     ]
+    },
+    "ISBN": [
+     "9783319245737",
+     "9783319245744"
+    ],
+    "URL": "https://doi.org/10.1007/978-3-319-24574-4",
+    "ISSN": [
+     "0302-9743",
+     "1611-3349"
+    ],
+    "published": {
+     "date-parts": [
+      [
+       2015
+      ]
+     ]
+    }
+   }
+  ],
+  "items-per-page": 2,
+  "query": {
+   "start-index": 0,
+   "search-terms": null
+  }
+ }
+}

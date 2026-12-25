@@ -403,6 +403,10 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #setPop .setView .accountForm > button { width: 100%; font-size: 14px; }
   #setPop .setView .avatarRow { flex-wrap: wrap; gap: 8px; }
   #setPop :is(.gitForm, .zoteroKeyForm) input { font-size: 15px; }
+  .citeLookup .citeSearch { min-height: 44px; font-size: 16px; }
+  .citeLookup .btn, .citeNote .btn, .citeActions button { min-height: 44px; font-size: 14px; }
+  .citeActions button { flex: 1; }
+  .citeSource summary { padding: 12px 0; font-size: 13px; }
   #setPop :is(.gitForm, .zoteroKeyForm) label { font-size: 14px; }
   #setPop .setHead { justify-content: space-between; }
   #setPop .setView .setHelpBtn { width: 44px; margin: 0; }

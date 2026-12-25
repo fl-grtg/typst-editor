@@ -134,7 +134,7 @@ def test_sidebar_project_menu_opens_anchored(page):
     _assert_anchored(page, menu, more)
 
     menu.locator("button").filter(has_text="Rename").click()
-    expect(page.locator(".fhd.project input.renameInput")).to_be_visible()
+    expect(page.locator(".fhd.project input.renameInput")).to_be_focused()
     page.keyboard.press("Escape")
     expect(page.locator(".fhd.project input.renameInput")).to_have_count(0)
     expect(page.locator(".project-group .fhd.project b", has_text="Sidebar project")).to_be_visible()
