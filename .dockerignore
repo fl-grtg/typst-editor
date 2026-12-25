@@ -14,4 +14,7 @@ scripts/*
 !icon-512.png
 !docker-entrypoint.sh
 !vendor/
+!LICENSE
+!NOTICE
+!licenses/
 **/__pycache__

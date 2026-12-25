@@ -6,6 +6,7 @@ import tempfile
 import time
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 # main initializes SQLite at import, before pytest can install its fixtures.
@@ -26,7 +27,7 @@ def _connect_without_fsync(*args, **kwargs):
 sqlite3.connect = _connect_without_fsync  # type: ignore[assignment]
 
 import backend.main as main  # noqa: E402
-from backend import auth, db, deps, ratelimit, render, sync  # noqa: E402
+from backend import auth, db, deps, pandoc, ratelimit, render, sync  # noqa: E402
 from backend.services import fonts as fonts_svc  # noqa: E402
 
 # 600k PBKDF2 rounds cost ~0.3s per register/login and dominated the suite;
@@ -39,6 +40,11 @@ auth.DUMMY_HASH = auth.DUMMY_HASH.replace(str(PROD_ROUNDS), "10000", 1)
 def pytest_sessionstart(session):
     if os.environ.get("REQUIRE_TYPST") == "1" and not shutil.which("typst"):
         pytest.exit("Typst CLI is required for integration tests", returncode=1)
+    if os.environ.get("REQUIRE_PANDOC") == "1":
+        try:
+            pandoc.command()
+        except HTTPException as e:
+            pytest.exit(str(e.detail), returncode=1)
 
 
 @pytest.fixture(autouse=True)

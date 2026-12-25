@@ -4,3 +4,4 @@ anyio==4.16.0
 ruff==0.17.6
 mypy==2.4.1
 pytest-xdist==3.8.0
+pypdf==7.4.2
