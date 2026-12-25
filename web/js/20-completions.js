@@ -166,7 +166,7 @@ function typstComplete(ctx) {
   })()
   const at = before.match(/@([\p{ID_Continue}_:.-]*)$/u) // @: keys from all .bib (vendor's label list is document-only)
   const kwm = before.match(/#([\p{ID_Continue}_-]*)$/u)
-  const member = before.match(/#([\p{ID_Continue}_-]+)\.([\p{ID_Continue}_-]*)$/u)
+  const member = before.match(/(?<![\p{ID_Continue}.-])(#?)([\p{ID_Start}_][\p{ID_Continue}_-]*(?:\.[\p{ID_Start}_][\p{ID_Continue}_-]*)*)\.([\p{ID_Continue}_-]*)$/u)
   if (fc) {
     const fonts = availableFonts()
     if (fonts.length) {
@@ -243,14 +243,17 @@ function typstComplete(ctx) {
       }
     }
   }
-  if (member && doc.length <= TYPST_INDEX_MAX && (!blocked || blocked === 'Error')) {
-    const options = importedOptions(ctx.state, pos, member[2], member[1])
-    if (options.length) return { from: pos - member[2].length, options }
+  if (member && (!blocked || blocked === 'Error') && (member[1] || typstInCode(ctx.state, pos))) {
+    const options = importedOptions(ctx.state, pos, member[3], member[2])
+    if (options.length) return { from: pos - member[3].length, options }
   }
   if (typeof typstIntelComplete === 'function') {
     const intel = typstIntelComplete(ctx, before, blocked)
     if (intel) return intel
   }
+  // The package is still on its way: nothing else fits after `import "…":` or `name.`, so the list may come later.
+  const loads = (member || /\bimport\s.*:/.test(before.slice(Math.max(before.lastIndexOf(';'), before.lastIndexOf('\n')) + 1))) && typstPkgLoads()
+  if (loads) return loads.then(() => ctx.aborted ? null : typstComplete(ctx))
   if (kwm && (!blocked || blocked === 'Error')) { // keywords + snippets share one range incl. # (templates carry # or are markup)
     const q = kwm[1].toLowerCase()
     const out = T_KW.filter(k => k.startsWith(q)).map(k => {
@@ -1034,7 +1037,7 @@ const afterTypstGroup = CMV.indentService.of((context, pos) => {
   return context.lineIndent(token.parent.from, -1)
 })
 const [builtinComplete] = CMV.EditorState.create({ extensions: typstSupport.language }).languageDataAt('autocomplete', 0)
-const typstCompletion = CMV.autocompletion({ override: [ctx => typstComplete(ctx), builtinComplete].map(source =>
+const typstCompletion = CMV.autocompletion({ override: [ctx => typstComplete(ctx), ctx => typstUnshadow(ctx, builtinComplete(ctx))].map(source =>
   ctx => !ctx.explicit && afterPositionalComma(ctx.state, ctx.pos) ? null : source(ctx)
 ) })
 // The bundled delayed linter replaces all compiler diagnostics, including warnings.
