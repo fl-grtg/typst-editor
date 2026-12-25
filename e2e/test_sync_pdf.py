@@ -38,7 +38,7 @@ PAGE_TWO_IN_VIEW = """() => {
   const s = pv.querySelector('.pvPage[data-page="2"]')
   if (!s || pv.scrollTop <= 0) return false
   const pr = pv.getBoundingClientRect(), sr = s.getBoundingClientRect()
-  return sr.top >= pr.top - 5 && sr.top < pr.bottom
+  return sr.top >= pr.top - 40 && sr.top < pr.bottom
 }"""
 
 

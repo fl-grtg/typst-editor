@@ -1,7 +1,7 @@
 """Klick-Sync: Preview -> Editor trifft die Sektion, auch ohne exakten Worttreffer."""
 import re
 
-from helpers import create_doc, preview_click, register, still, type_source
+from helpers import PAGE_IN_VIEW, create_doc, preview_click, register, still, type_source
 from playwright.sync_api import expect
 
 from backend.services.tutorial import TUTORIAL
@@ -11,14 +11,6 @@ PREVIEW_TIMEOUT = 60_000
 # The seeded tutorial fits on one page; force the diagram onto page 2 so the
 # chart coordinates stay stable (same layout as the manual sync test doc).
 CHART_SOURCE = TUTORIAL.replace("\n\n// Centered bar diagram", "\n#pagebreak()\n// Centered bar diagram")
-
-PAGE_IN_VIEW = """(n) => {
-  const pv = document.getElementById('preview')
-  const s = pv.querySelector('.pvPage[data-page="' + n + '"]')
-  if (!s) return false
-  const pr = pv.getBoundingClientRect(), sr = s.getBoundingClientRect()
-  return sr.top >= pr.top - 5 && sr.top < pr.bottom
-}"""
 
 SOURCE = """= Alpha
 

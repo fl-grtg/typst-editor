@@ -3,7 +3,7 @@ import re
 import struct
 import zlib
 
-from helpers import create_doc, preview_click, put_file, put_source, register, still
+from helpers import PAGE_IN_VIEW, create_doc, preview_click, put_file, put_source, register, still
 from playwright.sync_api import expect
 
 PREVIEW_TIMEOUT = 60_000
@@ -69,14 +69,6 @@ Alpha body.
 Beta tail line.
 '''
 LINES = MAIN.split('\n')
-
-PAGE_IN_VIEW = """(n) => {
-  const pv = document.getElementById('preview')
-  const s = pv.querySelector('.pvPage[data-page="' + n + '"]')
-  if (!s) return false
-  const pr = pv.getBoundingClientRect(), sr = s.getBoundingClientRect()
-  return sr.top >= pr.top - 5 && sr.top < pr.bottom
-}"""
 
 
 def _png(w=32, h=12):

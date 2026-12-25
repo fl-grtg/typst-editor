@@ -3,6 +3,16 @@ import time
 
 from playwright.sync_api import Locator, Page, expect
 
+# The start of page n is on screen. The paper may begin a little above the pane:
+# a follow that aims at the first heading leaves the page margin partly cut off.
+PAGE_IN_VIEW = """(n) => {
+  const pv = document.getElementById('preview')
+  const s = pv.querySelector('.pvPage[data-page="' + n + '"]')
+  if (!s) return false
+  const pr = pv.getBoundingClientRect(), sr = s.getBoundingClientRect()
+  return sr.top >= pr.top - 40 && sr.top < pr.bottom
+}"""
+
 
 def _goto_home(page: Page) -> None:
     page.goto("/")  # waits until the app is ready, see conftest.py
