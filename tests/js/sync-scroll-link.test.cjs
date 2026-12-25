@@ -58,7 +58,7 @@ function scrollCtx({ lines, heights, pages, imgs = [], maths = [], pageH = 800, 
   const pvTextDone = textDone || pages.map(() => true)
   const cm = { state: { doc: d.doc }, scrollDOM: sc, lineBlockAt: d.lineBlockAt }
   const ctx = vm.createContext({
-    window: {}, Math, Date, Map, Set, Int32Array, Array, Object, Number, String,
+    window: {}, Math, Date, Map, Set, Int32Array, Array, Object, Number, String, uiScale: 100,
     docFolder: '', tabName: k => String(k) || 'main.typ', activeFile: '',
     pvMetaGen: 1, pvBibSig: 'sig', pvSlots, pvTexts, pvTextDone, pvLinks: pages.map(() => []),
     pvImgs: imgs.length ? [imgs] : [],
