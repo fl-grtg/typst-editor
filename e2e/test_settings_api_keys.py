@@ -136,18 +136,19 @@ def test_git_email_errors_follow_language_and_reset_on_close(page):
 def test_close_preserves_latest_git_email_during_inflight_save(page):
     register(page, "git_mail_pending")
     pending = []
-    page.route("**/api/me/git-email", lambda route: pending.append(route), times=1)
+    # Not times=1: Playwright then stops intercepting while the second save starts, and may never report that request.
+    page.route("**/api/me/git-email", lambda route: route.continue_() if pending else pending.append(route))
     pop = open_settings(page)
     pop.locator('.setNavItem[data-category="integrations"]').click()
     email = pop.locator("#gitEmail")
-    email.fill("first@example.org")
-    with page.expect_request("**/api/me/git-email"):
+    with page.expect_request("**/api/me/git-email"):  # the autosave may come before Enter
+        email.fill("first@example.org")
         email.press("Enter")
     email.fill("last@example.org")
     email.press("Escape")
     expect(pop).to_be_hidden()
     with page.expect_response(lambda r: r.url.endswith("/api/me/git-email") and
                               r.request.post_data_json["git_email"] == "last@example.org") as latest:
-        pending.pop().fulfill(json={"git_email": "first@example.org"})
+        pending[0].fulfill(json={"git_email": "first@example.org"})
     assert latest.value.ok
     assert page.request.get("/api/me").json()["git_email"] == "last@example.org"

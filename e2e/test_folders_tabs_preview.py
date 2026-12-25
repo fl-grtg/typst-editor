@@ -1,4 +1,6 @@
 """Project folders in the sidebar, the open-tabs bar and the document preview beside file tabs."""
+import re
+
 from playwright.sync_api import expect
 
 from e2e.helpers import expand_project, file_paths, hover_click, put_file, register, type_source
@@ -65,6 +67,34 @@ def test_close_tabs_without_moving_the_pointer(page):
         if remaining:
             expect(first.locator(".tn")).to_have_text(next_name)
     expect(page.locator("#welcome")).to_be_visible()
+
+
+def test_tab_bar_redraw_does_not_swallow_a_click(page):
+    _setup(page, "redraw_pressed")
+    for name in ("Main", "other.typ"):
+        page.locator("aside .doc.sub", has_text=name).first.click()
+        expect(page.locator("#tabs .on .tn")).to_contain_text(name)
+    tab = page.locator("#tabs .tabw").first
+    tab.hover()
+    tab.locator(".tx").hover()
+    page.mouse.down()
+    page.evaluate("window.setLang('de')")  # redraws the tab bar, as a changed file list does
+    page.mouse.up()
+    expect(page.locator("#tabs .tabw")).to_have_count(1)
+    expect(page.locator("#tabs .tabw .tn")).to_have_text("other.typ")
+    expect(page.locator("#tabs .tx")).to_have_attribute("aria-label", re.compile("schließen"))  # the redraw came after all
+
+
+def test_sidebar_refresh_does_not_swallow_a_click(page):
+    _setup(page, "refresh_pressed")
+    page.locator("aside .doc.sub", has_text="other.typ").hover()
+    page.mouse.down()
+    with page.expect_response("**/api/projects"):
+        assert page.request.post("/api/docs/create", data={"title": "Second", "content": "x"}).ok
+    page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))")  # the refresh has the new list
+    page.mouse.up()
+    expect(page.locator("#tabs .on .tn")).to_contain_text("other.typ")
+    expect(page.locator("#nav .fhd.project b", has_text="Second")).to_have_count(1)
 
 
 def test_unimported_module_shares_error_marks_and_counts(page):

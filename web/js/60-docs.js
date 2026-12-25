@@ -223,6 +223,10 @@ if (!window.__sideArmed) { window.__sideArmed = true; addEventListener('online',
 let sideResourcesDirty = false
 let projects = []
 let sideN = 0
+let pressed = null // element under a held button or finger: a repaint before the release removes it and the browser sends no click
+addEventListener('pointerdown', e => { pressed = e.target }, true)
+for (const type of ['pointerup', 'pointercancel', 'contextmenu']) addEventListener(type, () => { pressed = null }, true) // a starting drag cancels the pointer
+const pressedIn = id => $(id).contains(pressed)
 let sidePending = null, sideAgain = false, sideRetry = 0, sideEventTimer = 0
 function queueSidebar() {
   clearTimeout(sideEventTimer)
@@ -268,6 +272,7 @@ async function refreshSidebar() {
   }
   if (sideResourcesDirty) { sideResourcesDirty = false; await resSync() }
   if (document.body.classList.contains('dnd-active')) { window.__sidebarDeferred = true; return } // a refresh already in flight must not repaint mid-drag
+  if (pressedIn('side')) { clearTimeout(sideRetry); sideRetry = setTimeout(() => sidebar(), 350); return }
   lastOwn = d.own; lastShared = d.shared; lastTrash = d.trash
   if (opened === openN) {
     if (docId && docRole && ![...d.own, ...d.shared, ...d.trash].some(x => x.id === docId)) closeView()
