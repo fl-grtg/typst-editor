@@ -1,4 +1,17 @@
 // New project dialog: templates from Typst Universe. The package list is searched here, the server builds the project.
+// Shown first until someone searches or picks a category: general-purpose templates that were compiled here once.
+const UNIVERSE_FIRST = ['charged-ieee', 'clean-math-thesis', 'modern-cv', 'diatypst', 'ilm', 'appreciated-letter',
+  'elsearticle', 'classicthesis', 'basic-resume', 'touying-aqua', 'wonderous-book', 'modernpro-coverletter']
+function universeHits(templates, query, category) {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length && !category) {
+    const first = UNIVERSE_FIRST.map(name => templates.find(p => p.name === name)).filter(Boolean) // some may leave the registry
+    return [...first, ...templates.filter(p => !first.includes(p))]
+  }
+  const rank = p => words.every(w => p.name.includes(w)) ? 0 : words.every(w => p.hay.includes(w)) ? 1 : 2
+  return templates.filter(p => !category || p.template.categories.includes(category)).map(p => ({ p, r: rank(p) }))
+    .filter(x => x.r < 2).sort((a, b) => a.r - b.r).map(x => x.p)
+}
 function universePanel(inp, yes, setActive) {
   const PAGE = 24
   const cats = [['thesis', t('gallery.gThesis')], ['report', t('gallery.gReport')], ['paper', t('gallery.gPaper')], ['presentation', t('gallery.gSlides')],
@@ -43,10 +56,7 @@ function universePanel(inp, yes, setActive) {
     return grid.children[from]
   }
   function paint() {
-    const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
-    const rank = p => !words.length ? 0 : words.every(w => p.name.includes(w)) ? 0 : words.every(w => p.hay.includes(w)) ? 1 : 2
-    hits = templates.filter(p => !cat.value || p.template.categories.includes(cat.value)).map(p => ({ p, r: rank(p) }))
-      .filter(x => x.r < 2).sort((a, b) => a.r - b.r).map(x => x.p)
+    hits = universeHits(templates, search.value, cat.value)
     shown = 0; grid.replaceChildren(); paintMore()
     pane.parentElement.scrollTop = 0
     say(hits.length ? '' : t('gallery.noTemplates'))
