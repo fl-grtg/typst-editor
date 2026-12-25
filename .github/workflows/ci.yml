@@ -31,10 +31,17 @@ jobs:
           tar -xJf /tmp/typst.tar.xz -C /tmp
           sudo install /tmp/typst-x86_64-unknown-linux-musl/typst /usr/local/bin/typst
           typst --version
+      - name: Install Pandoc 3.15
+        run: |
+          curl -fsSL --retry 3 -o /tmp/pandoc.tar.gz https://github.com/jgm/pandoc/releases/download/3.15/pandoc-3.15-linux-amd64.tar.gz
+          echo "b1b952cf00581713d9141f571b1855bc40fc766061ea97e51bba6f48efa0ddac  /tmp/pandoc.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/pandoc.tar.gz -C /tmp
+          sudo install /tmp/pandoc-3.15/bin/pandoc /usr/local/bin/pandoc
       - run: python web/build.py
       - run: pytest -q -n auto --durations=10
         env:
           REQUIRE_TYPST: "1"
+          REQUIRE_PANDOC: "1"
       - run: python scripts/backup.py --dry-run
   lint:
     runs-on: ubuntu-latest
