@@ -16,7 +16,11 @@ Use Ctrl+Space for suggestions, including imported functions and their named arg
 
 ## Projects, documents and files
 
-Choose **New project** to start blank or from a template. **More templates** searches the templates of Typst Universe and shows author and license before you create the project. To start from your own work, choose **Upload a file** or drop a `.typ` file or project ZIP anywhere on the dialog. For a ZIP, select which Typst files should open as documents. The rest stay in the project as files. **Remove** returns to the previous template without losing a project name you typed.
+Choose **New project** to start blank or from a template. **More templates** searches the templates of Typst Universe and shows author and license before you create the project. To start from your own work, choose **Upload a file** or drop a `.typ` file or project ZIP anywhere on the dialog. For a ZIP, select which Typst files should open as documents. The rest stay in the project as files.
+
+The same dialog imports a Word file (`.docx`) or a Markdown file (`.md`) and converts it to an editable Typst document. To include the pictures of a Markdown file, choose a ZIP with the file and its pictures. Headings, lists, tables, pictures, equations, footnotes, links and citations are kept. Fonts, colors, margins and page layout are not. If something was left out or needs a check, a short summary lists it after the import. You can open it again in the same browser with **Import summary** in the **File** menu. A Word or Markdown file chosen with **Upload file** in the **File** menu is always converted into a new project. To keep it unchanged, drop it on a project or folder in the sidebar: files dropped there are never converted. A ZIP with Git history is not converted either, it becomes a project that keeps the history.
+
+**Remove** returns to the previous template without losing a project name you typed.
 
 A project is one file tree of folders, documents and files.
 

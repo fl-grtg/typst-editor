@@ -12,7 +12,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
-from backend import auth, config, db, deps, sync
+from backend import auth, config, db, deps, pandoc, sync
 from backend.constants import MAX_PW, MIN_PW, NAME_RE
 from backend.routers import share
 from backend.schemas import (
@@ -302,6 +302,7 @@ def get_me(req: Request, user: str = Depends(deps.me)) -> dict:
         r = con.execute("SELECT hash, avatar, spell_language, git_email, git_token FROM users WHERE name=?", (user,)).fetchone()
         return {"user": user, "hasAvatar": bool(r and r["avatar"]),
                 "has_password": bool(pw_enabled and (auth.has_password(r["hash"]) if r else True)),
+                "import_files": pandoc.available(),
                 "spell_language": r["spell_language"] if r else "auto",
                 "git_email": r["git_email"] if r else "",
                 "has_git_token": bool(r and r["git_token"]),

@@ -28,7 +28,8 @@ def _open_zip(data: bytes | BinaryIO) -> zipfile.ZipFile:
 
 
 def _entries(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
-    entries = [e for e in archive.infolist() if not e.is_dir()]
+    # macOS adds a second, hidden copy of every file below __MACOSX/.
+    entries = [e for e in archive.infolist() if not e.is_dir() and not e.filename.startswith("__MACOSX/")]
     if len(entries) > config.load().MAX_FILES_PER_DOC + 1:
         raise HTTPException(400, "Too many files in ZIP")
     if sum(e.file_size for e in entries) > EXPORT_MAX:

@@ -115,8 +115,8 @@ def _near(path: str, folder: str) -> str:
     return path.removeprefix(folder + "/") if folder and path.startswith(folder + "/") else "/" * bool(folder) + path
 
 
-def import_file(user: str, name: str, upload: BinaryIO) -> dict[str, Any]:
-    """A new project named like the file, with what could not be converted as `issues`: [{code, count}]."""
+def import_file(user: str, name: str, upload: BinaryIO, title: str = "") -> dict[str, Any]:
+    """A new project named `title` or like the file, with what could not be converted as `issues`: [{code, count}]."""
     base = PurePosixPath(name.replace("\\", "/"))
     suffix = base.suffix.lower()
     if suffix not in KINDS and suffix != ".zip":
@@ -124,7 +124,7 @@ def import_file(user: str, name: str, upload: BinaryIO) -> dict[str, Any]:
     data = upload.read(MAX_REQUEST_BYTES + 1)
     if len(data) > MAX_REQUEST_BYTES:
         raise problem(413, "too_large", "File too large (max 32 MB)")
-    title = base.stem.strip()[:TITLE_MAX].strip() or "Import"
+    title = (title.strip() or base.stem.strip())[:TITLE_MAX].strip() or "Import"
     kind, folder, files = KINDS.get(suffix, "markdown"), "", cast(Files, [])
     if suffix == ".zip":
         folder, data, files = _open_zip(data)

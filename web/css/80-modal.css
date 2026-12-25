@@ -106,6 +106,12 @@ body:has(form.vsCard) :is(#menu, #submenu) { z-index: calc(var(--z-modal) + 1); 
 .galRemove:hover { text-decoration: underline; }
 .galStatus:not(:empty) { margin-top: 12px; color: var(--sub); font-size: 13px; overflow-wrap: anywhere; }
 .galStatus.error { color: var(--danger); }
+.galWait { margin: 0 0 4px; color: var(--text); font-weight: 600; }
+.galFile[inert] { opacity: .55; }
+.impNotes ul { margin: 0 0 16px; padding: 0; border: 1px solid var(--line); border-radius: var(--r-md); list-style: none; }
+.impNotes li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 12px; color: var(--text); overflow-wrap: anywhere; }
+.impNotes li + li { border-top: 1px solid var(--line); }
+.impNotes li b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .galUpload .zipList { max-height: none; }
 .galUpload .mText { margin-bottom: 8px; color: var(--text); font-size: 12.5px; font-weight: 550; }
 .galUpload .zipHint { flex: 0 1 auto; max-width: 45%; overflow-wrap: anywhere; }
