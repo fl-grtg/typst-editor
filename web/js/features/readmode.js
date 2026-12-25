@@ -66,17 +66,24 @@ async function openReadView(token) {
   zm.onclick = () => { scale = Math.max(0.6, +(scale - 0.15).toFixed(2)); paintPages() }
   zp.onclick = () => { scale = Math.min(2.5, +(scale + 0.15).toFixed(2)); paintPages() }
 
-  try {
-    await ensureTypst()
-    await window.$typst.resetShadow()
-    pdfBytes = await window.$typst.pdf({ mainContent: data.content || '' })
-    if (!pdfBytes || !window.pdfjsLib) throw new Error('pdf')
-    pdfDoc = await window.pdfjsLib.getDocument({ data: pdfBytes.slice() }).promise
-    dl.disabled = false
-    await paintPages()
-  } catch (e) {
-    const wrap = el('div', 'readFallback')
-    wrap.append(el('p', null, t('share.readFallback')), el('pre', 'readSrc', data.content || ''))
-    body.replaceChildren(wrap)
+  pkgReadToken = token
+  async function compile() {
+    try {
+      await ensureTypst()
+      await mainPkgRenew()
+      await window.$typst.resetShadow()
+      pdfBytes = await window.$typst.pdf({ mainContent: data.content || '' })
+      if (!pdfBytes || !window.pdfjsLib) throw new Error('pdf')
+      pdfDoc = await window.pdfjsLib.getDocument({ data: pdfBytes.slice() }).promise
+      dl.disabled = false
+      await paintPages()
+    } catch (e) {
+      if (mainPkgAt) setTimeout(compile, pkgWait()) // a package did not load: try again, the source stays readable until then
+      if (body.querySelector('.readFallback')) return
+      const wrap = el('div', 'readFallback')
+      wrap.append(el('p', null, t('share.readFallback')), el('pre', 'readSrc', data.content || ''))
+      body.replaceChildren(wrap)
+    }
   }
+  await compile()
 }

@@ -110,7 +110,7 @@ def need_access(user: str, doc_id: str, allow_trashed: bool = False) -> str:
     return r
 
 
-def limited(req: Request, scope: str, key: str = "") -> None:
+def limited(req: Request, scope: str, key: str = "", *, per_ip: bool = True) -> None:
     # Limits always come from Config (live); RATE_DEFAULTS only documents fallbacks.
     s = scope.lower()
     try:
@@ -122,7 +122,7 @@ def limited(req: Request, scope: str, key: str = "") -> None:
     except Exception as e:
         log.warning("limited config fallback for %s: %s", scope, e)
         lim, win = RATE_DEFAULTS.get(s, (30, 60))
-    if not ratelimit.allow(f"{scope}:{client_ip(req)}", lim, win):
+    if per_ip and not ratelimit.allow(f"{scope}:{client_ip(req)}", lim, win):
         log.warning("rate-limit %s (ip-bucket)", scope)
         raise HTTPException(429, "Too many requests - try again shortly")
     if key and not ratelimit.allow(f"{scope}:user:{key}", lim, win):
