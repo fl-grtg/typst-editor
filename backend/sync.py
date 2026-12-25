@@ -564,7 +564,7 @@ def _fine_spans(old: str, new: str, work: textdiff.Work) -> list[tuple[int, int,
     for s, e, n in text_spans(old, new, work, exact=True):
         a, b = _TOKEN.findall(old[s:e]), _TOKEN.findall(n)
         size = len(a) * len(b)
-        if size > PAIRED and (column := _new_column(old, s, e, n, work)):
+        if min(old.count("\n", s, e), n.count("\n")) > 2 and (column := _new_column(old, s, e, n, work)):
             out += column
             continue
         pos = [0]
@@ -662,7 +662,11 @@ def _merge(base: str, ours: str, theirs: str, mine: list[tuple[int, int, str]], 
         if max(ts, ms) < min(te, me) or (touching and (ts == te or ms == me)):
             return True
         left = n if me <= ts else new
-        return ts < ms < te or ms < ts < me or ts == te == ms == me or ("\n" in left and left[-1] != "\n")  # the last: it would go on in another line
+        if "\n" in left and left[-1] != "\n":  # it would go on in another line
+            return True
+        if (ts == te and "\n" in base[ms:me] and new[-1:] != "\n") or (ms == me and "\n" in base[ts:te] and n[-1:] != "\n"):  # the line it was put into goes
+            return True
+        return ts < ms < te or ms < ts < me or ts == te == ms == me
     starts, ends = [s for s, _, _ in mine], [e for _, e, _ in mine]  # both rise, so only the neighbours can clash
     moved = [0, *accumulate(len(n) - (e - s) for s, e, n in mine)]
     out, at, clash, size, grown, kept_to = [], 0, False, 0, 0, 0

@@ -206,12 +206,13 @@ def unified(a: list[str], b: list[str], before: str, after: str, context: int) -
 def solid(a: list[str], b: list[str], ranges: list[Range]) -> list[Range]:
     """The changes, joined where only a chance match separates them. In a table with few different values the cells of one row
     also match another one, and what is put next to them lands in the wrong row. So equal items count when they hold more
-    information than such a match among all places has (log2 of a times b), or an item found once on both sides."""
+    information than such a match among all places has (log2 of a times b), or an item found once on both sides. Separators and
+    blank lines say nothing: every row has them."""
     if len(ranges) < 2:
         return ranges
     in_a, in_b = Counter(a), Counter(b)
     enough = math.log2(len(a) * len(b))
-    worth = {item: enough if n == in_b[item] == 1 else math.log2(len(a) / n) for item, n in in_a.items()}
+    worth = {item: 0.0 if not any(map(str.isalnum, item)) else enough if n == in_b[item] == 1 else math.log2(len(a) / n) for item, n in in_a.items()}
     out = ranges[:1]
     for i1, i2, j1, j2 in ranges[1:]:
         weight = 0.0

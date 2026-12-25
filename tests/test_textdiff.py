@@ -279,7 +279,6 @@ def test_hunks_of_a_long_table_stay_unique():
 @pytest.mark.parametrize("budget", [None, 0])
 def test_a_live_cell_stays_in_its_row_when_the_write_adds_a_column_and_moves_rows(monkeypatch, seed, budget):
     """One row removed and one added: as many rows as before, but those between are not at the same place."""
-    monkeypatch.setattr(sync, "PAIRED", 100_000)
     r = random.Random(seed)
     rows = [[str(r.randint(0, 3)) for _ in range(3)] for _ in range(300)]
     live, extra = [row[:] for row in rows], [str(r.randint(0, 3)) for _ in rows]
@@ -295,6 +294,7 @@ def test_a_live_cell_stays_in_its_row_when_the_write_adds_a_column_and_moves_row
     work = None if budget is None else textdiff.Work(budget)
     assert sync.merge3(text(rows), written(rows), text(live), work) == written(live)
     # Changed all over, without a column to recognise: the cell may go, but never to another row.
+    monkeypatch.setattr(sync, "PAIRED", 100_000)
     noise = "".join(";".join(str(r.randint(0, 3)) for _ in range(4)) + "\n" for _ in rows)
     merged = sync.merge3(text(rows), noise, text(live), None if budget is None else textdiff.Work(budget)).splitlines()
     assert all("LIVE" not in line or line == ";".join(live[150]) for line in merged)
@@ -366,6 +366,11 @@ def test_a_repeating_table_does_not_grow_when_both_sides_change_many_rows(budget
     merged = sync.merge3(base, ours, theirs, None if budget is None else textdiff.Work(budget))
     assert abs(len(merged) - (len(ours) + len(theirs) - len(base))) < 500
     assert not {x for x in write + live if x[0] in "SL"} - set(merged.splitlines(True))
+
+
+def test_a_cell_put_into_a_row_the_write_removes_does_not_land_in_the_next():
+    merged = sync.merge3("9;8\n1;1\n7;6\n", "9;8\n7;6\n", "9;8\nL;1;1\n7;6\n", textdiff.Work(0))
+    assert merged == "9;8\nL;1;1\n7;6\n"
 
 
 def test_a_clash_in_one_long_line_does_not_double_the_line():
