@@ -13,7 +13,7 @@
   "fontUploaded": "Lettertype geüpload: {name}",
   "insertAt": "Bij cursor invoegen",
   "insertName": "{name} bij cursor invoegen",
-  "maxText": "Max. 200 KB tekst, .bib-bestanden in projecten tot 2 MB",
+  "maxText": "Max. 1 MB tekst, .bib-bestanden in projecten tot 2 MB",
   "nameBad": "Gebruik een bestandsnaam met een ondersteunde extensie",
   "newFileHead": "Nieuw bestand",
   "newFilePh": "bestand.{ext}",

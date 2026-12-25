@@ -22,7 +22,7 @@ router = APIRouter()
 class ProjectDoc(BaseModel):
     title: str = Field(min_length=1, max_length=100)
     folder: str = Field(default="", max_length=240)
-    content: str = Field(default="", max_length=200001)
+    content: str = Field(default="", max_length=MAX_TXT + 1)
 
 def _project_ids(con: sqlite3.Connection, user: str) -> list[str]:
     rows = con.execute("SELECT DISTINCT p.id FROM projects p LEFT JOIN project_members m ON m.project_id=p.id AND m.username=? LEFT JOIN docs d ON d.project_id=p.id LEFT JOIN shares s ON s.doc_id=d.id AND s.username=? WHERE p.archived=0 AND (p.owner=? OR m.username IS NOT NULL OR (s.username IS NOT NULL AND d.trashed=0)) ORDER BY p.title", (user, user, user)).fetchall()

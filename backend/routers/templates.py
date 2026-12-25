@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from backend import db, deps
-from backend.constants import FOLDER_MAX, MAX_TXT
+from backend.constants import FOLDER_MAX, MAX_TXT, MAX_TXT_LABEL
 from backend.schemas import FolderRename, FolderSet, TplDuplicate, TplRename, TplSave
 from backend.services import quota as quota_svc
 from backend.services import resources as res
@@ -61,7 +61,7 @@ def save_template(b: TplSave, req: Request, user: str = Depends(deps.me)) -> dic
     if res.is_reserved(n):
         raise HTTPException(400, "Reserved name")
     if len(b.content.encode("utf-8")) > MAX_TXT:
-        raise HTTPException(400, "Text resource exceeds 200 KB")
+        raise HTTPException(400, f"Text resource exceeds {MAX_TXT_LABEL}")
     folder = (b.folder or "").strip()[:FOLDER_MAX]
     # Fail-fast quota estimate from a stale read; the authoritative old row
     # (and the version check) happen inside db.tx below.

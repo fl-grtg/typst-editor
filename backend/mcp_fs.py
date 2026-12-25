@@ -25,7 +25,7 @@ from dataclasses import dataclass, replace
 from fastapi import HTTPException, Request
 
 from backend import db, deps, search, sync
-from backend.constants import MAX_TXT, TITLE_MAX
+from backend.constants import MAX_TXT, MAX_TXT_LABEL, TITLE_MAX
 from backend.services import agents, apikeys, project_files, projects, quota, resources, trash
 from backend.services import change_packages as packages
 from backend.services import snapshots as snapsvc
@@ -574,7 +574,7 @@ async def set_doc(ctx: Ctx, doc_id: str, fn) -> tuple[str, str]:
     def guarded(old: str) -> str:
         new = fn(old)
         if len(new.encode()) > MAX_TXT:
-            raise err(413, "too_large", f"A document holds at most {MAX_TXT // 1000} KB of text")
+            raise err(413, "too_large", f"A document holds at most {MAX_TXT_LABEL} of text")
         quota.check_quota(owner, max(0, len(new.encode()) - len(old.encode())))
         return new
 
@@ -604,7 +604,7 @@ def _save_template(ctx: Ctx, node: dict, text: str) -> None:
     from backend.schemas import TplSave
 
     if len(text.encode()) > MAX_TXT:
-        raise err(413, "too_large", f"Text files hold at most {MAX_TXT // 1000} KB")
+        raise err(413, "too_large", f"Text files hold at most {MAX_TXT_LABEL}")
     rt.save_template(TplSave(name=node["name"], content=text), fake_request(ctx.user), ctx.user)
 
 
@@ -715,7 +715,7 @@ async def write(ctx: Ctx, path: str, content: str | None = None, content_base64:
             check(current)
         return {"path": node["path"], "created": created, "version": await _save_file(ctx, node, data, current)}
     if len(data) > MAX_TXT:
-        raise err(413, "too_large", f"Text holds at most {MAX_TXT // 1000} KB, files 10 MB; use upload for large files")
+        raise err(413, "too_large", f"Text holds at most {MAX_TXT_LABEL}, files 10 MB; use upload for large files")
     text = data.decode("utf-8", errors="replace")
     if kind == "new_doc":
         from backend.routers.projects import ProjectDoc, create_document

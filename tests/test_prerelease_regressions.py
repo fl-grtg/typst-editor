@@ -7,6 +7,7 @@ from conftest import login, make_doc, put_file, register_user
 from fastapi import HTTPException
 
 from backend import db, ratelimit, sync
+from backend.constants import MAX_TXT
 from backend.services import project_history, quota
 
 
@@ -221,7 +222,7 @@ def test_edit_arriving_during_flush_remains_dirty(c, monkeypatch):
 
 def test_unicode_limits_measure_utf8_bytes(c):
     pid, did = project(c)
-    text = '\U0001f600' * 50001
+    text = '\U0001f600' * (MAX_TXT // 4 + 1)
     assert c.post(f'/api/projects/{pid}/docs', json={'title': 'Large', 'content': text}).status_code == 400
     assert c.post(f'/api/docs/{did}/save', json={'content': text}).status_code == 400
     assert put_file(c, pid, 'large.typ', text.encode()).status_code == 413

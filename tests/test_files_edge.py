@@ -1,5 +1,7 @@
-"""Files edge: avatar happy path, repeated delete, 200KB limit."""
+"""Files edge: avatar happy path, repeated delete, text limit."""
 from conftest import make_doc, project_of, put_file, register_user
+
+from backend.constants import MAX_TXT
 
 PNG = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQ"
        "DwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
@@ -34,6 +36,6 @@ def test_delete_file_twice_is_404(c):
 def test_text_save_boundary(c):
     register_user(c, "alice")
     pid = project_of(c, make_doc(c, "Grenze"))
-    v = put_file(c, pid, "kurz.typ", b"x" * 199999).json()["version"]
-    assert put_file(c, pid, "kurz.typ", b"x" * 200000, version=v).status_code == 200
-    assert put_file(c, pid, "kurz.typ", b"x" * 200001, force=1).status_code == 413
+    v = put_file(c, pid, "kurz.typ", b"x" * (MAX_TXT - 1)).json()["version"]
+    assert put_file(c, pid, "kurz.typ", b"x" * MAX_TXT, version=v).status_code == 200
+    assert put_file(c, pid, "kurz.typ", b"x" * (MAX_TXT + 1), force=1).status_code == 413

@@ -134,7 +134,7 @@ async function uploadModuleFiles(files) {
   try {
     for (const file of files) {
       if (!TEXT_EXT.test(file.name)) { await uploadToProject([file]); continue }
-      if (file.size > 200 * 1024) { toast(t('files.maxText')); continue }
+      if (file.size > TEXT_MAX) { toast(t('files.maxText')); continue }
       if (/\.typ$/i.test(file.name)) {
         const choice = await pickPop(file.name, [[t('docs.pickDoc'), ''], [t('projects.newResource'), t('projects.newResourceHint')]], $('tplH'))
         if (choice !== 0 && choice !== 1) continue

@@ -289,7 +289,7 @@ function selectServerFontCatalog(main) {
   scan(main)
   const dec = new TextDecoder()
   for (const [n, c] of fileCache) {
-    if (!/\.typ$/i.test(n) || !c?.bytes || c.bytes.length > 262144) continue
+    if (!/\.typ$/i.test(n) || !c?.bytes || c.bytes.length > TEXT_MAX) continue
     try { scan(dec.decode(c.bytes)) } catch (e) {}
   }
   return serverFonts.filter(f => Array.isArray(f.families) && f.families.some(fam => refs.has(fam.toLowerCase())))
@@ -682,7 +682,7 @@ function pvSrcList() { // live source texts for honest cross-file anchors: [{key
     const dec = new TextDecoder()
     for (const [n, c] of fileCache) {
       if (!/\.(typ|bib|csv)$/i.test(n) || n === activeFile) continue
-      if (!c || !c.bytes || c.bytes.length > 262144) continue
+      if (!c || !c.bytes || c.bytes.length > (/\.typ$/i.test(n) ? TEXT_MAX : 262144)) continue
       try {
         let text = pvDecoded.get(c.bytes) // decoded once per cached file: sync asks for every source several times per cursor move
         if (text == null) { text = dec.decode(c.bytes); pvDecoded.set(c.bytes, text) }

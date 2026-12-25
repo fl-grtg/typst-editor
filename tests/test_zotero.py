@@ -565,9 +565,9 @@ def test_large_bib_file_limit_exceeds_default_text_cap(c):
     did = make_doc(c, "BigBib", "= Intro")
     pid = project_of(c, did)
 
-    payload_300kb = b"@misc{k, title={" + (b"a" * 300_000) + b"}}\n"
-    assert put_file(c, pid, "large.bib", payload_300kb).status_code == 200
-    assert put_file(c, pid, "large.typ", b"a" * 300_000).status_code == 413
+    payload = b"@misc{k, title={" + (b"a" * 1_100_000) + b"}}\n"
+    assert put_file(c, pid, "large.bib", payload).status_code == 200
+    assert put_file(c, pid, "large.typ", b"a" * 1_100_000).status_code == 413
 
 
 def test_bib_parser_reads_what_zotero_and_people_write():

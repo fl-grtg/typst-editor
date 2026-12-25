@@ -13,7 +13,7 @@
   "fontUploaded": "Carattere caricato: {name}",
   "insertAt": "Inserisci alla posizione del cursore",
   "insertName": "Inserisci {name} alla posizione del cursore",
-  "maxText": "Testo fino a 200 KB, file .bib nei progetti fino a 2 MB",
+  "maxText": "Testo fino a 1 MB, file .bib nei progetti fino a 2 MB",
   "nameBad": "Usa un nome di file con un’estensione supportata",
   "newFileHead": "Nuovo file",
   "newFilePh": "file.{ext}",

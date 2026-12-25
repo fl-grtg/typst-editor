@@ -1,6 +1,6 @@
 // Resolve lexical identifiers, labels, headings, doc comments, param lists, and dict keys
 // against static local imports and includes. Keeps UTF-16 source offsets (matching CodeMirror).
-const TYPST_INDEX_MAX = 500000
+const TYPST_INDEX_MAX = 1000000 // every document the server accepts: the index of 1 MB takes about 0.1 s
 const typstTreeCache = new Map() // source text -> Lezer Tree (bounded LRU so unchanged modules aren't re-parsed)
 let typstTreeCacheChars = 0
 
@@ -12,7 +12,7 @@ function typstParseCached(text) {
     return tree
   }
   tree = typstParser.parse(text)
-  if (text.length <= 250000) {
+  if (text.length <= TYPST_INDEX_MAX) {
     typstTreeCache.set(text, tree)
     typstTreeCacheChars += text.length
     while (typstTreeCache.size > 24 || typstTreeCacheChars > 2000000) {

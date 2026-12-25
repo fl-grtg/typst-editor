@@ -9,7 +9,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 
 from backend import config, db, deps, search, sync
-from backend.constants import FOLDER_MAX, MAX_TXT, TITLE_MAX
+from backend.constants import FOLDER_MAX, MAX_TXT, MAX_TXT_LABEL, TITLE_MAX
 from backend.schemas import DocCreate, DocSave, TitleSet, TrashDelete, TrashSelection
 from backend.services import project_files, projects, resources
 from backend.services import quota as quota_svc
@@ -57,7 +57,7 @@ def create_doc(b: DocCreate, req: Request, user: str = Depends(deps.me)) -> dict
     if not t or len(t) > TITLE_MAX:
         raise HTTPException(400, f"Title: 1-{TITLE_MAX} chars")
     if len(b.content.encode("utf-8")) > MAX_TXT:
-        raise HTTPException(400, "Doc too large (max 200 KB)")
+        raise HTTPException(400, f"Doc too large (max {MAX_TXT_LABEL})")
     try:
         deps.check_quota(user, len(b.content.encode("utf-8")))
     except sqlite3.OperationalError as e:
@@ -151,7 +151,7 @@ async def save_doc(doc_id: str, b: DocSave, req: Request, user: str = Depends(de
                 raise HTTPException(409, "Newer live-room state - save with force")
             content = b.content if (live is None or b.force) else live
             if len(content.encode("utf-8")) > MAX_TXT:
-                raise HTTPException(400, "Doc too large (max 200 KB)")
+                raise HTTPException(400, f"Doc too large (max {MAX_TXT_LABEL})")
             with db.tx() as con:
                 row = con.execute("SELECT trashed, owner, content FROM docs WHERE id=?", (doc_id,)).fetchone()
                 if not row:

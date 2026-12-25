@@ -88,7 +88,7 @@ test('only text the server may lack is stashed', async () => {
   assert.equal(store.size, 1)
   store.clear()
   c.prov.ws.bufferedAmount = 0
-  mine.getText('typst').insert(0, 'ü'.repeat(100001)) // over 200 KB: the server refuses it although the socket is up
+  mine.getText('typst').insert(0, 'ü'.repeat(500001)) // over 1 MB: the server refuses it although the socket is up
   c.stashMain()
   assert.equal(store.size, 1)
 })

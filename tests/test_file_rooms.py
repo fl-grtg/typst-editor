@@ -390,7 +390,7 @@ def test_room_behind_its_file_reads_as_the_coming_merge_and_blocks_a_plain_resto
 def test_live_bib_room_takes_text_past_the_module_limit(c):
     register_user(c, "alice")
     pid = _project(c)
-    big = b"@misc{a, note={" + b"x" * 250_000 + b"}}\n"
+    big = b"@misc{a, note={" + b"x" * 1_100_000 + b"}}\n"
     assert put_file(c, pid, "refs.bib", big).status_code == 200
     key = file_rooms.key(pid, "refs.bib")
     with c.websocket_connect(f"/ws/file/{pid}/refs.bib") as ws:

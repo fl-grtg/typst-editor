@@ -138,7 +138,7 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
     const zip = /\.zip$/i.test(f.name)
     const text = importable(f.name)
     const valid = files.length === 1 && (zip || text || /\.typ$/i.test(f.name))
-    if (!valid || (!zip && f.size > (text ? IMPORT_MB * 1024 * 1024 : 200_000))) {
+    if (!valid || (!zip && f.size > (text ? IMPORT_MB * 1024 * 1024 : TEXT_MAX))) {
       if (inp.value === suggested) inp.value = defaultName
       suggested = defaultName
       status.classList.add('error')

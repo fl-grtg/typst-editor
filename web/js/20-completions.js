@@ -243,7 +243,7 @@ function typstComplete(ctx) {
       }
     }
   }
-  if (member && doc.length <= 500000 && (!blocked || blocked === 'Error')) {
+  if (member && doc.length <= TYPST_INDEX_MAX && (!blocked || blocked === 'Error')) {
     const options = importedOptions(ctx.state, pos, member[2], member[1])
     if (options.length) return { from: pos - member[2].length, options }
   }
@@ -257,7 +257,7 @@ function typstComplete(ctx) {
       const path = (k === 'include' || k === 'import') && !/^[ \t"]/.test(doc.sliceString(pos, pos + 1))
       return { label: '#' + k, detail: T_EXAMPLE[k], type: 'keyword', apply: '#' + k + (path ? ' ' : '') }
     })
-    if (window.__booted && doc.length <= 500000) out.unshift(...importedOptions(ctx.state, pos, q))
+    if (window.__booted && doc.length <= TYPST_INDEX_MAX) out.unshift(...importedOptions(ctx.state, pos, q))
     const prefix = '#' + q
     for (const s of T_SNIP) if (s.label.startsWith(prefix)) out.push(s)
     if (out.length) {
