@@ -298,6 +298,17 @@ def test_request_is_pinned_generic_and_capped(monkeypatch):
     (r"Schr\"odinger operators", "Schrödinger operators"),
     ("a\n   b\u202e c\u200b", "a b c"),
     ("<mml:math><mml:msup><mml:mi>x</mml:mi><mml:mn>2</mml:mn></mml:msup></mml:math>-rays", "x²-rays"),
+    ("High-energy resummation in $$\\Lambda _c$$ baryon production", "High-energy resummation in Λ_c baryon production"),  # 10.1140/epjc/s10052-021-09448-3
+    ("a new baryon state in the $$ {\\Lambda}_{\\mathrm{b}}^0{\\pi}^{+}{\\pi}^{-} $$ mass spectrum", "a new baryon state in the Λ_b⁰π⁺π⁻ mass spectrum"),  # 10.1007/jhep06(2020)136
+    (r"$\lambda$-Convergence and $\lambda$-Conullity", "λ-Convergence and λ-Conullity"),  # 10.4171/zaa/572
+    (r"$\vartheta\varrho\varsigma\varpi\varGamma$ $K^*$ $90^\circ$ $f\circ g$", "ϑϱςϖΓ K* 90° f∘g"),
+    (r"$\frac{1}{2}$ or $\frac{a+b}{c}$ of $5 \times 10^{-3}$", "1/2 or (a+b)/c of 5 × 10⁻³"),
+    (r"$x^{a+b}$, $p\bar{p}$ at $\sqrt{s}$ and $a \not= b$", "x^(a+b), pp̄ at √s and a ≠ b"),
+    (r"$\binom{n}{k}$ by Schr\"odinger", r"$\binom{n}{k}$ by Schrödinger"),  # no plain form: better TeX than "binomnk"
+    ("$" + "{" * 200, "$" + "{" * 200),
+    ("Effects of x<b and c>d", "Effects of x<b and c>d"),
+    ("a<b>c", "a<b>c"),
+    ('<span class="x">A</span><br/>b', "A b"),
     (None, ""), (["x"], ""), (True, ""),
 ])
 def test_clean(raw, want):
@@ -322,6 +333,11 @@ def test_names_and_keys():
     assert entry([{"family": "王", "given": "伟"}]) == ("study2020", "王, 伟")
     assert entry([]) == ("study2020", "")
     assert entry([], "研究")[0] == "ref2020"
+
+
+def test_formula_symbols_keep_their_case():
+    e = cite_entry.from_crossref({"type": "journal-article", "title": [r"Decays of $\Lambda_c$ and $\Lambda$ baryons, Λόγος"]})
+    assert "  title = {Decays of {Λ\\_c} and {Λ} baryons, Λόγος},\n" in e["biblatex"]
 
 
 HOSTILE = r"""}, note = {x} } @book{evil, title = {%s # & _ ~ ^ $x$ \input{/etc/passwd} " \ """

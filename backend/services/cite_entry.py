@@ -13,19 +13,12 @@ from collections.abc import Iterable
 from typing import Any
 
 from backend.services import zotero_bib
+from backend.services.cite_tex import SUB, SUP, formulas, fraction, script, show
 
-_SUP = str.maketrans("0123456789+-=()ni", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ")
-_SUB = str.maketrans("0123456789+-=()aeox", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₒₓ")
-_TEX = {"to": "→", "rightarrow": "→", "leftarrow": "←", "leftrightarrow": "↔", "times": "×", "cdot": "·", "pm": "±", "mp": "∓", "infty": "∞",
-        "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "neq": "≠", "ne": "≠", "approx": "≈", "sim": "∼", "simeq": "≃", "equiv": "≡", "propto": "∝",
-        "in": "∈", "subset": "⊂", "cup": "∪", "cap": "∩", "otimes": "⊗", "oplus": "⊕", "partial": "∂", "nabla": "∇", "sum": "∑", "prod": "∏",
-        "int": "∫", "sqrt": "√", "ell": "ℓ", "hbar": "ℏ", "circ": "°", "prime": "′", "dagger": "†", "star": "⋆", "ast": "∗", "ldots": "…", "dots": "…",
-        "langle": "⟨", "rangle": "⟩", "forall": "∀", "exists": "∃", "varepsilon": "ε", "varphi": "φ", "quad": " ", "qquad": " "}
-_TEX_STYLE = {"mathcal", "mathbb", "mathrm", "mathbf", "mathit", "mathsf", "mathfrak", "mathscr", "boldsymbol", "bm", "text", "textit", "textbf", "textrm",
-              "operatorname", "rm", "cal", "bf", "it", "left", "right", "displaystyle", "ensuremath", "overline", "bar", "tilde", "hat", "vec"}
-_TAG = re.compile(r"</?(?:(?:jats|mml|xhtml):[\w-]+|i|b|u|em|strong|italic|bold|sub|sup|sc|scp|tt|span|p|br|inline-formula)(?:\s[^<>]*)?/?>", re.IGNORECASE)
+# Attributes need a value: "x<b and c>d" is no tag.
+_TAG = re.compile(r"<(/?)((?:jats|mml|xhtml):[\w-]+|i|b|u|em|strong|italic|bold|sub|sup|sc|scp|tt|span|p|br|inline-formula)"
+                  r"(?:\s+[\w:.-]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s<>\"']+))*\s*(/?)>", re.IGNORECASE)
 _MATHML = re.compile(r"<(?:mml:)?math\b[^<>]*>.*?</(?:mml:)?math>", re.IGNORECASE | re.DOTALL)
-_TEX_MATH = re.compile(r"\${1,2}(?=\S)([^$]{1,300}?)(?<=\S)\${1,2}(?!\d)")
 _ESCAPE = {"\\": r"\textbackslash{}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}", **{c: "\\" + c for c in "{}$%&#_"}}
 _KEEP_CASE = re.compile(r"\w+")
 _FOLD = str.maketrans({"ß": "ss", "ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "đ": "d", "Đ": "D", "ð": "d", "þ": "th", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "ı": "i"})
@@ -44,25 +37,19 @@ _DATACITE_BIBTEX = {"article": "article", "phdthesis": "thesis", "mastersthesis"
                     "techreport": "report", "inproceedings": "inproceedings"}
 
 
-def _script(text: str, table: dict[int, int], mark: str) -> str:
-    """Unicode super- or subscript, or the text behind `mark` when a character has none."""
-    text = text.replace("\u2212", "-")
-    return text.translate(table) if all(ord(c) in table for c in text) else mark + text
-
-
 def _mathml(node: ET.Element) -> str:
     kids = [_mathml(k) for k in node]
     tag = node.tag.rsplit("}", 1)[-1]
     if tag in ("annotation", "annotation-xml"):
         return ""
     if tag == "msup" and len(kids) == 2:
-        return kids[0] + _script(kids[1], _SUP, "^")
+        return kids[0] + script(kids[1], SUP, "^")
     if tag == "msub" and len(kids) == 2:
-        return kids[0] + _script(kids[1], _SUB, "_")
+        return kids[0] + script(kids[1], SUB, "_")
     if tag == "msubsup" and len(kids) == 3:
-        return kids[0] + _script(kids[1], _SUB, "_") + _script(kids[2], _SUP, "^")
+        return kids[0] + script(kids[1], SUB, "_") + script(kids[2], SUP, "^")
     if tag == "mfrac" and len(kids) == 2:
-        return "/".join(kids)
+        return fraction(*kids)
     if tag == "msqrt":
         return "√" + "".join(kids)
     return " ".join((node.text or "").split()) + "".join(kids)
@@ -79,24 +66,16 @@ def _mathml_text(m: re.Match[str]) -> str:
     return re.sub(r"<[^<>]*>", "", raw)
 
 
-def _tex_math(src: str) -> str:
-    def command(m: re.Match[str]) -> str:
-        name = m.group(1)
-        if name in _TEX_STYLE:
-            return ""
-        if name in _TEX:
-            return _TEX[name]
-        greek = f"GREEK {'CAPITAL' if name[0].isupper() else 'SMALL'} LETTER {name.upper()}"
-        try:
-            return unicodedata.lookup(greek)
-        except KeyError:
-            return name
+def _untag(text: str) -> str:
+    low = text.lower()
 
-    s = re.sub(r"\\([A-Za-z]+)\s*", command, src)
-    s = re.sub(r"\\[,;:! ]", " ", s).replace("\\", "")
-    s = re.sub(r"\^\s*(?:\{([^{}]*)\}|(\S))", lambda m: _script(m[1] if m[1] is not None else m[2], _SUP, "^"), s)
-    s = re.sub(r"_\s*(?:\{([^{}]*)\}|(\S))", lambda m: _script(m[1] if m[1] is not None else m[2], _SUB, "_"), s)
-    return s.replace("{", "").replace("}", "")
+    def tag(m: re.Match[str]) -> str:
+        name = m[2].lower()
+        if name in ("p", "br"):
+            return " "
+        return "" if m[1] or m[3] or f"</{name}" in low else m[0]  # "a<b>c" opens nothing
+
+    return _TAG.sub(tag, text)
 
 
 def clean(value: Any) -> str:
@@ -106,13 +85,13 @@ def clean(value: Any) -> str:
     s = str(value)[:5000]
     for _ in range(2):  # some publishers deposit their markup escaped twice
         s = _MATHML.sub(_mathml_text, s)
-        s = re.sub(r"<sup>([^<>]*)</sup>", lambda m: _script(m[1].strip(), _SUP, ""), s, flags=re.IGNORECASE)
-        s = re.sub(r"<sub>([^<>]*)</sub>", lambda m: _script(m[1].strip(), _SUB, ""), s, flags=re.IGNORECASE)
-        s = html.unescape(_TAG.sub("", s))
-    s = _TEX_MATH.sub(lambda m: _tex_math(m[1]), s)
+        s = re.sub(r"<sup>([^<>]*)</sup>", lambda m: script(m[1].strip(), SUP, ""), s, flags=re.IGNORECASE)
+        s = re.sub(r"<sub>([^<>]*)</sub>", lambda m: script(m[1].strip(), SUB, ""), s, flags=re.IGNORECASE)
+        s = html.unescape(_untag(s))
+    s = formulas(s)
     if "\\" in s:  # accents and commands outside math, as arXiv titles have them
         s = zotero_bib.decode(s)
-    s = "".join(" " if unicodedata.category(c) in ("Cc", "Zl", "Zp") else c for c in s
+    s = "".join(" " if unicodedata.category(c) in ("Cc", "Zl", "Zp") else c for c in show(s)
                 if c not in "\u200b\u2060\ufeff\u00ad" and not "\u202a" <= c <= "\u202e" and not "\u2066" <= c <= "\u2069")
     return unicodedata.normalize("NFC", " ".join(s.split()))
 
@@ -129,7 +108,8 @@ def _title(text: str) -> str:
     out, at = [], 0
     for m in _KEEP_CASE.finditer(text):
         word = m.group(0)
-        if any(c.isupper() for c in word[1:]) or (word[0].isupper() and any(c.isnumeric() for c in word)):
+        symbol = "\u0370" <= word[0] <= "\u03ff" and not word[1:2].isalpha()  # a lower-case Λ would be another quantity
+        if any(c.isupper() for c in word[1:]) or (word[0].isupper() and (symbol or any(c.isnumeric() for c in word))):
             out += [escape(text[at:m.start()]), "{", escape(word), "}"]
             at = m.end()
     return "".join(out) + escape(text[at:])
