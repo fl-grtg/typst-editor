@@ -7,7 +7,7 @@ import shutil
 import signal
 import subprocess
 import sys
-from functools import lru_cache
+import time
 from pathlib import Path
 from typing import Any
 
@@ -32,8 +32,19 @@ def problem(status: int, code: str, message: str) -> HTTPException:
     return HTTPException(status, {"code": code, "message": message})
 
 
-@lru_cache(maxsize=4)
+_versions: dict[tuple[str, int], tuple[tuple[int, ...], float]] = {}  # version and when to ask again
+RETRY_S = 60.0  # after a failed check, for example on a computer that was busy while the server started
+
+
 def _version(exe: str, mtime: int) -> tuple[int, ...]:
+    version, until = _versions.get((exe, mtime), ((), 0.0))
+    if time.monotonic() >= until:
+        version = _ask_version(exe)
+        _versions[exe, mtime] = (version, float("inf") if version else time.monotonic() + RETRY_S)
+    return version
+
+
+def _ask_version(exe: str) -> tuple[int, ...]:
     try:
         out = subprocess.run([exe, "--version"], capture_output=True, timeout=10, stdin=subprocess.DEVNULL).stdout
         return tuple(int(n) for n in out.split()[1].split(b"."))

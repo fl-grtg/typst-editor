@@ -93,7 +93,7 @@ def _open_zip(data: bytes) -> tuple[str, bytes, Files]:
     try:
         files = projectzip.read_project_zip(data)
     except HTTPException as e:
-        raise problem(e.status_code, "too_large" if e.status_code == 413 else "invalid_file", str(e.detail)) from e
+        raise problem(e.status_code, "too_large_unpacked" if e.status_code == 413 else "invalid_file", str(e.detail)) from e
     while files and len({n.split("/")[0] for n, _ in files}) == 1 and all("/" in n for n, _ in files):
         files = [(n.split("/", 1)[1], d) for n, d in files]  # everything in one folder
     found = [f for f in files if KINDS.get(PurePosixPath(f[0]).suffix.lower()) == "markdown"]

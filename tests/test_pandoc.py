@@ -80,6 +80,19 @@ def test_missing_or_old_program_is_a_clear_error(monkeypatch, tmp_path):
             assert failure(pandoc.command) == (501, "pandoc_missing")
 
 
+def test_a_failed_version_check_is_repeated_later(monkeypatch):
+    answers, now = [(), (3, 15)], [100.0]
+    monkeypatch.setattr(pandoc, "_versions", {})
+    monkeypatch.setattr(pandoc, "_ask_version", lambda exe: answers.pop(0))
+    monkeypatch.setattr(pandoc.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(pandoc.shutil, "which", lambda name: sys.executable)
+    assert failure(pandoc.command) == failure(pandoc.command) == (501, "pandoc_missing")  # not at every request
+    now[0] += pandoc.RETRY_S
+    assert pandoc.command() == [sys.executable]
+    now[0] += 1e6
+    assert pandoc.command() == [sys.executable] and answers == []
+
+
 def test_image_and_ci_install_the_same_checked_release():
     wanted = "%d.%d" % pandoc.VERSION
     docker = (deps.ROOT / "Dockerfile").read_text(encoding="utf-8")
