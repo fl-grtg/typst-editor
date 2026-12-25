@@ -563,9 +563,8 @@ async function upFile(f, url = fileUrl((docFolder ? docFolder + '/' : '') + uplo
 }
 const uploadHere = () => { const d = docId, n = openN, a = activeFile, s = window.changeSession, g = window.suggestionDraft; return () => d === docId && n === openN && a === activeFile && s === window.changeSession && g === window.suggestionDraft } // a finished upload only inserts/opens where it was started
 const TEXT_UP = /\.(typ|bib|csv|tsv|json|yaml|yml|toml|xml|txt|csl)$/i // text file: save + open as tab (no #image)
-const textCap = name => /\.bib$/i.test(name) ? 2000 * 1000 : 200 * 1024 // project text files: 200 KB, .bib up to 2 MB
 async function upText(f) { // text file next to the document
-  if (f.size > textCap(f.name)) { toast(t('files.maxText')); return '' }
+  if (f.size > roomMax(f.name)) { toast(t('files.maxText')); return '' }
   return upFile(f)
 }
 $('imgBtn').onclick = () => { imgIns = true; $('imgPick').click() }
