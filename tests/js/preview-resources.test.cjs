@@ -32,6 +32,15 @@ test('queued preview jobs remap after a superseded compile changed the worker re
   await third
 })
 
+test('a compile may take longer the more Typst source there is, so a thesis is not restarted forever', () => {
+  const source = fs.readFileSync('web/js/50-preview.js', 'utf8'), at = source.indexOf('function pvHangMs(')
+  const c = vm.createContext({})
+  vm.runInContext(source.slice(at, source.indexOf('\n}', at) + 2), c)
+  const file = (name, length) => ({ name, bytes: { length } })
+  assert.equal(c.pvHangMs({ main: '' }), 90000)
+  assert.equal(c.pvHangMs({ main: 'x'.repeat(1000), files: [file('a.png', 9e6), file('ch/One.TYP', 499000)] }), 190000)
+})
+
 function fileContext(files, cache = new Map()) {
   const source = fs.readFileSync('web/js/50-preview.js', 'utf8')
   const c = vm.createContext({ docId: 'doc', docProject: 'p', openN: 1, docMain: () => '/__doc__.typ', fileUrl: path => '/api/projects/p/files/' + path,

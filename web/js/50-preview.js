@@ -457,6 +457,11 @@ async function mainPkgRenew() { // true: the main-thread compiler is new, withou
   await mainRenew()
   return true
 }
+function pvHangMs(job) { // a thesis takes a minute or more to compile the first time: giving up on it would start the same compile again, forever
+  let size = job.main.length
+  for (const f of job.files || []) if (/\.typ$/i.test(f.name)) size += f.bytes.length
+  return 90000 + size * 0.2 // 200 s more per MB of source
+}
 function pvCall(job, id) { // one compile round-trip (rejects into the render error path, keeps last good preview)
   const queuedAt = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()
   return new Promise((ok, bad) => {
@@ -506,7 +511,7 @@ function pvCall(job, id) { // one compile round-trip (rejects into the render er
         pvResetShadowState(); pvSentFontSig = '|'
         done(); bad(new Error(t('preview.compileFailed')))
         if (docId) setTimeout(() => render(), 0)
-      }, 90000)
+      }, pvHangMs(job))
       try { w.postMessage(message) } catch (e) { clearTimeout(hang); pvJobs.delete(job.id); pvResetShadowState(); done(); bad(e) }
     }))
   })
