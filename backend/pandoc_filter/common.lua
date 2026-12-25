@@ -14,6 +14,7 @@ end
 -- So inline() only hands out a placeholder, and resolve() writes all of them together. `mark` is random for each
 -- import: nothing in the document can look like a placeholder.
 local mark, waiting, written = C.input.mark, {}, {}
+local in_text = false  -- a placeholder inside a paragraph, not only in blocks of ours
 function C.write_all(lists)
   local out, k = {}, 1
   while k <= #lists do
@@ -45,7 +46,6 @@ function C.resolve(blocks)
   local function fill(x) if x.format == 'typst' and x.text:find(mark, 1, true) then x.text = resolve(x.text); return x end end
   return blocks:walk(in_text and {RawBlock = fill, RawInline = fill} or {RawBlock = fill})
 end
-local in_text = false  -- a placeholder inside a paragraph, not only in blocks of ours
 function C.raw(s)
   if s:find(mark, 1, true) then in_text = true end
   return pandoc.RawInline('typst', s)

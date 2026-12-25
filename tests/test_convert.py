@@ -170,6 +170,12 @@ def test_many_cells_headings_and_formulas_keep_their_order(tmp_path):
     assert found == [(str(i),) * 5 for i in range(300)], text[:600]
 
 
+def test_a_reference_to_a_heading_shows_its_text(tmp_path):
+    source = b"# My *first* part {#sec:a}\n\nSee @sec:a and [@sec:a].\n\n| a |\n|---|\n| in @sec:a |\n"
+    text, _ = run("markdown", source, tmp_path)
+    assert text.count("#link(<sec:a>)[My #emph[first] part]") == 3, text
+
+
 def test_word_reports_what_it_cannot_keep(tmp_path):
     chart = '<w:r><w:drawing><wp:inline><a:graphic><a:graphicData uri="c"><c:chart r:id="ch"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>'
     body = "".join([
