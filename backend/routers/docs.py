@@ -106,8 +106,9 @@ def import_file(req: Request, f: UploadFile, user: str = Depends(deps.me)) -> di
     """A new project from a Word or Markdown file (see services/doc_import.py). Errors carry {code, message}."""
     from backend.services import doc_import
 
-    deps.limited(req, "import", key=user)
-    return doc_import.import_file(user, f.filename or "", f.file)
+    with doc_import.coded():
+        deps.limited(req, "import", key=user)
+        return doc_import.import_file(user, f.filename or "", f.file)
 
 
 @router.post("/api/zip-preview")

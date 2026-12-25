@@ -30,17 +30,21 @@ QUEUE_MAX = 3
 QUEUE_TIMEOUT_S = 30.0
 _running = threading.Semaphore(1)  # one conversion at a time: Pandoc needs up to 1 GB
 _places = threading.Semaphore(1 + QUEUE_MAX)
+_users: set[str] = set()  # who has a place: only one each, so that nobody can take them all
+_users_lock = threading.Lock()
 BIB_KEY_RE = re.compile(r"@(?!comment\b|string\b|preamble\b)\w+\s*[{(]\s*([^\s,{}()\"#%=]+)\s*,", re.I)
 
 Files = list[tuple[str, bytes]]
 
 
 @contextmanager
-def _turn() -> Iterator[None]:
+def _turn(user: str) -> Iterator[None]:
     busy = HTTPException(503, {"code": "busy", "message": "Other files are being converted, try again shortly"},
                          headers={"Retry-After": str(render.COMPILE_RETRY_AFTER_S)})
-    if not _places.acquire(blocking=False):
-        raise busy
+    with _users_lock:
+        if user in _users or not _places.acquire(blocking=False):
+            raise busy
+        _users.add(user)
     try:
         if not _running.acquire(timeout=QUEUE_TIMEOUT_S):
             raise busy
@@ -49,7 +53,24 @@ def _turn() -> Iterator[None]:
         finally:
             _running.release()
     finally:
-        _places.release()
+        with _users_lock:
+            _users.discard(user)
+            _places.release()
+
+
+CODES = {413: "quota", 429: "rate_limited", 503: "busy"}  # what the shared parts answer with plain text
+
+
+@contextmanager
+def coded() -> Iterator[None]:
+    """Every error of the import has a code, also those of the rate limit, the quota and the compiler queue."""
+    try:
+        yield
+    except HTTPException as e:
+        if not isinstance(e.detail, dict) or "code" not in e.detail:
+            message = e.detail if isinstance(e.detail, str) else "The file could not be imported"
+            e.detail = {"code": CODES.get(e.status_code, "import_failed"), "message": message}  # type: ignore[assignment]
+        raise
 
 
 def _image_type(data: bytes) -> str:
@@ -120,7 +141,7 @@ def import_file(user: str, name: str, upload: BinaryIO) -> dict[str, Any]:
             "keys": {k: True for _, d in bibs for k in BIB_KEY_RE.findall(d.decode("utf-8", "replace"))},
             "bibliography": quoted[0] if len(quoted) == 1 else f"({', '.join(quoted)})" if quoted else "",
             "bib_name": posixpath.basename(bib_name)}
-    with _turn():
+    with _turn(user):
         if render.TYPST_SOCKET:
             result = render._remote_compile("import", kind, data, info)
         else:

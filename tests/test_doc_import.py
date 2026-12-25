@@ -1,7 +1,9 @@
 """The import endpoint around the conversion. Pandoc is not needed: the conversion is faked."""
 import io
 import threading
+import tracemalloc
 import zipfile
+from collections import Counter
 
 import pytest
 from conftest import register_user
@@ -101,7 +103,8 @@ def test_every_failure_leaves_no_project(c, fake, monkeypatch, tmp_path):
         assert send(c, "a.md", b"x").json()["detail"]["code"] == "conversion_timeout"
     with monkeypatch.context() as m:
         m.setattr(quota, "quota_cap", lambda: 10)
-        assert send(c, "a.md", b"x").status_code == 413
+        r = send(c, "a.md", b"x")
+        assert (r.status_code, r.json()["detail"]["code"]) == (413, "quota")
     with monkeypatch.context() as m:
         answer["images"] = [("images/a.png", png()), ("images/b.png", png())]
         put = project_files.store.put
@@ -114,7 +117,9 @@ def test_every_failure_leaves_no_project(c, fake, monkeypatch, tmp_path):
 
 def test_needs_an_account_and_is_limited_per_user(c, fake, monkeypatch):
     monkeypatch.setenv("RATE_IMPORT_PER_MIN", "1")
-    assert [send(c, "a.md", b"x").status_code for _ in range(2)] == [200, 429]
+    assert send(c, "a.md", b"x").status_code == 200
+    r = send(c, "a.md", b"x")
+    assert (r.status_code, r.json()["detail"]["code"]) == (429, "rate_limited")
     c.post("/api/logout")
     assert send(c, "a.md", b"x").status_code == 401
 
@@ -154,17 +159,81 @@ def test_one_conversion_at_a_time_and_a_short_queue(monkeypatch):
     monkeypatch.setattr(doc_import, "_places", threading.Semaphore(2))
     monkeypatch.setattr(doc_import, "QUEUE_TIMEOUT_S", 0.05)
 
-    def busy():
-        with pytest.raises(HTTPException) as e, doc_import._turn():
+    def busy(user):
+        with pytest.raises(HTTPException) as e, doc_import._turn(user):
             pass
         return e.value.status_code, e.value.detail["code"], e.value.headers  # type: ignore[index]
-    with doc_import._turn():
-        assert busy() == (503, "busy", {"Retry-After": "5"})  # waits in the queue, then gives up
+    with doc_import._turn("ann"):
+        assert busy("bob") == (503, "busy", {"Retry-After": "5"})  # waits in the queue, then gives up
         assert doc_import._places.acquire(blocking=False)
-        assert busy()[1] == "busy"  # no place in the queue
+        assert busy("bob")[1] == "busy"  # no place in the queue
         doc_import._places.release()
-    with doc_import._turn():
-        pass
+        monkeypatch.setattr(doc_import, "QUEUE_TIMEOUT_S", 60)
+        assert busy("ann")[1] == "busy"  # at once: one import per user
+    for _ in range(3):  # an error frees the place too
+        with pytest.raises(ValueError), doc_import._turn("ann"):
+            raise ValueError
+    assert doc_import._users == set()
+
+
+def test_another_user_waits_for_a_turn_and_gets_it(c, fake, monkeypatch):
+    answer, asked = fake
+    started, go_on = threading.Event(), threading.Event()
+
+    def slow(kind, data, info):
+        asked.append(data)
+        started.set()
+        assert go_on.wait(20)
+        return answer
+    monkeypatch.setattr(convert, "convert", slow)
+    results: list = []
+
+    def upload(user):
+        results.append((user, doc_import.import_file(user, "a.md", io.BytesIO(user.encode()))["files"]))
+    alice = threading.Thread(target=upload, args=("alice",))
+    alice.start()
+    assert started.wait(20)
+    assert send(c, "b.md", b"x").json()["detail"]["code"] == "busy"  # alice again
+    c.post("/api/logout")
+    register_user(c, "bob")
+    bob = threading.Thread(target=upload, args=("bob",))
+    bob.start()
+    go_on.set()
+    alice.join(20)
+    bob.join(20)
+    assert results == [("alice", 0), ("bob", 0)] and asked == [b"alice", b"bob"] and doc_import._users == set()
+
+
+def test_a_hostile_word_file_needs_little_memory(tmp_path):
+    """The compiler's own process reads the file, so no limit of Pandoc helps here."""
+    size = 6_000_000
+    for part, text in {"word/document.xml": "<mc:Fallback", "word/styles.xml": "\U0001f600a", "word/_rels/document.xml.rels": '<Relationship a="/image" '}.items():
+        data = docx("", extra={part: text * (size // len(text.encode()))})
+        tracemalloc.start()
+        convert._check_docx(data, tmp_path / "out", Counter())
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        assert peak < 5 * size, part
+    with pytest.raises(HTTPException) as e:
+        convert._check_docx(docx("", extra={"word/header1.xml": b" " * (convert.XML_MAX + 1)}), tmp_path / "out", Counter())
+    assert e.value.detail["code"] == "too_large"  # type: ignore[index]
+
+
+def test_what_word_files_lose_is_counted():
+    count = convert._count_tags
+    shape, box = b"<wps:wsp>", b"<wps:wsp><w:txbxContent></w:txbxContent>"
+    assert +count(shape + box + b"<mc:Fallback>" + shape + b"<w:ins ></mc:Fallback>" + shape) == {"drawing": 2}
+    assert +count(b'<w:object><v:imagedata/></w:object><w:object ><c:chart r:id="x"/>') == {"drawing": 2}
+    assert +count(b"<w:ins w:id='1'><w:del w:id='1'><w:moveFrom w:id='1'><w:delText><w:moveFromRangeStart ") == {"tracked_change": 3}
+    assert +count(b'<w:pPr><w:rPr><w:vanish/></w:rPr></w:pPr><w:vanish/><w:vanish w:val="0"/><w:vanish w:val="true"/>') == {"hidden_text": 2}
+
+
+@pytest.mark.parametrize("line,wanted", [
+    ('```js title="a.js"', "```js"), ("```js{1,3}", "```js"), ("  ~~~ py {2}", "  ~~~py"), ("```{r, echo=FALSE}", "```r"), ("> - ```c++ x", "> - ```c++"),
+    ("```{=typst}", "```typst"), ("```{1,3}", "```"), ("```js", "```js"), ("```{.python #a}", "```{.python #a}"), ("```", "```"), ("```a b``` c", "```a b``` c"),
+])
+def test_opening_lines_of_code_blocks(line, wanted):
+    assert convert._plain_fences(f"{line}\n```x y\n".encode()).decode().split("\n")[0] == wanted
 
 
 def test_worker_checks_the_result_and_removes_its_folder(monkeypatch, tmp_path):
