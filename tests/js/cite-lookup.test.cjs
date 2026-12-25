@@ -9,10 +9,10 @@ const lookup = read('cite-lookup.js')
 
 function setup({ files = {}, versions = {}, onPut } = {}) {
   const puts = []
-  const c = vm.createContext({ TextEncoder, navigator: { onLine: true }, t: key => key, filesDirty: false, docProject: 'p1', encodeURIComponent,
+  const c = vm.createContext({ TextEncoder, window: {}, cachedText: () => 'stale', CMV: { parseYaml: JSON.parse }, navigator: { onLine: true }, t: key => key, filesDirty: false, docProject: 'p1', encodeURIComponent,
     lastFiles: Object.keys(files).map(p => ({ path: p })), collectLocalCiteEntries: () => [],
     fileUrl: (p, project) => `/${project}/${p}`, fileRead: async p => ({ text: files[p], version: versions[p] || 'v1' }),
-    loadProjectFiles: async () => { c.lastFiles = Object.keys(files).map(p => ({ path: p })) },
+    loadProjectFiles: async () => { c.lastFiles = Object.keys(files).map(p => ({ path: p })); return true },
     putFile: async (url, body) => { puts.push([url, body]); return onPut?.(files, puts.length) } })
   vm.runInContext(slice(read('file-editors.js'), 'function parseBib', 'function replaceBib') + slice(read('zotero.js'), 'const zoteroNormDoi', 'function collectLocalCiteEntries') + lookup.slice(0, lookup.indexOf('function mountCiteLookup')) + slice(lookup, 'const citeStop', 'function openCiteLookup') + slice(lookup, 'async function citeIntoFile', 'function mountCitePickerLookup'), c)
   return { c, puts, files }
@@ -78,6 +78,15 @@ test('the picker creates a missing file, keeps a broken one and reuses an entry 
   const there = setup({ files: { 'a.bib': '@article{mine, doi={10.1038/nature14539}}' } })
   assert.deepEqual({ ...await there.c.citeIntoFile('a.bib', found) }, { key: 'mine', added: false })
   assert.equal(broken.puts.length + there.puts.length, 0)
+})
+
+test('duplicates and keys are checked against the files on the server, not the cached list', async () => {
+  const { c } = setup({ files: { 'refs.bib': '@article{mine, doi={10.1038/nature14539}}', 'more.yaml': '{"lecun2015": {}}', 'x.typ': '' } })
+  c.lastFiles = []
+  const texts = await c.citeProjectTexts()
+  assert.deepEqual([...vm.runInContext('citeBibEntries', c)(texts)].map(e => e.key), ['mine'])
+  assert.deepEqual([...c.citeKeys(texts)], ['mine', 'lecun2015'])
+  assert.deepEqual([...c.citeKeys(texts, 'refs.bib')], ['lecun2015'])
 })
 
 test('every failure has its own message', () => {

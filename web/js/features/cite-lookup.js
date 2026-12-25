@@ -21,6 +21,20 @@ function citeSameEntry(entry, found) {
   const wanted = citeIsbns(found.isbn)
   return citeIsbns(entry.isbn).some(x => wanted.includes(x))
 }
+async function citeProjectTexts() { // bibliography files as they are now: the preview's copies may be missing or old
+  const files = () => lastFiles.map(f => f.path).filter(p => /\.(bib|ya?ml)$/i.test(p))
+  if (window.changeSession) return new Map(files().map(p => [p, cachedText(p)])) // a proposal has its own version of the files
+  filesDirty = true
+  for (let i = 0; i < 3 && !await loadProjectFiles(true); i++); // false: a newer load took over and is still running
+  return new Map(await Promise.all(files().map(async p => [p, (await fileRead(p)).text])))
+}
+const citeBibEntries = (texts, skip = '') => [...texts].filter(([p]) => p !== skip && /\.bib$/i.test(p)).flatMap(([p, text]) => citeEntriesOf(text, p))
+function citeKeys(texts, skip = '') {
+  return [...texts].filter(([p]) => p !== skip).flatMap(([p, text]) => {
+    if (/\.bib$/i.test(p)) return parseBib(text).map(e => e.key).filter(Boolean)
+    try { return Object.keys(CMV.parseYaml(text) || {}) } catch (e) { return [] }
+  })
+}
 function citeFreeKey(base, taken) { // lecun2015, then lecun2015a, lecun2015b, …
   const used = new Set([...taken].map(k => k.toLowerCase()))
   if (!used.has(base)) return base
@@ -42,8 +56,9 @@ function citeLookupError(e) {
     : code === 'unsupported' ? t('cite.unsupported') : code === 'unavailable' ? t('cite.unavailable') : e.message
 }
 
+// ready(): refreshes what duplicate and freeKey compare with, before every lookup.
 // duplicate(found): { key, path, block } or null, block = offer that entry instead of adding. add(found) and use(duplicate) may reject: the message lands in the pane.
-function mountCiteLookup(pane, { state, controls, addLabel, useLabel, duplicate, freeKey, add, use }) {
+function mountCiteLookup(pane, { state, controls, addLabel, useLabel, ready, duplicate, freeKey, add, use }) {
   pane.replaceChildren()
   const form = el('form', 'citeLookup'), inp = el('input', 'citeSearch'), go = el('button', 'btn', t('cite.lookUp')), out = el('div', 'citeResult')
   inp.type = 'text'; inp.value = state.lookup || ''; inp.placeholder = t('cite.placeholder'); inp.maxLength = 500
@@ -71,7 +86,7 @@ function mountCiteLookup(pane, { state, controls, addLabel, useLabel, duplicate,
     go.disabled = true
     out.replaceChildren(el('div', 'citeEmpty', t('cite.lookingUp')))
     try {
-      const found = await api('GET', '/api/cite/lookup?q=' + encodeURIComponent(q.slice(0, 500)))
+      const [found] = await Promise.all([api('GET', '/api/cite/lookup?q=' + encodeURIComponent(q.slice(0, 500))), ready()])
       if (my === seq && pane.contains(out)) show(found)
     } catch (e) {
       if (my === seq) out.replaceChildren(fail(citeLookupError(e), !e.status || e.status >= 429 ? run : null))
@@ -122,12 +137,12 @@ function openCiteLookup() { // the open .bib tab or global .bib module: the entr
   const path = tplName || activeFile, snap = { doc: docId, project: docProject, resource: tplName, file: activeFile, epoch: openN, session: window.changeSession }
   const current = () => docId === snap.doc && docProject === snap.project && tplName === snap.resource && activeFile === snap.file && openN === snap.epoch &&
     window.changeSession === snap.session && cm.state.facet(EditorView.editable)
-  const others = () => tplName ? [] : lastFiles.filter(f => /\.bib$/i.test(f.path) && f.path !== path).flatMap(f => citeEntriesOf(cachedText(f.path), f.path))
-  const keys = () => [...parseBib(getT()).map(e => e.key).filter(Boolean), ...(tplName ? [] : collectLocalCiteEntries().filter(e => e.path !== path).map(e => e.key))]
+  let texts = new Map()
+  const keys = () => [...parseBib(getT()).map(e => e.key).filter(Boolean), ...citeKeys(texts, path)]
   const duplicate = found => {
     const own = citeEntriesOf(getT(), path).find(e => citeSameEntry(e, found))
     if (own) return { ...own, block: true }
-    return others().find(e => citeSameEntry(e, found)) || null // in another file: worth knowing, but this file may need its own entry
+    return citeBibEntries(texts, path).find(e => citeSameEntry(e, found)) || null // in another file: worth knowing, but this file may need its own entry
   }
   const body = el('div', 'mBody citePicker'), pane = el('div', 'citePane citeLookupPane')
   body.append(pane)
@@ -135,6 +150,7 @@ function openCiteLookup() { // the open .bib tab or global .bib module: the entr
   const reveal = key => { dlg.close(); bibQuery = ''; window.refreshBibAfterSync?.(key) }
   mountCiteLookup(pane, {
     state: {}, duplicate,
+    ready: async () => { if (!tplName) texts = await citeProjectTexts() },
     freeKey: found => citeFreeKey(found.key, keys()),
     addLabel: () => t('cite.addTo', { path: path.split('/').pop() }), useLabel: () => t('cite.showEntry'),
     use: dup => { if (current()) reveal(dup.key); else dlg.close() },
@@ -153,7 +169,7 @@ function openCiteLookup() { // the open .bib tab or global .bib module: the entr
 }
 window.openCiteLookup = openCiteLookup
 
-async function citeIntoFile(path, found) { // cite picker: the .bib is not the open tab, so it is written by version like any other file
+async function citeIntoFile(path, found, taken = []) { // cite picker: the .bib is not the open tab, so it is written by version like any other file
   const project = docProject
   for (let attempt = 0; ; attempt++) {
     let text = '', version = ''
@@ -161,7 +177,7 @@ async function citeIntoFile(path, found) { // cite picker: the .bib is not the o
     const same = citeEntriesOf(text, path).find(e => citeSameEntry(e, found))
     if (same) return { key: same.key, added: false }
     if (parseBib(text).some(e => e.invalid)) throw citeStop(t('editor.bibInvalid'))
-    const key = citeFreeKey(found.key, [...parseBib(text).map(e => e.key).filter(Boolean), ...collectLocalCiteEntries().map(e => e.key)])
+    const key = citeFreeKey(found.key, [...parseBib(text).map(e => e.key).filter(Boolean), ...taken])
     try {
       await putFile(fileUrl(path, project) + (version ? '?version=' + encodeURIComponent(version) : ''), citeAppended(text, citeText(found, key)))
       return { key, added: true }
@@ -174,20 +190,25 @@ async function citeIntoFile(path, found) { // cite picker: the .bib is not the o
 function mountCitePickerLookup(pane, { state, isCurrent, isDismissed, close, insertKey }) {
   const controls = el('div', 'citeControls single'), bibSel = el('select')
   bibSel.setAttribute('aria-label', t('zotero.targetBib'))
-  for (const path of [...new Set([...lastFiles.map(f => f.path).filter(zoteroCiteTarget), state.bibPath])]) { const o = el('option', null, path); o.value = path; bibSel.append(o) }
-  bibSel.value = state.bibPath
-  bibSel.onchange = () => { state.bibPath = bibSel.value }
+  let texts = new Map(), picked = false
+  const paintFiles = () => {
+    if (!picked && !lastFiles.some(f => f.path === state.bibPath)) state.bibPath = defaultCiteBibPath()
+    bibSel.replaceChildren(...[...new Set([...lastFiles.map(f => f.path).filter(zoteroCiteTarget), state.bibPath])].map(path => { const o = el('option', null, path); o.value = path; return o }))
+    bibSel.value = state.bibPath
+  }
+  paintFiles()
+  bibSel.onchange = () => { picked = true; state.bibPath = bibSel.value }
   controls.append(bibSel)
-  const entries = () => lastFiles.filter(f => /\.bib$/i.test(f.path)).flatMap(f => citeEntriesOf(cachedText(f.path), f.path))
   mountCiteLookup(pane, {
     state, controls,
-    duplicate: found => { const e = entries().find(x => citeSameEntry(x, found)); return e ? { ...e, block: true } : null },
-    freeKey: found => citeFreeKey(found.key, collectLocalCiteEntries().map(e => e.key)),
+    ready: async () => { texts = await citeProjectTexts(); paintFiles() },
+    duplicate: found => { const e = citeBibEntries(texts).find(x => citeSameEntry(x, found)); return e ? { ...e, block: true } : null },
+    freeKey: found => citeFreeKey(found.key, citeKeys(texts)),
     addLabel: () => t('cite.addAndCite'), useLabel: dup => t('cite.citeKey', { key: dup.key }),
     use: dup => { close(); insertKey(dup.key, dup.path) },
     add: async found => {
       if (!isCurrent()) { close(); return }
-      const path = state.bibPath, res = await citeIntoFile(path, found)
+      const path = state.bibPath, res = await citeIntoFile(path, found, citeKeys(texts, path))
       if (res.added) { filesDirty = true; await loadProjectFiles(true); sidebarFresh().catch(() => {}) }
       if (isDismissed()) return // closed while it was saved: the entry stays, the text is left alone
       close()
