@@ -126,6 +126,7 @@ html:not(.touch-input) #tabs .tabw:hover button.tx { opacity: 1; pointer-events:
 
 #tools .type-hidden { display: none !important; }
 #tools .fileTools button { padding: 0 5px; min-width: 28px; width: 28px; }
+#tools .fileTools button > svg { overflow: visible; }
 #tools[data-format="bib"] .fileTools { border-right: 0; }
 #tabs button.tx:hover circle { fill: var(--press); }
 #tabs .package-deleted button.tx:hover { background: var(--press); }

@@ -102,7 +102,7 @@ The project owner can turn on **Save versions as Git commits** in the version se
 
 ## Add references by DOI, arXiv ID or ISBN
 
-No reference manager needed: open a `.bib` file and use the button with the lines and magnifier in its toolbar, or the **DOI / ISBN** tab when you insert a citation. Paste a DOI, an arXiv ID, an ISBN or a link to doi.org or arXiv, check the entry, and add it.
+No reference manager needed: open a `.bib` file and use the plus with the small **DOI** in its toolbar, or the **DOI / ISBN** tab when you insert a citation. Paste a DOI, an arXiv ID, an ISBN or a link to doi.org or arXiv, check the entry, and add it.
 
 - Entries already in the file are recognized by DOI, arXiv ID or ISBN, and a taken citation key gets a letter (`lecun2015a`).
 - For a preprint with a known journal version, the dialog offers the published version.

@@ -269,6 +269,7 @@ body:has(form.vsCard) :is(#menu, #submenu) { z-index: calc(var(--z-modal) + 1); 
 .zoteroBadge:disabled { cursor: default; opacity: 1; }
 .zoteroBadge svg { width: 12px; height: 12px; }
 .zoteroMark { stroke: var(--zotero); stroke-width: 1.7; }
+.doiMark { stroke: var(--acc); stroke-width: 1.35; }
 @keyframes zoteroSpin { to { transform: rotate(360deg); } }
 .fileTools button.spinning .zoteroSpin, .zoteroBadge.spinning .zoteroSpin { transform-origin: 8px 8px; animation: zoteroSpin 1s linear infinite; }
 #nav .zoteroBadge.warn, #tools .fileTools button.warn { color: var(--danger); }

@@ -1,5 +1,5 @@
 // Citation lookup by DOI, arXiv ID or ISBN: the .bib toolbar dialog and the third tab of the cite picker share one pane.
-const CITE_LOOKUP_ICON = '<path d="M2 3.5h12M2 7.5h4.5M2 11.5h3.5"/><circle cx="10.5" cy="9.5" r="2.8"/><path d="M12.6 11.6L14.8 13.8"/>'
+const CITE_LOOKUP_ICON = '<path d="M8 0v8.6M3.6 4.3h8.8"/><path class="doiMark" d="M-1.2 11v5.4h1.6q3 0 3-2.7t-3-2.7zM5.9 13.3a2.3 2.3 0 0 1 4.6 0v.8a2.3 2.3 0 0 1-4.6 0zM13 11v5.4"/>' // the plus with a small DOI below, as the Zotero plus has its Z
 const citeArxiv = e => { // arXiv ID without version, from the eprint field or the DOI arXiv registers for every paper
   const own = /arxiv/i.test(e.eprinttype || e.archiveprefix || '') || !(e.eprinttype || e.archiveprefix) ? e.eprint : ''
   const id = (/^10\.48550\/arxiv\.(.+)$/i.exec(zoteroNormDoi(e.doi)) || [])[1] || String(own || '').replace(/^arxiv:/i, '')
