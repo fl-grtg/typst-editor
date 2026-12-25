@@ -64,6 +64,7 @@ function universePanel(inp, yes, setActive) {
     return grid.children[from]
   }
   function paint() {
+    clearTimeout(searchT); searchT = 0 // a late repaint would take the focus from a card
     hits = universeHits(templates, search.value, cat.value)
     shown = 0; near?.disconnect(); grid.replaceChildren(); paintMore()
     pane.parentElement.scrollTop = 0
@@ -84,7 +85,7 @@ function universePanel(inp, yes, setActive) {
     if (!mobileLayout.matches && document.activeElement !== inp) search.focus()
   }
   function choose(p, from) {
-    clearTimeout(searchT)
+    clearTimeout(searchT); searchT = 0
     chosen = p; card = from; scroll = pane.parentElement.scrollTop
     const back = el('button', 'uniBack'); back.type = 'button'
     back.innerHTML = ICO_PREV; back.append(t('gallery.allTemplates')); back.onclick = () => leave(true)
@@ -136,8 +137,8 @@ function universePanel(inp, yes, setActive) {
   retry.onclick = load
   more.onclick = () => paintMore()?.focus()
   search.onkeydown = e => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); grid.firstChild?.focus() }
-    else if (e.key === 'Enter') { e.preventDefault(); clearTimeout(searchT); paint() }
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (searchT) paint(); grid.firstChild?.focus() }
+    else if (e.key === 'Enter') { e.preventDefault(); paint() }
   }
   grid.onkeydown = e => {
     const cards = [...grid.children], i = cards.indexOf(e.target.closest('.uniCard'))
