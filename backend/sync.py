@@ -556,7 +556,7 @@ _TOKEN = re.compile(r"\w+|\s+|.", re.S)
 _WORDS = re.compile(r"\w+")
 _GOES_ON = re.compile(r"\.?\w")
 _CELL, _CELL_BEFORE = re.compile(r"[;,\t]"), re.compile(r"[;,\t]\Z")  # a new table cell behind one, or before it
-_CLOSES = re.compile(r"[;,\t)\]}\r\n]")
+_CLOSES = re.compile(r'[;,\t)\]}\r\n]|"[;,\t]')
 _WORD, _WORD_START, _WORD_END = re.compile(r"\w"), re.compile(r"\w*"), re.compile(r"\w+\Z")
 
 
@@ -574,7 +574,11 @@ def _fine_spans(old: str, new: str, work: textdiff.Work) -> list[tuple[int, int,
         ranges = textdiff.changes(a, b, textdiff.Work() if little else work)
         if size > PAIRED or (work.left <= 0 and (not little or "\n" in old[s:e] + n)):
             ranges = textdiff.solid(a, b, ranges)
-        out += [(s + pos[i1], s + pos[i2], "".join(b[j1:j2])) for i1, i2, j1, j2 in ranges]
+        for i1, i2, j1, j2 in ranges:
+            gone, new = "".join(a[i1:i2]), "".join(b[j1:j2])
+            if gone.isspace() and new.startswith(gone):  # text behind a line break or space, which itself stays
+                i1, new = i2, new[len(gone):]
+            out.append((s + pos[i1], s + pos[i2], new))
     return out
 
 
@@ -669,7 +673,7 @@ def _side_by_side(base: str, at: int, new: str, mine: list[tuple[int, int, str]]
     if _has(n, typed) or (not typed and new in n):  # the write was made from a text that had it already
         return n
     if _WORD.search(ours) and new.startswith(ours) and not _joins(ours, new[len(ours):len(ours) + 2]):  # and they typed on
-        return new.rstrip() + max(n[len(ours):], new[len(new.rstrip()):], key=len)
+        return new if new[len(ours):].startswith(n[len(ours):]) else new.rstrip() + max(n[len(ours):], new[len(new.rstrip()):], key=len)
     shared = _same_start(n, new)
     if _WORD.search(n[:shared]):  # two versions of one text
         return None
@@ -678,7 +682,8 @@ def _side_by_side(base: str, at: int, new: str, mine: list[tuple[int, int, str]]
     if (cell and their_cell) or (before and their_before) or (_joins(left, n) and _joins(left, new)):
         return None
     # What goes on with the text before the place stays with it, and what belongs to the text after it with that.
-    if _joins(left, new) or their_before or (_joins(n, right) and not _joins(new, right)) or (_CLOSES.match(n) and not _CLOSES.match(new)):
+    if _joins(left, new) or their_before or (_joins(n, right) and not _joins(new, right)) \
+            or (_CLOSES.match(n) and not _CLOSES.match(new)) or (n[0] in "\r\n" and new[0] not in "\r\n"):
         n, new = new, n
     if n[-1:].isspace() or new[0].isspace():
         return n + new

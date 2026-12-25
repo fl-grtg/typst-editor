@@ -415,6 +415,10 @@ def test_a_clash_in_one_long_line_does_not_double_the_line():
     ("T\n", "T\nSiehe Brot\n", "T\nBrot ist gut\n", "T\nSiehe Brot\nBrot ist gut\n"),
     ("Der Hund", "Der Hund\n\nNeuer Absatz.\n", "Der Hund bellt laut.", "Der Hund bellt laut.\n\nNeuer Absatz.\n"),
     ("n\n1,5\n2,6\n", "n,o\n1,5,7\n2,6,8\n", "n\n1,5.25\n2,6\n", "n,o\n1,5.25,7\n2,6,8\n"),  # a new column
+    ('1,"a"\n', '1,"a","x"\n', '1,"a b"\n', '1,"a b","x"\n'),
+    ("Der Hund", "Der Hund\n\nNeu.\n", "Der Hund, der bellt.", "Der Hund, der bellt.\n\nNeu.\n"),
+    ("T\nHund\n", "T\nHund bellt und \n", "T\nHund bellt und renn\n", "T\nHund bellt und renn\n"),  # saved after a space
+    ("a b\n", "a b W\n", "a L b\n typed", "a L b W\n typed"),
     ("1;Meier\n", "1;Meier;Wien\n", "1;Meier Anna\n", "1;Meier Anna;Wien\n"),
     ("[d]", "[d], [y]", "[d e f]", "[d e f], [y]"),
     ("#v(1)", "#v(1.5)", "#v(1.25em)", "#v(1.5)"),  # one number changed on both sides
