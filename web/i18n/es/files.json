@@ -13,7 +13,7 @@
   "fontUploaded": "Fuente subida: {name}",
   "insertAt": "Insertar en el cursor",
   "insertName": "Insertar {name} en el cursor",
-  "maxText": "Máx. 200 KB de texto, archivos .bib en proyectos hasta 2 MB",
+  "maxText": "Máx. 1 MB de texto, archivos .bib en proyectos hasta 2 MB",
   "nameBad": "Usa un nombre de archivo con una extensión compatible",
   "newFileHead": "Nuevo archivo",
   "newFilePh": "archivo.{ext}",

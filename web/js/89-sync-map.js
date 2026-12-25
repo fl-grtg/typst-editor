@@ -147,12 +147,21 @@ function smLis(pairs) { // longest chain increasing in both coordinates (pairs s
   for (let k = tails.length ? tails[tails.length - 1] : -1; k >= 0; k = prev[k]) out.push(pairs[k])
   return out.reverse()
 }
+let smLcsF = new Int32Array(0), smLcsR = smLcsF // tables of smLcs, reused: a build fills thousands of gaps
 function smLcs(A, B, a0, a1, b0, b1, m, W, C) { // best alignment of a small gap: every match counts W[i], continuing a run adds C[i]; equal scores keep the later match
-  const n = a1 - a0, w = b1 - b0 + 1, F = new Int32Array((n + 1) * w), R = new Int32Array((n + 1) * w).fill(-1) // F: best in the prefix, R: best ending in a match here
-  for (let i = 1; i <= n; i++) for (let j = 1; j < w; j++) {
-    const k = i * w + j, d = k - w - 1
-    if (A[a0 + i - 1] === B[b0 + j - 1]) R[k] = Math.max(F[d] + W[a0 + i - 1], R[d] >= 0 ? R[d] + W[a0 + i - 1] + C[a0 + i - 1] : -1)
-    F[k] = Math.max(F[k - w], F[k - 1], R[k])
+  const n = a1 - a0, w = b1 - b0 + 1, size = (n + 1) * w
+  if (smLcsF.length < size) { smLcsF = new Int32Array(size); smLcsR = new Int32Array(size) }
+  const F = smLcsF, R = smLcsR // F: best in the prefix, R: best ending in a match here
+  F.fill(0, 0, w); R.fill(-1, 0, w)
+  for (let i = 1; i <= n; i++) {
+    const a = A[a0 + i - 1], wi = W[a0 + i - 1], ci = C[a0 + i - 1], row = i * w
+    F[row] = 0; R[row] = -1
+    for (let j = 1; j < w; j++) {
+      const k = row + j, d = k - w - 1
+      const r = a === B[b0 + j - 1] ? Math.max(F[d] + wi, R[d] >= 0 ? R[d] + wi + ci : -1) : -1
+      R[k] = r
+      F[k] = Math.max(F[k - w], F[k - 1], r)
+    }
   }
   let run = false
   for (let i = n, j = w - 1; i > 0 && j > 0;) {
@@ -272,7 +281,8 @@ function smBuild(pages, links, list) { // pages: pvTexts, links: pvLinks, list: 
   if (C.pages !== pages || C.links !== links || C.n !== pages.length || C.items.some((p, i) => p !== pages[i])) Object.assign(C, { pages, links, n: pages.length, items: pages.slice(), toks: smPdfTokens(pages, links) })
   const toks = smJoin(C.toks, pages, vocab)
   const stream = smStream(srcs)
-  const A = toks.map(t => t.w), B = stream.map(([si, wi]) => srcs[si].words[wi].w)
+  const ids = new Map(), id = w => { let n = ids.get(w); if (n === undefined) ids.set(w, n = ids.size); return n } // the alignment only asks whether words are equal: numbers compare much faster than strings
+  const A = Int32Array.from(toks, t => id(t.w)), B = Int32Array.from(stream, ([si, wi]) => id(srcs[si].words[wi].w))
   const W = toks.map(t => t.link ? 1 : 2) // a link text (outline entry, reference) is the weaker copy
   const R = toks.map((t, i) => i && toks[i - 1].pi === t.pi && toks[i - 1].li[toks[i - 1].li.length - 1] === t.li[0] ? 2 : 1) // words of one run on paper are one run in the source
   const m = smAlign(A, B, W, R)

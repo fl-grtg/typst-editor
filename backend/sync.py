@@ -13,15 +13,16 @@ No synchronous DB access runs on the event loop in the WS hot path:
 from __future__ import annotations
 
 import asyncio
-import difflib
 import logging
 import re
 import sqlite3
 import threading
 import time
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
+from itertools import accumulate
 from typing import Any, Literal
 from urllib.parse import urlparse
 
@@ -29,8 +30,8 @@ from fastapi import HTTPException, WebSocket
 from fastapi.websockets import WebSocketDisconnect
 from pycrdt import Doc, Text
 
-from backend import auth, db
-from backend.constants import AWARE_MAX, CACHE_TTL, MAX_TXT, ROOMS_MAX, SESSION_RECHECK_TTL
+from backend import auth, db, textdiff
+from backend.constants import AWARE_MAX, CACHE_TTL, MAX_TXT, MAX_TXT_LABEL, ROOMS_MAX, SESSION_RECHECK_TTL
 from backend.services import quota as _quota
 from backend.services.locks import _named_lock
 
@@ -550,81 +551,209 @@ async def _flusher_loop() -> None:
         log.warning("flusher loop died: %s", e)
 
 
-MERGE_BUDGET = 10_000_000  # token comparisons per merge: past it, changed blocks stay whole (fast, coarser)
+PAIRED = 10_000_000  # words compared with words, from where a chance match no longer counts (textdiff.solid)
 _TOKEN = re.compile(r"\w+|\s+|.", re.S)
+_WORD, _WORD_START, _WORD_END = re.compile(r"\w"), re.compile(r"\w*"), re.compile(r"\w+\Z")
 
 
-def _fine_spans(old: str, new: str) -> list[tuple[int, int, str]]:
+def _fine_spans(old: str, new: str, work: textdiff.Work) -> list[tuple[int, int, str]]:
     """text_spans split into changed words inside each changed block: two edits on one line stay apart,
     while one word changed on both sides stays one span (a clash, never a mix of both)."""
     out = []
-    budget = MERGE_BUDGET
-    for s, e, n in text_spans(old, new):
+    for s, e, n in text_spans(old, new, work, exact=True):
         a, b = _TOKEN.findall(old[s:e]), _TOKEN.findall(n)
-        budget -= len(a) * len(b)
-        if budget < 0:
-            out.append((s, e, n))
-            continue
+        size = len(a) * len(b)
         pos = [0]
         for t in a:
             pos.append(pos[-1] + len(t))
-        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
-            if tag != "equal":
-                out.append((s + pos[i1], s + pos[i2], "".join(b[j1:j2])))
+        little = size <= 10_000  # cheap enough to do exactly in any case
+        ranges = textdiff.changes(a, b, textdiff.Work() if little else work)
+        if size > PAIRED or (work.left <= 0 and (not little or "\n" in old[s:e] + n)):
+            ranges = textdiff.solid(a, b, ranges)
+        out += [(s + pos[i1], s + pos[i2], "".join(b[j1:j2])) for i1, i2, j1, j2 in ranges]
     return out
 
 
-def merge3(base: str, ours: str, theirs: str) -> str:
-    """Their changes (base -> theirs) on top of ours (base -> ours); where both touched the same span, ours wins."""
+def _whole_words(old: str, spans: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
+    """The spans up to the ends of the words they cut: text put next to one never lands inside a word."""
+    out: list[tuple[int, int, str]] = []
+    last = 0  # where the span before ended by itself
+    for s, e, new in spans:
+        # Only a word that is cut, or that the new text would join: a cut between two words changes neither.
+        head = _WORD_END.search(old, max(last, s - 200), s) if _WORD.search(old[s:s + 1] + new[:1]) else None
+        tail = _WORD_START.match(old, e, e + 200) if _WORD.search(old[max(e - 1, 0):e] + new[-1:]) else None
+        start, stop = head.start() if head else s, tail.end() if tail else e
+        new = old[start:s] + new + old[e:stop]
+        if out and start < out[-1][1]:  # both in one word
+            first, after, text = out.pop()
+            start, new = first, text[:len(text) - (after - last)] + old[last:start] + new
+        out.append((start, stop, new))
+        last = e
+    return out
+
+
+def merge3(base: str, ours: str, theirs: str, work: textdiff.Work | None = None, both: bool = True, mine: list[tuple[int, int, str]] | None = None) -> str:
+    """Their changes (base -> theirs) on top of ours (base -> ours); where both touched the same span, ours wins.
+    When the diff was cut short, spans can hold more than the clash: then their lines stay below ours (both=False: ours wins there too).
+    mine: _linear_spans(base, ours) when known, for a merge without a budget."""
     if ours == base or theirs == ours:
         return theirs
     if theirs == base:
         return ours
-    mine = _fine_spans(base, ours)
+    work = work or textdiff.Work()
+    exact = work.left > 0
+    if exact:
+        spans = _fine_spans(base, ours, work), _fine_spans(base, theirs, work)
+        if work.out:
+            spans = _whole_words(base, spans[0]), _whole_words(base, spans[1])
+        merged, clash, size = _merge(base, ours, theirs, *spans, both and work.out, not work.out)
+        if not clash and size <= 1000:
+            return merged
+    # Rows that repeat can mislead the diff: into a clash that is none, a row at the wrong place, a doubled passage.
+    # Item by item both texts of a clash stay, so nothing is lost by taking that merge when it changes much less.
+    tight, clash_too, size_too = _merge(base, ours, theirs, mine or _linear_spans(base, ours), _linear_spans(base, theirs), both, False)
+    grown = len(ours) + len(theirs) - len(base) + 1000
+    return tight if not exact or size_too * 2 < size or (clash and not clash_too) or max(0, len(tight) - grown) * 2 < len(merged) - grown else merged
 
-    def clash(ts: int, te: int) -> bool:
-        return any(max(ts, ms) < min(te, me) or (ts == te and ms <= ts <= me) or (ms == me and ts <= ms <= te)
-                   for ms, me, _ in mine)
 
-    out = ours
-    for ts, te, new in sorted(_fine_spans(base, theirs), reverse=True):
-        if clash(ts, te):
-            continue
-        d = sum(len(n) - (me - ms) for ms, me, n in mine if me <= ts)
-        out = out[:ts + d] + new + out[te + d:]
-    return out
+def _linear_spans(old: str, new: str) -> list[tuple[int, int, str]]:
+    return _whole_words(old, _fine_spans(old, new, textdiff.Work(0)))
+
+
+def _merge(base: str, ours: str, theirs: str, mine: list[tuple[int, int, str]], others: list[tuple[int, int, str]], both: bool,
+           touching: bool) -> tuple[str, bool, int]:
+    """(merged text, whether both sides changed one place, how much text the two diffs change).
+    both: their lines of such a place stay as lines of their own below ours; inside a line they would break words and table cells.
+    touching: an insertion right at a change is such a place too. Spans of whole words can stand side by side instead."""
+    def clashing(ts: int, te: int, new: str, ms: int, me: int, n: str) -> bool:
+        if max(ts, ms) < min(te, me) or (touching and (ts == te or ms == me)):
+            return True
+        left = n if me <= ts else new
+        if "\n" in left and left[-1] != "\n":  # it would go on in another line
+            return True
+        if (ts == te and "\n" in base[ms:me] and new[-1:] != "\n") or (ms == me and "\n" in base[ts:te] and n[-1:] != "\n"):  # the line it was put into goes
+            return True
+        return ts < ms < te or ms < ts < me or ts == te == ms == me
+    starts, ends = [s for s, _, _ in mine], [e for _, e, _ in mine]  # both rise, so only the neighbours can clash
+    moved = [0, *accumulate(len(n) - (e - s) for s, e, n in mine)]
+    out, at, clash, size, grown, kept_to = [], 0, False, 0, 0, 0
+    kept: list[tuple[int, str, bool]] = []  # (where, text, as lines of their own)
+    for ts, te, new in others:
+        first, last = bisect_left(ends, ts), bisect_right(starts, te)  # overlaps or touches
+        if any(clashing(ts, te, new, *span) for span in mine[first:last]):
+            if (ts, te, new) not in mine[first:last]:
+                clash = True
+                if both and new.strip() and all(new != n for _, _, n in mine[first:last]):
+                    place = size + max(0, ends[last - 1] + moved[last] - at)
+                    top, low = max(kept_to, theirs.rfind("\n", 0, ts + grown) + 1), theirs.find("\n", ts + grown + len(new)) + 1 or len(theirs)
+                    if low - top > 5000:  # no table row: only what is new there, apart from the words around it
+                        kept.append((place, f" {new.strip()} ", False))
+                        grown += len(new) - (te - ts)
+                        continue
+                    before = set(base[base.rfind("\n", 0, ts) + 1:base.find("\n", te) + 1 or len(base)].splitlines())
+                    kept.append((place, "".join(x.rstrip("\r\n") + "\n" for x in theirs[top:low].splitlines() if x not in before), True))
+                    kept_to = low
+        else:
+            d = moved[bisect_right(ends, ts)]
+            out += [ours[at:ts + d], new]
+            size += ts + d - at + len(new)
+            at = te + d
+        grown += len(new) - (te - ts)
+    merged = "".join([*out, ours[at:]])
+    parts, at = [], 0
+    for place, lines, whole in kept:
+        end = max(at, place if not whole or merged[max(0, place - 1):place] in ("", "\n") else merged.find("\n", place) + 1 or len(merged))
+        parts += [merged[at:end], "\n" if whole and lines and end and merged[end - 1] != "\n" else "", lines]
+        at = end
+    return "".join([*parts, merged[at:]]), clash, sum(e - s + len(n) for s, e, n in [*mine, *others])
+
+
+def _apply(r: Room, text: Text, places: list[Place], ready: Callable[[], None], done: Callable[[str, str], None]) -> None:
+    ready()
+    now = str(text)
+    if places:
+        with r.doc.transaction():
+            _put(text, places)
+    done(now, str(text) if places else now)
+
+
+def _over_typing(r: Room, spans: Callable[[str, textdiff.Work], list[tuple[int, int, str]]], ready: Callable[[], None],
+                 done: Callable[[str, str], None], keep: bool = True) -> None:
+    """Apply spans(live text, work) without holding doc_lock while they are computed (sockets take it on the event loop).
+    The room reports what others type meanwhile, and the spans move with it. They are computed again when the typing touched
+    one of them, made the text too long, or happened at all (keep=False); the last time under the lock, in linear time.
+    Under the lock: ready() may refuse by raising, then the edit, then done(text before, text after)."""
+    for _ in range(3):
+        if _try_over_typing(r, spans, ready, done, keep):
+            return
+    with r.doc_lock:
+        text = r.doc.get("typst", type=Text)
+        now = str(text)
+        _apply(r, text, _places(now, spans(now, textdiff.Work(0))), ready, done)
+
+
+def _try_over_typing(r: Room, spans: Callable[[str, textdiff.Work], list[tuple[int, int, str]]], ready: Callable[[], None],
+                     done: Callable[[str, str], None], keep: bool) -> bool:
+    typed: list[list[dict]] = []
+    with r.doc_lock:
+        text = r.doc.get("typst", type=Text)
+        old = str(text)
+        watch: Any = text.observe(lambda event: typed.append(event.delta))
+    places: list[Place] | None = None
+    try:
+        places = _places(old, spans(old, textdiff.Work()))
+    finally:
+        with r.doc_lock:
+            text.unobserve(watch)
+            watch = None  # freed here: an exception carries this frame to another thread, and pycrdt wants it freed where it was made
+            for delta in typed:
+                places = _shift(places, delta) if places is not None and keep else None
+            if places and typed and len(str(text).encode()) + sum(len(new.encode()) - (b1 - b0) for b0, b1, new in places) > r.max_len:
+                places = None
+            if places is not None:
+                _apply(r, text, places, ready, done)
+    return places is not None
 
 
 def _merge_file(key: str, r: Room, version: str, theirs: str, force: bool) -> bytes | None:
     """Merge the file text written elsewhere into the room; returns the update to broadcast. Where the write
-    and live edits touch the same span the write wins: it was acknowledged to its writer (accept, MCP, restore).
-    The diffs run outside doc_lock (sockets take it on the event loop); the last try, still typed over, runs under it."""
-    for attempt in range(3):
-        with r.doc_lock:
-            ours = str(r.doc.get("typst", type=Text))
-        merged = theirs if force else merge3(r.file_text, theirs, ours)
-        spans = text_spans(ours, merged)
-        with r.doc_lock:
-            text = r.doc.get("typst", type=Text)
-            if str(text) != ours:
-                if attempt < 2:
-                    continue
-                ours = str(text)
-                merged = theirs if force else merge3(r.file_text, theirs, ours)
-                spans = text_spans(ours, merged)
-            return _apply_merge(key, r, text, ours, merged, spans, version, theirs)
-    return None
+    and live edits touch the same span the write wins: it was acknowledged to its writer (accept, MCP, restore)."""
+    out: list[bytes | None] = []
+    copy = ""  # the live text, when some of it does not stay in the merge
+    tries: list[int] = []
+    mine: list[tuple[int, int, str]] | None = None
 
+    def spans(ours: str, work: textdiff.Work) -> list[tuple[int, int, str]]:
+        nonlocal copy, mine
+        copy, merged, budget = "", theirs, work.left
+        tries.append(budget)
+        if not force:
+            if len(tries) == 2:  # typed over once: the last try, under the lock, finds this half of its work done
+                mine = _linear_spans(r.file_text, theirs)
+            merged = merge3(r.file_text, theirs, ours, work, mine=mine)
+            if len(merged.encode()) > r.max_len:  # rows that repeat can mislead the diff into doubling a passage; item by item it does not
+                merged = merge3(r.file_text, theirs, ours, textdiff.Work(0), mine=mine)
+            if len(merged.encode()) > r.max_len:  # still too long with both texts of each clash
+                shorter = merge3(r.file_text, theirs, ours, textdiff.Work(0), both=False, mine=mine)
+                if len(shorter.encode()) <= r.max_len:  # else nothing is dropped, and saving reports the size
+                    copy, merged = ours, shorter
+        return text_spans(ours, merged, textdiff.Work(budget))
 
-def _apply_merge(key: str, r: Room, text: Text, ours: str, merged: str, spans: list, version: str, theirs: str) -> bytes | None:
-    if spans:
-        with r.doc.transaction():
-            apply_spans(text, ours, spans)
-    r.base, r.file_text = version, theirs
-    r.text_len = len(merged.encode("utf-8"))
-    if spans or merged != theirs:
-        _mark_dirty(key, r)  # new CRDT identities are saved too, even when the file bytes stay
-    return r.doc.get_update() if spans else None
+    def done(ours: str, merged: str) -> None:
+        r.base, r.file_text = version, theirs
+        r.text_len = len(merged.encode("utf-8"))
+        if merged != ours or merged != theirs:
+            _mark_dirty(key, r)  # new CRDT identities are saved too, even when the file bytes stay
+        out.append(r.doc.get_update() if merged != ours else None)
+
+    _over_typing(r, spans, lambda: None, done, keep=not force)
+    if copy:
+        try:
+            _store(key).keep(key, copy)
+            log.warning("merge %s: too long with both sides, a copy of the live text is in the trash", key)
+        except Exception as e:  # the merge itself still has to reach the editors
+            log.error("merge %s: no copy of the live text could be kept: %s", key, e)
+    return out[0]
 
 
 def _catch_up(key: str, r: Room, force: bool) -> bytes | None | Literal[False]:
@@ -648,7 +777,13 @@ async def sync_file_rooms(prefix: str = FILE_ROOM, force: bool = False) -> None:
     with _ROOMS_LOCK:
         live = [(k, r) for k, r in rooms.items() if k.startswith(prefix) and _is_file(k)]
     for key, r in live:
-        update = await asyncio.to_thread(_catch_up, key, r, force)
+        try:
+            update = await asyncio.to_thread(_catch_up, key, r, force)
+        except Exception as e:  # the other files still follow and get saved
+            if force:
+                raise
+            log.error("file room %s: could not follow its file: %s", key, e)
+            continue
         if update is False:
             r.dirty = False  # deleted, moved or no longer text: nothing to save it into
             await drop(key)
@@ -950,8 +1085,30 @@ def room_text(doc_id: str) -> str | None:
         return None
 
 
-def text_spans(old: str, new: str) -> list[tuple[int, int, str]]:
-    """Minimal (start, end, replacement) character spans turning old into new: line diff, trimmed to the changed characters."""
+Place = tuple[int, int, str]  # (start, end, replacement) in the UTF-8 bytes of a text
+
+
+def _same_start(a: str, b: str) -> int:
+    """Length of the common start of two texts."""
+    n, end = 0, min(len(a), len(b))
+    while n < end and a[n:n + 4096] == b[n:n + 4096]:
+        n += 4096
+    n = min(n, end)
+    while n < end and a[n] == b[n]:
+        n += 1
+    return n
+
+
+def _changed_middle(a: str, b: str) -> tuple[int, int]:
+    """(length of the common start, length of the common end after it)."""
+    start = _same_start(a, b)
+    most = min(len(a), len(b)) - start
+    return start, _same_start(a[len(a) - most:][::-1], b[len(b) - most:][::-1])
+
+
+def text_spans(old: str, new: str, work: textdiff.Work | None = None, exact: bool = False) -> list[tuple[int, int, str]]:
+    """Small (start, end, replacement) character spans turning old into new: line diff, trimmed to the changed characters.
+    exact: the lines difflib finds, else equal lines at both ends are set aside first (faster, small where rows repeat)."""
     if old == new:
         return []
     a, b = old.splitlines(True), new.splitlines(True)
@@ -959,49 +1116,98 @@ def text_spans(old: str, new: str) -> list[tuple[int, int, str]]:
     for line in a:
         pos.append(pos[-1] + len(line))
     spans = []
-    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
-        if tag == "equal":
-            continue
-        o, n = old[pos[i1]:pos[i2]], "".join(b[j1:j2])
-        pre = 0
-        while pre < min(len(o), len(n)) and o[pre] == n[pre]:
-            pre += 1
-        suf = 0
-        while suf < min(len(o), len(n)) - pre and o[-1 - suf] == n[-1 - suf]:
-            suf += 1
+    top, low = (0, 0) if exact else textdiff.ends(a, b)
+    a, b = a[top:len(a) - low], b[top:len(b) - low]
+    ranges = textdiff.changes(a, b, work)
+    if exact and work and work.left <= 0:
+        ranges = textdiff.solid(a, b, ranges)
+    for changed in ranges:
+        i1, i2, j1, j2 = (n + top for n in changed)
+        o, n = old[pos[i1]:pos[i2]], "".join(b[j1 - top:j2 - top])
+        pre, suf = _changed_middle(o, n)
         spans.append((pos[i1] + pre, pos[i2] - suf, n[pre:len(n) - suf]))
     return spans
 
 
-def apply_spans(text: Text, old: str, spans: list[tuple[int, int, str]]) -> None:
-    """Apply spans of `old` to a Yjs text. pycrdt indexes UTF-8 bytes, not characters."""
-    for start, end, new in sorted(spans, reverse=True):
-        b0 = len(old[:start].encode())
-        b1 = b0 + len(old[start:end].encode())
+def _places(old: str, spans: list[tuple[int, int, str]]) -> list[Place]:
+    """Spans in characters of `old` as places in its UTF-8 bytes, which is how pycrdt counts."""
+    at = byte = 0
+    places = []
+    for start, end, new in sorted(spans):
+        first = byte + len(old[at:start].encode())
+        at, byte = end, first + len(old[start:end].encode())
+        places.append((first, byte, new))
+    return places
+
+
+def _shift(places: list[Place], delta: list[dict]) -> list[Place] | None:
+    """The places after an edit reported by the room (a Yjs delta); None when the edit touched one of them."""
+    at, edits = 0, list[tuple[int, int, int]]()  # (start, end, growth) in the text before the edit
+    for op in delta:
+        if not isinstance(op.get("insert", ""), str):
+            return None  # an embedded object
+        size = op.get("retain") or op.get("delete") or 0
+        if "retain" not in op:
+            edits.append((at, at + size, len(op.get("insert", "").encode()) - size))
+        at += size
+    out: list[Place] = []
+    moved = n = 0
+    for b0, b1, new in places:
+        while n < len(edits) and edits[n][1] < b0:
+            moved += edits[n][2]
+            n += 1
+        if n < len(edits) and edits[n][0] <= b1:
+            return None
+        out.append((b0 + moved, b1 + moved, new))
+    return out
+
+
+def _put(text: Text, places: list[Place]) -> None:
+    """Edit a Yjs text. The middle place goes first, then those of each half: every edit splits a block and copies its rest,
+    so from one end 8000 edits in 1 MB took 9 seconds."""
+    todo = [(0, len(places), 0)]
+    while todo:
+        low, high, moved = todo.pop()  # moved: how far the edits already made before these places shifted them
+        if low == high:
+            continue
+        mid = (low + high) // 2
+        b0, b1, new = places[mid]
         if b1 > b0:
-            del text[b0:b1]
+            del text[b0 + moved:b1 + moved]
         if new:
-            text.insert(b0, new)
+            text.insert(b0 + moved, new)
+        todo += [(low, mid, moved), (mid + 1, high, moved + len(new.encode()) - (b1 - b0))]
+
+
+def apply_spans(text: Text, old: str, spans: list[tuple[int, int, str]]) -> None:
+    """Apply spans of `old`, the current text, to a Yjs text."""
+    _put(text, _places(old, spans))
 
 
 def _edit(doc_id: str, r: Room, fn: Any) -> tuple[str, str]:
-    with r.doc_lock:
+    """Typing elsewhere in the text meanwhile stays; when it touched the edit, fn runs again on the new text."""
+    out: list[tuple[str, str]] = []
+
+    def spans(old: str, work: textdiff.Work) -> list[tuple[int, int, str]]:
+        ready()
+        return text_spans(old, fn(old), work)
+
+    def ready() -> None:
         if r.trashing or r.trashed:
             raise HTTPException(410, "In trash - restore first")
-        text = r.doc.get("typst", type=Text)
-        old = str(text)
-        new = fn(old)
-        spans = text_spans(old, new)
-        if spans:
-            with r.doc.transaction():
-                apply_spans(text, old, spans)
+
+    def done(old: str, new: str) -> None:
+        if old != new:
             r.text_len = len(new.encode("utf-8"))
             _mark_dirty(doc_id, r)
-    return old, new
+        out.append((old, new))
+
+    _over_typing(r, spans, ready, done)
+    return out[0]
 
 
 def edit_text(doc_id: str, fn: Any) -> tuple[str, str]:
-    """fn(live text) -> new text, run under the room lock; only the changed spans enter the CRDT, so concurrent typing and cursors survive."""
+    """fn(live text) -> new text, may run again when the text changes meanwhile; only the changed spans enter the CRDT, so concurrent typing and cursors survive."""
     r = room(doc_id, pin=True)
     try:
         return _edit(doc_id, r, fn)
@@ -1050,7 +1256,7 @@ def append_text(doc_id: str, r: Room, user: str, tail: Callable[[str], str]) -> 
         old = str(text)
         size, new = len(old.encode("utf-8")), tail(old)
         if size + len(new.encode("utf-8")) > r.max_len:
-            raise HTTPException(413, "File too large (text 200 KB, .bib 2 MB, other files 10 MB)")
+            raise HTTPException(413, f"File too large (text {MAX_TXT_LABEL}, .bib 2 MB, other files 10 MB)")
         text.insert(size, new)
         r.text_len = size + len(new.encode("utf-8"))
         r.writers.add(user)
@@ -1076,12 +1282,7 @@ def set_text(doc_id: str, r: Room, content: str) -> None:
                 if attempt < 2:
                     continue  # typed meanwhile: diff again against the new text
                 old = str(text)  # still typing: the last try replaces the changed middle under the lock (linear, never a slow diff there)
-                a = 0
-                while a < min(len(old), len(content)) and old[a] == content[a]:
-                    a += 1
-                b = 0
-                while b < min(len(old), len(content)) - a and old[-1 - b] == content[-1 - b]:
-                    b += 1
+                a, b = _changed_middle(old, content)
                 spans = [(a, len(old) - b, content[a:len(content) - b])] if old != content else []
             if spans:
                 with r.doc.transaction():

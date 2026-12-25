@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
 
 from backend import db, deps, sync
-from backend.constants import MAX_REQUEST_BYTES
+from backend.constants import MAX_REQUEST_BYTES, MAX_TXT
 from backend.services import change_packages as packages
 from backend.services import project_files, projects, quota
 
@@ -22,8 +22,8 @@ router = APIRouter()
 
 class Change(BaseModel):
     id: str = ""
-    old_string: str = Field(max_length=200000)
-    new_string: str = Field(max_length=200000)
+    old_string: str = Field(max_length=MAX_TXT)
+    new_string: str = Field(max_length=MAX_TXT)
 
 
 class ProposalFile(BaseModel):

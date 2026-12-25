@@ -1,4 +1,7 @@
 """Quota/limits: exact boundary ok, over -> 400/413."""
+import json
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -7,6 +10,7 @@ from fastapi import HTTPException
 
 from backend import config as backend_config
 from backend import main as backend_main
+from backend.constants import MAX_BIB_TXT, MAX_TXT, MAX_TXT_LABEL
 
 
 def _patch(monkeypatch, **kw):
@@ -70,3 +74,19 @@ def test_upload_overwrite_charges_delta_only(c, monkeypatch):
     used2 = backend_main.user_bytes("alice")
     _patch(monkeypatch, MAX_BYTES_PER_USER=used2 + 10)
     assert put_file(c, pid, "a.png", b"w" * 200, force=1).status_code == 413
+
+
+def test_text_limit_is_the_same_in_browser_messages_and_docs():
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "web/js/features/drafts.js").read_text(encoding="utf-8")
+    found = re.search(r"const TEXT_MAX = (\d+), BIB_MAX = (\d+)", js)
+    assert found and [int(n) for n in found.groups()] == [MAX_TXT, MAX_BIB_TXT]
+    for lang in (root / "web/i18n").iterdir():
+        label = MAX_TXT_LABEL.replace("MB", "Mo") if lang.name == "fr" else MAX_TXT_LABEL
+        for name, keys in (("docs", ["maxKb"]), ("files", ["maxText"]), ("gallery", ["formats", "maxTyp"])):
+            texts = json.loads((lang / f"{name}.json").read_text(encoding="utf-8"))
+            for key in keys:
+                assert label in texts[key], (lang.name, name, key)
+    for page in ("docs/self-hosting/configuration.md", "docs/usage/agents-and-mcp.md", "docs/usage/using-the-editor.md",
+                 "skills/typst-editor/SKILL.md"):
+        assert MAX_TXT_LABEL in (root / page).read_text(encoding="utf-8"), page

@@ -32,6 +32,36 @@ test('queued preview jobs remap after a superseded compile changed the worker re
   await third
 })
 
+test('a compile may take longer the more Typst source there is, so a thesis is not restarted forever', () => {
+  const source = fs.readFileSync('web/js/50-preview.js', 'utf8'), at = source.indexOf('function pvHangMs(')
+  const c = vm.createContext({})
+  vm.runInContext(source.slice(at, source.indexOf('\n}', at) + 2), c)
+  const file = (name, length) => ({ name, bytes: { length } })
+  assert.equal(c.pvHangMs({ main: '' }), 90000)
+  assert.equal(c.pvHangMs({ main: 'x'.repeat(1000), files: [file('a.png', 9e6), file('ch/One.TYP', 499000)] }), 190000)
+})
+
+test('a compile that never answers is tried three times, then again only for new text or on request', async () => {
+  const source = fs.readFileSync('web/js/50-preview.js', 'utf8'), timers = []
+  let renders = 0
+  const context = vm.createContext({
+    setTimeout: (fn, ms) => timers.push([fn, ms]), clearTimeout() {}, renderN: 1, pvMapped: false, pvSentSig: '', pvWorkerFail: false, pvWorkerOk: true,
+    pvJobs: new Map(), pvEnsureWorker: () => ({ postMessage() {}, terminate() {} }), t: key => key, docId: 'd', render: () => { renders++ }
+  })
+  vm.runInContext(source.slice(source.indexOf('let pvTail ='), source.indexOf('let typstT0 =')), context)
+  let id = 0
+  const hang = async main => { // -> [gave up, renders again]
+    const before = renders, result = context.pvCall({ id: ++id, sig: 's', cmd: 'work', main, files: [] }, 1).then(() => null, e => e)
+    await new Promise(resolve => setImmediate(resolve))
+    for (const [fn] of timers.splice(0)) fn()
+    const error = await result
+    for (const [fn] of timers.splice(0)) fn()
+    return [error.hung, renders - before]
+  }
+  assert.deepEqual([await hang('a'), await hang('a'), await hang('a'), await hang('a')], [[false, 1], [false, 1], [true, 0], [true, 0]])
+  assert.deepEqual(await hang('ab'), [false, 1])
+})
+
 function fileContext(files, cache = new Map()) {
   const source = fs.readFileSync('web/js/50-preview.js', 'utf8')
   const c = vm.createContext({ docId: 'doc', docProject: 'p', openN: 1, docMain: () => '/__doc__.typ', fileUrl: path => '/api/projects/p/files/' + path,

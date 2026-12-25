@@ -13,7 +13,7 @@ function context(extra = {}) {
     createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, appendChild() {}, setAttribute() {} }),
     ...documentExtra,
   }
-  const c = vm.createContext({ TEXT_EXT: /\.(typ|bib|csv|tsv|json|yaml|yml|toml|xml|txt|csl)$/i, t: key => key, window: {}, toast: message => assert.fail(message), sideSelDragData: () => null, document, ...rest })
+  const c = vm.createContext({ TEXT_MAX: 1000000, TEXT_EXT: /\.(typ|bib|csv|tsv|json|yaml|yml|toml|xml|txt|csl)$/i, t: key => key, window: {}, toast: message => assert.fail(message), sideSelDragData: () => null, document, ...rest })
   vm.runInContext(source, c)
   return c
 }

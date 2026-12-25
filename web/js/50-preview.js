@@ -289,7 +289,7 @@ function selectServerFontCatalog(main) {
   scan(main)
   const dec = new TextDecoder()
   for (const [n, c] of fileCache) {
-    if (!/\.typ$/i.test(n) || !c?.bytes || c.bytes.length > 262144) continue
+    if (!/\.typ$/i.test(n) || !c?.bytes || c.bytes.length > TEXT_MAX) continue
     try { scan(dec.decode(c.bytes)) } catch (e) {}
   }
   return serverFonts.filter(f => Array.isArray(f.families) && f.families.some(fam => refs.has(fam.toLowerCase())))
@@ -457,6 +457,12 @@ async function mainPkgRenew() { // true: the main-thread compiler is new, withou
   await mainRenew()
   return true
 }
+function pvHangMs(job) { // a thesis takes a minute or more to compile the first time: giving up on it would start the same compile again, forever
+  let size = job.main.length
+  for (const f of job.files || []) if (/\.typ$/i.test(f.name)) size += f.bytes.length
+  return 90000 + size * 0.2 // 200 s more per MB of source
+}
+let pvHung = { key: null, n: 0 } // the input whose compile last ran into the time limit, and how often in a row
 function pvCall(job, id) { // one compile round-trip (rejects into the render error path, keeps last good preview)
   const queuedAt = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()
   return new Promise((ok, bad) => {
@@ -504,9 +510,12 @@ function pvCall(job, id) { // one compile round-trip (rejects into the render er
         try { w.terminate() } catch (_) {} // fresh worker on the next render, the cached mapping died with this one
         if (typeof pvWorker !== 'undefined' && pvWorker === w) { pvWorker = null; pvWorkerOk = false }
         pvResetShadowState(); pvSentFontSig = '|'
-        done(); bad(new Error(t('preview.compileFailed')))
-        if (docId) setTimeout(() => render(), 0)
-      }, 90000)
+        const key = mainPath + '|' + job.sig + '|' + job.main
+        pvHung = { key, n: pvHung.key === key ? pvHung.n + 1 : 1 }
+        const hung = pvHung.n >= 3 // it will not finish: no further try until the user edits or asks for one
+        done(); bad(Object.assign(new Error(t('preview.compileFailed')), { hung }))
+        if (docId && !hung) setTimeout(() => render(), 0)
+      }, pvHangMs(job))
       try { w.postMessage(message) } catch (e) { clearTimeout(hang); pvJobs.delete(job.id); pvResetShadowState(); done(); bad(e) }
     }))
   })
@@ -677,7 +686,7 @@ function pvSrcList() { // live source texts for honest cross-file anchors: [{key
     const dec = new TextDecoder()
     for (const [n, c] of fileCache) {
       if (!/\.(typ|bib|csv)$/i.test(n) || n === activeFile) continue
-      if (!c || !c.bytes || c.bytes.length > 262144) continue
+      if (!c || !c.bytes || c.bytes.length > (/\.typ$/i.test(n) ? TEXT_MAX : 262144)) continue
       try {
         let text = pvDecoded.get(c.bytes) // decoded once per cached file: sync asks for every source several times per cursor move
         if (text == null) { text = dec.decode(c.bytes); pvDecoded.set(c.bytes, text) }
@@ -877,7 +886,7 @@ async function renderNow(id) {
         if (firstMsg) { if (navigator.onLine !== false && id !== pkgAuto) toast(t('preview.typstError', { msg: firstMsg.slice(0, 140) })) } // offline: inline message suffices, no toast spam (worker path)
         else if (navigator.onLine !== false) toast(t('preview.loadFailed'), () => render())
       } else if (errLines.length && !lined && errKey !== lastErrToast && navigator.onLine !== false) { lastErrToast = errKey; toast(t('preview.typstError', { msg: firstMsg.slice(0, 140) })) } // line errors: red marks + badge suffice, no toast per keystroke
-      lastInfra = !errLines.length && !$('preview').querySelector('.pvPage[data-done]') // infra (not content): watchdog retries
+      lastInfra = !e?.hung && !errLines.length && !$('preview').querySelector('.pvPage[data-done]') // infra (not content): watchdog retries
     }
   }
 }

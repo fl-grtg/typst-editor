@@ -1,4 +1,5 @@
 """Agent tools over the real Streamable-HTTP protocol: paths, writes, edits, moves, trash, search."""
+import asyncio
 import base64
 import json
 import shutil
@@ -6,7 +7,8 @@ import shutil
 import pytest
 from conftest import login, register_user
 
-from backend import sync
+from backend import mcp_fs, sync
+from backend.services import file_rooms, project_files
 
 
 def _sse(text):
@@ -339,3 +341,37 @@ def test_deleting_a_folder_trashes_documents_and_files_below(solo):
     assert a.fail("read", path="/Report/Old/Part")["code"] == "not_found"
     assert a.fail("read", path="/Report/Old/img/a.png")["code"] == "not_found"
     assert {e["name"] for e in a("ls", path="/.trash")["entries"]} >= {"Part", "Old/img/a.png"}
+
+
+def test_a_file_edit_leaves_the_event_loop_free_and_survives_a_save_in_between(c, monkeypatch):
+    register_user(c, "alice")
+    a = make_agent(c)
+    pid = project(c)
+    a("write", path="/Report/a.typ", content="eins\nzwei\ndrei\n")
+    key = file_rooms.key(pid, "a.typ")
+    r = sync.room(key, pin=True)
+    real, loops, saves = mcp_fs.apply_edits, [], []
+
+    def slow(old, edits):
+        try:
+            loops.append(asyncio.get_running_loop())
+        except RuntimeError:
+            pass
+        if len(saves) < 2:  # somebody types while the edit is computed, and the editor saves
+            saves.append(old)
+            sync.edit_text(key, lambda t: t.replace("eins", "eins x", 1))
+            sync.persist(key)
+        return real(old, edits)
+
+    try:
+        sync.edit_text(key, lambda t: "neu " + t)  # typed, not saved yet
+        monkeypatch.setattr(mcp_fs, "apply_edits", slow)
+        a("edit", path="/Report/a.typ", edits=[{"old": "drei", "new": "3"}])
+        assert not loops and len(saves) == 2
+        assert project_files.read(pid, "a.typ").decode() == "neu eins x x\nzwei\n3\n"
+        a.fail("edit", path="/Report/a.typ", edits=[{"old": "gibt es nicht", "new": "3"}])
+        a.fail("write", path="/Report/a.typ", content="x", base_version="alt")
+        a("write", path="/Report/a.typ", content="ganz neu\n", force=True)
+        assert project_files.read(pid, "a.typ") == b"ganz neu\n"
+    finally:
+        sync._unpin(r)

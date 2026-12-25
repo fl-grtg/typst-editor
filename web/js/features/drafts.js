@@ -1,7 +1,8 @@
 // --- Unsent drafts: typing the server never got outlives its Yjs room in localStorage ---
 const DRAFT_KEEP_MS = 30 * 86400000
 const mainDraftKey = id => 'typst-pending-' + id
-const roomMax = path => /\.bib$/i.test(path || '') ? 2000000 : 200000 // the server closes a room that would grow past this
+const TEXT_MAX = 1000000, BIB_MAX = 2000000 // bytes of UTF-8, MAX_TXT and MAX_BIB_TXT in backend/constants.py: the server closes a room that would grow past them
+const roomMax = path => /\.bib$/i.test(path || '') ? BIB_MAX : TEXT_MAX
 function roomFits(yt, path) {
   const s = yt.toString()
   return s.length * 3 <= roomMax(path) || new TextEncoder().encode(s).length <= roomMax(path)

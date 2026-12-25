@@ -13,7 +13,7 @@
   "fontUploaded": "Police téléversée : {name}",
   "insertAt": "Insérer au niveau du curseur",
   "insertName": "Insérer {name} au niveau du curseur",
-  "maxText": "200 ko de texte max., jusqu’à 2 Mo pour les fichiers .bib des projets",
+  "maxText": "1 Mo de texte max., jusqu’à 2 Mo pour les fichiers .bib des projets",
   "nameBad": "Utilisez un nom de fichier avec une extension prise en charge",
   "newFileHead": "Nouveau fichier",
   "newFilePh": "fichier.{ext}",

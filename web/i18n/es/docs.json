@@ -30,7 +30,7 @@
   "isExpanded": ", expandido",
   "live": "En directo",
   "maxBinary": "Máx. 10 MB",
-  "maxKb": "Máx. 200 KB, archivos .bib en proyectos hasta 2 MB",
+  "maxKb": "Máx. 1 MB, archivos .bib en proyectos hasta 2 MB",
   "moveTrash": "Mover a la papelera",
   "newDocTitle": "Nuevo documento",
   "newPick": "Nuevo",

@@ -1,6 +1,7 @@
 from conftest import login, make_doc, project_of, put_file, register_user
 
 from backend import deps
+from backend.constants import MAX_TXT
 from backend.services import docfiles, project_files
 
 
@@ -59,7 +60,7 @@ def test_text_file_limit(c):
     pid = project_of(c, make_doc(c, "Dateien6"))
     assert put_file(c, pid, "notizen.typ", b"hallo").status_code == 200
     assert c.get(f"/api/projects/{pid}/files/notizen.typ").content == b"hallo"
-    assert put_file(c, pid, "big.typ", b"x" * 200_001).status_code == 413
+    assert put_file(c, pid, "big.typ", b"x" * (MAX_TXT + 1)).status_code == 413
 
 
 def test_write_leaves_no_tmp(c):

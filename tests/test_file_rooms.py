@@ -390,7 +390,7 @@ def test_room_behind_its_file_reads_as_the_coming_merge_and_blocks_a_plain_resto
 def test_live_bib_room_takes_text_past_the_module_limit(c):
     register_user(c, "alice")
     pid = _project(c)
-    big = b"@misc{a, note={" + b"x" * 250_000 + b"}}\n"
+    big = b"@misc{a, note={" + b"x" * 1_100_000 + b"}}\n"
     assert put_file(c, pid, "refs.bib", big).status_code == 200
     key = file_rooms.key(pid, "refs.bib")
     with c.websocket_connect(f"/ws/file/{pid}/refs.bib") as ws:
@@ -409,3 +409,24 @@ def test_shutdown_flush_merges_a_write_from_elsewhere_instead_of_dropping_live_e
     put_file(c, pid, "chapters/intro.typ", b"= Upload\nHello\n", force="true")
     sync.flush_all()  # the flusher loop is already stopped at shutdown
     assert project_files.store.get(pid, "chapters/intro.typ") == b"= Upload\nHello\nLive\n"
+
+
+def test_a_file_that_cannot_be_merged_does_not_hold_up_the_others(c, monkeypatch):
+    register_user(c, "alice")
+    pid = _project(c)
+    put_file(c, pid, "chapters/zwei.typ", b"= Zwei\n")
+    keys = [file_rooms.key(pid, path) for path in ("chapters/intro.typ", "chapters/zwei.typ")]
+    for key in keys:
+        room = sync.room(key)
+        project_files.write(*file_rooms.split(key), b"= Neu\n", "alice", version_=room.base)
+    merge = sync._merge_file
+
+    def broken(key, *args):
+        if key == keys[0]:
+            raise IndexError("broken")
+        return merge(key, *args)
+    monkeypatch.setattr(sync, "_merge_file", broken)
+    asyncio.run(sync.sync_file_rooms())
+    assert sync.room_text(keys[1]) == "= Neu\n"
+    with pytest.raises(IndexError):  # a restore tells that it failed
+        asyncio.run(sync.sync_file_rooms(force=True))

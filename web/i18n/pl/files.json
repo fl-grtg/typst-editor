@@ -13,7 +13,7 @@
   "fontUploaded": "Przesłano czcionkę: {name}",
   "insertAt": "Wstaw w miejscu kursora",
   "insertName": "Wstaw {name} w miejscu kursora",
-  "maxText": "Tekst do 200 KB, pliki .bib w projektach do 2 MB",
+  "maxText": "Tekst do 1 MB, pliki .bib w projektach do 2 MB",
   "nameBad": "Użyj nazwy pliku z obsługiwanym rozszerzeniem",
   "newFileHead": "Nowy plik",
   "newFilePh": "plik.{ext}",

@@ -872,7 +872,7 @@ async function openZoteroBibImport(projectId, bibPath) { // no projectId: the op
           }
         } else {
           const add = (before.trim() ? (before.endsWith('\n') ? '\n' : '\n\n') : '') + res.biblatex.trim() + '\n'
-          if (new TextEncoder().encode(before + add).length > 200000) { toast(t('docs.maxKb')); return } // global modules save at most 200 KB
+          if (new TextEncoder().encode(before + add).length > TEXT_MAX) { toast(t('docs.maxKb')); return } // global modules have the limit of text files, also a .bib
           bibSelected = parseBib(before).length
           replaceBib(before.length, before.length, add)
         }

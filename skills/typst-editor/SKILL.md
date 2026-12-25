@@ -51,6 +51,6 @@ Check `capabilities(project)` first. Direct editors write live, including in sha
 | `compile_error` | fix `diagnostics` (path, line, col), `render` again |
 | `forbidden` | ask the human for a stronger key or a project share |
 | `rate_limited` / `busy` | wait `retry_after`, retry once |
-| `too_large` | text ≤ 200 KB, files ≤ 10 MB; use `upload` |
+| `too_large` | text ≤ 1 MB, files ≤ 10 MB; use `upload` |
 
 `inbox(wait=25)` waits for mentions, replies and review results. Use `@[Agent name](owner)` for unambiguous mentions. Only `ack` handled items.

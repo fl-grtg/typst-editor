@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from backend import db, deps
-from backend.constants import MAX_TXT
+from backend.constants import MAX_TXT, MAX_TXT_LABEL
 from backend.services import project_files, projects, quota, resources
 from backend.services.sidebar import notify_sidebar
 
@@ -106,7 +106,7 @@ def inspect_pull(con, user: str, b: Pull) -> dict:
             return json.dumps(ref)
         copies[names[old]] = resources.REF_RE.sub(rewrite, content) if old.lower().endswith(".typ") else content
         if len(copies[names[old]].encode("utf-8")) > MAX_TXT:
-            raise HTTPException(413, "Text resource exceeds 200 KB")
+            raise HTTPException(413, f"Text resource exceeds {MAX_TXT_LABEL}")
     # Case-variant module names ('Layout.typ' vs 'layout.typ') would show
     # as two rows, so the collision set folds case.
     existing_lower = {n.lower() for n in existing}

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from backend.constants import AUTO_SNAP_KEEP_RANGE, AUTO_SNAP_MINUTES_RANGE
+from backend.constants import AUTO_SNAP_KEEP_RANGE, AUTO_SNAP_MINUTES_RANGE, MAX_TXT
 
 
 class Login(BaseModel):
@@ -23,12 +23,12 @@ class LoginToken(BaseModel):
 
 class DocCreate(BaseModel):
     title: str = Field(default="New document", max_length=100)
-    content: str = Field(default="", max_length=200001)
+    content: str = Field(default="", max_length=MAX_TXT + 1)
     folder: str = Field(default="", max_length=40)
 
 
 class DocSave(BaseModel):
-    content: str = Field(max_length=200001)
+    content: str = Field(max_length=MAX_TXT + 1)
     force: bool = False
 
 
@@ -38,7 +38,7 @@ class TitleSet(BaseModel):
 
 class TplSave(BaseModel):
     name: str = Field(max_length=100)
-    content: str = Field(default="", max_length=200001)
+    content: str = Field(default="", max_length=MAX_TXT + 1)
     folder: str | None = Field(default=None, max_length=40)
     version: str = Field(default="", max_length=100)  # optional optimistic guard: updated_at from a previous read
 

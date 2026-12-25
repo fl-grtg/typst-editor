@@ -1,5 +1,7 @@
 from conftest import make_doc, register_user
 
+from backend.constants import MAX_TXT
+
 
 def test_register_creates_tutorial(c):
     register_user(c, "alice")
@@ -42,5 +44,5 @@ def test_duplicate_trash_restore(c):
 def test_save_over_limit_400(c):
     register_user(c, "alice")
     did = make_doc(c, "Gross")
-    r = c.post(f"/api/docs/{did}/save", json={"content": "x" * 200_001})
+    r = c.post(f"/api/docs/{did}/save", json={"content": "x" * (MAX_TXT + 1)})
     assert r.status_code == 400

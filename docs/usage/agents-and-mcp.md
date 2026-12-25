@@ -121,7 +121,7 @@ Agents address everything by path:
 ## Limits
 
 - Tool calls are rate-limited per key, see `RATE_MCP_PER_MIN` in [Configuration](../self-hosting/configuration.md).
-- A document text can be up to 200 KB, a file up to 10 MB. Use `upload` for files larger than about 100 KB.
+- A document text can be up to 1 MB, a file up to 10 MB. Use `upload` for files larger than about 100 KB.
 - `render` and `export` need the Typst CLI on the server. The Docker image includes it.
 
 Tool errors are returned as JSON with `code`, `message` and usually a `hint`, for example `stale_version`, `compile_error` or `rate_limited`. The skill lists how an agent should react to each.

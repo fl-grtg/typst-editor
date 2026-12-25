@@ -1,13 +1,15 @@
 """Room lifecycle: one ordered save path, pins against eviction, text authoritative on load, trash keeps live edits."""
 import asyncio
+import random
 import threading
 
 import pytest
-from conftest import make_doc, register_user
+from conftest import make_doc, put_file, register_user
 from fastapi import HTTPException
 from pycrdt import Doc, Text
 
 from backend import db, sync
+from backend.services import file_rooms
 
 
 def _type(r, s):
@@ -287,3 +289,181 @@ def test_the_locked_fallback_of_set_text_replaces_only_the_changed_middle(c, mon
     sync.set_text(did, r, "one 2 three")
     assert len(calls) == 3  # three unlocked tries, then the linear fallback under the lock
     assert sync.room_text(did) == "one 2 three"
+
+
+def _applied(old: str, spans: list[tuple[int, int, str]]) -> str:
+    for start, end, new in sorted(spans, reverse=True):
+        old = old[:start] + new + old[end:]
+    return old
+
+
+def test_line_diff_of_a_long_text_stays_small_and_bounded():
+    paragraphs = [f"Paragraph {i} of a long thesis, größer als sonst." for i in range(20_000)]
+    old = "\n\n".join(paragraphs)
+    edited = [p.replace("long", "short") if i % 50 == 0 else p for i, p in enumerate(paragraphs)]
+    new = "\n\n".join(edited)
+    spans = sync.text_spans(old, new)
+    assert len(spans) == 400 and all(end - start <= 5 for start, end, _ in spans)
+    assert _applied(old, spans) == new
+    doc = Doc()
+    text = doc.get("typst", type=Text)
+    text.insert(0, old)
+    sync.apply_spans(text, old, spans)
+    assert str(text) == new
+    # Equal lines everywhere compare with each other: difflib alone would run for hours.
+    same = "a\n" * 200_000
+    assert _applied("x\n" + same, sync.text_spans("x\n" + same, same + "y\n")) == same + "y\n"
+    assert _applied(old, sync.text_spans(old, new, sync.textdiff.Work(0))) == new
+
+
+def test_merge_of_many_edits_on_both_sides_keeps_all_of_them():
+    base = [f"line {i}\n" for i in range(20_000)]  # comparing every edit with every other one would take minutes
+    ours = [("our " + x if i % 4 == 0 else x) for i, x in enumerate(base)]
+    theirs = [("their " + x if i % 4 == 2 else x) for i, x in enumerate(base)]
+    both = [("our " + x if i % 4 == 0 else "their " + x if i % 4 == 2 else x) for i, x in enumerate(base)]
+    assert sync.merge3("".join(base), "".join(ours), "".join(theirs)) == "".join(both)
+
+
+def test_an_edit_lets_others_type_meanwhile_and_keeps_what_they_typed(c):
+    register_user(c, "alice")
+    did = make_doc(c, "Edit", "one\n\ntwo\n\nthree\n")
+    r = sync.room(did)
+    seen = []
+
+    def typed(at: str, new: str) -> None:
+        with r.doc_lock:
+            text = r.doc.get("typst", type=Text)
+            text.insert(len(str(text)[:str(text).index(at)].encode()), new)
+
+    def fn(old: str) -> str:
+        seen.append(old)
+        if len(seen) == 1:  # from another thread: the room must not be locked while an edit is computed
+            t = threading.Thread(target=typed, args=("one", "größer "), daemon=True)
+            t.start()
+            t.join(5)
+            assert not t.is_alive()
+        return old.replace("three", "3")
+
+    assert sync.edit_text(did, fn) == ("größer one\n\ntwo\n\nthree\n", "größer one\n\ntwo\n\n3\n")
+    assert len(seen) == 1 and sync.room_text(did) == "größer one\n\ntwo\n\n3\n"
+
+    def busy(old: str) -> str:  # typed into the edited line each time: the edit runs again on the new text, at last under the lock
+        seen.append(old)
+        if len(seen) < 4:
+            typed("two", "x")
+        return old.replace("two", "2")
+
+    seen.clear()
+    assert sync.edit_text(did, busy)[1] == sync.room_text(did) == "größer one\n\nxxx2\n\n3\n"
+    assert len(seen) == 4
+
+
+def test_many_spans_apply_exactly():
+    old = "".join(f"Zeile {i} mit größerem Text 😀 und so weiter.\n" for i in range(20_000))
+    new = old.replace("größerem", "längerem ß").replace("Zeile 5", "")
+    doc = Doc()
+    text = doc.get("typst", type=Text)
+    text.insert(0, old)
+    with doc.transaction():
+        sync.apply_spans(text, old, sync.text_spans(old, new))
+    assert str(text) == new
+
+
+def test_places_follow_what_several_people_type(c):
+    """Against the slow way: each character knows where it came from, so equal text at the wrong place is noticed."""
+    r = random.Random(8)
+    typed: list = []
+    moved = refused = 0
+
+    def some(most: int) -> str:
+        return "".join(r.choice("ab\nc 😀ßé") for _ in range(r.randint(0, most)))
+
+    for _ in range(1500):
+        old = some(200) + "Ende"
+        cuts = sorted(r.sample(range(len(old) + 1), 4))
+        spans = [(s, e, some(4)) for s, e in zip(cuts[::2], cuts[1::2], strict=True)]
+        doc = Doc()
+        text = doc.get("typst", type=Text)
+        text.insert(0, old)
+        typed.clear()
+        watch = text.observe(lambda event: typed.append(event.delta))
+        now = [(x, i) for i, x in enumerate(old)]
+
+        def size(part: list) -> int:
+            return len("".join(x for x, _ in part).encode())
+
+        for _ in range(r.randint(1, 3)):
+            with doc.transaction():  # one update can hold edits at several places
+                for _ in range(r.randint(1, 2)):
+                    i, gone, new = r.randint(0, len(now)), r.choice([0, 0, 1, 4]), some(3)
+                    at, cut = size(now[:i]), size(now[i:i + gone])
+                    if cut:
+                        del text[at:at + cut]
+                    if new:
+                        text.insert(at, new)
+                    now[i:i + gone] = [(x, -1) for x in new]
+        text.unobserve(watch)
+        places = sync._places(old, spans)
+        for delta in typed:
+            places = sync._shift(places, delta) if places is not None else None
+        if places is None:
+            refused += 1
+            continue
+        moved += 1
+        for s, e, new in reversed(spans):
+            at = next(k for k, (_, i) in enumerate(now) if i == s)
+            assert [i for _, i in now[at:at + e - s]] == list(range(s, e)), "typing touched the edit, which had to refuse"
+            now[at:at + e - s] = [(x, -2) for x in new]
+        with doc.transaction():
+            sync._put(text, places)
+        assert str(text) == "".join(x for x, _ in now)
+    assert moved > 200 and refused > 200
+
+
+def test_a_merge_too_long_for_both_sides_keeps_a_copy_in_the_trash(c, monkeypatch):
+    register_user(c, "alice")
+    pid = c.post("/api/projects", json={"title": "P"}).json()["id"]
+    base = "eins\n\nzwei\n"
+    assert put_file(c, pid, "a.typ", base.encode()).status_code == 200
+    key = file_rooms.key(pid, "a.typ")
+    r = sync.room(key, pin=True)
+    try:
+        sync.edit_text(key, lambda t: t.replace("eins", "live " * 10))
+        live = sync.room_text(key)
+        write = base.replace("eins", "geschrieben " * 5)
+        monkeypatch.setattr(sync.textdiff, "BUDGET", 0)  # the diff is cut short: both texts would stay
+        with monkeypatch.context() as m:
+            m.setattr(file_rooms.project_files, "MAX_TXT", 1000)
+            assert put_file(c, pid, "a.typ", write.encode(), force=True).status_code == 200
+        r.max_len = len(write) + 5
+        asyncio.run(sync.sync_file_rooms(key))
+        assert sync.room_text(key) == write
+        rows = db.connect().execute("SELECT name,content FROM trash_entries WHERE project_id=?", (pid,)).fetchall()
+        assert [(x["name"], bytes(x["content"]).decode()) for x in rows] == [("a.typ", live)]
+        r.max_len = 1000  # with room for both, both stay and nothing goes to the trash
+        sync.edit_text(key, lambda t: t.replace("geschrieben", "LIVE", 1))
+        assert put_file(c, pid, "a.typ", write.replace("geschrieben", "WRITE", 1).encode(), force=True).status_code == 200
+        asyncio.run(sync.sync_file_rooms(key))
+        assert "LIVE" in sync.room_text(key) and "WRITE" in sync.room_text(key)
+        assert db.connect().execute("SELECT COUNT(*) FROM trash_entries").fetchone()[0] == 1
+    finally:
+        sync._unpin(r)
+
+
+def test_an_embedded_object_counts_as_typed_into_the_edit():
+    assert sync._shift([(50, 51, "x")], [{"retain": 3}, {"insert": {"image": "a.png"}}]) is None
+
+
+def test_a_refused_edit_does_not_carry_its_subscription_away(c):
+    """Its exception goes to another thread, and pycrdt wants a subscription freed where it was made."""
+    register_user(c, "alice")
+    did = make_doc(c, "D", "a")
+
+    def refuse(_old: str) -> str:
+        raise HTTPException(409, "no")
+
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(sync.edit_doc(did, refuse))
+    frames = [entry.frame.f_locals for entry in e.traceback]
+    assert any("watch" in names for names in frames)
+    assert not any(type(value).__name__ == "Subscription" for names in frames for value in names.values())

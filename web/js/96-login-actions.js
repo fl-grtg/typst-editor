@@ -255,7 +255,7 @@ async function importUpload(f) {
       upBusy = false // opening and repainting must not swallow the next upload
       return await openImportedProject(result)
     }
-    if (f.size > (TEXT_EXT.test(f.name) ? textCap(f.name) : 10 * 1024 * 1024)) { toast(t(TEXT_EXT.test(f.name) ? 'docs.maxKb' : 'docs.maxBinary')); return }
+    if (f.size > (TEXT_EXT.test(f.name) ? roomMax(f.name) : 10 * 1024 * 1024)) { toast(t(TEXT_EXT.test(f.name) ? 'docs.maxKb' : 'docs.maxBinary')); return }
     if (!TEXT_EXT.test(f.name)) { await uploadToProject([f]); return }
     const txt = await f.text(), isTyp = /\.typ$/i.test(f.name), doc = docId, epoch = openN
     const targets = []
@@ -267,6 +267,7 @@ async function importUpload(f) {
     const target = targets[i][0]
     if (target === 'file') { if (doc === docId && epoch === openN) { const path = await upText(f); if (path) await switchTab(path) } return }
     if (target === 'resource') {
+      if (f.size > TEXT_MAX) { toast(t('docs.maxKb')); return } // a global module holds less than a project's .bib
       const r = await askNewTpl(f.name)
       if (!r || !r.name.trim()) return
       await loadTpl()

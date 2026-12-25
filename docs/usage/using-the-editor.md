@@ -137,4 +137,4 @@ In the settings you can change your password (if you forgot it, your administrat
 
 ## Limits
 
-Your administrator sets per-user quotas for documents and storage, see [Configuration](../self-hosting/configuration.md). Independent of those, a document text can be up to 200 KB, a `.bib` file up to 2 MB and any other single file up to 10 MB. Project ZIPs can be up to 100 MB, both compressed and uncompressed. The individual file limits still apply inside the archive.
+Your administrator sets per-user quotas for documents and storage, see [Configuration](../self-hosting/configuration.md). Independent of those, a document text can be up to 1 MB, a `.bib` file up to 2 MB and any other single file up to 10 MB. Project ZIPs can be up to 100 MB, both compressed and uncompressed. The individual file limits still apply inside the archive.

@@ -20,7 +20,7 @@ from fastapi import HTTPException
 from pycrdt import Doc, Text
 
 from backend import config, db, deps, sync
-from backend.constants import ENTRY, MAX_BIB_TXT, MAX_TXT, TITLE_MAX, UPLOAD_MAX
+from backend.constants import ENTRY, MAX_BIB_TXT, MAX_TXT, MAX_TXT_LABEL, TITLE_MAX, UPLOAD_MAX
 from backend.services import fonts as fonts_svc
 from backend.services import projects, quota, resources, trash
 from backend.services.docfiles import check_depth, file_type, safe_name, safe_rename_target, store
@@ -129,7 +129,7 @@ def max_size(path: str) -> int:
 
 def put_metadata(con: sqlite3.Connection, project_id: str, path: str, data: bytes) -> str:
     if len(data) > max_size(path):
-        raise HTTPException(413, "File too large (text 200 KB, .bib 2 MB, other files 10 MB)")
+        raise HTTPException(413, f"File too large (text {MAX_TXT_LABEL}, .bib 2 MB, other files 10 MB)")
     row = con.execute("SELECT path FROM project_files WHERE project_id=? AND path=? COLLATE NOCASE", (project_id, path)).fetchone()
     if row and row[0] != path:
         raise HTTPException(409, f"Name already exists in this project: {row[0]}")

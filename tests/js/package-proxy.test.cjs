@@ -103,7 +103,7 @@ test('a failed package request renews each compiler at most once per pause', asy
   assert.equal((await work()).fresh, false)
   assert.deepEqual([await run('mainPkgRenew()'), await run('mainPkgRenew()'), renewed], [true, false, 1])
 
-  const [fire, wait] = timers.filter(([, ms]) => ms !== 90000)[0]
+  const [fire, wait] = timers.filter(([, ms]) => ms < 90000)[0]
   fire()
   assert.deepEqual([renders, wait], [1, 15500]) // without typing, just after the pause
   assert.deepEqual([1, 2, 3, 4, 5].map(() => run('pkgWait()')), [30500, 60500, 120500, 120500, 120500])

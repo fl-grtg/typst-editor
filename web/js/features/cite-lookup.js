@@ -160,7 +160,7 @@ function openCiteLookup() { // the open .bib tab or global .bib module: the entr
       if (now?.block) { reveal(now.key); toast(t('zotero.bibEntryExists', { key: now.key, path })); return } // a co-author was faster
       if (parseBib(before).some(e => e.invalid)) throw citeStop(t('editor.bibInvalid'))
       const key = citeFreeKey(found.key, keys()), after = citeAppended(before, citeText(found, key))
-      if (new TextEncoder().encode(after).length > (tplName ? 200000 : roomMax(path))) throw citeStop(t('docs.maxKb'))
+      if (new TextEncoder().encode(after).length > (tplName ? TEXT_MAX : roomMax(path))) throw citeStop(t('docs.maxKb'))
       replaceBib(before.length, before.length, after.slice(before.length))
       reveal(key)
       toast(t('zotero.citedAdded', { key, path }))

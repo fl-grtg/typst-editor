@@ -470,7 +470,7 @@ const symHighlightPlugin = CMV.ViewPlugin.fromClass(class {
   }
   build(view) {
     const { state } = view
-    if (!state.selection.main.empty || state.doc.length > 250000) return Decoration.none
+    if (!state.selection.main.empty || state.doc.length > TYPST_INDEX_MAX) return Decoration.none
     if (window.__booted && !/\.typ$/i.test(tplName || tabName(activeFile))) return Decoration.none
     const head = state.selection.main.head
     const tree = CMV.syntaxTree(state)

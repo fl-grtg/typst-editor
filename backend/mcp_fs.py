@@ -20,13 +20,14 @@ import difflib
 import hashlib
 import posixpath
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from fastapi import HTTPException, Request
 
 from backend import db, deps, search, sync
-from backend.constants import MAX_TXT, TITLE_MAX
-from backend.services import agents, apikeys, project_files, projects, quota, resources, trash
+from backend.constants import MAX_TXT, MAX_TXT_LABEL, TITLE_MAX
+from backend.services import agents, apikeys, file_rooms, project_files, projects, quota, resources, trash
 from backend.services import change_packages as packages
 from backend.services import snapshots as snapsvc
 from backend.services.docfiles import file_type
@@ -555,9 +556,11 @@ def apply_edits(text: str, edits: list[dict]) -> tuple[str, int]:
     spans.sort()
     if any(a[1] > b[0] for a, b in zip(spans, spans[1:], strict=False)):
         raise err(400, "bad_request", "Edits overlap")
-    for start, end, new in reversed(spans):
-        text = text[:start] + new + text[end:]
-    return text, len(spans)
+    out, at = [], 0
+    for start, end, new in spans:
+        out += [text[at:start], new]
+        at = end
+    return "".join([*out, text[at:]]), len(spans)
 
 
 def _fresh(base_version: str, text: str, strict: bool) -> bool:
@@ -574,7 +577,7 @@ async def set_doc(ctx: Ctx, doc_id: str, fn) -> tuple[str, str]:
     def guarded(old: str) -> str:
         new = fn(old)
         if len(new.encode()) > MAX_TXT:
-            raise err(413, "too_large", f"A document holds at most {MAX_TXT // 1000} KB of text")
+            raise err(413, "too_large", f"A document holds at most {MAX_TXT_LABEL} of text")
         quota.check_quota(owner, max(0, len(new.encode()) - len(old.encode())))
         return new
 
@@ -604,15 +607,29 @@ def _save_template(ctx: Ctx, node: dict, text: str) -> None:
     from backend.schemas import TplSave
 
     if len(text.encode()) > MAX_TXT:
-        raise err(413, "too_large", f"Text files hold at most {MAX_TXT // 1000} KB")
+        raise err(413, "too_large", f"Text files hold at most {MAX_TXT_LABEL}")
     rt.save_template(TplSave(name=node["name"], content=text), fake_request(ctx.user), ctx.user)
 
 
-async def _save_file(ctx: Ctx, node: dict, data: bytes, seen: bytes | None) -> str:
-    """Write a project file; seen = the bytes the caller checked (the write fails if they changed since)."""
-    r = await asyncio.to_thread(project_files.write, node["project_id"], node["name"], data, ctx.user,
-                                version_=None if seen is None else version(seen))
-    return r["version"]
+async def _rewrite_file(ctx: Ctx, node: dict, fn: Callable[[bytes], bytes]) -> tuple[str, bytes]:
+    """fn(current bytes) -> new bytes, written; (version, new bytes). In a thread: a long text takes a while.
+    An open editor saves first, and merges the write with what is typed after that. When it saves again in between, fn runs again."""
+    def once() -> tuple[str, bytes]:
+        sync.persist(file_rooms.key(node["project_id"], node["name"]))
+        try:
+            seen = project_files.store.get(node["project_id"], node["name"])
+        except FileNotFoundError:
+            raise HTTPException(404, "File not found") from None
+        data = fn(seen)
+        return project_files.write(node["project_id"], node["name"], data, ctx.user, version_=version(seen))["version"], data
+
+    for _ in range(3):
+        try:
+            return await asyncio.to_thread(once)
+        except HTTPException as e:
+            if e.status_code != 409 or not isinstance(e.detail, str):  # err(): refused by fn, not by the write
+                raise
+    return await asyncio.to_thread(once)
 
 
 def _proposing(ctx: Ctx, node: dict) -> bool:
@@ -668,9 +685,9 @@ async def write(ctx: Ctx, path: str, content: str | None = None, content_base64:
         if project(ctx, from_path)["project_id"] != view.pid:
             raise err(400, "bad_path", "Package copies stay in one project")
         original = view.resolve(from_path)
-        data, as_text = read_bytes(original), original["kind"] == "doc" or is_text(original["name"])
+        data, as_text = await asyncio.to_thread(read_bytes, original), original["kind"] == "doc" or is_text(original["name"])
     else:
-        data, as_text = source(ctx, content, content_base64, from_path)
+        data, as_text = await asyncio.to_thread(source, ctx, content, content_base64, from_path)
     if package:
         return await package_op(ctx, path, package, "write", data=data, text=as_text, base_version=base_version)
     node = resolve(ctx, path, create=True)
@@ -709,13 +726,16 @@ async def write(ctx: Ctx, path: str, content: str | None = None, content_base64:
         check(old.encode())
         return text
 
-    if kind in ("file", "new_file"):
-        current = read_bytes(node) if kind == "file" else None
-        if current is not None:
-            check(current)
-        return {"path": node["path"], "created": created, "version": await _save_file(ctx, node, data, current)}
+    def checked(current: bytes) -> bytes:
+        check(current)
+        return data
+
+    if kind == "file":
+        return {"path": node["path"], "created": False, "version": (await _rewrite_file(ctx, node, checked))[0]}
+    if kind == "new_file":
+        return {"path": node["path"], "created": True, "version": (await asyncio.to_thread(project_files.write, node["project_id"], node["name"], data, ctx.user))["version"]}
     if len(data) > MAX_TXT:
-        raise err(413, "too_large", f"Text holds at most {MAX_TXT // 1000} KB, files 10 MB; use upload for large files")
+        raise err(413, "too_large", f"Text holds at most {MAX_TXT_LABEL}, files 10 MB; use upload for large files")
     text = data.decode("utf-8", errors="replace")
     if kind == "new_doc":
         from backend.routers.projects import ProjectDoc, create_document
@@ -724,7 +744,7 @@ async def write(ctx: Ctx, path: str, content: str | None = None, content_base64:
         r = create_document(node["project_id"], ProjectDoc(title=node["title"], folder=node["folder"], content=text), req, ctx.user)
         return {"path": node["path"], "id": r["id"], "created": True, "version": version(text)}
     if kind == "doc":
-        await set_doc(ctx, node["doc_id"], replaced)
+        _, text = await set_doc(ctx, node["doc_id"], replaced)
     else:
         if kind == "template":
             check(read_bytes(node, ctx.user))
@@ -756,11 +776,11 @@ async def edit(ctx: Ctx, path: str, edits: list[dict], base_version: str = "", p
     if node["kind"] == "doc":
         _, new = await set_doc(ctx, node["doc_id"], run)
     elif node["kind"] == "file":
-        old = text_of(ctx, node)
-        new = run(old)
-        await _save_file(ctx, node, new.encode(), old.encode())
+        if not is_text(node["name"]):
+            text_of(ctx, node)  # refuses
+        new = (await _rewrite_file(ctx, node, lambda seen: run(seen.decode("utf-8", errors="replace")).encode()))[1].decode()
     else:
-        new = run(text_of(ctx, node))
+        new = await asyncio.to_thread(lambda: run(text_of(ctx, node)))
         _save_template(ctx, node, new)
     out = {"path": node["path"], "replaced": done["replaced"], "version": version(new)}
     if done["changed"]:

@@ -1,6 +1,9 @@
 """Central limits: single source for main + sync (no import cycle)."""
 ENTRY = "__doc__.typ"  # compile entry file name in temp dirs; a document is its title, never a file
-MAX_TXT = 200_000
+# Bytes of UTF-8 per document or text file, about 290 printed pages. The browser has the same number (TEXT_MAX in
+# web/js/features/drafts.js) and it is written out in web/i18n and docs/: tests/test_quota_limits.py keeps them together.
+MAX_TXT = 1_000_000
+MAX_TXT_LABEL = f"{MAX_TXT // 1_000_000} MB"
 MAX_BIB_TXT = 2_000_000  # BibLaTeX files can be much larger than source/module text files
 MAX_FOLDER_DEPTH = 2  # folder levels inside a project (a/b/file.typ); projects themselves do not count
 SNAP_MAX = 50
