@@ -384,7 +384,7 @@ function paintBib() {
   entryList.onscroll()
   const formInner = el('div', 'bibFormInner'); form.append(formInner)
   const entry = entries[bibSelected]
-  if (!entry) { const empty = el('div', 'bibEmpty'); empty.append(el('p', null, t('editor.emptyEntries'))); formInner.append(empty); return }
+  if (!entry) { const empty = el('div', 'bibEmpty'); empty.append(el('p', null, t('editor.emptyEntries'))); if (editable && (tplName || !window.projectZoteroLink?.(docProject, activeFile))) { const find = el('button', 'btn', t('cite.title')); find.onclick = openCiteLookup; empty.append(find) } formInner.append(empty); return }
   if (entry.invalid) {
     const empty = el('div', 'bibEmpty'), openSource = el('button', 'btn', t('editor.source'))
     empty.append(el('p', null, t('editor.bibInvalid')))
@@ -727,15 +727,16 @@ function paintFileExtras() {
     } catch (e) { fileStatus.textContent = t('editor.invalidData', { msg: e.message }); fileStatus.classList.add('invalid') }
   }, 250)
 }
-const bibTools = el('span', 'fmt fileTools'), bibSwitch = el('button'), bibNew = el('button'), bibZoteroAdd = el('button'), bibSync = el('button'), bibZoteroMenu = el('button')
+const bibTools = el('span', 'fmt fileTools'), bibSwitch = el('button'), bibNew = el('button'), bibLookup = el('button'), bibZoteroAdd = el('button'), bibSync = el('button'), bibZoteroMenu = el('button')
 bibSwitch.onclick = () => { bibRaw = !bibRaw; bibModes.set(bibIdentity, bibRaw); bibSource = null; paintBib(); syncFileToolbar('bib') }
 bibNew.onclick = () => bibAddEntry?.()
+bibLookup.onclick = () => openCiteLookup()
 bibZoteroAdd.onclick = () => { if (tplName) window.openZoteroBibImport?.('', tplName); else if (docProject && activeFile) window.openZoteroBibImport?.(docProject, activeFile) }
 bibZoteroAdd.hidden = true
 bibSync.onclick = () => { if (docProject && activeFile) window.syncZoteroFile?.(docProject, activeFile) }
 bibZoteroMenu.onclick = e => { e.stopPropagation(); if (docProject && activeFile) window.showMenuAt(bibZoteroMenu, window.zoteroMenuItems?.(docProject, activeFile) || [], 'left') }
 bibSync.hidden = bibZoteroMenu.hidden = true
-bibTools.append(bibSwitch, bibNew, bibZoteroAdd, bibSync, bibZoteroMenu); $('tools').insertBefore(bibTools, $('tools').querySelector('.tsp'))
+bibTools.append(bibSwitch, bibNew, bibLookup, bibZoteroAdd, bibSync, bibZoteroMenu); $('tools').insertBefore(bibTools, $('tools').querySelector('.tsp'))
 const gridTools = el('span', 'fmt fileTools gridTools'), gridSwitch = el('button'), gridClear = el('button')
 gridSwitch.onclick = () => { csvRaw = !csvRaw; csvSource = null; paintCsv(); if (!csvRaw) { csvWindow = ''; csvRender() } syncFileToolbar((tplName || tabName(activeFile)).split('.').pop()) }
 gridClear.onmousedown = e => e.preventDefault()
@@ -751,6 +752,7 @@ const TOOL_ICONS = {
   cells: '<rect x="2" y="2" width="12" height="12" rx="1"/><path d="M2 6h12M2 10h12M6 2v12M10 2v12"/>',
   entries: '<path d="M5 4h9M5 8h9M5 12h9M2 4h.1M2 8h.1M2 12h.1"/>',
   new: '<path d="M8 3v10M3 8h10"/>',
+  lookup: CITE_LOOKUP_ICON,
   clear: '<path d="M6 3l7 7-3 3H6L2 9zM6 13h8"/>',
   get zotero() { return zoteroIcon('<path d="M8 3v10M3 8h10"/>') },
   get sync() { return zoteroIcon('<path class="zoteroSpin" d="M13 8a5 5 0 0 1-8.5 3.5M3 8a5 5 0 0 1 8.5-3.5M12 2.5v3h-3M4 13.5v-3h3"/>') },
@@ -785,6 +787,7 @@ function syncFileToolbar(ext) {
     toolIcon(bibZoteroAdd, 'zotero.importCitation', 'zotero')
     bibZoteroAdd.disabled = !editable
   }
+  toolIcon(bibLookup, 'cite.title', 'lookup'); bibLookup.disabled = !editable; bibLookup.hidden = !tplName && !!window.projectZoteroLink?.(docProject, activeFile) // also in a proposal, which cannot change a Zotero mirror
   bibSync.hidden = bibZoteroMenu.hidden = !zlink
   if (zlink) {
     const busy = !!window.isZoteroSyncing?.(docProject, activeFile)

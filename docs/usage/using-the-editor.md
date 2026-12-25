@@ -100,6 +100,15 @@ The project owner can turn on **Save versions as Git commits** in the version se
 - Deleting or renaming a version does not change commits that already exist.
 - Uploading such a ZIP as a new project keeps its Git history and fills in the remote and branch; only the access token has to be entered again. Hooks and the repository config from the ZIP are never used.
 
+## Add references by DOI, arXiv ID or ISBN
+
+No reference manager needed: open a `.bib` file and use the button with the lines and magnifier in its toolbar, or the **DOI / ISBN** tab when you insert a citation. Paste a DOI, an arXiv ID, an ISBN or a link to doi.org or arXiv, check the entry, and add it.
+
+- Entries already in the file are recognized by DOI, arXiv ID or ISBN, and a taken citation key gets a letter (`lecun2015a`).
+- For a preprint with a known journal version, the dialog offers the published version.
+- The server asks Crossref, DataCite, Open Library and doi.org (with the registries behind it) and sends only the identifier. Its outgoing connections need direct access to these hosts; an HTTP proxy is not used.
+- Open Library lists editors as authors, so check books without a DOI. A `.bib` file linked to Zotero has no lookup button: add the item in Zotero.
+
 ## Zotero
 
 [Zotero](https://www.zotero.org/) is a free tool to collect and organize research sources. Typst Editor reads your Zotero libraries through the Zotero Web API, and writes to them only for files you sync both ways. This is not an official Zotero integration.

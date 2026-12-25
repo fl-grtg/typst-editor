@@ -242,6 +242,28 @@ body:has(form.vsCard) :is(#menu, #submenu) { z-index: calc(var(--z-modal) + 1); 
 .citeEmpty { padding: 20px 12px; text-align: center; color: var(--sub); font-size: 13px; }
 .citeDisconnected { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; color: var(--sub); }
 .citeDisconnected p { margin: 0; }
+.citeLookup { display: flex; gap: 8px; }
+.citeLookup .citeSearch { flex: 1; min-width: 0; }
+.citeLookup .btn { flex: none; min-height: 36px; }
+.citeLookupPane { min-height: 200px; }
+.citeResult { display: flex; flex-direction: column; gap: 10px; }
+.citeHint { padding: 6px 2px; color: var(--sub); font-size: 13px; line-height: 1.5; }
+.citeHint p { margin: 0 0 6px; }
+.citeHint .citeFine { color: var(--faint); font-size: 12px; }
+.citeFound { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r-md); }
+.citeFoundTitle { color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.citeFoundMeta { color: var(--sub); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.citeFound .citeKey { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.citeFound .citeFile { flex: none; }
+.citeSource { margin-top: 4px; }
+.citeSource summary { width: fit-content; padding: 3px 0; border-radius: var(--r-xs); color: var(--sub); font-size: 12px; cursor: pointer; }
+.citeSource summary:hover { color: var(--text); }
+.citeSource pre { max-height: 30vh; margin: 6px 0 0; padding: 10px 12px; overflow: auto; border-radius: var(--r-sm); background: var(--hover); color: var(--text); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.citeNote { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: var(--r-md); background: var(--hover); color: var(--text); font-size: 12.5px; line-height: 1.45; }
+.citeNote > span { min-width: 0; overflow-wrap: anywhere; }
+.citeNote .btn { flex: none; }
+.citeActions { align-items: center; justify-content: flex-end; margin: 0; }
+.citeActions button { min-height: 34px; overflow-wrap: anywhere; }
 .zoteroBadge { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; min-height: 0; margin-right: 2px; padding: 0; border: 0; border-radius: var(--r-xs); background: none; box-shadow: none; color: var(--faint); cursor: pointer; }
 .zoteroBadge:not(:disabled):hover { background: var(--hover); color: var(--text); }
 .zoteroBadge:disabled { cursor: default; opacity: 1; }

@@ -577,7 +577,10 @@ async function openCitePicker() {
   const tabZot = el('button', 'citeTab', t('zotero.tabZotero'))
   tabZot.type = 'button'; tabZot.setAttribute('role', 'tab')
   tabZot.disabled = !!(window.changeSession || window.suggestionDraft) // the cite would write the live .bib, past the proposal
-  tabs.append(tabProj, tabZot)
+  const tabId = el('button', 'citeTab', t('cite.tab'))
+  tabId.type = 'button'; tabId.setAttribute('role', 'tab')
+  tabId.disabled = tabZot.disabled
+  tabs.append(tabProj, tabZot, tabId)
 
   const pane = el('div', 'citePane')
   body.append(tabs, pane)
@@ -599,7 +602,7 @@ async function openCitePicker() {
   const setPicking = on => {
     state.picking = on
     tabProj.disabled = on
-    tabZot.disabled = on || !!(window.changeSession || window.suggestionDraft)
+    tabZot.disabled = tabId.disabled = on || !!(window.changeSession || window.suggestionDraft)
   }
   const state = { libVal: 'all:', bibPath: defaultCiteBibPath(), query: '', setPicking }
 
@@ -677,11 +680,15 @@ async function openCitePicker() {
     tabProj.setAttribute('aria-selected', String(mode === 'project'))
     tabZot.classList.toggle('on', mode === 'zotero')
     tabZot.setAttribute('aria-selected', String(mode === 'zotero'))
+    tabId.classList.toggle('on', mode === 'lookup')
+    tabId.setAttribute('aria-selected', String(mode === 'lookup'))
     if (mode === 'project') renderProjectPane()
+    else if (mode === 'lookup') mountCitePickerLookup(pane, { state, isCurrent: isStillCurrent, isDismissed: () => dismissed, close: dlg.close, insertKey })
     else renderZoteroPane()
   }
   tabProj.onclick = () => { if (!state.picking) switchMode('project') }
   tabZot.onclick = () => { if (!state.picking) switchMode('zotero') }
+  tabId.onclick = () => { if (!state.picking) switchMode('lookup') }
   switchMode(mode)
 }
 window.openCitePicker = openCitePicker

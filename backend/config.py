@@ -76,6 +76,7 @@ class Config:
     RATE_TPLFOLDERS_PER_MIN: int = 60
     RATE_ZOTERO_PER_MIN: int = 30
     RATE_PACKAGES_PER_MIN: int = 300
+    RATE_CITE_PER_MIN: int = 20
 
 
 def _int(v: Any, d: int) -> int:
@@ -160,7 +161,7 @@ _INT_KEYS = ("PORT", "SESSION_SECONDS", "MAX_DOCS_PER_USER", "MAX_BYTES_PER_USER
              "MAX_FILES_PER_DOC", "RATE_REGISTER_PER_HOUR")
 _RATE_KEYS = ("LOGIN", "AUTH", "JOIN", "READ", "SEARCH", "FILES", "FILE_READ", "FILES_LIST", "SIDEBAR", "SAVE", "COMMENTS", "EXPORT", "EXPORT_DOC", "PW",
               "INVITE", "SHARE", "SNAPSHOTS", "CREATE", "DUPLICATE", "AVATAR", "FOLDERS", "KEYS", "MCP",
-              "RENAME", "DELETE", "RESTORE", "MOVE", "TEMPLATES", "TPLFOLDERS", "ZOTERO", "PACKAGES")
+              "RENAME", "DELETE", "RESTORE", "MOVE", "TEMPLATES", "TPLFOLDERS", "ZOTERO", "PACKAGES", "CITE")
 _ENV_KEYS = _STR_KEYS + _BOOL_KEYS + _PATH_KEYS + _INT_KEYS + tuple(f"RATE_{k}_PER_MIN" for k in _RATE_KEYS)
 
 # (attr, min, max) ranges; out-of-range falls back to the default with a warning.
