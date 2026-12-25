@@ -16,7 +16,7 @@ Use Ctrl+Space for suggestions, including imported functions and their named arg
 
 ## Projects, documents and files
 
-Choose **New project** to start blank or from a template. To start from your own work, choose **Upload a file** or drop a `.typ` file or project ZIP anywhere on the dialog. For a ZIP, select which Typst files should open as documents. The rest stay in the project as files. **Remove** returns to the previous template without losing a project name you typed.
+Choose **New project** to start blank or from a template. **More templates** searches the templates of Typst Universe and shows author and license before you create the project. To start from your own work, choose **Upload a file** or drop a `.typ` file or project ZIP anywhere on the dialog. For a ZIP, select which Typst files should open as documents. The rest stay in the project as files. **Remove** returns to the previous template without losing a project name you typed.
 
 A project is one file tree of folders, documents and files.
 
@@ -35,7 +35,7 @@ Paths in Typst code are relative to the folder of the document or `.typ` file th
 
 Documents cannot be included in other documents; put shared content into `.typ` files instead.
 
-Packages from the Typst package registry (`#import "@preview/..."`) are loaded through your server. It downloads a package from `packages.typst.org` the first time a document needs it and keeps a copy.
+Packages from the Typst package registry (`#import "@preview/..."`) are loaded through your server. It downloads a package from `packages.typst.org` the first time a document needs it and keeps a copy. While you type the import, the editor suggests package names and then their versions, newest first.
 
 Reloading the page reopens the document you had open. A new browser tab starts on the start page.
 

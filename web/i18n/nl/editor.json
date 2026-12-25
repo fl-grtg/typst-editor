@@ -17,6 +17,7 @@
   "importAll": "Alle geëxporteerde symbolen importeren",
   "param": "parameter",
   "paramWith": "parameter · {accepts}",
+  "pkgNewerTypst": "Vereist een nieuwere Typst",
   "settableParam": "Instelbaar met #set",
   "showSelector": "Selector voor show-regel",
   "spell": "Spellingcontrole",

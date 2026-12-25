@@ -6,7 +6,7 @@ import zlib
 
 from playwright.sync_api import expect
 
-from e2e.helpers import expand_project, file_paths, put_file, put_source, register
+from e2e.helpers import doc_project, expand_project, file_paths, put_file, put_source, register
 
 
 def _png() -> bytes:
@@ -177,3 +177,72 @@ def test_a_zip_with_one_typ_file_still_asks_and_keeps_the_file_name(page):
     expect(page.locator("#title")).to_have_text("letter")
     project = _project_named(page, "Letter")
     assert [d["title"] for d in project["documents"]] == ["letter"]
+
+
+def test_universe_template_becomes_a_project(page):
+    """Offline first, then keyboard search, a dropped file in between, and a failed creation that can be repeated."""
+    register(page, "gallery_universe")
+    template = {"version": "1.2.0", "license": "MIT", "authors": ["Ann B."], "categories": ["cv"], "keywords": ["resume"]}
+    packages = [{"name": "nice-cv", "description": "A résumé", "versions": ["1.2.0"], "template": template},
+                {"name": "big-book", "description": "Chapters", "versions": ["1.2.0"], "template": template | {"categories": ["book"]}},
+                {"name": "cetz", "description": "Drawing", "versions": ["0.5.2"]}]
+    asked, late = [], []
+
+    def project(route):
+        asked.append(route.request.post_data_json)
+        if len(asked) == 1:
+            return route.fulfill(status=502, json={"detail": "Could not reach the package registry"})
+        # Until the answer is there, a dropped file changes nothing.
+        page.evaluate("""() => {
+          const files = new DataTransfer(); files.items.add(new File(['= Late'], 'Late.typ'))
+          document.querySelector('.galUniverse').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: files }))
+        }""")
+        late.append((page.input_value("#mInp"), page.is_visible(".galUniverse"), page.is_disabled("#mYes")))
+        response = page.request.post("/api/docs/create", data={"title": "Job", "content": "= From the template"})
+        did = response.json()["id"]
+        return route.fulfill(json={"id": did, "project_id": doc_project(page.request, did), "documents": [did], "files": 0})
+
+    page.route("**/api/packages/thumbnails/*", lambda route: route.fulfill(status=404))
+    page.route("**/api/packages/project", project)
+    page.route("**/api/packages", lambda route: route.abort())
+    page.click("#new")
+    page.get_by_role("button", name="More templates").click()
+    status = page.locator(".galUniverse .galStatus")
+    expect(status).to_have_text("Could not load this from Typst Universe.")
+    page.unroute("**/api/packages")
+    page.route("**/api/packages", lambda route: route.fulfill(json=packages))
+    page.get_by_role("button", name="Try again").click()
+    cards = page.locator(".uniCard b")
+    expect(cards).to_have_text(["nice-cv", "big-book"])
+    expect(page.locator("#mYes")).to_be_disabled()
+
+    search = page.get_by_role("searchbox", name="Search templates")
+    search.fill("nothing like this")
+    expect(status).to_have_text("No templates found.")
+    search.fill("resume book")
+    expect(cards).to_have_text(["big-book"])
+    search.fill("")
+    page.get_by_label("Category").select_option("cv")
+    expect(cards).to_have_text(["nice-cv"])
+    search.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.locator(".uniFacts")).to_contain_text("By Ann B.")
+    expect(page.locator(".uniFacts")).to_contain_text("License: MIT")
+    expect(page.locator("#mInp")).to_have_value("nice-cv")
+
+    page.locator('#mCard input[type="file"]').set_input_files(
+        {"name": "Book.zip", "mimeType": "application/zip", "buffer": _zip({"main.typ": "My book"})})
+    expect(page.locator('.zipList input[value="main.typ"]')).to_be_checked()
+    expect(page.locator("#mInp")).to_have_value("Book")
+    expect(page.locator(".galUniverse")).to_be_hidden()
+
+    page.get_by_role("button", name="More templates").click()
+    expect(page.locator(".zipList")).to_have_count(0)
+    page.locator(".uniCard", has_text="nice-cv").click()
+    page.fill("#mInp", "Job")
+    page.press("#mInp", "Enter")
+    expect(status).to_have_text("Could not load this from Typst Universe.")
+    page.click("#mYes")
+    expect(page.locator("#cm .cm-content")).to_contain_text("From the template")
+    assert asked == [{"name": "nice-cv", "version": "1.2.0", "title": "Job"}] * 2
+    assert late == [("Job", True, True)]

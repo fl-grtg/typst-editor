@@ -109,6 +109,33 @@ body:has(form.vsCard) :is(#menu, #submenu) { z-index: calc(var(--z-modal) + 1); 
 .galUpload .zipList { max-height: none; }
 .galUpload .mText { margin-bottom: 8px; color: var(--text); font-size: 12.5px; font-weight: 550; }
 .galUpload .zipHint { flex: 0 1 auto; max-width: 45%; overflow-wrap: anywhere; }
+/* Templates from Typst Universe */
+.galUniverse, .uniList { display: flex; flex-direction: column; min-width: 0; }
+.galUniverse { flex: 1 0 auto; }
+.galUniverse:has(.uniDetail:not([hidden])) { flex: 1; } /* the cover shrinks, so author and license stay in view */
+.uniBar { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 170px); gap: 8px; padding: 2px 2px 12px; background: var(--card); }
+.uniBar :is(input, select) { width: 100%; min-width: 0; min-height: 36px; padding: 7px 11px; color: var(--text); background-color: var(--field); border: 1px solid var(--line-2); border-radius: var(--r-md); font-size: 13.5px; }
+.uniBar select { padding-right: 26px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uniGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; padding: 0 2px; }
+.uniCard { display: flex; flex-direction: column; min-width: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); color: var(--text); box-shadow: none; text-align: left; }
+.uniCard:hover { border-color: var(--acc); background: var(--card); }
+.uniCard:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+:is(.uniThumb, .uniCover) { display: grid; place-items: center; background: var(--panel); color: var(--faint); }
+.uniThumb { height: 130px; padding: 10px 10px 0; border-bottom: 1px solid var(--line); overflow: hidden; }
+.uniThumb img { width: 100%; height: 100%; object-fit: contain; object-position: top; }
+.uniText { display: grid; gap: 2px; padding: 8px 10px 9px; }
+.uniText b { overflow: hidden; font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.uniText span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--sub); font-size: 11.5px; font-weight: 400; line-height: 1.4; }
+.uniMore { align-self: center; margin: 14px 0 4px; padding: 7px 16px; border: 1px solid var(--line-2); background: var(--card); color: var(--text); box-shadow: none; font-size: 13px; }
+.uniMore:hover { background: var(--hover); }
+.galUniverse > .btn { align-self: flex-start; margin-top: 12px; }
+.uniDetail:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.uniBack { display: inline-flex; align-items: center; align-self: flex-start; gap: 4px; margin: -4px 0 8px -6px; padding: 5px 9px 5px 4px; border: 0; background: none; color: var(--sub); box-shadow: none; font-size: 12.5px; }
+.uniBack:hover { background: var(--hover); color: var(--text); }
+.uniCover { position: relative; flex: 1; min-height: 120px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.uniCover img { position: absolute; inset: 0; max-width: calc(100% - 32px); max-height: calc(100% - 28px); margin: auto; border-radius: 3px; box-shadow: 0 4px 14px #0002; }
+.uniFacts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; color: var(--sub); font-size: 12px; overflow-wrap: anywhere; }
+.uniFacts a { color: var(--acc); }
 /* Export dialog fields */
 #mExtra select, #mExtra input:is([type=text], [type=number], [type=url], [type=password]) { width: 100%; margin-top: 6px; min-height: 38px; padding: 8px 12px; font-size: 14px; color: var(--text); background-color: var(--field); border: 1px solid var(--line-2); border-radius: var(--r-md); }
 #mExtra .sub { margin: 12px 0 0; font-size: 12px; color: var(--faint); }

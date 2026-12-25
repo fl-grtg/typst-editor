@@ -225,6 +225,47 @@ def test_browser_may_only_connect_to_us(c):
     assert "connect-src 'self';" in c.get("/healthz").headers["content-security-policy"]
 
 
+THUMB = "cetz-0.5.2-small.webp"
+
+
+def test_waiting_thumbnails_leave_room_for_packages(c, registry, monkeypatch):
+    async def run():
+        gate, normal = asyncio.Event(), packages._fetch
+
+        async def fetch(name, path):
+            if name.endswith(".webp"):
+                registry.asked.append(name)
+                await gate.wait()
+            else:
+                await normal(name, path)
+
+        monkeypatch.setattr(packages, "_fetch", fetch)
+        monkeypatch.setattr(packages, "_slots", asyncio.Semaphore(8))
+        monkeypatch.setattr(packages, "_thumb_slots", asyncio.Semaphore(3))
+        thumbs = [asyncio.create_task(packages.get(f"cetz-0.0.{n}-small.webp")) for n in range(20)]
+        while len(registry.asked) < 3:
+            await asyncio.sleep(0)
+        await asyncio.wait_for(packages.get(CETZ), 10)
+        assert len(registry.asked) == 4  # three pictures and the package, the other pictures wait
+        gate.set()
+        await asyncio.gather(*thumbs)
+
+    asyncio.run(run())
+
+
+def test_unreachable_thumbnails_stop_only_thumbnails(c, registry):
+    def timeout(req):
+        raise httpx.ConnectTimeout("too slow")
+
+    register_user(c, "alice")
+    url = "/api/packages/thumbnails/"
+    registry.reply = timeout
+    assert c.get(url + THUMB).status_code == c.get(url + "other-1.0.0-small.webp").status_code == 502
+    assert registry.asked == ["thumbnails/" + THUMB]  # the second one was not tried
+    registry.reply = None
+    assert c.get(URL + CETZ).status_code == 200
+
+
 def test_full_disk_is_reported(c, registry, monkeypatch):
     def full(*a, **k):
         raise OSError(28, "No space left on device")

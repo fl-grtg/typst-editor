@@ -17,6 +17,7 @@
   "importAll": "Importuj wszystkie wyeksportowane symbole",
   "param": "parametr",
   "paramWith": "parametr · {accepts}",
+  "pkgNewerTypst": "Wymaga nowszego Typst",
   "settableParam": "Można ustawić przez #set",
   "showSelector": "Selektor reguły show",
   "spell": "Sprawdzanie pisowni",

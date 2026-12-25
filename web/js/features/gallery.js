@@ -33,9 +33,9 @@ function templateGallery(template, project, inp, yes) {
   rail.append(caption, grid)
   const cover = el('div', 'galCover')
   stage.append(cover)
-  let selected, upload = null
+  let selected, upload = null, universe = null
   function select(button) {
-    upload?.clear()
+    upload?.clear(); universe?.clear()
     selected = button
     for (const row of grid.children) {
       row.setAttribute('aria-pressed', String(row === button))
@@ -63,16 +63,21 @@ function templateGallery(template, project, inp, yes) {
   select(grid.children[GALLERY.findIndex(g => g.id === template)] || grid.firstChild)
   const focus = () => selected.focus()
   if (project) {
-    const open = icoBtn('galRow', welcomeIcon(wIco('upload'), 16)); open.append(t('gallery.upload'))
-    upload = projectUploadPanel(inp, yes, active => {
-      cover.hidden = active; upload.pane.hidden = !active
-      open.setAttribute('aria-pressed', String(active))
+    const mark = (button, active) => {
+      cover.hidden = active
+      button.setAttribute('aria-pressed', String(active))
       selected.setAttribute('aria-pressed', String(!active))
-    }, focus)
+    }
+    const open = icoBtn('galRow', welcomeIcon(wIco('upload'), 16)); open.append(t('gallery.upload'))
+    upload = projectUploadPanel(inp, yes, active => { if (active) universe.clear(); upload.pane.hidden = !active; mark(open, active) }, focus)
     open.setAttribute('aria-pressed', 'false')
     open.onclick = () => upload.open()
-    const foot = el('div', 'galFoot'); foot.append(open)
-    rail.append(foot); stage.append(upload.pane)
+    const browse = icoBtn('galRow', welcomeIcon('<circle cx="7" cy="7" r="4.3"/><path d="M10.3 10.3L13.5 13.5"/>', 16)); browse.append(t('gallery.more'))
+    universe = universePanel(inp, yes, active => { if (active) upload.clear(); mark(browse, active) })
+    browse.setAttribute('aria-pressed', 'false')
+    browse.onclick = () => universe.open()
+    const foot = el('div', 'galFoot'); foot.append(browse, open)
+    rail.append(foot); stage.append(upload.pane, universe.pane)
   }
   return {
     rail, stage, focus,
@@ -123,9 +128,10 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
   }
   remove.onclick = () => { clear(); focusTemplate() }
 
+  const creating = () => document.querySelector('.galRail').inert // a Typst Universe project is on its way
   async function choose(files) {
     const f = files[0]
-    if (!f) return
+    if (!f || creating()) return
     open(f)
     const zip = /\.zip$/i.test(f.name)
     const valid = files.length === 1 && (zip || /\.typ$/i.test(f.name))
@@ -160,7 +166,7 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
   const card = $('mCard')
   card.ondragover = e => {
     if (!e.dataTransfer.types.includes('Files')) return
-    e.preventDefault(); card.classList.add('over')
+    e.preventDefault(); card.classList.toggle('over', !creating())
   }
   card.ondragleave = e => { if (!card.contains(e.relatedTarget)) card.classList.remove('over') }
   card.ondrop = e => {

@@ -69,6 +69,7 @@ ALLOW_EXACT = {
     "invites failed", "comments failed", "comments poll failed",
     "session restore failed", "watchSidebar",
     "Compiler still loading - network/adblock issue.",
+    "Typst Universe",  # product name
     # protocol / technical
     "HTTP ", "Content-Type", "application/json", "text/plain;charset=utf-8",
     "image/svg+xml", "application/pdf", "text/plain", "use strict", "noopener noreferrer",

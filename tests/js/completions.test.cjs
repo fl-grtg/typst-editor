@@ -91,6 +91,10 @@ test('completing inside a path or label replaces only that token', () => {
     ['#image("im|, "alt")', '#image("img.png", "alt")'],
     ['#image("im|, alt: "")', '#image("img.png", alt: "")'],
     ['#image("im| old.png", width: 1cm)', '#image("img.png", width: 1cm)'],
+    ['#include "in|\n\nText.\n\nShe said "hi"', '#include "intro.typ"\n\nText.\n\nShe said "hi"'],
+    ['#include "in|tro.typ and more\nText "hi"', '#include "intro.typ" and more\nText "hi"'],
+    ['#include "in|tro.typ and more', '#include "intro.typ" and more'],
+    ['#image("im|age.png, width: 1cm)\nText "hi"', '#image("img.png", width: 1cm)\nText "hi"'],
     ['<quellen>\n#ref(<que|llen>)', '<quellen>\n#ref(<quellen>)'],
     ['#cite(<sm|ith>)', '#cite(<smith2020>)'],
   ]) {

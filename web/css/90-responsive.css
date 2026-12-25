@@ -487,7 +487,11 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   .galFoot { margin-top: 6px; padding-top: 0; border-top: 0; }
   .galFoot .galRow { justify-content: center; border: 1px solid var(--line-2); }
   .galFoot svg { width: 16px; }
+  .galFoot { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 6px; }
   .galStage { margin-top: 14px; padding-inline: 18px; }
+  #mCard:has(#galGrid):has(.galUniverse:not([hidden])) { height: calc(var(--visible-height, 100dvh) - 32px); }
+  .uniBar :is(input, select), .uniMore, .uniBack, .galUniverse > .btn { min-height: 44px; }
+  .uniBar { grid-template-columns: minmax(0, 1fr) minmax(0, 146px); }
   .galRemove { min-height: 44px; }
   .galFile:not(.has) .galIco { display: none; }
   /* Landscape and open keyboard: no room for the big cover, so the whole dialog scrolls above its buttons. */
