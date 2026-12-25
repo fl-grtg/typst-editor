@@ -741,7 +741,7 @@ def _check_scale(scale: float) -> int:
 # --- export (W2-A): per-doc export via typst CLI, REST + MCP parity ---
 
 EXPORT_TIMEOUT = 30.0
-CONVERT_TIMEOUT = 90.0  # Word and LaTeX: several steps, 60 s together (convert_export.BUDGET_S), and their waits for a slot
+CONVERT_TIMEOUT = 60.0  # Word and LaTeX: several steps, 25 s together (convert_export.BUDGET_S), and a wait for a slot
 EXPORT_PPI = VIEW_BASE_PPI
 EXPORT_MIMES = {"pdf": "application/pdf", "svg": "image/svg+xml",
                 "png": "image/png", "zip": "application/zip"}
@@ -874,15 +874,17 @@ def _collect_export_source(doc_id: str, user: str, max_bytes: int | None = None,
     return main_text, files, skipped
 
 
-def _typst_compile(args: list[str], tmp: str, timeout: float | None = None) -> str:
-    """Run `typst <args>` in tmp and return its stderr (warnings). Compile errors -> 422 with diagnostics."""
+def _typst_compile(args: list[str], tmp: str, end: float | None = None) -> str:
+    """Run `typst <args>` in tmp and return its stderr (warnings). Compile errors -> 422 with diagnostics.
+    end: a time.monotonic() at which it has to be done, waiting included."""
     with _compile_slot():
         typst = shutil.which("typst")
         if not typst:
             raise _bad("typst CLI missing (Dockerfile installs it)", 500)
+        timeout = EXPORT_TIMEOUT if end is None else max(0.0, min(EXPORT_TIMEOUT, end - time.monotonic()))
         try:
             proc = subprocess.run([typst, *args], cwd=tmp, capture_output=True,
-                                  timeout=timeout or EXPORT_TIMEOUT, env=_typst_env(Path(tmp)),
+                                  timeout=timeout, env=_typst_env(Path(tmp)),
                                   preexec_fn=_subprocess_preexec())
         except subprocess.TimeoutExpired as e:
             raise _bad("compile timed out (30s)", 500) from e

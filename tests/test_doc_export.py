@@ -47,9 +47,10 @@ def test_latex_is_one_file_or_a_zip(c, fake):
     answer |= {"data": b"\\x", "suffix": "tex"}
     r = export(c, did, format="tex")
     assert 'filename="Paper.tex"' in r.headers["content-disposition"] and r.headers["x-export-issues"] == "[]"
-    answer |= {"data": b"PK", "suffix": "zip"}
+    answer |= {"data": b"PK", "suffix": "zip", "issues": {"text": 1}, "missing": ["lost words"]}
     r = export(c, did, format="tex")
     assert 'filename="Paper-tex.zip"' in r.headers["content-disposition"] and r.headers["content-type"] == "application/zip"
+    assert json.loads(r.headers["x-export-issues"]) == [{"code": "text", "count": 1, "samples": ["lost words"]}]
 
 
 def test_page_options_do_not_apply(c, fake):
@@ -88,7 +89,7 @@ def test_the_worker_converts_with_a_longer_time_limit(c, fake, monkeypatch):
     did = make_doc(c, "Paper", content="x")
     assert export(c, did, format="docx").status_code == 200
     assert seen == [("convert", "docx", "x", [("__doc__.typ", b"x")])] and fake[1] == []
-    assert render.CONVERT_TIMEOUT > convert_export.BUDGET_S
+    assert render.CONVERT_TIMEOUT > convert_export.BUDGET_S < doc_import.QUEUE_TIMEOUT_S
     from backend import compiler
     assert "convert" in compiler.OPERATIONS
 

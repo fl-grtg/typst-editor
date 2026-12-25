@@ -13,7 +13,7 @@ from backend.services import cite_tex, zotero_bib
 KEY_RE = re.compile(r"[^\s,{}()\[\]\"'#%=~\\&$^]+")
 PRIVATE = {"abstract", "file", "annote", "annotation", "keywords", "timestamp", "owner", "groups"}  # never printed
 VERBATIM = {"url", "doi", "eprint", "crossref", "xref", "xdata", "related", "ids"}
-STRING_RE = re.compile(r'@string\s*[{(]\s*([A-Za-z][\w-]*)\s*=\s*(?:"([^"]*)"|\{([^{}]*)\})\s*[)}]', re.IGNORECASE)
+MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 _GREEK = ("alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega "
           "Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega")
 _TEXT = ("c v u H k r b d t i j l L o O ss ae AE oe OE aa AA dh DH dj DJ th TH ng NG emph textit textbf textsc texttt textrm textsf "
@@ -21,6 +21,7 @@ _TEXT = ("c v u H k r b d t i j l L o O ss ae AE oe OE aa AA dh DH dj DJ th TH n
          "textquoteleft textquotesingle textbackslash textasciitilde textasciicircum copyright textregistered texttrademark "
          "S P slash sqrt frac prime noopsort")
 COMMANDS = {*_GREEK.split(), *_TEXT.split(), *cite_tex._SYMBOLS, *cite_tex._LETTERS, *cite_tex._FUNCTIONS, *cite_tex._STYLES, *cite_tex._ACCENTS}
+SIGNS = {*"'\"`^~=.&%$#_{}-/ ,;:!|\\\n"}  # accents, escaped characters and spaces, but not \@
 _COMMAND_RE = re.compile(r"\\([A-Za-z]+|.|$)", re.DOTALL)
 _SPECIAL_RE = re.compile(r"\\.|[&%#_^~]", re.DOTALL)
 
@@ -34,7 +35,7 @@ def _value(name: str, value: str) -> str:
         if re.search(r"[\\{}\s]", value.strip()):
             raise Unusable(name)
         return value.strip()
-    if "^^" in value or any(m[1] == "" or m[1].isalpha() and m[1] not in COMMANDS for m in _COMMAND_RE.finditer(value)):
+    if "^^" in value or any(m[1] not in COMMANDS if m[1].isalpha() else m[1] not in SIGNS for m in _COMMAND_RE.finditer(value)):
         raise Unusable(name)
     depth = 0
     for m in re.finditer(r"\\.|[{}]", value, re.DOTALL):
@@ -51,27 +52,26 @@ def _value(name: str, value: str) -> str:
     return "$".join(parts)
 
 
-def _entry(entry: dict[str, Any], strings: dict[str, str]) -> str:
+def _entry(entry: dict[str, Any]) -> str:
     lines = []
     for name, value in entry["fields"].items():
         if name in PRIVATE:
             continue
-        value = strings.get(value.lower(), value)
-        lines.append(f"  {name} = {value}" if name == "month" and value.isalpha() else f"  {name} = {{{_value(name, value)}}}")
+        month = value.strip().lower()[:3] if name == "month" and value.strip().isalpha() else ""
+        lines.append(f"  {name} = {month}" if month in MONTHS else f"  {name} = {{{_value(name, value)}}}")
     return f"@{entry['type']}{{{entry['key']},\n" + ",\n".join(lines) + "\n}\n"
 
 
 def cited(files: Iterable[bytes], keys: set[str], *, everything: bool = False) -> str:
     """One .bib text with all `keys` (or `everything`) and their parent entries. Raises Unusable."""
     found: dict[str, dict[str, Any]] = {}
-    strings: dict[str, str] = {}
+    strings = {month: month for month in MONTHS}
     for data in files:
         try:
             text = data.decode("utf-8-sig")
-            entries = zotero_bib.parse(text, strict=True, allow_macros=True)
+            entries = zotero_bib.parse(text, strict=True, allow_macros=True, strings=strings)
         except ValueError as e:
             raise Unusable("syntax") from e
-        strings |= {m[1].lower(): m[2] or m[3] or "" for m in STRING_RE.finditer(text)}
         for entry in entries:
             found.setdefault(entry["key"], entry)
     if everything:
@@ -83,7 +83,7 @@ def cited(files: Iterable[bytes], keys: set[str], *, everything: bool = False) -
             continue
         if key not in found or not KEY_RE.fullmatch(key):
             raise Unusable(key)
-        out[key] = _entry(found[key], strings)
+        out[key] = _entry(found[key])
         fields = found[key]["fields"]
         todo += [parent.strip() for name in ("crossref", "xref", "xdata") for parent in fields.get(name, "").split(",") if parent.strip() in found]
     return "\n".join(out[key] for key in found if key in out)

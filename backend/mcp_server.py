@@ -197,7 +197,7 @@ async def render(path: str, pages: str = "", scale: float = 1.0, package: str | 
 
 @mcp.tool(annotations=READ_ONLY)
 async def export(path: str, format: str = "pdf", pdf_standard: str = "none", pages: str = "", ppi: int = 0, package: str = "", snapshot: str = "") -> dict:
-    """Export a document as pdf, svg, png (several pages arrive as a zip), zip (sources), docx or tex (converted, the layout is approximate; issues lists what to check; tex with pictures arrives as a zip), or fetch any file/template. ppi 72-300 for png. Returns a download url valid for 5 minutes (curl it) and, when small, content_base64."""
+    """Export a document as pdf, svg, png (several pages arrive as a zip), zip (sources), docx or tex (converted, the layout is approximate; issues lists what to check, code text = lost words with samples; tex with pictures arrives as a zip), or fetch any file/template. ppi 72-300 for png. Returns a download url valid for 5 minutes (curl it) and, when small, content_base64."""
     async def call(c, b):
         view = await asyncio.to_thread(mcp_view.View, c, path, package, snapshot) if package or snapshot else None
         return await mcp_render.export(c, path, b, format, pdf_standard, pages, ppi, view)

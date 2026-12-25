@@ -9,7 +9,7 @@ import pytest
 from docx_samples import png
 from fastapi import HTTPException
 
-from backend import convert_export, pandoc, render
+from backend import convert_check, convert_export, pandoc, render
 
 try:
     pandoc.command()
@@ -47,6 +47,68 @@ print("a\\b")
 ```
 """
 FILES = [("chapters/part.typ", PART.encode()), ("img/a.png", png()), ("refs.bib", BIB)]
+
+
+NOTES = """Absatz #footnote[Nabsatz] und#footnote[Nohne#footnote[Ninnen]] weiter.
+#table(columns: 2)[Zelle #footnote[Nzelle]][b]
+= Kopf #footnote[Nkopf]
+- Punkt #footnote[Npunkt]
+#quote(block: true)[Zitat #footnote[Nzitat]]
+/ Wort #footnote[Nwort]: Sinn #footnote[Nsinn]
+#figure([Inhalt], caption: [Unterschrift #footnote[Nbild]])
+#grid(columns: 2)[Links #footnote[Nlinks]][Rechts]
+*fett #footnote[Nfett]* #box[Kasten #footnote[Nkasten]]
+"""
+# Every kind of element, also inside each other. No word of it may get lost.
+EVERYTHING = r"""#set document(title: "Alles Mögliche", author: "Ada Beispiel")
+#set page(numbering: "1", header: context counter(page).display())
+#set heading(numbering: "1.A")
+#set math.equation(numbering: "(1)")
+#title()
+#outline()
+#outline(target: figure.where(kind: table), title: [Tabellenliste])
+""" + NOTES + r"""
+== Formel $E = m c^2$ im Titel <formel>
+$ overline(x y) + underline(z) &= cancel(a b) quad c \ &= d + "Größe" + ä $ <eq>
+Inline $x' x'' prime + alpha + sin beta + mat(1, 2; 3, 4) + RR + upright(d)$ und @eq, @formel, @codebild, @tab, @def, @kant[S. 12], #cite(<noether>, form: "prose").
+#figure(```py
+def codewort(): pass
+```, caption: [Programm]) <codebild>
+#figure($ q = r $, caption: [Formelbild $ o = p $])
+#figure(box[Kastentext $k$], caption: [Kastenbild])
+#figure(grid(columns: 2, ```c
+int gitter;
+```, image("img/a.png")), caption: [Gitterbild])
+#figure([Davor $ s = t $ danach `inlinecode`], caption: [Mischbild])
+#figure(table(columns: 2, table.header([Stoff], [Wert]), [Al $u$], ```sh
+zellcode
+```, table.cell(colspan: 2)[beide #table(columns: 1)[innen]]), caption: [Metalle]) <tab>
+/ Begriff: #figure(table[Defzelle], caption: [Deftabelle]) <def>
+/ Nochmal: $ v = w $
+  - Liste
+3. drei
+4. vier
+#enum.item(9)[neun]
+#enum(numbering: "a)")[Buchstabe][Zweitens]
+#enum(numbering: "(I)", start: 4)[Römisch][Fünftens]
+#enum(numbering: "1.", reversed: true)[Letztes][Erstes]
+#enum(numbering: n => [Schritt #n:])[Machen][Prüfen]
+#[#set enum(numbering: "1.a)", full: true)
++ Oben
+  + Unten]
+#[#set enum(numbering: "1.a)")
++ Außen
+  + Innen]
+#quote(block: true, attribution: [Autorin])[Gesagt]
+#underline[unter] #strike[durch] #highlight[gelb] #smallcaps[klein] #super[hoch] #sub[tief] #overline[drüber] _kursiv_ #emph[*beides*] zusammen*gesetzt*es Wort
+#rect[Rechteck] #align(center)[Mitte] #columns(2)[Spalte] #stack(dir: ltr)[Eins][Zwei] #rotate(9deg)[Dreh] #pad(1pt)[Rand] #place(top)[Oben] #move(dx: 1pt)[Schub] #block(inset: 1pt)[Block]
+≤ ≈ ≠ ∞ ⇒ ₁ ⅓ ′ ℝ ① ẞ x₂y — „Anführung“ 50 % & \input{nichts} a\_b #link("https://example.org/a_b")[Verweis] \
+```
+\end{verbatim} Ausbruch
+  Einzug
+```
+#bibliography("refs.bib")
+"""
 
 
 def export(kind, main, files=()) -> dict:
@@ -187,6 +249,16 @@ $x$ #html.elem("math", html.elem("semantics", html.elem("mi")[x] + html.elem("an
     assert "\\input" not in text.replace("\\textbackslash", "") and "bleibt" in text and "lokal" in text and "file:" not in text and "javascript" not in text
 
 
+@pytest.mark.parametrize("evil", [
+    'html.elem("sCript", attrs: (type: "math/tex"))[CODE]', 'html.elem("math", html.elem("semantics", html.elem("mi")[x] + html.elem("aNNotation", attrs: (encoding: "application/x-tex"))[CODE]))',
+    'html.elem("mAth", html.elem("Annotation", attrs: (encoding: "application/x-tex"))[CODE])', 'html.elem("textarea", "<script type=\\"math/tex\\">CODE</script>")',
+    'html.elem("span", attrs: (class: "math inline"))[CODE]', 'html.elem("math", html.elem("mtext")[CODE] + html.elem("mi")[CODE] + html.elem("mo", attrs: (form: "CODE"))[CODE])',
+    'html.elem("pre", attrs: (class: "latex"))[CODE]', 'html.elem("div", attrs: (data-x: "<annotation encoding=\\"application/x-tex\\">", id: "CODE"))[CODE]'])
+def test_no_tag_carries_latex(evil):
+    text, _ = tex(f'#context if target() == "html" {{ {evil.replace("CODE", chr(92) * 2 + "input{x}")} }}')
+    assert "\\input" not in text.replace("\\textbackslash", "") and not re.search(r"(?<!textbackslash )input\{x", text)
+
+
 def test_unsafe_sources_stay_text():
     bib = b'@book{kant, title = {\\input{evil} Kritik}, author = {Kant, I.}, year = 1781}'
     text, out = tex('Nach @kant.\n#bibliography("refs.bib")', [("refs.bib", bib)])
@@ -207,7 +279,7 @@ def test_time_is_limited(monkeypatch):
     monkeypatch.setattr(convert_export, "BUDGET_S", 3.0)
     start = time.monotonic()
     assert code("#for i in range(9999) { for j in range(9999) { let x = str(i * j) } }")["code"] == "conversion_timeout"
-    assert time.monotonic() - start < 15
+    assert time.monotonic() - start < 6  # and no second try
 
 
 def test_marks_inside_values_cost_no_time():
@@ -215,7 +287,94 @@ def test_marks_inside_values_cost_no_time():
     start = time.monotonic()
     page = convert_export.TAG_RE.sub(convert_export._plain_tag, evil).decode()
     assert convert_export._marked(page, "m").endswith("x</div>") and "<math" not in page
-    notes = '<sup role="doc-noteref"><a href="#a">1</a> </sup>' * 20_000
-    assert convert_export._marked(notes, "m") == notes
+    convert_export._marked('<sup role="doc-noteref">' * 50_000 + '<sup role="doc-backlink">' * 50_000, "m")
     convert_export._math("<math>" + '<span id="a"></span>' * 50_000 + "</math>", "m")
     assert time.monotonic() - start < 15
+
+
+@pytest.mark.parametrize("kind", ["docx", "tex"])
+def test_nothing_is_lost(kind):
+    out = export(kind, EVERYTHING, FILES)
+    assert out["missing"] == [] and set(out["issues"]) == ({"nested"} if kind == "tex" else set())
+    # The check must not depend on what the filter says about itself: words of the source, looked up in the file.
+    source = re.sub(r"#\w+|\w+:|image\(.*?\)|@\w+|<\w+>", " ", EVERYTHING.split("#outline(target")[1])
+    text = convert_check.of_docx(out["data"]) if kind == "docx" else convert_check.of_tex(parts(out["data"])["main.tex"])
+    there = "".join(re.findall(r"\w+", " ".join(text)))
+    own = {"target", "figure", "where", "table", "kind", "title", "header", "cell", "colspan", "columns", "caption", "numbering", "enum", "image", "full", "true", "center", "block", "grid",
+           "overline", "underline", "cancel", "quad", "alpha", "beta", "prime", "upright", "prose", "form", "noether", "item", "example", "https", "refs", "input"}
+    assert [w for w in dict.fromkeys(re.findall(r"[^\W\d_]{4,}", source)) if w not in there and w.lower() not in own] == []
+
+
+@pytest.mark.parametrize("kind", ["docx", "tex"])
+def test_notes_everywhere(kind):
+    data = export(kind, NOTES)["data"]
+    words = ["Nabsatz", "Nohne", "Ninnen", "Nzelle", "Nkopf", "Npunkt", "Nzitat", "Nwort", "Nsinn", "Nbild", "Nlinks", "Nfett", "Nkasten"]
+    if kind == "docx":
+        notes = re.sub(r"<[^>]+>", "", parts(data)["word/footnotes.xml"])
+    else:
+        notes = " ".join(re.findall(r"footnote(?:text\{\d+\})?\{(.*?)\}", data.decode(), re.DOTALL))
+    assert [w for w in words if notes.count(w) != 1 and w != "Ninnen"] == [] and data.decode("utf-8", "replace").count("Ninnen") == (0 if kind == "docx" else 1)
+    assert "Ninnen" in notes or kind == "tex"
+
+
+def test_notes_with_a_picture_at_the_number():  # some templates mark their links with one
+    text, out = tex('#show link: it => it + super(box(rect(width: 2pt, height: 2pt)))\n#show footnote: it => it + super(box(rect(width: 2pt, height: 2pt)))\nText#footnote[Innen]')
+    assert "\\footnote{Innen}" in text and out["missing"] == []
+
+
+def test_lost_words_are_reported(monkeypatch):
+    real = convert_export._marked
+    monkeypatch.setattr(convert_export, "_marked", lambda text, mark: real(text.replace("zwei drei", "").replace("<mi>𝑞</mi>", ""), mark))
+    for kind in ("docx", "tex"):
+        out = export(kind, "Eins zwei drei vier. $q + r$")
+        assert out["missing"] == ["zwei drei", "formula: q"] and out["issues"] == {"text": 2}
+
+
+def test_lists_keep_their_numbers():
+    main = "3. c\n4. d\n\nx\n#enum(numbering: \"a)\", start: 2)[e][f]\n#enum(numbering: \"(I)\")[g]\n#enum(numbering: \"1.\", reversed: true)[h][i]\n#enum(numbering: n => [Step #n])[j]\n#[#set enum(numbering: \"1.a)\")\n+ k\n  + l]"
+    text, _ = tex(main)
+    for part in [r"\setcounter{enumi}{2}", r"\def\labelenumi{\alph{enumi})}", r"\def\labelenumi{(\Roman{enumi})}", "[{2.}]h", "[{1.}]i", "[{Step 1}]j", r"\def\labelenumi{\arabic{enumi})}", r"\def\labelenumii{\alph{enumii})}"]:
+        assert part in text, (part, text)
+    out = export("docx", main)
+    numbers = parts(out["data"])["word/numbering.xml"]
+    assert 'w:val="lowerLetter"' in numbers and 'w:val="(%1)"' in numbers and '<w:startOverride w:val="3"' in numbers.replace(" />", '"') + numbers
+    assert "2. h\n1. i\nStep 1 j" in convert_check.of_docx(out["data"])[0]
+
+
+def test_formulas_with_lines_spaces_and_letters():
+    main = "$overline(x) + underline(y) + cancel(z) quad a + ä + x' x'' prime$"
+    text, out = tex(main)
+    assert out["issues"] == {} and "usepackage{cancel}" in out["data"].decode()
+    for part in [r"\overline{x}", r"\underline{y}", r"\cancel{z}\quad a", r"\text{ä}", r"x^{\prime\prime}"]:
+        assert part in text, (part, text)
+    text, out = word(main)
+    assert text.count("<m:bar>") == 2 and "<m:borderBox>" in text and out["issues"] == {}
+
+
+def test_signs_that_the_font_of_latex_does_not_have():
+    text, out = tex("≤ ℝ x₂ ⅓ ₁ α `code`")
+    assert out["issues"] == {} and all(part in text for part in [r"\(\leq\)", r"\(\alpha\)", r"\(\mathbb{R}\)", r"x\({}_{\text{2}}\)", r"\(\tfrac{1}{3}\)"])
+    for main in ("ʃ", "漢", "`≤`"):
+        assert tex(main)[1]["issues"] == {"script": 1}
+
+
+def test_page_numbers_are_reported():
+    main = '#set page(numbering: "1", footer: context counter(page).display())\n#set heading(numbering: "1")\n= A <a>\n'
+    assert word(main)[1]["issues"] == {}
+    text, out = word(main + '#ref(<a>, form: "page")')
+    assert out["issues"] == {"page": 1} and "Section\u00a01" in convert_check.of_docx(out["data"])[0]
+    assert word(main + "#context counter(page).display()")[1]["issues"] == {"page": 1}
+
+
+def test_styles_for_citations():
+    files = [("refs.bib", BIB), ("own.csl", b"")]
+    text, out = tex('A @kant[S. 4]. #footnote[B @noether]\n#bibliography("refs.bib", style: "chicago-notes")', files)
+    assert "style=verbose" in parts(out["data"])["main.tex"] and r"\autocite[{S. 4}]{kant}" in text and r"\footnote{B \autocite{noether}}" in text and out["issues"] == {}
+    text, out = word('A @kant[S. 4]. #footnote[B @noether]\n#bibliography("refs.bib", style: "chicago-notes")', files)
+    assert "Hartknoch" in parts(out["data"])["word/footnotes.xml"] and out["issues"] == {}
+
+
+def test_contents_without_notes():
+    _, out = word("#outline()\n= Titel #footnote[Fußnote]")
+    contents = re.findall(r'<w:pStyle w:val="TOC1" />.*?</w:p>', parts(out["data"])["word/document.xml"], re.DOTALL)
+    assert len(contents) == 1 and "Titel" in contents[0] and "Fußnote" not in contents[0]

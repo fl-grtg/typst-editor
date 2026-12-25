@@ -45,6 +45,24 @@
   columns.map(x => if type(x) == ratio { x / 100% } else { calc.max(free, 0.1) * (x / parts) }).map(str).join(" ")
 }
 
+// The number of an item as Typst prints it: "1.a)" is "1)" in the outer list and "a)" in the next one.
+#let list-number(it, around, n) = {
+  if it.full { return numbering(it.numbering, ..around, n) }
+  if type(it.numbering) != str { return numbering(it.numbering, n) }
+  let signs = it.numbering.matches(regex("[1aAiIαΑ*א一壹あいアイㄱ가١۱१১ক①⓵]"))
+  if signs.len() < 2 { return numbering(it.numbering, n) }
+  let sign = signs.at(calc.min(around.len(), signs.len() - 1))
+  numbering(it.numbering.slice(0, signs.first().start) + sign.text + it.numbering.slice(signs.last().end), n)
+}
+// "a)" and the like if Word and LaTeX can count these numbers themselves
+#let list-style(numbers, labels) = {
+  if labels.len() == 0 or labels.any(x => type(x) != str) { return "" }
+  for sign in "1aAiI" { for (before, after) in (("", "."), ("", ")"), ("(", ")")) {
+    if labels.enumerate().all(((i, x)) => x == before + numbering(sign, numbers.first() + i) + after) { return before + sign + after }
+  }}
+  ""
+}
+
 #let export(mark, tex, doc) = {
   let on-html(new) = it => context if target() == "html" { new(it) } else { it }
   let elem(name, ..attrs, body) = html.elem("div", attrs: (class: mark + name, ..attrs.named()), body)
@@ -79,8 +97,33 @@
   show pdf.artifact: on-html(part)
   show hide: on-html(it => none)
   show repeat: on-html(it => none)
-  show math.cancel: on-html(part)
-  show h: on-html(it => [ ])
+  // Typst writes no MathML for these three. main.lua makes commands from the sign under the formula.
+  let signed(sign) = on-html(it => math.attach(math.limits(it.body), b: sign))
+  show math.overline: signed("\u{e001}")
+  show math.underline: signed("\u{e002}")
+  show math.cancel: signed("\u{e003}")
+  // A space in a formula stays one. The setting only tells h where it is: costs mean nothing in HTML.
+  show math.equation: set text(costs: (widow: 99%))
+  show h: on-html(it => if text.costs.widow == 99% { it } else { [ ] })
+  show ref.where(form: "page"): on-html(it => html.elem("span", attrs: (class: mark + "page"), ref(it.target, supplement: it.supplement)))
+  let around = state(mark + "around", ()) // the numbers of the lists around this one
+  show enum: on-html(it => {
+    let n = if it.start != auto { it.start } else if it.reversed { it.children.len() } else { 1 }
+    let numbers = ()
+    for c in it.children {
+      let own = c.at("number", default: auto)
+      if type(own) == int { n = own }
+      numbers.push(n)
+      n += if it.reversed { -1 } else { 1 }
+    }
+    let labels = numbers.map(n => list-number(it, around.get(), n))
+    let style = list-style(numbers, labels)
+    let inside(n, body) = { around.update(x => x + (n,)); body; around.update(x => x.slice(0, -1)) }
+    elem("enum", data-style: style, data-start: str(numbers.at(0, default: 1)), {
+      if it.full { html.elem("ol", for (c, n) in it.children.zip(numbers) { html.elem("li", inside(n, c.body)) }) } else { inside(0, it) }
+      if style == "" { elem("numbers", for x in labels { html.elem("p", x) }) }
+    })
+  })
   show grid: on-html(cells)
   show stack: on-html(it => if uses(it, shapes) and text-of(it).len() < 40 { picture(it) } else { for c in it.children { if type(c) == content { block(c) } } })
   let shape = on-html(it => if part(it) == none { picture(it) } else { it.body })
@@ -112,6 +155,7 @@
 
   doc
 
+  elem("index", [])
   let entry(it, kind, number, ..attrs) = elem("entry", data-kind: kind, data-label: if it.at("label", default: none) == none { "" } else { str(it.label) }, ..attrs, link(it.location(), number))
   context {
     let all(target, func) = { // pairs of element and number; the notes have the same order, some can be missing
@@ -124,12 +168,13 @@
     }
     let found = languages.final().pairs().sorted(key: x => -x.last())
     if found != () { elem("lang", data-lang: found.first().first(), []) }
-    for (it, number) in all(heading, heading) { entry(it, "heading", number, data-level: str(it.level), data-text: text-of(it.body)) }
+    for (it, number) in all(heading, heading) { entry(it, "heading", number, data-level: str(it.level), data-text: text-of(it.body, except: (footnote,))) }
     for (it, number) in all(math.equation.where(block: true), math.equation) { entry(it, "equation", number) }
     for (it, number) in all(figure, figure) {
       entry(it, if it.kind == table { "table" } else if it.kind == image { "figure" } else { "other" }, if it.caption == none { [] } else { number },
         data-text: if it.caption == none { "" } else { text-of(it.caption.supplement) })
     }
-    for it in query(bibliography) { entry(it, "bibliography", [], data-level: if it.full { "1" } else { "0" }, data-text: it.sources.map(x => if type(x) == str { x } else { "" }).join("\n")) }
+    for it in query(bibliography) { entry(it, "bibliography", [], data-level: if it.full { "1" } else { "0" }, data-style: if type(it.style) == str and not it.style.ends-with(".csl") { it.style } else { "own" }, data-text: it.sources.map(x => if type(x) == str { x } else { "" }).join("\n")) }
   }
+  elem("end", [])
 }

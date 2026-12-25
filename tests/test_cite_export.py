@@ -18,7 +18,22 @@ def test_only_cited_entries_and_their_parents():
     assert "Not cited" in cite_export.cited([BIB], set(), everything=True)
 
 
-@pytest.mark.parametrize("title", [r"\input{x}", r"\write18{id}", "^^5cinput", r"\csname input\endcsname", r"\def\a{}", "$x", "a}{b\\"])
+def test_definitions_and_months():
+    bib = b"""@string{pub = "Clar" # {endon {Press}}} @string(inc = " Inc")
+@book{a, title = {pub}, publisher = pub # inc, month = {March}, year = 2001}
+@book{b, title = "inc", month = "1~" # feb, year = 2002}"""
+    out = cite_export.cited([bib], {"a", "b"})
+    assert "publisher = {Clarendon {Press} Inc}" in out and "title = {pub}" in out and "title = {inc}" in out
+    assert "month = mar," in out and "month = {1~feb}" in out
+
+
+def test_definitions_cannot_grow_without_end():
+    bib = "@string{a0 = {xxxxxxxxxx}}" + "".join(f"@string{{a{n + 1} = a{n} # a{n}}}" for n in range(60))
+    with pytest.raises(cite_export.Unusable):
+        cite_export.cited([bib.encode() + b"@book{a, title = a60}"], {"a"})
+
+
+@pytest.mark.parametrize("title", [r"\@input{x}", r"\@@end", r"\input{x}", r"\write18{id}", "^^5cinput", r"\csname input\endcsname", r"\def\a{}", "$x", "a}{b\\"])
 def test_code_and_broken_fields_are_refused(title):
     with pytest.raises(cite_export.Unusable):
         cite_export.cited([b"@book{a, title = {" + title.encode() + b"}, year = 2001}"], {"a"})

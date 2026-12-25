@@ -11,6 +11,7 @@ import re
 import tempfile
 import threading
 import zipfile
+from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import PurePosixPath
@@ -28,7 +29,37 @@ log = logging.getLogger("typst.import")
 KINDS = {".docx": "docx", ".md": "markdown", ".markdown": "markdown"}
 QUEUE_MAX = 3
 QUEUE_TIMEOUT_S = 30.0
-_running = threading.Semaphore(1)  # one conversion at a time: Pandoc needs up to 1 GB
+
+
+class _Line:
+    """A lock that goes to whoever waits longest. With a plain one a user could take it again before the others wake up."""
+
+    def __init__(self) -> None:
+        self.lock, self.taken = threading.Lock(), False
+        self.waiting: deque[threading.Event] = deque()
+
+    def acquire(self, timeout: float) -> bool:
+        turn = threading.Event()
+        with self.lock:
+            if not self.taken:
+                self.taken = True
+                return True
+            self.waiting.append(turn)
+        turn.wait(timeout)
+        with self.lock:
+            if not turn.is_set():
+                self.waiting.remove(turn)
+            return turn.is_set()
+
+    def release(self) -> None:
+        with self.lock:
+            if self.waiting:
+                self.waiting.popleft().set()
+            else:
+                self.taken = False
+
+
+_running = _Line()  # one conversion at a time: Pandoc needs up to 1 GB
 _places = threading.Semaphore(1 + QUEUE_MAX)
 _users: set[str] = set()  # who has a place: only one each, so that nobody can take them all
 _users_lock = threading.Lock()

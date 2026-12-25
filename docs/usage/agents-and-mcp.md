@@ -97,7 +97,7 @@ The server describes its tools to the client. Overview:
 | `delete` | Move something to the trash. |
 | `search` | Search across projects. |
 | `render` | Compile a document and return errors, or images of selected pages. |
-| `export` | Export as PDF, SVG, PNG, ZIP, Word or LaTeX; returns a download link valid for 5 minutes. |
+| `export` | Export as PDF, SVG, PNG, ZIP, Word or LaTeX; returns a download link valid for 5 minutes. For Word and LaTeX, `issues` lists what to check; the code `text` means that words are missing and comes with samples. |
 | `upload` | Get a one-time curl link for large files. |
 | `comment` | Add, answer, resolve or delete comments. |
 | `propose` | Hand in several changes as one proposal package. |

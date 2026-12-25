@@ -16,7 +16,36 @@ local function attr(x, name) return x.attributes[name] or x.attributes['data-' .
 local function is(x, name) return (x.t == 'Div' or x.t == 'Span') and x.classes:includes(input.mark .. name) end
 local function raw(s) return pandoc.RawInline('latex', s) end
 local function rawblock(s) return pandoc.RawBlock('latex', s) end
-local function latex(inlines) return (pandoc.write(pandoc.Pandoc{pandoc.Plain(inlines)}, 'latex'):gsub('%s+$', '')) end
+
+-- For convert_check.py: text that the file does not contain because LaTeX or Word prints it, or that stands there twice.
+local printed = {text = {}, math = {}}
+local function record(x)
+  if type(x) == 'string' then x = pandoc.Str(x) end
+  local kind = pandoc.utils.type(x)
+  local function text(e) table.insert(printed.text, e.text) end
+  pandoc.Div(kind == 'Inline' and {pandoc.Plain{x}} or kind == 'Inlines' and {pandoc.Plain(x)} or x):walk{Str = text, Code = text, CodeBlock = text, Math = function(m) table.insert(printed.math, m.text) end}
+end
+
+-- LaTeX's font for text does not have every sign of the document: these come from the font for formulas.
+local function signs(inlines)
+  if not next(input.signs) then return inlines end
+  return inlines:walk{Str = function(s)
+    local out, from, changed = pandoc.Inlines{}, 1, false
+    for at, code in utf8.codes(s.text) do
+      local c = utf8.char(code)
+      if input.signs[c] then
+        changed = true
+        if at > from then out:insert(pandoc.Str(s.text:sub(from, at - 1))) end
+        out:insert(pandoc.Math('InlineMath', input.signs[c])); from = at + #c
+      end
+    end
+    if not changed then return end
+    record(s)
+    if from <= #s.text then out:insert(pandoc.Str(s.text:sub(from))) end
+    return out
+  end}
+end
+local function latex(inlines) inlines = signs(pandoc.Inlines(inlines)); return (pandoc.write(pandoc.Pandoc{pandoc.Plain(inlines)}, 'latex'):gsub('%s+$', '')) end
 local function flat(s) return (s:gsub('\194\160', ' '):gsub('%s+', ' '):gsub('^ ', ''):gsub(' $', '')) end
 local function bare(number) return (flat(number):gsub('^[%(%[]', ''):gsub('[%.%):%]]+$', '')) end -- as references show it
 local function escape(s) return (s:gsub('%p', '%%%0')) end
@@ -87,6 +116,36 @@ end
 
 -- Formulas ----------------------------------------------------------------------------------------
 
+-- Only the reader of MathML makes formulas, and it escapes text. Commands that do more than print can never be right.
+local COMMANDS = pandoc.List{'input', 'include', 'write', 'immediate', 'openin', 'openout', 'read', 'readline', 'catcode', 'def', 'edef', 'gdef', 'xdef', 'let', 'futurelet',
+  'csname', 'expandafter', 'directlua', 'special', 'usepackage', 'newcommand', 'renewcommand', 'includegraphics', 'verbatiminput', 'lstinputlisting', 'scantokens'}
+local SIGNED = {['\238\128\129'] = '\\overline', ['\238\128\130'] = '\\underline', ['\238\128\131'] = '\\cancel'} -- see prelude.typ
+local function formula(m)
+  local s = m.text
+  for name in s:gmatch('\\(%a+)') do
+    if COMMANDS:includes(name) then issue('formula'); return pandoc.Str(s) end
+  end
+  s = s:gsub('[_^]{}', '')  -- Word shows empty boxes for them
+  for sign, command in pairs(SIGNED) do
+    local n
+    repeat s, n = s:gsub('\\underset{\\text{' .. sign .. '}}(%b{})', function(body) return command .. body end) until n == 0
+  end
+  if tex then
+    -- Outside of \text: letters with accents are missing in the font, and x'' as a power is an error before another power.
+    local out, at = {}, 1
+    while at <= #s do
+      local from, to = s:find('\\text%b{}', at)
+      out[#out + 1] = s:sub(at, (from or #s + 1) - 1):gsub('\195[\128-\191]', function(c) return c ~= '\195\151' and c ~= '\195\183' and '\\text{' .. c .. '}' or nil end)
+        :gsub("%^{('+)}", function(q) return '^{' .. ('\\prime'):rep(#q) .. '}' end):gsub("'+", function(q) return '{}^{' .. ('\\prime'):rep(#q) .. '}' end)
+      if not from then break end
+      out[#out + 1] = s:sub(from, to); at = to + 1
+    end
+    s = table.concat(out)
+  end
+  m.text = s
+  return m
+end
+
 -- Pandoc turns the aligned lines of an equation into a plain matrix: \begin{matrix} a & {= b} \\ ... \end{matrix}
 local function aligned(text)
   local body = text:match('^%s*\\begin{matrix}(.*)\\end{matrix}%s*$')
@@ -126,7 +185,7 @@ end
 local function equation(d)
   local m, number, id
   d:walk{Math = function(x) m = m or x end, Span = function(s)
-    if is(s, 'number') then number = flat(str(s)) elseif s.identifier ~= '' then id = id or s.identifier end
+    if is(s, 'number') then number = flat(str(s)); if tex then record(s.content) end elseif s.identifier ~= '' then id = id or s.identifier end
   end}
   if not m then issue('formula'); return d.content end
   if id then index[id] = {kind = 'equation', id = id} else id = d.identifier end
@@ -187,6 +246,7 @@ local function title_of(entry, list)
   local text = flat(str(list))
   if entry.number ~= '' and text:sub(1, #entry.number) == entry.number then
     list = list:clone(); drop(list, #entry.number)
+    if tex then record(entry.number) end
   end
   return list
 end
@@ -199,21 +259,23 @@ end
 -- Templates replace headings with blocks of their own: [Chapter 1 \ Introduction], or the number in one block and the
 -- title in the next. The index knows where they are. Returns the heading and how many blocks after this one it took.
 local function restore(entry, block, after)
-  local wanted, passed = flat(entry.text):lower(), false
+  local wanted, passed = flat(entry.text):lower(), pandoc.Inlines{}
   if wanted == '' then return end
   for n = 0, #after do
     local list = inlines_of(n == 0 and block or after[n])
-    local text = flat(str(list)):lower()
+    local full = str(list:walk{Span = function(s) if is(s, 'noteref') then return {} end end})
+    local text = flat(full):lower()
     local before = #text - #wanted
     if before >= 0 and before <= 60 and text:sub(before + 1) == wanted then
       list = list:walk{Image = function() return {} end}  -- decoration
       local own = bare(text:sub(1, before)) == bare(entry.number):lower()  -- the number and nothing else
-      if tex or passed or own then drop(list, #str(list) - #wanted) end
-      if passed or own then list = numbered_title(entry, list) end
+      record(passed); record(flat(full):sub(1, before))
+      if tex or #passed > 0 or own then drop(list, #full - #wanted) end
+      if #passed > 0 or own then list = numbered_title(entry, list) end
       return header(entry, list:map(function(x) return x.t == 'LineBreak' and pandoc.Space() or x end)), n
     end
     if #text > 60 then return end
-    passed = passed or text ~= ''
+    if text ~= '' then passed:extend(list) end
   end
 end
 
@@ -287,14 +349,26 @@ local function caption_text(entry, list)
   if not from or from > #entry.text + 6 then return list end
   local rest = text:sub(to + 1)
   local dash = rest:match('^\226\128[\147\148]%s*') or ''
+  record(str(list):sub(1, to))
   list = list:clone(); drop(list, to + #dash)
   return list
 end
 
-local function has_picture(b)
+-- A caption has no place for a formula on a line of its own.
+local function caption_blocks(blocks)
+  return unfloat(blocks):walk{Div = function(d)
+    if not is(d, 'equation') then return end
+    local out = pandoc.Inlines{}
+    d:walk{Math = function(m) m.mathtype = 'InlineMath'; out:insert(m) end}
+    return pandoc.Plain(out)
+  end}
+end
+
+local function empty(b)
   local found = false
-  pandoc.Blocks{b}:walk{Image = function() found = true end, Math = function() found = true end}
-  return found
+  local function yes() found = true end
+  pandoc.Blocks{b}:walk{Str = yes, Math = yes, Code = yes, Image = yes, RawInline = yes, CodeBlock = yes, RawBlock = yes, Table = yes, HorizontalRule = yes}
+  return not found
 end
 
 local function figure(g)
@@ -303,7 +377,7 @@ local function figure(g)
   for _, b in ipairs(g.content) do
     -- A template with its own caption leaves a plain block: it has the number.
     if #caption == 0 and entry.number ~= '' and b.t ~= 'Table' and #flat(str(b)) > 0 and flat(str(b)):lower():sub(1, #entry.text) == entry.text:lower() then caption = pandoc.Blocks{b}
-    elseif b.t == 'Table' or b.t == 'Figure' or str(b) ~= '' or has_picture(b) then body:insert(b) end
+    elseif not empty(b) then body:insert(b) end
   end
   local list = pandoc.utils.blocks_to_inlines(caption)
   if #list == 0 then
@@ -353,11 +427,14 @@ local function read_notes(d)
 end
 
 local function cite(s)
+  if not is(s, 'cite') then return end
   local form, key = attr(s, 'form'), attr(s, 'key')
   local supplement
   local content = s.content:filter(function(x) if is(x, 'supplement') then supplement = x.content; return false end return true end)
-  if not input.keys[key] then return content end
+  if not input.keys[key] then record(supplement or ''); return content end
   local command = ({prose = 'textcite', author = 'citeauthor', year = 'citeyear', full = 'fullcite', none = 'nocite'})[form] or 'autocite'
+  record(s.content)
+  s:walk{Span = function(x) if is(x, 'noteref') and notes[attr(x, 'note')] then record(notes[attr(x, 'note')]) end end}  -- styles with notes
   if form == 'none' or supplement and str(supplement) == '' then supplement = nil end
   return raw('\\' .. command .. (supplement and '[{' .. latex(supplement) .. '}]' or '') .. '{' .. key .. '}')
 end
@@ -377,12 +454,40 @@ local function join_cites(list)  -- \autocite{a} \autocite{b} -> \autocite{a,b}
   return out
 end
 
-local used_notes = {}
+-- Code as lines of text, where LaTeX allows no verbatim: in a note, in a cell and around its own end.
+local function code_lines(b)
+  local lines = pandoc.List{}
+  for line in (b.text .. '\n'):gmatch('(.-)\n') do lines:insert(pandoc.Inlines(line == '' and {} or {pandoc.Code(line)})) end
+  return pandoc.LineBlock(lines)
+end
+local function confined(blocks)
+  blocks = unfloat(blocks)
+  return tex and blocks:walk{CodeBlock = code_lines} or blocks
+end
+
+local function lead(blocks, inlines) -- put them before the text of the blocks
+  local first = blocks[1]
+  if first and (first.t == 'Para' or first.t == 'Plain') then first.content = pandoc.Inlines(inlines) .. first.content; blocks[1] = first
+  else blocks:insert(1, pandoc.Plain(inlines)) end
+  return blocks
+end
+
+local visit, inline
+local used_notes, inner, stars = {}, nil, ''
 local function note(s)
   local id = attr(s, 'note')
   if not notes[id] or used_notes[id] then return pandoc.Superscript(s.content) end
   used_notes[id] = true
-  return pandoc.Note(unfloat(notes[id]))
+  local outer = inner
+  inner, stars = pandoc.Blocks{}, outer and stars or ''
+  local body = confined(visit(notes[id]):walk(inline)) .. inner
+  inner = outer
+  if not outer then return pandoc.Note(body) end
+  -- Word has no note inside a note, and LaTeX often loses it: its text follows in the outer one.
+  stars = stars .. '*'  -- Typst's number would look like one of the notes that Word counts
+  local sign = pandoc.Superscript{pandoc.Str(stars)}
+  outer:extend(lead(body, {sign, pandoc.Space()}))
+  return sign
 end
 
 local targets = {}
@@ -402,6 +507,7 @@ local function link(l)
       local before = text:sub(1, #text - #number - (parens and 2 or 0))
       if not before:match('[%w%.]$') then
         local out = pandoc.Inlines{}
+        record(text:sub(#before + 1))
         before = before:gsub(' $', '\194\160')
         if before ~= '' then out:insert(pandoc.Str(before)) end
         out:insert(raw((parens and '\\eqref{' or '\\ref{') .. safe(id) .. '}'))
@@ -417,6 +523,12 @@ end
 local function openxml(s) return pandoc.RawInline('openxml', s) end
 local function contents(d)
   local kind, title, entries = nil, pandoc.Blocks{}, pandoc.Blocks{}
+  record(d.content)
+  d.content = d.content:walk{Span = function(s)  -- the note stays at the heading
+    if not is(s, 'noteref') then return end
+    if notes[attr(s, 'note')] then record(notes[attr(s, 'note')]) end
+    return {}
+  end}
   local function entry(list, level)
     for _, item in ipairs(list.content) do
       for _, b in ipairs(item) do
@@ -426,7 +538,8 @@ local function contents(d)
           b:walk{Link = function(l) target = target or index[l.target:sub(2)] end}
           kind = kind or target
           local text = inlines_of(b)
-          if target and target.kind == 'heading' and target.text ~= '' then  -- without the page of the HTML, which has none
+          local formulas = false; b:walk{Math = function() formulas = true end}
+          if target and target.kind == 'heading' and target.text ~= '' and not formulas then  -- without the page of the HTML, which has none
             level, text = target.level, pandoc.Inlines{pandoc.Link((target.number ~= '' and target.number .. ' ' or '') .. target.text, '#' .. target.id)}
           end
           entries:insert(styled('TOC ' .. math.min(level, 9), text))
@@ -460,7 +573,7 @@ local function references(d)  -- the list at the end, as Typst formatted it
   local out = pandoc.Blocks{}
   for _, b in ipairs(d.content) do
     if b.t ~= 'BulletList' and b.t ~= 'OrderedList' then out:insert(b)
-    elseif input.bibliography then out:insert(rawblock('\\printbibliography[heading=none]'))
+    elseif input.bibliography then record(b); out:insert(rawblock('\\printbibliography[heading=none]'))
     else for _, item in ipairs(b.content) do
       local id
       item = pandoc.Blocks(item):walk{Span = function(s)
@@ -506,7 +619,29 @@ local function document_title(b, after)
   return out, skipped
 end
 
-local function visit(blocks)
+-- "a)" as Word and LaTeX count it, other numbers as text: "3., 4., 7.", "Step 1"
+local STYLES = {['1'] = 'Decimal', a = 'LowerAlpha', A = 'UpperAlpha', i = 'LowerRoman', I = 'UpperRoman'}
+local function enumeration(d)
+  local list, labels
+  for _, b in ipairs(d.content) do
+    if b.t == 'OrderedList' then list = b elseif is(b, 'numbers') then labels = b.content end
+  end
+  if not list then return visit(d.content) end
+  local items = list.content:map(function(item) return visit(item) end)
+  local open, sign, close = attr(d, 'style'):match('^(%(?)(%w)([%.%)])$')
+  if sign then
+    return pandoc.OrderedList(items, pandoc.ListAttributes(tonumber(attr(d, 'start')) or 1, STYLES[sign], open ~= '' and 'TwoParens' or close == ')' and 'OneParen' or 'Period'))
+  end
+  local out = pandoc.Blocks{}
+  for n, item in ipairs(items) do
+    local label = labels and labels[n] and labels[n].content or pandoc.Inlines{}
+    if tex then items[n] = lead(item, {raw('[{' .. latex(label) .. '}]')})
+    else out:extend(lead(item, label .. {pandoc.Space()})) end
+  end
+  return tex and pandoc.BulletList(items) or out
+end
+
+function visit(blocks)
   local out, k = pandoc.Blocks{}, 1
   local function add(x) if x.t then out:insert(x) else out:extend(x) end end
   local function add_title(b)
@@ -541,11 +676,12 @@ local function visit(blocks)
       if made then add(made); k = k + skipped else issue('heading'); add(visit(b.content)) end
     elseif is(b, 'equation') then add(equation(b))
     elseif is(b, 'table') then add(tables(b))
+    elseif is(b, 'enum') then add(enumeration(b))
     elseif is(b, 'toc') then b.content = visit(b.content); add(contents(b))
     elseif attr(b.attributes and b or pandoc.Div{}, 'role') == 'doc-bibliography' then
       b.content = visit(b.content); add(references(b))
     elseif b.t == 'Figure' then
-      b.content = visit(b.content); b.caption.long = visit(b.caption.long); add(figure(b))
+      b.content = visit(b.content); b.caption.long = visit(caption_blocks(b.caption.long)); add(figure(b))
     elseif b.t == 'Div' then
       if #b.content > 1 or not add_title(b) then
         b.content = visit(b.content)
@@ -554,6 +690,8 @@ local function visit(blocks)
     elseif b.t == 'BlockQuote' then b.content = visit(b.content); add(b)
     elseif b.t == 'BulletList' or b.t == 'OrderedList' then
       b.content = b.content:map(function(item) return visit(item) end); add(b)
+    elseif b.t == 'DefinitionList' then
+      b.content = b.content:map(function(item) return {item[1], pandoc.List(item[2]):map(function(x) return visit(x) end)} end); add(b)
     elseif b.t ~= 'Para' and b.t ~= 'Plain' or not add_title(b) then add(b) end
     k = k + 1
   end
@@ -572,9 +710,8 @@ local function image(i)
 end
 
 local function span(s)
-  if is(s, 'supplement') then return end  -- for cite()
   if is(s, 'noteref') then return note(s) end
-  if is(s, 'cite') then return cite(s) end
+  if is(s, 'page') then issue('page'); return s.content end
   local style = attr(s, 'style')
   if style:match('underline') then return pandoc.Underline(s.content) end
   if s.identifier ~= '' then return pandoc.Span(s.content, {id = safe(s.identifier)}) end
@@ -584,17 +721,22 @@ end
 
 function Pandoc(d)
   -- Only what the filter itself writes may be raw.
-  local blocks = read_index(d.blocks):walk{RawBlock = function() return {} end, RawInline = function() return {} end, Math = function(m)
-    m.text = m.text:gsub('[_^]{}', ''); return m  -- Word shows empty boxes for them
+  local blocks = read_index(d.blocks):walk{RawBlock = function() return {} end, RawInline = function() return {} end, Math = formula, Superscript = function(x)
+    local ref = x.content[1]
+    if not ref or not is(ref, 'noteref') then return end
+    ref.content = x.content[2].content:walk{Image = function() return {} end}  -- the link with the number
+    return ref
   end}
   blocks = blocks:filter(function(b) if is(b, 'notes') then read_notes(b); return false end return true end)
+  -- First of all: citations can stand in notes and can be notes.
+  blocks = blocks:walk{Span = cite}
+  for id, item in pairs(notes) do notes[id] = item:walk{Span = cite} end
   blocks = visit(blocks)
-  local inline = {Image = image, Span = span}
-  for id, item in pairs(notes) do notes[id] = visit(item):walk(inline) end
+  inline = {Image = image, Span = span}
   local cells = {Table = function(t)
     local function rows(list) for _, r in ipairs(list) do
       local cs = r.cells
-      for _, c in ipairs(cs) do c.contents = unfloat(visit(c.contents)) end
+      for _, c in ipairs(cs) do c.contents = confined(visit(c.contents)) end
       r.cells = cs
     end return list end
     local head, bodies = t.head, t.bodies
@@ -611,7 +753,7 @@ function Pandoc(d)
   end}
   blocks = blocks:walk{Link = link}
   if tex then
-    blocks = blocks:walk{Inlines = join_cites}
+    blocks = signs(blocks:walk{Inlines = join_cites, CodeBlock = function(b) if b.text:match('\\end%s*{%s*verbatim') then return code_lines(b) end end})
     local start = pandoc.Blocks{}
     for _, kind in ipairs{'figure', 'table'} do
       if words[kind] then start:insert(rawblock('\\renewcommand{\\' .. kind .. 'name}{' .. latex(pandoc.Inlines(words[kind])) .. '}')) end
@@ -620,6 +762,8 @@ function Pandoc(d)
     blocks = blocks:walk{RawBlock = function(b) if b.text:match('^\\title{') then start:insert(1, b); return {} end end}
     blocks = start .. blocks
   end
-  local o = assert(io.open('issues.json', 'wb')); o:write(pandoc.json.encode(issues)); o:close()
+  for name, value in pairs{issues = issues, printed = printed} do
+    local o = assert(io.open(name .. '.json', 'wb')); o:write(pandoc.json.encode(value)); o:close()
+  end
   return pandoc.Pandoc(blocks, {lang = d.meta.lang})
 end

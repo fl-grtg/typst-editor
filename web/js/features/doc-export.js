@@ -1,7 +1,7 @@
 // Word and LaTeX export: the server converts (backend/services/doc_export.py), the file downloads by itself.
 const EXPORT_LOSSES = { // issue codes of the server -> what is missing or different in the file
-  image: 'downloads.lostImages', left_out: 'downloads.lostLayout', nested: 'downloads.lostNested', heading: 'downloads.lostHeadings',
-  formula: 'downloads.lostFormulas', bibliography: 'downloads.lostSources', script: 'downloads.lostCharacters',
+  text: 'downloads.lostText', image: 'downloads.lostImages', left_out: 'downloads.lostLayout', nested: 'downloads.lostNested', heading: 'downloads.lostHeadings',
+  formula: 'downloads.lostFormulas', bibliography: 'downloads.lostSources', style: 'downloads.lostStyle', page: 'downloads.lostPages', script: 'downloads.lostCharacters',
 }
 const EXPORT_FINE = ['picture', 'too_many_images'] // a drawing as a picture is no loss; pictures beyond the limit also count as image
 const EXPORT_ERRORS = { busy: 'import.busy', conversion_timeout: 'downloads.convTooComplex', too_complex: 'downloads.convTooComplex' }

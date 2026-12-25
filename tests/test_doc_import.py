@@ -1,6 +1,7 @@
 """The import endpoint around the conversion. Pandoc is not needed: the conversion is faked."""
 import io
 import threading
+import time
 import tracemalloc
 import zipfile
 from collections import Counter
@@ -194,6 +195,30 @@ def test_one_conversion_at_a_time_and_a_short_queue(monkeypatch):
         with pytest.raises(ValueError), doc_import._turn("ann"):
             raise ValueError
     assert doc_import._users == set()
+
+
+def test_who_waits_comes_before_who_was_just_there():
+    line, order = doc_import._Line(), []
+    assert line.acquire(1)
+
+    def wait(name):
+        assert line.acquire(5)
+        order.append(name)
+        line.release()
+    others = []
+    for name in ("bob", "cid"):
+        others.append(threading.Thread(target=wait, args=(name,)))
+        others[-1].start()
+        while len(line.waiting) < len(others):
+            time.sleep(0.001)
+    line.release()
+    wait("ann")
+    for t in others:
+        t.join()
+    assert order == ["bob", "cid", "ann"] and not line.taken
+    assert line.acquire(0) and not line.acquire(0.01) and not line.waiting  # gave up: nothing is handed to them later
+    line.release()
+    assert not line.taken
 
 
 def test_another_user_waits_for_a_turn_and_gets_it(c, fake, monkeypatch):
