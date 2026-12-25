@@ -32,6 +32,7 @@ from backend.routers import (
     library_copy,
     notifications,
     oidc,
+    packages,
     project_files,
     project_folders,
     projects,
@@ -191,18 +192,18 @@ async def no_cache_html(req: Request, call: Any):
     if res.status_code == 200 and (
             req.url.path.rsplit("/", 1)[-1] in deps.IMMUTABLE_SHELL or req.url.path.startswith("/vendor/")):
         res.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-    elif res.status_code == 200 and req.url.path.startswith("/api/fonts/"):
+    elif res.status_code == 200 and (req.url.path.startswith("/api/fonts/") or (
+            req.url.path.startswith("/api/packages/") and req.url.path.endswith(".tar.gz"))):
         res.headers["Cache-Control"] = "private, max-age=31536000, immutable"
     elif req.url.path == "/" or req.url.path.endswith((".html", ".js")) or req.url.path.startswith("/api/"):
         res.headers["Cache-Control"] = "no-store"
     res.headers["X-Content-Type-Options"] = "nosniff"
     res.headers["X-Frame-Options"] = "DENY"
     res.headers["Referrer-Policy"] = "no-referrer"
-    # Self-hosted (vendor/): no code-delivery CDN left. packages.typst.org
-    # stays in connect-src (data-only @preview registry, no script from it).
+    # Self-hosted (vendor/), @preview packages come through /api/packages: no other host left.
     res.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; "
-        "connect-src 'self' https://packages.typst.org; worker-src 'self' blob:; img-src 'self' data: blob:; "
+        "connect-src 'self'; worker-src 'self' blob:; img-src 'self' data: blob:; "
         "style-src 'self' 'unsafe-inline'; font-src 'self' data:; base-uri 'self'; object-src 'none'; frame-ancestors 'none';")
     proto = req.url.scheme
     fwd_proto = ""
@@ -270,6 +271,7 @@ app.include_router(fonts.router)
 app.include_router(transfer.router)
 app.include_router(events.router)
 app.include_router(readmode.router)
+app.include_router(packages.router)
 app.include_router(zotero.router)
 app.include_router(system.router)
 app.include_router(frontend.router)

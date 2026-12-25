@@ -35,7 +35,7 @@ Paths in Typst code are relative to the folder of the document or `.typ` file th
 
 Documents cannot be included in other documents; put shared content into `.typ` files instead.
 
-Packages from the Typst package registry (`#import "@preview/..."`) are loaded by the browser from `packages.typst.org`.
+Packages from the Typst package registry (`#import "@preview/..."`) are loaded through your server. It downloads a package from `packages.typst.org` the first time a document needs it and keeps a copy.
 
 Reloading the page reopens the document you had open. A new browser tab starts on the start page.
 

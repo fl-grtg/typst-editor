@@ -14,6 +14,7 @@ Everything lives in `DATA_DIR` (`/app/data` in the container):
 | `.secret_key` | Key that encrypts the Git access tokens in `app.db`. Kept out of the backup archive on purpose; without it, project owners enter their tokens again. |
 | `.invite_token` | Generated invite code, if you did not set `REGISTRATION_INVITE_TOKEN`. |
 | `backup/` | Backups written by the backup script. |
+| `package-cache/` | Downloaded `@preview` packages. Not part of a backup: the server downloads them again. |
 
 Your `.env` or `config.toml` holds the rest of the state worth keeping.
 

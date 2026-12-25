@@ -8,7 +8,7 @@ Typst Editor ships as a single container image: `ghcr.io/fl-grtg/typst-editor:st
 
 - Docker with the Compose plugin (or plain Docker).
 - An `amd64` or `arm64` host.
-- Outbound HTTPS from the browsers of your users to `packages.typst.org` if documents use `@preview` packages. The Typst compiler itself is served by your server.
+- Outbound HTTPS from the server to `packages.typst.org` if documents use `@preview` packages. Browsers only talk to your server: it downloads each package once and serves it from `DATA_DIR/package-cache`, also while the registry is unreachable.
 
 ## Option 1: Docker Compose (recommended)
 

@@ -67,6 +67,7 @@ async function openReadView(token) {
   zp.onclick = () => { scale = Math.min(2.5, +(scale + 0.15).toFixed(2)); paintPages() }
 
   try {
+    pkgReadToken = token
     await ensureTypst()
     await window.$typst.resetShadow()
     pdfBytes = await window.$typst.pdf({ mainContent: data.content || '' })

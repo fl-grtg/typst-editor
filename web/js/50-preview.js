@@ -15,6 +15,8 @@ let cmpWait = 0, lastInfra = false // compiler missing / last render infra error
 const typstReady = () => !!typstMod // The bundle sets window.$typst before fonts and local WASM URLs are configured.
 const PV_WORKER_URL = '/vendor/typst-all-in-one-0.8.0-rc3-89646b6f5523.js' // pinned, self-hosted (see vendor/); bundles Typst 0.15.1 (= CLI 0.15.1), RC chosen deliberately for compiler parity
 const PV_WORKER_WASM = '/vendor/typst-compiler-0.8.0-rc3-map-8d4689f3ae93.wasm' // patched to report letter origins (compiler/README.md); worker compiles only: no renderer WASM needed (pdf.js draws)
+const pkgUrl = () => location.origin + '/api/packages/preview/' // @preview packages come through our server, which caches them (backend/services/packages.py)
+let pkgReadToken = '' // account-less read view: its token stands in for the session
 // measured 10.10.: no `new Worker` anywhere in web/ — compile + full raster ran on the main thread, typing stalled on big docs
 const PV_WORKER_SRC = `
 self.window = self // typst bundle touches bare window at import time (renderer heritage): alias it, compile never needs DOM
@@ -61,6 +63,7 @@ onmessage = function (e) {
   if (j.cmd === 'init') {
     import(j.bundle).then(async function (m) {
       var api = m.$typst || m.default || m
+      m.FetchPackageRegistry.prototype.resolvePath = function (p) { return j.packages + p.name + '-' + p.version + '.tar.gz' } // instead of packages.typst.org
       var raw = await Promise.all((j.fonts || []).map(function (u) {
         return fetch(u).then(function (r) { return r.ok ? r.arrayBuffer() : null }).then(function (b) { return b ? new Uint8Array(b) : null }).catch(function () { return null })
       }))
@@ -335,6 +338,7 @@ function ensureTypst() {
     const fontLoader = (m.preloadRemoteFonts || m.loadFonts)(mainBaseFonts, { assets: false }) // local fonts, no remote fetch
     window.$typst.setCompilerInitOptions({ getModule: () => '/vendor/typst-compiler-0.8.0-rc3-map-8d4689f3ae93.wasm', beforeBuild: [fontLoader] })
     window.$typst.setRendererInitOptions({ getModule: () => '/vendor/typst-renderer-0.8.0-rc3-b6947e0293db.wasm', beforeBuild: [fontLoader] })
+    m.FetchPackageRegistry.prototype.resolvePath = p => pkgUrl() + p.name + '-' + p.version + '.tar.gz' + (pkgReadToken && '?read=' + encodeURIComponent(pkgReadToken)) // same as in PV_WORKER_SRC
     typstMod = m
   }).catch(e => {
     typstPm = null // allow retry: watchdog retries instead of stalling
@@ -413,7 +417,7 @@ function pvEnsureWorker() { // compile worker (Blob URL: no shell/backend change
     pvJobs.clear()
     if (docId) render()
   }
-  try { w.postMessage({ cmd: 'init', bundle: location.origin + PV_WORKER_URL, compiler: location.origin + PV_WORKER_WASM, fonts: typstFonts.map(f => location.origin + f) }) } // blob workers resolve no relative/absolute paths: fully qualified or it 404s in the worker
+  try { w.postMessage({ cmd: 'init', bundle: location.origin + PV_WORKER_URL, compiler: location.origin + PV_WORKER_WASM, packages: pkgUrl(), fonts: typstFonts.map(f => location.origin + f) }) } // blob workers resolve no relative/absolute paths: fully qualified or it 404s in the worker
   catch (e) { pvWorkerFail = true; dropWorker(); pvWorker = null; return null }
   return pvWorker
 }

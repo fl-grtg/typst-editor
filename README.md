@@ -77,7 +77,7 @@ docker logs typst-editor 2>&1 | grep "invite code"
 - [Configuration](docs/self-hosting/configuration.md) covers registration, quotas and rate limits. You can also connect an [OpenID Connect provider](docs/self-hosting/single-sign-on.md).
 - [Backups and upgrades](docs/self-hosting/backup-and-upgrades.md) explains how to protect your projects before updating.
 
-The editor serves the compiler from your own server. Documents that import `@preview` packages also need browser access to `packages.typst.org`.
+The editor serves the compiler and `@preview` packages from your own server. The server downloads a package from `packages.typst.org` when it is first used and keeps it, so browsers need no access to that host.
 
 ## Working with agents
 
