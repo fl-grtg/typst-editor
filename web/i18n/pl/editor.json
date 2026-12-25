@@ -28,6 +28,7 @@
   "typstValue": "Wartość Typst typu {v}",
   "unfold": "Rozwiń",
   "csvPasteLarge": "Za dużo komórek do wklejenia. Podziel je na mniejsze bloki.",
+  "tablePasteLarge": "Za dużo komórek na tabelę. Wklejono jako tekst.",
   "citeLibrary": "Cytuj z biblioteki",
   "citation": "Cytowanie",
   "source": "Źródło",

@@ -28,6 +28,7 @@
   "typstValue": "Valeur Typst de type {v}",
   "unfold": "Déplier",
   "csvPasteLarge": "Trop de cellules à coller. Collez-les par blocs plus petits.",
+  "tablePasteLarge": "Trop de cellules pour un tableau. Collées en texte.",
   "citeLibrary": "Citer depuis la bibliothèque",
   "citation": "Citation",
   "source": "Source",

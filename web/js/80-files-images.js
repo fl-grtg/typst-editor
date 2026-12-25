@@ -614,9 +614,9 @@ $('imgPick').onchange = async () => {
   } catch (e) { toast(e.message) }
   imgIns = false; queueRender()
 }
-cm.contentDOM.addEventListener('paste', async e => { // paste screenshot/image: upload + #image() at cursor
+cm.contentDOM.addEventListener('paste', async e => { // paste screenshot/image: upload + #image() at cursor (spreadsheets add a picture of the cells: their text wins)
   const imgs = [...((e.clipboardData && e.clipboardData.files) || [])].filter(f => /^image\//.test(f.type))
-  if (!imgs.length || !docId || tplName || openedTrashed || docRole === 'reviewer') return
+  if (!imgs.length || isSheet(e.clipboardData) || !docId || tplName || openedTrashed || docRole === 'reviewer') return
   e.preventDefault()
   toast(imgs.length > 1 ? t('files.uploadingMany', { n: imgs.length }) : t('files.uploadingOne'))
   const same = uploadHere()
