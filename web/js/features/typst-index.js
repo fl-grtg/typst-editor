@@ -28,43 +28,100 @@ function typstParseCached(text) {
 function typstDocComment(text, letFrom) { // preceding /// or // comment lines immediately above a #let
   const ls = text.lastIndexOf('\n', letFrom - 1) + 1
   if (ls <= 0) return ''
-  const out = []
+  let out = []
   let end = ls - 1
-  for (let steps = 0; steps < 12 && end >= 0; steps++) {
+  for (let steps = 0; steps < 300 && end >= 0; steps++) {
     const start = text.lastIndexOf('\n', end - 1) + 1
     const line = text.slice(start, end).trim()
     if (!line.startsWith('//')) break
-    out.unshift(line.replace(/^\/\/\/?\s?/, ''))
+    out.unshift(line)
     end = start - 1
   }
-  return out.join('\n').trim()
+  if (out.some(l => l.startsWith('///'))) out = out.filter(l => l.startsWith('///'))
+  else out = out.slice(-12).filter(l => /[\p{L}\p{N}]/u.test(l)) // no lines drawn between sections
+  return out.map(l => l.replace(/^\/\/\/?\s?/, '')).join('\n').trim()
+}
+
+const typstDocText = (s, max) => { // readable plain text from the markup of a doc comment
+  s = s.replace(/#link\("[^"\n]*"\)\[([^\]\n]*)\]/g, '$1').replace(/^=+ +/gm, '').replace(/\n\s*\n\s*/g, '\n\n').trim()
+  return s.length > max ? s.slice(0, max).trimEnd() + '…' : s
+}
+const typstDocTypes = s => s.split(/[,|]/).map(x => x.trim()).filter(Boolean).join(' | ')
+
+function typstApplyDoc(raw, params) { // tidy's `- name (type): text` lines belong to the parameters, the rest describes the function
+  const doc = [], sink = params.some(p => p.spread)
+  let cur = null
+  for (const line of raw.replace(/^[ \t]*(`{3,})[^`][\s\S]*?\1/gm, '').split('\n')) {
+    const m = line.match(/^\s*- (?:\.\.)?([\p{ID_Start}_][\p{ID_Continue}_-]*)\s*\(([^()]*)\)\s*(?:=\s*([^:]+?)\s*)?:\s*(.*)$/u)
+    let p = m && params.find(p => p.name === m[1])
+    if (m && !p && sink) { // an option that `..args` collects
+      p = { name: m[1], named: true, spread: false, defaultVal: m[3] || '', raw: '' }
+      params.push(p)
+    }
+    if (p) {
+      p.types ||= typstDocTypes(m[2])
+      cur = p.doc ? null : p
+      p.doc ||= m[4]
+    } else if (cur && /^\s+\S/.test(line)) cur.doc += ' ' + line.trim()
+    else if (!/^\s*->/.test(line)) { cur = null; doc.push(line) }
+  }
+  for (const p of params) if (p.doc) p.doc = typstDocText(p.doc, 400)
+  return typstDocText(doc.join('\n'), 1200)
 }
 
 function typstParseParams(paramsNode, text) { // structured parameter list from a Lezer Params node
   if (!paramsNode) return []
-  const out = []
+  const out = [], short = s => { s = s.replace(/\s+/g, ' ').trim(); return s.length > 80 ? s.slice(0, 79) + '…' : s }
+  let doc = []
   for (let c = paramsNode.firstChild; c; c = c.nextSibling) {
-    if (c.name === 'Ident') {
+    let p = null
+    if (c.name === 'LineComment') {
+      const m = text.slice(c.from, c.to).match(/^\/\/\/ ?(.*)/)
+      if (m) doc.push(m[1])
+    } else if (c.name === 'Ident') {
       const name = text.slice(c.from, c.to)
-      out.push({ name, named: false, spread: false, defaultVal: '', raw: name })
+      p = { name, named: false, spread: false, defaultVal: '', raw: name }
     } else if (c.name === 'Named') {
       const id = c.getChild('Ident')
       if (!id) continue
       const name = text.slice(id.from, id.to)
       const full = text.slice(c.from, c.to)
       const colon = full.indexOf(':')
-      const defaultVal = colon >= 0 ? full.slice(colon + 1).trim() : ''
-      out.push({ name, named: true, spread: false, defaultVal, raw: full.trim() })
+      const defaultVal = colon >= 0 ? short(full.slice(colon + 1)) : ''
+      p = { name, named: true, spread: false, defaultVal, raw: name + ': ' + defaultVal }
     } else if (c.name === 'Spread') {
       const id = c.getChild('Ident')
       const name = id ? text.slice(id.from, id.to) : 'args'
-      out.push({ name, named: false, spread: true, defaultVal: '', raw: text.slice(c.from, c.to).trim() })
+      p = { name, named: false, spread: true, defaultVal: '', raw: text.slice(c.from, c.to).trim() }
     } else if (c.name === 'Destructuring') {
-      const raw = text.slice(c.from, c.to).trim()
-      out.push({ name: raw, named: false, spread: false, defaultVal: '', raw })
+      const raw = short(text.slice(c.from, c.to))
+      p = { name: raw, named: false, spread: false, defaultVal: '', raw }
     }
+    if (!p) continue
+    const at = doc.findLastIndex(l => /^\s*->/.test(l))
+    if (at >= 0) p.types = typstDocTypes(doc[at].replace(/^\s*->/, ''))
+    if (doc.length) p.doc = doc.filter((l, i) => i !== at).join('\n').trim()
+    doc = []
+    out.push(p)
   }
   return out
+}
+
+const typstSignature = params => '(' + params.filter(p => p.raw).map(p => p.raw).join(', ') + ')'
+
+function typstWithArgs(sym, args, text) { // the function that `sym.with(...)` returns
+  const params = sym.params.map(p => ({ ...p }))
+  for (let c = args?.firstChild; c; c = c.nextSibling) {
+    if (c.name === 'Named') {
+      const p = params.find(p => p.named && p.name === text.slice(c.firstChild.from, c.firstChild.to))
+      if (p) p.defaultVal = text.slice(c.firstChild.to, c.to).replace(/^\s*:/, '').replace(/\s+/g, ' ').trim().slice(0, 80)
+      if (p?.raw) p.raw = p.name + ': ' + p.defaultVal
+    } else if (!/^(LeftParen|RightParen|Comma|Space|Spread|LineComment|BlockComment|Error)$/.test(c.name)) {
+      const i = params.findIndex(p => !p.named && !p.spread)
+      if (i >= 0) params.splice(i, 1)
+    }
+  }
+  return { ...sym, params, signature: typstSignature(params) }
 }
 
 function typstDictKeys(letNode, text) { // extract top-level dict keys from `#let cfg = (a: 1, b: 2)`
@@ -100,7 +157,10 @@ function typstLabelContext(text, labelFrom) { // surrounding heading or caption/
   return ''
 }
 
-function typstIndex(sources, cursor = null, pos = 0) {
+// Everything else that ends before the cursor cannot bind a name that is visible there.
+const TYPST_BINDS = /^(Typst|Markup|Code|Error|LetBinding|ModuleImport|Params|Destructuring|Spread|Named|Ident)$/
+// scopeOnly: just the names visible at the cursor, package imports included. Skips the rest of the text, so it is fast enough for every key.
+function typstIndex(sources, cursor = null, pos = 0, scopeOnly = false) {
   const modules = new Map(sources.filter(s => s.path).map(s => [s.path, s]))
   const symbols = [], citations = [], links = [], labels = [], labelUses = [], headings = []
   const fileNames = new Map(), visited = new Map(), wildcardImporters = new Map()
@@ -119,17 +179,29 @@ function typstIndex(sources, cursor = null, pos = 0) {
     const word = n => text.slice(n.from, n.to)
     const span = n => ({ file, from: n.from, to: n.to, name: word(n) })
     const use = (n, sym, alias = false) => {
-      if (!sym?.def) return
+      if (!sym?.def || sym.def.file.package) return
       const hit = span(n)
       links.push({ ...hit, target: sym.def })
       if (!alias) sym.uses.push(hit)
     }
     const scoped = /^(CodeBlock|ContentBlock|Closure|ForLoop)$/
     const bindings = new Set(), pending = new Map()
+    const skipTo = scopeOnly ? (file === cursor ? pos : Infinity) : -1
+    const lookup = (n, scope) => n.name === 'Ident' ? scope.get(word(n))
+      : n.name === 'FieldAccess' ? lookup(n.firstChild, scope)?.members?.get(word(n.lastChild)) : undefined
     const tree = file.tree || typstParseCached(text)
+    const words = scopeOnly ? Array.from(text.matchAll(/\b(?:let|import)\b/g), m => m.index) : []
+    let nextWord = 0
     tree.iterate({
+      mode: scopeOnly ? 2 : 0, // 2: IterMode.IncludeAnonymous, which the bundle does not export
       to: file === cursor ? pos : text.length,
       enter(node) {
+        const skip = node.to < skipTo
+        if (!node.name) { // a chunk of the incremental parser, about a page
+          while (words[nextWord] < node.from) nextWord++
+          return !(skip && node.to - node.from > 200 && !(words[nextWord] < node.to))
+        }
+        if (skip && !TYPST_BINDS.test(node.name)) return false
         const n = node.node, parent = n.parent, scope = scopes.at(-1)
         if (scoped.test(n.name)) scopes.push(new Map(scope))
         if (file === cursor && n.from <= pos && pos <= n.to) visible = scopes.at(-1)
@@ -147,12 +219,12 @@ function typstIndex(sources, cursor = null, pos = 0) {
         if (n.name === 'ModuleImport' || n.name === 'ModuleInclude') {
           const str = n.getChild('Str')
           if (n.name === 'ModuleInclude' && !str) dynamicLabels.add(file)
-          if (!str || word(str).startsWith('"@')) return false
-          const path = bibRef(word(str).slice(1, -1), file.folder)
-          const target = modules.get(path)
-          if (!target || !/\.typ$/i.test(path)) return false
-          links.push({ ...span(str), target: { file: target, from: 0, to: 0 } })
+          const isPackage = str && word(str).startsWith('"@')
+          const path = str && !isPackage ? bibRef(word(str).slice(1, -1), file.folder) : ''
+          const target = /\.typ$/i.test(path) ? modules.get(path) : null
+          if (target) links.push({ ...span(str), target: { file: target, from: 0, to: 0 } })
           if (n.name === 'ModuleInclude') {
+            if (!target || scopeOnly) return false
             if (!includeEdges.has(file)) includeEdges.set(file, new Set())
             includeEdges.get(file).add(target)
             if (!revIncludeEdges.has(target)) revIncludeEdges.set(target, new Set())
@@ -160,18 +232,27 @@ function typstIndex(sources, cursor = null, pos = 0) {
             scan(target)
             return false
           }
-          importedFiles.add(target)
-          if (!imports.has(file)) imports.set(file, new Set())
-          imports.get(file).add(target)
-          const members = scan(target), items = n.getChild('ImportItems')
-          const key = n.getChild('Ident')
-          if (key || (!items && !n.getChild('Star'))) {
-            const name = key ? word(key) : path.split('/').pop().slice(0, -4)
-            names.add(name); scope.set(name, { members })
+          if (target) {
+            importedFiles.add(target)
+            if (!imports.has(file)) imports.set(file, new Set())
+            imports.get(file).add(target)
           }
-          if (n.getChild('Star')) {
-            if (!wildcardImporters.has(target)) wildcardImporters.set(target, [])
-            wildcardImporters.get(target).push(file)
+          const source = str || n.getChild('FieldAccess') || n.getChild('Ident') // `import cetz.draw: *` reads a module that is already in scope
+          if (!source) return false
+          const members = target ? scan(target) : isPackage ? scopeOnly && typstPackage(word(str).slice(1, -1)) : lookup(source, scope)?.members
+          const items = n.getChild('ImportItems'), star = n.getChild('Star')
+          let key = n.getChild('As')
+          while (key && key.name !== 'Ident') key = key.nextSibling
+          if (key || (!items && !star)) {
+            const name = key ? word(key) : isPackage ? word(str).match(/\/([^/:"]+)/)?.[1]
+              : str ? path.split('/').pop().replace(/\.typ$/i, '') : word(source.name === 'Ident' ? source : source.lastChild)
+            if (name) { names.add(name); scope.set(name, members ? { members } : undefined) }
+          }
+          if (star && members) {
+            if (target) {
+              if (!wildcardImporters.has(target)) wildcardImporters.set(target, [])
+              wildcardImporters.get(target).push(file)
+            }
             for (const [k, value] of members) {
               names.add(k); scope.set(k, value)
             }
@@ -179,12 +260,13 @@ function typstIndex(sources, cursor = null, pos = 0) {
             for (let item = items.firstChild; item; item = item.nextSibling) {
               const alias = item.name === 'RenamedImportItem' && item.getChild('Ident'), original = item.getChild('ImportItemPath') || item
               if (original.name !== 'ImportItemPath') continue
-              const sym = members.get(word(original))
-              use(original, sym, sym?.alias)
-              const local = alias || original
+              const last = original.lastChild
+              const sym = word(original).split('.').reduce((m, k) => m?.members?.get(k.trim()), { members })
+              use(last, sym, sym?.alias)
+              const local = alias || last
               names.add(word(local))
-              scope.set(word(local), local === original ? sym : { ...sym, alias: true })
-              if (local !== original) use(local, sym, true)
+              scope.set(word(local), local === last || !sym ? sym : { ...sym, alias: true })
+              if (local !== last) use(local, sym, true)
             }
           }
           return false
@@ -193,17 +275,30 @@ function typstIndex(sources, cursor = null, pos = 0) {
           if (n.getChild('Destructuring')) return
           const fn = n.getChild('Closure'), id = n.getChild('Ident') || fn?.firstChild
           if (id?.name !== 'Ident') return
-          const def = span(id), paramsNode = fn?.getChild('Params')
+          const def = span(id), paramsNode = fn?.getChild('Params'), params = typstParseParams(paramsNode, text)
+          const signature = paramsNode && (/^[^(]|\n|\/[/*]/.test(word(paramsNode)) ? typstSignature(params) : word(paramsNode))
+          // `#let b = a` and `#let b = a.with(...)` take the parameters of a
+          const value = fn ? null : n.lastChild, callee = value?.name === 'FuncCall' ? value.firstChild : null
+          const isWith = callee?.name === 'FieldAccess' && word(callee.lastChild) === 'with'
+          let from = value && value.from !== id.from && lookup(isWith ? callee.firstChild : value, scope)
+          if (from && isWith) from = from.params?.length ? typstWithArgs(from, value.getChild('Args'), text) : null
+          // Lilaq and others document a function without a body, then define it as the result of a call that cannot be read.
+          const old = value && !from && scope.get(word(id))
+          if (old?.isStub && old.def.file === file) from = old
+          const doc = typstApplyDoc(typstDocComment(text, n.from), params)
           const sym = {
             def,
             uses: [],
-            signature: paramsNode ? word(paramsNode) : '',
-            params: typstParseParams(paramsNode, text),
-            doc: typstDocComment(text, n.from),
+            signature: signature || from?.signature || '',
+            params: from?.params || params,
+            doc: doc || from?.doc || '',
+            ...(from?.members && { members: from.members }),
+            isStub: from ? from.isStub : /^\{\s*\}$/.test(fn ? word(fn.lastChild) : ''),
             dictKeys: typstDictKeys(n, text),
             valuePreview: typstValuePreview(n, fn, text),
           }
           symbols.push(sym); bindings.add(id.from); use(id, sym)
+          if (skip) { scope.set(def.name, sym); return false }
           // A value initializer can still refer to the old binding. Named functions can recurse.
           if (fn?.from === id.from) scope.set(def.name, sym)
           else pending.set(n.from, sym)
@@ -221,6 +316,11 @@ function typstIndex(sources, cursor = null, pos = 0) {
         if (n.name !== 'Ident') return
         const key = word(n)
         const first = parent.firstChild.from === n.from
+        if (scopeOnly && (parent.name === 'Named' && !first ? parent.parent : parent).name === 'Destructuring') { // `let (a, key: b) = …`: known by name only
+          const inLet = n => n.parent.name === 'LetBinding' || (n.parent.name === 'Destructuring' && inLet(n.parent))
+          scope.set(key, inLet(parent.name === 'Named' ? parent.parent : parent) ? { def: span(n), uses: [], signature: '', params: [], doc: '' } : null)
+          return
+        }
         if (parent.name === 'Named' && first && parent.parent.name !== 'Params') return
         if (parent.name !== 'FieldAccess' || first) names.add(key)
         if (bindings.has(n.from)) return
@@ -231,7 +331,7 @@ function typstIndex(sources, cursor = null, pos = 0) {
           scope.set(key, null); return
         }
         const sym = parent.name === 'FieldAccess' && !first
-          ? scope.get(word(parent.firstChild))?.members?.get(key) : scope.get(key)
+          ? lookup(parent, scope) : scope.get(key)
         use(n, sym, sym?.alias)
       },
       leave(n) {
@@ -342,8 +442,8 @@ function typstIndex(sources, cursor = null, pos = 0) {
 
 function typstProjectTypSig() { // exact freshness fingerprint for project .typ files (null when fileCache unavailable -> never cache)
   if (typeof fileCache === 'undefined' || typeof pvFileSig !== 'function') return null
-  if (typeof lastFiles === 'undefined' || !lastFiles.length) return ''
-  const parts = []
+  const parts = [typeof typstPkgGen === 'undefined' ? '' : typstPkgGen] // a package that arrived changes what its imports mean
+  if (typeof lastFiles === 'undefined') return parts[0]
   for (const f of lastFiles) {
     if (!/\.typ$/i.test(f.path)) continue
     const c = fileCache.get(f.path)
@@ -372,59 +472,58 @@ function editorIndex(state, text, pos, fullDoc = false) {
     if (path === activeFile || !/\.typ$/i.test(path)) continue
     sources.push({ path, folder: splitEntryPath(path).dir })
   }
-  const out = typstIndex(sources, fullDoc ? null : current, fullDoc ? text.length : pos)
+  const out = typstIndex(sources, fullDoc ? null : current, fullDoc ? text.length : pos, !fullDoc)
   if (filesSig !== null) editorIdxCache = { doc: state.doc, pos: fullDoc ? -1 : pos, tab: isTab ? activeFile : '', docId: docId || '', folder, main: mText, filesSig, out }
   return out
 }
 
-function importedOptions(state, pos, prefix, qualifier = '') {
-  if (tplName || state.doc.length > TYPST_INDEX_MAX) return []
-  const hasOtherTyp = (typeof activeFile === 'string' && !!activeFile) || (typeof lastFiles !== 'undefined' && lastFiles.some(f => /\.typ$/i.test(f.path)))
-  if (!qualifier && !hasOtherTyp) return [] // single-file doc with no project .typ modules: skip doc.toString() & indexing
-  const text = state.doc.toString()
-  const hasImport = text.includes('import')
-  const hasLet = text.includes('let')
-  if (!hasImport && !(qualifier && hasLet)) return []
-  const { visible } = editorIndex(state, text, pos)
-  const options = []
-  const q = prefix.toLowerCase()
-  if (qualifier) {
-    const holder = visible.get(qualifier)
-    if (holder?.members) {
-      for (const [name, sym] of holder.members) {
-        if (!sym?.def?.file.path || !name.toLowerCase().includes(q)) continue
-        options.push({
-          label: name, type: sym.signature ? 'function' : 'variable',
-          detail: [sym.signature, sym.def.file.path].filter(Boolean).join(' · '),
-          info: sym.doc || undefined, boost: 80,
-          ...(sym.signature && { apply: parenApply }),
-        })
-      }
-    } else if (holder?.dictKeys) {
-      for (const key of holder.dictKeys) {
-        if (!key.toLowerCase().includes(q)) continue
-        options.push({ label: key, type: 'property', detail: qualifier + '.' + key, boost: 80 })
-      }
-    }
-    return options
-  }
-  for (const [name, sym] of visible) {
-    if (!sym?.def?.file.path || !name.toLowerCase().includes(q)) continue // local #let already comes from vendor (no dupes)
+let typstTextOf = { doc: null, text: '' } // several lookups per key read the same long document
+function typstScope(state, pos) { // names visible at pos, or null if the document neither defines nor imports any
+  if (tplName || state.doc.length > TYPST_INDEX_MAX || typeof docId === 'undefined') return null
+  if (typstTextOf.doc !== state.doc) typstTextOf = { doc: state.doc, text: state.doc.toString() }
+  const { text } = typstTextOf
+  return /\b(?:let|import)\b/.test(text) ? editorIndex(state, text, pos).visible : null
+}
+const typstMember = (scope, path) => path.split('.').reduce((m, k) => m?.members?.get(k), { members: scope })
+const typstSource = file => file.package || file.path
+
+function importedOptions(state, pos, prefix, qualifier = '', hash = '#') {
+  const visible = typstScope(state, pos)
+  if (!visible) return []
+  const options = [], q = prefix.toLowerCase()
+  const holder = qualifier ? typstMember(visible, qualifier) : { members: visible }
+  if (qualifier) hash = ''
+  for (const [name, sym] of holder?.members || []) {
+    if (!name.toLowerCase().includes(q)) continue
+    if (!qualifier && (sym === null || (sym?.def && (typstSource(sym.def.file) || '') === (activeFile || '')))) continue // local #let already comes from vendor (no dupes)
     options.push({
-      label: '#' + name, type: sym.signature ? 'function' : 'variable',
-      detail: [sym.signature, sym.def.file.path].filter(Boolean).join(' · '),
-      info: sym.doc || undefined, boost: 80,
-      ...(sym.signature && { apply: parenApply }),
+      label: hash + name, type: sym?.signature ? 'function' : sym?.members ? 'namespace' : 'variable',
+      detail: [sym?.signature, sym?.def && typstSource(sym.def.file)].filter(Boolean).join(' · '),
+      info: sym?.doc || undefined, boost: hash || qualifier ? 80 : 30,
+      ...(sym?.signature && { apply: parenApply }),
     })
   }
+  if (!holder?.members && holder?.dictKeys) {
+    for (const key of holder.dictKeys) {
+      if (!key.toLowerCase().includes(q)) continue
+      options.push({ label: key, type: 'property', detail: qualifier + '.' + key, boost: 80 })
+    }
+  }
   return options
+}
+
+function typstSymbolAt(state, node, pos) { // what the name at the cursor means, also inside equations
+  const access = /FieldAccess$/.test(node.parent?.name) ? node.parent : null
+  if (!access && node.parent?.name === 'Named' && node.parent.firstChild.from === node.from) return null
+  const scope = typstScope(state, pos)
+  return scope && typstMember(scope, state.sliceDoc(access ? access.from : node.from, node.to))
 }
 
 function symbolHover(state, pos) {
   const { doc } = state
   if (doc.length > TYPST_INDEX_MAX) return null
   const node = CMV.syntaxTree(state).resolveInner(pos, -1)
-  if (!['Ident', 'RefMarker', 'Label', 'Str'].includes(node.name)) return null
+  if (!['Ident', 'MathIdent', 'RefMarker', 'Label', 'Str'].includes(node.name)) return null
   const isImportStr = node.name === 'Str' && /^(ModuleImport|ModuleInclude)$/.test(node.parent?.name || '')
   if (node.name === 'Str' && !isImportStr) return null
   const text = doc.toString()
@@ -435,7 +534,9 @@ function symbolHover(state, pos) {
   const at = hit => isCurFile(hit.file) && hit.from <= pos && pos <= hit.to
   const citation = index.citations.find(at)
   const link = index.links.find(at)
-  const sym = link && !link.isLabel && index.symbols.find(s => s.def === link.target)
+  const linked = link && !link.isLabel && index.symbols.find(s => s.def === link.target)
+  const plain = !linked && /Ident$/.test(node.name) && typstSymbolAt(state, node, pos) // a package or an equation: nothing to jump to or rename
+  const sym = linked || (plain?.def && plain)
   const labelUseAt = index.labelUses.find(at)
   const labelHere = index.labels.find(at)
   const curFile = (labelHere || labelUseAt || citation || link)?.file
@@ -444,16 +545,15 @@ function symbolHover(state, pos) {
   const isBib = !labelDef && !lScope?.defs.length && citation && bibKeys.includes(citation.name)
   const isFileLink = !sym && !labelDef && isImportStr && link?.target?.file?.path
   if (!sym && !labelDef && !isBib && !isFileLink) return null
-  const hit = isFileLink ? link : (labelDef ? (labelHere || labelUseAt || link || citation) : (citation || link))
+  const hit = sym && !linked ? node : isFileLink ? link : (labelDef ? (labelHere || labelUseAt || link || citation) : (citation || link))
   return { pos: hit.from, end: hit.to, above: true, create() {
     const dom = el('div', 'typ-hover navSymbol')
     const heading = el('div', 'symbolName')
     if (sym) {
-      heading.append(navGlyph(navIcons.editor), el('code', null, '#let ' + sym.def.name + sym.signature))
+      heading.append(navGlyph(navIcons.editor), el('code', null, '#let ' + sym.def.name + (sym.signature.length > 400 ? sym.signature.slice(0, 400) + '…' : sym.signature)))
       dom.append(heading)
       const { file, from } = sym.def
-      const lineNo = file.text.slice(0, from).split('\n').length
-      const meta = [(file.path || activeFile || docTitle) + ':' + lineNo]
+      const meta = [file.package || (file.path || activeFile || docTitle) + ':' + file.text.slice(0, from).split('\n').length]
       if (sym.valuePreview) meta.push('= ' + sym.valuePreview)
       dom.append(el('small', null, meta.join(' · ')))
       if (sym.doc) dom.append(el('div', 'symbolDoc', sym.doc))
@@ -492,6 +592,7 @@ function symbolHover(state, pos) {
       const sub = [author, venue].filter(Boolean).join(' · ')
       if (sub) dom.append(el('small', null, sub))
     }
+    if (sym && !linked) return { dom }
     const actions = el('div', 'symbolActions')
     const action = (mode, label) => {
       const button = el('button', 'ibtn', label)

@@ -8,6 +8,7 @@ import re
 import socket
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.request
 from pathlib import Path
@@ -132,6 +133,11 @@ def base_url(tmp_path_factory):
     from backend.config import _RATE_KEYS
 
     data = tmp_path_factory.mktemp("e2e-data")
+    packages = data / "package-cache" / "preview"  # the app serves these from its cache, no registry needed
+    packages.mkdir(parents=True)
+    for folder in (ROOT / "tests" / "js" / "fixtures" / "packages").iterdir():
+        with tarfile.open(packages / f"{folder.name}.tar.gz", "w:gz") as archive:
+            archive.add(folder, ".")
     port = _free_port()
     env = {**os.environ, "DATA_DIR": str(data), "REGISTRATION": "open", "PYTHONUNBUFFERED": "1",
            # All smoke tests share one egress IP, hence one per-IP rate-limit bucket

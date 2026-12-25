@@ -1,7 +1,7 @@
 """Browser regressions for Typst language intelligence scoping and real worker shadow/cache freshness."""
 import re
 
-from helpers import doc_project, put_file, register, type_source, wait_doc_sync
+from helpers import create_doc, doc_project, put_file, register, type_source, wait_doc_sync
 from playwright.sync_api import expect
 
 
@@ -56,6 +56,43 @@ def test_module_export_scoping_named_params_and_show_dedup(page):
     expect(heading_exact).to_have_count(1)
     expect(labels.filter(has_text="heading.where(level: 1)")).to_have_count(1)
     page.keyboard.press("Escape")
+
+
+def test_package_functions_get_completion_signature_and_hover(page):
+    register(page, "intel_package")
+    create_doc(page, "Package help")
+    wait_doc_sync(page)
+    choices = page.locator(".cm-tooltip-autocomplete:not(.cm-tooltip-autocomplete-disabled) li")
+    editor = page.locator("#cm .cm-content")
+    # The names arrive while the list is already asked for.
+    type_source(page, '#import "@preview/shapes:1.2.0": canvas, dr')
+    page.keyboard.press("Control+Space")
+    choices.filter(has_text=re.compile("^draw")).click()
+    expect(editor).to_contain_text("canvas, draw")
+    page.keyboard.type("\n#canvas({ import draw: *; circ")
+    choice = choices.filter(has_text=re.compile("^circle"))
+    expect(choice).to_have_count(1)  # not the built-in circle as well
+    expect(choice).to_contain_text("@preview/shapes:1.2.0")
+    choice.click()
+    expect(editor).to_contain_text("circle()")
+    signature = page.locator(".typ-sigHelp")
+    expect(signature).to_contain_text("circle(..points, name: none, radius: 1)")
+    expect(signature.locator(".sigDetail")).to_contain_text("Center of the circle.")
+    page.keyboard.type("(0, 0), rad")
+    radius = choices.filter(has_text=re.compile("^radius"))
+    expect(radius).to_contain_text("number = 1")
+    radius.click()
+    expect(editor).to_contain_text("circle((0, 0), radius: )")
+    expect(signature.locator(".active")).to_have_text("radius: 1")
+    page.keyboard.type("2")
+    page.keyboard.press("Escape")
+    expect(signature).to_have_count(0)
+    editor.get_by_text("circle", exact=True).hover()
+    tip = page.locator(".navSymbol")
+    expect(tip).to_contain_text("circle(..points, name: none)")
+    expect(tip).to_contain_text("Draws a circle, see the manual.")
+    expect(tip).to_contain_text("<img src=x onerror=alert(1)>")  # package text is never markup
+    expect(tip.locator("img")).to_have_count(0)
 
 
 def test_reachable_labels_scoping_and_conservative_rename(page):
