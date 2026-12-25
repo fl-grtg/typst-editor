@@ -132,7 +132,7 @@ No reference manager needed: open a `.bib` file and use the plus with the small 
 
 - A single document as `.typ`, PDF, SVG or PNG.
 - A single document as Word (`.docx`) or LaTeX (`.tex`, or a ZIP with its pictures and `references.bib`), to continue the work in another program. The layout is approximate: fonts, colors and page layout are not carried over. Headings, lists, tables, notes, equations, citations and references stay editable, with the numbers from the PDF.
-  - Drawings made with packages such as cetz become pictures. After the export the panel lists what you should check in the file.
+  - Drawings made with packages such as cetz become pictures. If something could not be exported, a message says what is missing or different in the file.
   - Compile LaTeX with XeLaTeX or LuaLaTeX, and with Biber when the ZIP contains a `references.bib`. In Word, right-click the table of contents and choose **Update Field** to get its page numbers.
 - A whole project as ZIP. With Git turned on, the ZIP contains the project's `.git` (history, remote and branch, never the token), and so does the backup under Settings → Backup and storage.
 

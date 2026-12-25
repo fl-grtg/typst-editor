@@ -27,7 +27,8 @@ auth.CURRENT_ROUNDS = 10_000  # 600k PBKDF2 rounds cost ~0.3s per register/login
 pandoc.command = lambda: ["pandoc"]
 convert.convert = lambda kind, data, info: {"text": "= Imported text", "images": [], "bibliography": "",
                                             "issues": {"comment": 2, "header_footer": 1, "formula": 3} if kind == "docx" else {}}
-convert_export.convert = lambda kind, main_text, files: {"data": main_text.encode(), "suffix": kind, "issues": {"picture": 2, "script": 1} if "drawing" in main_text else {}}
+convert_export.convert = lambda kind, main_text, files: {"data": main_text.encode(), "suffix": kind,
+                                                           "issues": {"image": 1, "picture": 2, "script": 1} if "broken" in main_text else {"picture": 2}}
 
 
 STRESS = "stress" in sys.argv[2:]
