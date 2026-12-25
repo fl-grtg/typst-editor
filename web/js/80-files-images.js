@@ -89,7 +89,7 @@ const fileStashKey = (d, k) => 'typst-filestash-' + d + '-' + encodeURIComponent
 let tabSeq = 0 // switch generation: a slow fetch must not write into a newer tab
 const tabVersions = new Map()
 let tabSaveFlight = null
-let tabSig = '', tabT = 0, tabDirty = false
+let tabSig = '', tabT = 0, tabDirty = false, tabHeld = null
 const tabState = new Map() // key -> {a, h, top}: cursor + scroll per tab
 function projectTabEntry(key) {
   const added = [...(window.changeSession?.files.values() || [])].find(f => f.kind === 'document' && f.action === 'add' && key === sessionDocumentTab(f))
@@ -239,7 +239,10 @@ function paintTabs(revealActive = true) {
   const proposalState = [...(window.changeSession?.files.values() || [])].map(f => [f.kind, f.doc_id, f.path, f.action, f.target].join(':')).join('|')
   const sig = [docRole, activeFile, $('title').textContent, labels, proposalState, ...items.map(k => k + '\u0001' + tabErrs(k))].join('|')
   if (sig === tabSig && bar.firstChild) { bar.style.display = ''; paintSuggestionControls(); return }
-  if (pressedIn('tabs')) { queueTabs(); return }
+  if (holdPaint('tabs', () => { const { reveal } = tabHeld; tabHeld = null; paintTabs(reveal) })) {
+    if (tabHeld?.sig !== sig) tabHeld = { sig, reveal: revealActive || !!tabHeld?.reveal } // a repeat of the waiting redraw would have been skipped
+    return
+  }
   tabSig = sig
   const fk = bar.contains(document.activeElement) && document.activeElement.dataset ? (document.activeElement.dataset.k ?? null) : null // repaint drops focus: give it back below
   bar.style.display = ''

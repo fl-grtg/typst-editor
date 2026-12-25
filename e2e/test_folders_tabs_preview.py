@@ -3,7 +3,7 @@ import re
 
 from playwright.sync_api import expect
 
-from e2e.helpers import expand_project, file_paths, hover_click, put_file, register, type_source
+from e2e.helpers import expand_project, file_paths, hover_click, put_file, register, type_source, wait_until
 
 
 def _project(page):
@@ -74,7 +74,16 @@ def test_tab_bar_redraw_does_not_swallow_a_click(page):
     for name in ("Main", "other.typ"):
         page.locator("aside .doc.sub", has_text=name).first.click()
         expect(page.locator("#tabs .on .tn")).to_contain_text(name)
-    tab = page.locator("#tabs .tabw").first
+    bar, tab = page.locator("#tabs"), page.locator("#tabs .tabw").first
+    # A redraw that must not scroll to the active tab still does not when it had to wait.
+    bar.evaluate("bar => { bar.style.maxWidth = '100px'; bar.scrollLeft = 0 }")
+    tab.hover()
+    page.mouse.down()
+    page.evaluate("window.setLang('fr')")
+    page.locator("#cm").hover()
+    page.mouse.up()
+    expect(tab.locator(".tx")).to_have_attribute("aria-label", re.compile("Fermer"))
+    assert bar.evaluate("bar => bar.scrollLeft") == 0
     tab.hover()
     tab.locator(".tx").hover()
     page.mouse.down()
@@ -87,11 +96,17 @@ def test_tab_bar_redraw_does_not_swallow_a_click(page):
 
 def test_sidebar_refresh_does_not_swallow_a_click(page):
     _setup(page, "refresh_pressed")
+    answers = []
+    page.on("response", lambda r: r.url.endswith(("/api/projects", "/api/templates")) and answers.append(r))
     page.locator("aside .doc.sub", has_text="other.typ").hover()
     page.mouse.down()
-    with page.expect_response("**/api/projects"):
-        assert page.request.post("/api/docs/create", data={"title": "Second", "content": "x"}).ok
-    page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))")  # the refresh has the new list
+    assert page.request.post("/api/docs/create", data={"title": "Second", "content": "x"}).ok
+
+    def redraw_due():  # the refresh reads the new list, then the templates, then it redraws
+        new = next((i for i, r in enumerate(answers) if r.url.endswith("/api/projects") and "Second" in r.text()), len(answers))
+        return any(r.url.endswith("/api/templates") and r.text() for r in answers[new:])
+    wait_until(page, redraw_due, "the sidebar refresh")
+    page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))")
     page.mouse.up()
     expect(page.locator("#tabs .on .tn")).to_contain_text("other.typ")
     expect(page.locator("#nav .fhd.project b", has_text="Second")).to_have_count(1)

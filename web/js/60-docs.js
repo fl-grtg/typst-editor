@@ -223,10 +223,25 @@ if (!window.__sideArmed) { window.__sideArmed = true; addEventListener('online',
 let sideResourcesDirty = false
 let projects = []
 let sideN = 0
-let pressed = null // element under a held button or finger: a repaint before the release removes it and the browser sends no click
-addEventListener('pointerdown', e => { pressed = e.target }, true)
-for (const type of ['pointerup', 'pointercancel', 'contextmenu']) addEventListener(type, () => { pressed = null }, true) // a starting drag cancels the pointer
-const pressedIn = id => $(id).contains(pressed)
+// A redraw between press and release removes the pressed element and the browser sends no click: it waits until the click is through.
+let pressed = null, pressT = 0
+const heldPaints = new Map()
+function holdPaint(id, paint) { // true: something in this panel is pressed, paint runs once after the release
+  if (!$(id).contains(pressed)) return false
+  heldPaints.set(id, paint)
+  return true
+}
+function pressEnd() {
+  clearTimeout(pressT)
+  if (!pressed) return
+  pressed = null
+  setTimeout(() => { const waiting = [...heldPaints.values()]; heldPaints.clear(); waiting.forEach(paint => paint()) }, 0)
+}
+addEventListener('pointerdown', e => { clearTimeout(pressT); pressed = e.target }, true)
+addEventListener('pointerup', e => { if (e.pointerType === 'mouse') pressEnd(); else pressT = setTimeout(pressEnd, 300) }, true) // the click of a tap comes later
+for (const type of ['click', 'pointercancel', 'contextmenu']) addEventListener(type, pressEnd, true) // a starting drag cancels the pointer
+addEventListener('pointermove', e => { if (!e.buttons) pressEnd() }, true) // the release got lost
+addEventListener('blur', pressEnd) // only the window's own blur: no capture
 let sidePending = null, sideAgain = false, sideRetry = 0, sideEventTimer = 0
 function queueSidebar() {
   clearTimeout(sideEventTimer)
@@ -272,8 +287,8 @@ async function refreshSidebar() {
   }
   if (sideResourcesDirty) { sideResourcesDirty = false; await resSync() }
   if (document.body.classList.contains('dnd-active')) { window.__sidebarDeferred = true; return } // a refresh already in flight must not repaint mid-drag
-  if (pressedIn('side')) { clearTimeout(sideRetry); sideRetry = setTimeout(() => sidebar(), 350); return }
   lastOwn = d.own; lastShared = d.shared; lastTrash = d.trash
+  if (holdPaint('side', () => sidebar().catch(() => {}))) return
   if (opened === openN) {
     if (docId && docRole && ![...d.own, ...d.shared, ...d.trash].some(x => x.id === docId)) closeView()
     refreshDocRole(d)
