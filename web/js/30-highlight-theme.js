@@ -233,9 +233,9 @@ function showLinkTip(url, x, y) {
     document.body.appendChild(linkTip)
   }
   linkTip.textContent = url.length > 60 ? url.slice(0, 60) + '…' : url
-  const w = linkTip.offsetWidth || 240
-  linkTip.style.left = Math.max(8, Math.min(x - w / 2, innerWidth - w - 8)) + 'px'
-  linkTip.style.top = Math.max(8, y - (linkTip.offsetHeight || 32) - 10) + 'px'
+  const w = linkTip.offsetWidth || 240, z = uiScale / 100 // x/y arrive in client (screen) px
+  linkTip.style.left = Math.max(8, Math.min(x / z - w / 2, layW() - w - 8)) + 'px'
+  linkTip.style.top = Math.max(8, y / z - (linkTip.offsetHeight || 32) - 10) + 'px'
 }
 function linkHoverMove(e) { // preview after short delay, pinned above cursor until the link range is left
   if (e.ctrlKey || e.metaKey || $('pop').style.display !== 'none') { hideLinkTip(); return } // an open card owns the view

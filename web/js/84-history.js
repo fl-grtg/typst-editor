@@ -288,10 +288,10 @@ function showVerCard(row, s, git) { // hover card left of the popover, below the
   if (!row.isConnected || !hist || hist.style.display === 'none') return
   const c = versionDetails(s, git); c.setAttribute('role', 'tooltip')
   document.body.appendChild(c)
-  const pop = hist.getBoundingClientRect(), r = row.getBoundingClientRect(), w = c.offsetWidth, h = c.offsetHeight
+  const pop = layRect(hist), r = layRect(row), w = c.offsetWidth, h = c.offsetHeight
   let left = pop.left - w - 10, top = (r.top + r.bottom - h) / 2
-  if (left < 8) { left = Math.min(Math.max(8, r.left), innerWidth - w - 8); top = r.bottom + 6 }
-  c.style.left = left + 'px'; c.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + 'px'
+  if (left < 8) { left = Math.min(Math.max(8, r.left), layW() - w - 8); top = r.bottom + 6 }
+  c.style.left = left + 'px'; c.style.top = Math.max(8, Math.min(top, layH() - h - 8)) + 'px'
   verCard = c
 }
 document.addEventListener('pointerdown', hideVerCard, true)

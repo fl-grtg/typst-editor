@@ -198,9 +198,9 @@ function openWatchBox(p, btn) {
   })
   document.body.appendChild(box)
   // The phone drawer puts the bell inside the row menu instead of on the row.
-  const r = btn.isConnected ? btn.getBoundingClientRect() : $('side').getBoundingClientRect(), w = box.offsetWidth
-  box.style.top = Math.min(r.bottom + 4, innerHeight - box.offsetHeight - 8) + 'px'
-  box.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px'
+  const r = btn.isConnected ? layRect(btn) : layRect($('side')), w = box.offsetWidth
+  box.style.top = Math.min(r.bottom + 4, layH() - box.offsetHeight - 8) + 'px'
+  box.style.left = Math.max(8, Math.min(r.left, layW() - w - 8)) + 'px'
   btn.setAttribute('aria-expanded', 'true')
   btn.closest('aside .doc, aside .fhd, aside h3')?.classList.add('menu-open')
   const off = e => {

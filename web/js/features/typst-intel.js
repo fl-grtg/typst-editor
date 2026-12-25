@@ -98,7 +98,7 @@ function sigHelpPaint(view) {
       }
     }
   }
-  const coords = view.coordsAtPos(pos)
+  const coords = layCoords(view.coordsAtPos(pos))
   if (!coords) { sigHelpHide(); return }
   const box = sigHelpEl || (sigHelpEl = el('div', 'typ-sigHelp'))
   box.replaceChildren()
@@ -125,9 +125,9 @@ function sigHelpPaint(view) {
   }
   if (!box.isConnected) document.body.appendChild(box)
   const w = box.offsetWidth || 320, h = box.offsetHeight || 40
-  const left = Math.max(8, Math.min(coords.left, innerWidth - w - 8))
+  const left = Math.max(8, Math.min(coords.left, layW() - w - 8))
   const above = coords.top - h - 8
-  const top = above >= 8 ? above : Math.min(innerHeight - h - 8, coords.bottom + 8)
+  const top = above >= 8 ? above : Math.min(layH() - h - 8, coords.bottom + 8)
   box.style.left = left + 'px'
   box.style.top = top + 'px'
 }

@@ -2,7 +2,7 @@
    Top bar
    ========================================================================== */
 header {
-  position: relative; z-index: 220; height: calc(var(--bar) + env(safe-area-inset-top)); flex: none;
+  position: relative; z-index: 220; height: calc(var(--bar) + env(safe-area-inset-top)); flex: none; container-type: inline-size; /* the compact query below follows the layout width (CSS zoom shrinks it, media queries do not) */
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px;
   padding: env(safe-area-inset-top) calc(12px + env(safe-area-inset-right)) 0 calc(10px + env(safe-area-inset-left));
   background: var(--bg); border-bottom: 1px solid var(--line);
@@ -16,6 +16,17 @@ header button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px
 #menubar button { color: var(--text); padding: 0 10px; font-size: 13px; }
 #menubar button[aria-expanded="true"] { background: var(--sel); }
 #menuMore { display: none; }
+@container (max-width: 750px) { /* compact top bar (was a max-width:1100px viewport media query, i.e. 750px of header next to the default sidebar: under CSS zoom the layout width shrinks while viewport media queries do not) */
+  #menubar { display: none; }
+  #menuMore { display: inline-flex; }
+  #docHead { align-items: flex-start; max-width: 100%; }
+  .dhLeft { position: static; margin-right: 4px; }
+  .dhSide { position: static; margin-left: 2px; }
+  #docHead .l1 { max-width: 100%; }
+  #exportBtn span, #shareBtn span, #histBtn span { display: none; }
+  #exportBtn, #shareBtn, #histBtn, #inboxBtn { width: 32px; height: 32px; padding: 0; }
+  #viewSeg button { width: 34px; height: 28px; }
+}
 #docHead { display: flex; flex-direction: column; align-items: center; min-width: 0; max-width: min(44vw, 560px); line-height: 1.2; overflow: visible; }
 #docHead .l1 { position: relative; display: flex; align-items: center; min-width: 0; max-width: calc(100% - 200px); }
 #docCrumb { position: relative; display: flex; align-items: center; min-width: 0; max-width: 100%; height: 28px; padding: 0 8px; box-sizing: border-box; border-radius: var(--r-sm); font-size: 13.5px; cursor: default; -webkit-user-select: none; user-select: none; }

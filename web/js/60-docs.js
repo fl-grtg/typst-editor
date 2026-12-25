@@ -62,12 +62,12 @@ function positionHitBadges() { // black hit tabs: fixed to the sidebar edge, cen
   const side = $('side'), bc = document.body.classList
   const box = bc.contains('wson') ? $('wsFiles') : bc.contains('modon') ? $('moduleDrop') : $('nav')
   if (!side || !box) return
-  const sr = side.getBoundingClientRect(), br = box.getBoundingClientRect()
+  const sr = layRect(side), br = layRect(box)
   const live = $('app').classList.contains('on') && (!bc.contains('noside') || bc.contains('wson') || bc.contains('modon')) &&
     sr.width > 60 && br.height > 0 && br.right > 0
   for (const b of document.querySelectorAll('#nav .doc > .hitN, #wsFiles .doc > .hitN, #tpls .doc > .hitN')) {
     if (!live || !box.contains(b) || b.getClientRects().length === 0) { b.style.visibility = 'hidden'; continue }
-    const rr = b.parentElement.getBoundingClientRect()
+    const rr = layRect(b.parentElement)
     const mid = rr.top + rr.height / 2
     if (!rr.height || mid - 10 < br.top || mid + 10 > br.bottom) { b.style.visibility = 'hidden'; continue }
     b.style.left = (sr.right - 1) + 'px'
@@ -796,10 +796,10 @@ function openSearchFilters(id = 'qFilter') {
   box.appendChild(el('hr'))
   addItem('content', 'docs.sfContent')
   document.body.appendChild(box)
-  const r = $(sfFor).getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, gap = 6
+  const r = layRect($(sfFor)), w = box.offsetWidth, h = box.offsetHeight, gap = 6
   let left = r.right + gap // open to the right of the button, over the editor
-  if (left + w > innerWidth - 8) left = Math.max(8, r.left - w - gap) // narrow viewport: flip back into the sidebar
-  box.style.top = Math.max(8, Math.min(r.top, innerHeight - h - 8)) + 'px'
+  if (left + w > layW() - 8) left = Math.max(8, r.left - w - gap) // narrow viewport: flip back into the sidebar
+  box.style.top = Math.max(8, Math.min(r.top, layH() - h - 8)) + 'px'
   box.style.left = left + 'px'
   $(sfFor).setAttribute('aria-expanded', 'true')
   setTimeout(() => {

@@ -9,6 +9,11 @@
   var openFor = null, idx = -1, openAlign = 'left', menuAction = false, menuHoverAt = 0
   var subFor = null, subIdx = -1, subTimer = null, subHoverAt = 0
   var sheetStack = []
+  function uiZ() { var u = window.uiSize; return u && u.get ? u.get() / 100 : 1 } // CSS zoom factor via the module bridge (like previewZoom)
+  function divRect(r) { var z = uiZ(); return z === 1 ? r : { x: r.x / z, y: r.y / z, left: r.left / z, top: r.top / z, right: r.right / z, bottom: r.bottom / z, width: r.width / z, height: r.height / z } } // layout px: rects stay screen px under CSS zoom
+  function layRect(el) { return divRect(el.getBoundingClientRect()) }
+  function layW() { return window.innerWidth / uiZ() }
+  function layH() { var vv = window.visualViewport; return (vv ? Math.min(window.innerHeight, vv.height) : window.innerHeight) / uiZ() }
 
   function click(id) { var b = $(id); if (b) b.click() }
   function shown(id) { var b = $(id); return !!b && b.style.display !== 'none' && !b.disabled && !b.hidden && !b.classList.contains('type-hidden') }
@@ -329,12 +334,12 @@
   }
   function placeSub(button) {
     submenu.style.maxHeight = ''
-    var r = button.getBoundingClientRect()
+    var r = layRect(button)
     var w = submenu.offsetWidth, h2 = submenu.offsetHeight
     var left = r.right + 3
-    if (left + w > window.innerWidth - 8) left = r.left - w - 3
-    left = Math.max(8, Math.min(left, window.innerWidth - w - 8))
-    var vh = window.visualViewport ? Math.min(window.innerHeight, window.visualViewport.height) : window.innerHeight
+    if (left + w > layW() - 8) left = r.left - w - 3
+    left = Math.max(8, Math.min(left, layW() - w - 8))
+    var vh = layH()
     var top = r.top - 4
     if (top + h2 > vh - 8) top = Math.max(8, vh - h2 - 8)
     submenu.style.left = left + 'px'; submenu.style.top = top + 'px'
@@ -358,7 +363,7 @@
     list.forEach(function (item) { paintMenuItem(submenu, item) })
     submenu.hidden = false
     submenu.style.width = 'max-content'
-    var natural = submenu.getBoundingClientRect().width
+    var natural = submenu.getBoundingClientRect().width / uiZ()
     submenu.style.width = Math.ceil(natural + 10) + 'px' // each submenu gets 10px past its longest row
     placeSub(button)
     button.setAttribute('aria-expanded', 'true')
@@ -503,8 +508,8 @@
       else {
         var stay = !menu.classList.contains('sheet') && !d.close && (d.keepOpen || (d.checked !== undefined && openFor && openFor.closest('#menubar')))
         b.onclick = function () {
-          var br = b.getBoundingClientRect()
-          window.__menuPopOrigin = { left: br.right + 3, top: br.top - 4, anchorLeft: br.left, at: Date.now() }
+          var br = layRect(b)
+          window.__menuPopOrigin = { left: br.right + 3, top: br.top - 4, anchorLeft: br.left, at: Date.now() } // layout px: consumers clamp against the layout viewport
           if (!stay) { close(false); runMenuItem(d); return }
           runMenuItem(d)
           if (d.checked !== undefined) setTimeout(function () { refreshOpen(panel, b) }, 0) // plain keep-open rows (sidebar) do not need a repaint
@@ -535,7 +540,7 @@
         try { list = DEF[name]() } catch (e) { return } // one broken definition must not leave #menu in a half-open state
         if (!list) return
         list.forEach(function (d) { paintMenuItem(menu, d) })
-        max = Math.max(max, menu.getBoundingClientRect().width)
+        max = Math.max(max, menu.getBoundingClientRect().width / uiZ())
       })
     } finally {
       menu.replaceChildren()
@@ -547,10 +552,10 @@
   }
   function place(anchor, align, rect) {
     menu.style.maxHeight = ''
-    var r = rect || anchor.getBoundingClientRect(), w = menu.offsetWidth, h2 = menu.offsetHeight
-    var vh = window.visualViewport ? Math.min(window.innerHeight, window.visualViewport.height) : window.innerHeight
+    var r = divRect(rect || anchor.getBoundingClientRect()), w = menu.offsetWidth, h2 = menu.offsetHeight
+    var vh = layH()
     var left = align === 'right' ? r.right - w : align === 'center' ? r.left + r.width / 2 - w / 2 : r.left
-    left = Math.max(8, Math.min(left, window.innerWidth - w - 8))
+    left = Math.max(8, Math.min(left, layW() - w - 8))
     var top = r.bottom + 6
     if (top + h2 > vh - 8) { // rows near the bottom dock: open upwards when there is more room above
       var above = r.top - h2 - 6
@@ -583,7 +588,7 @@
     menu.hidden = false
     menu.dataset.name = name
     if (width) menu.style.width = width + 'px'
-    else if (opts && opts.matchWidth && r.width) menu.style.width = r.width + 'px'
+    else if (opts && opts.matchWidth && r.width) menu.style.width = (r.width / uiZ()) + 'px'
     else menu.style.removeProperty('width')
     place(anchor, align, r)
     anchor.setAttribute('aria-expanded', 'true')
