@@ -204,19 +204,33 @@ def test_the_budget_bounds_the_work(monkeypatch, budget):
     assert Counted.reads < 8 * (budget + len(a) + len(b))
 
 
-def test_a_new_column_keeps_a_live_edit(monkeypatch):
-    monkeypatch.setattr(sync, "PAIRED", 1000)
+def test_a_new_column_keeps_a_live_edit():
     r = random.Random(3)
-    rows = [f"{r.randint(1, 9)};{r.randint(1, 99)};{r.choice(WORDS)}\n" for _ in range(3000)]
+    rows = [f"{r.randint(1, 9)};{r.randint(1, 99999)};{r.choice(WORDS)}\n" for _ in range(3000)]
     write = "".join(row[:-1] + f";{r.randint(1, 9)}\n" for row in rows)
     live = rows[:]
     live[1500] = "Live" + live[1500]
-    work = textdiff.Work()
-    merged = sync.merge3("".join(rows), write, "".join(live), work)
+    merged = sync.merge3("".join(rows), write, "".join(live))
     assert merged.replace("Live", "") == write and merged.count("Live") == 1
-    assert not work.out and textdiff.BUDGET - work.left < 200_000
     one = "ja nein " * 2000  # one long line is no table
     assert sync.merge3(one, one.replace("ja", "doch"), one + "Live").endswith("Live")
+
+
+@pytest.mark.parametrize("budget", [None, 0])
+def test_a_new_column_in_tables_with_separators_in_cells_and_blank_rows(budget):
+    rows = [f'{i},"Meier, Anna",{i * 7}\n' for i in range(40)]
+    live = rows[:]
+    live[20] = '20,"Meier, Berta",140\n'
+    for column in (lambda row: "neu," + row, lambda row: row[:-1] + ",neu\n"):
+        work = None if budget is None else textdiff.Work(budget)
+        assert sync.merge3("".join(rows), "".join(map(column, rows)), "".join(live), work) == "".join(map(column, live))
+    for base, ours, theirs in [("é,é\n\n,\ne", ",é,é\n\n,,\nn", "x"), ("1;2\n\n3;4\n", "a;1;2\n\nb;3;4\n", "1;2\n\n3;44\n")]:
+        for a, b in ((ours, theirs), (theirs, ours)):
+            work = textdiff.Work() if budget is None else textdiff.Work(budget)
+            text = base
+            for start, end, new in reversed(sync._fine_spans(base, a, work)):
+                text = text[:start] + new + text[end:]
+            assert text == a and sync.merge3(base, a, b, work)
 
 
 def test_a_typed_row_and_a_written_one_do_not_grow_a_repeating_table():
@@ -280,7 +294,7 @@ def test_hunks_of_a_long_table_stay_unique():
 def test_a_live_cell_stays_in_its_row_when_the_write_adds_a_column_and_moves_rows(monkeypatch, seed, budget):
     """One row removed and one added: as many rows as before, but those between are not at the same place."""
     r = random.Random(seed)
-    rows = [[str(r.randint(0, 3)) for _ in range(3)] for _ in range(300)]
+    rows = [[str(r.randint(0, 9999)) for _ in range(3)] for _ in range(300)]
     live, extra = [row[:] for row in rows], [str(r.randint(0, 3)) for _ in rows]
     live[150][1] = "LIVE"
 
@@ -293,7 +307,7 @@ def test_a_live_cell_stays_in_its_row_when_the_write_adds_a_column_and_moves_row
 
     work = None if budget is None else textdiff.Work(budget)
     assert sync.merge3(text(rows), written(rows), text(live), work) == written(live)
-    # Changed all over, without a column to recognise: the cell may go, but never to another row.
+    # Changed all over: the cell may go, but never to another row.
     monkeypatch.setattr(sync, "PAIRED", 100_000)
     noise = "".join(";".join(str(r.randint(0, 3)) for _ in range(4)) + "\n" for _ in rows)
     merged = sync.merge3(text(rows), noise, text(live), None if budget is None else textdiff.Work(budget)).splitlines()

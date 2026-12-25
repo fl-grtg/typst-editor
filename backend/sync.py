@@ -19,7 +19,6 @@ import sqlite3
 import threading
 import time
 from bisect import bisect_left, bisect_right
-from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
@@ -564,9 +563,6 @@ def _fine_spans(old: str, new: str, work: textdiff.Work) -> list[tuple[int, int,
     for s, e, n in text_spans(old, new, work, exact=True):
         a, b = _TOKEN.findall(old[s:e]), _TOKEN.findall(n)
         size = len(a) * len(b)
-        if min(old.count("\n", s, e), n.count("\n")) > 2 and (column := _new_column(old, s, e, n, work)):
-            out += column
-            continue
         pos = [0]
         for t in a:
             pos.append(pos[-1] + len(t))
@@ -576,35 +572,6 @@ def _fine_spans(old: str, new: str, work: textdiff.Work) -> list[tuple[int, int,
             ranges = textdiff.solid(a, b, ranges)
         out += [(s + pos[i1], s + pos[i2], "".join(b[j1:j2])) for i1, i2, j1, j2 in ranges]
     return out
-
-
-def _new_column(old: str, s: int, e: int, new: str, work: textdiff.Work) -> list[tuple[int, int, str]]:
-    """The spans of a table that got a column: without it most rows are equal, and only equal rows are taken for the same."""
-    start, end = old.rfind("\n", 0, s) + 1, old.find("\n", e) + 1 or len(old)
-    a, b = old[start:end].splitlines(True), (old[start:s] + new + old[e:end]).splitlines(True)
-    for mark in ";,\t":
-        width = a[len(a) // 2].count(mark) + 1
-        if not 1 < width < 50 or b[len(b) // 2].count(mark) != width:
-            continue
-        rows, known = [row.split(mark) for row in b], Counter(a)
-
-        def without(n: int, rows: list[list[str]] = rows, mark: str = mark) -> list[str]:
-            return [mark.join(r[:n] + r[n + 1:]) + "".join(r[n:n + 1])[len("".join(r[n:n + 1]).rstrip("\r\n")):] for r in rows]
-        n = max(range(width + 1), key=lambda n: (known & Counter(without(n))).total())
-        same = without(n)
-        if (known & Counter(same)).total() * 2 < len(a):
-            continue
-        pos, out, i, j = [start, *(start + at for at in accumulate(map(len, a)))], [], 0, 0
-        for i1, i2, j1, j2 in [*textdiff.solid(a, same, textdiff.changes(a, same, work)), (len(a), len(a), len(b), len(b))]:
-            for row, cells in zip(range(i, i1), rows[j:j1], strict=True):
-                at = pos[row] + len(mark.join(cells[:n]))
-                if n < len(cells):
-                    out.append((at, at, mark + cells[n].rstrip("\r\n") if n else cells[0] + mark))
-            if i1 < i2 or j1 < j2:
-                out.append((pos[i1], pos[i2], "".join(b[j1:j2])))
-            i, j = i2, j2
-        return out
-    return []
 
 
 def _whole_words(old: str, spans: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
@@ -810,7 +777,13 @@ async def sync_file_rooms(prefix: str = FILE_ROOM, force: bool = False) -> None:
     with _ROOMS_LOCK:
         live = [(k, r) for k, r in rooms.items() if k.startswith(prefix) and _is_file(k)]
     for key, r in live:
-        update = await asyncio.to_thread(_catch_up, key, r, force)
+        try:
+            update = await asyncio.to_thread(_catch_up, key, r, force)
+        except Exception as e:  # the other files still follow and get saved
+            if force:
+                raise
+            log.error("file room %s: could not follow its file: %s", key, e)
+            continue
         if update is False:
             r.dirty = False  # deleted, moved or no longer text: nothing to save it into
             await drop(key)
