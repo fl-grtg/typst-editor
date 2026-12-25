@@ -391,3 +391,57 @@ def test_a_clash_in_one_long_line_does_not_double_the_line():
     line = "ja nein " * 2000
     merged = sync.merge3(line, line.replace("nein", "S", 1), line.replace("nein", "L", 1), textdiff.Work(0))
     assert merged.startswith("ja S L ") and len(merged) < len(line) + 5
+
+
+@pytest.mark.parametrize(("base", "write", "live", "right"), [
+    ("", "written", "typed", "written typed"),
+    ("a b", "a W b", "a typed b", "a W typed b"),
+    ("one\ntwo\n", "one W\ntwo\n", "one typed words\ntwo\n", "one W typed words\ntwo\n"),
+    ("one\n", "one\nW\n", "one\ntyped line\n", "one\nW\ntyped line\n"),
+    ("one", "one W", "one\n", "one W\n"),
+    ("the old cat", "the new cat", "the old typed cat", "the new typed cat"),
+    ("say hel", "say hel W", "say hello there you", "say hello there you W"),  # saved in the middle of a word
+    ("say hel", "say help", "say hello there you", "say help\nsay hello there you\n"),
+    ("a\nb\nc\n", "a\nc\n", "a\nb typed\nc\n", "a\nb typed\nc\n"),
+    ("a b c", "a X c", "a Y with more words c", "a X c\na Y with more words c\n"),
+    ("a", "a hello world", "a hello", "a hello world"),  # the write was made from a text that had the typing already
+    ("a", "a hello", "a hello world", "a hello world"),
+    ("T\n", "T\nHallo Welt.\n\n", "T\nHallo Welt. Ich bin da.\n", "T\nHallo Welt. Ich bin da.\n\n"),
+    ("T\r\n", "T\r\nDer Hund\r\n", "T\r\nDer Hund bellt\r\n", "T\r\nDer Hund bellt\r\n"),
+    ("I.\nHello\n", "I!\nHello world, how a\n", "I.\nHello world, how are you\n", "I!\nHello world, how a\nHello world, how are you\n"),
+    ("T\n\n= B\n", "T\n\n$ a = b $\n\n= B\n", "T\n\n$ c = d $\n\n= B\n", "T\n\n$ a = b $\n\n$ c = d $\n\n= B\n"),
+    ("T\n", "T\nSiehe *hier*\n", "T\n*Wichtig:* lesen\n", "T\nSiehe *hier*\n*Wichtig:* lesen\n"),
+    ("T\n", "T\n```\na\n```\n", "T\n```\nb\n```\n", "T\n```\na\n```\n```\nb\n```\n"),
+    ("T\n", "T\nSiehe Brot\n", "T\nBrot ist gut\n", "T\nSiehe Brot\nBrot ist gut\n"),
+    ("Der Hund", "Der Hund\n\nNeuer Absatz.\n", "Der Hund bellt laut.", "Der Hund bellt laut.\n\nNeuer Absatz.\n"),
+    ("n\n1,5\n2,6\n", "n,o\n1,5,7\n2,6,8\n", "n\n1,5.25\n2,6\n", "n,o\n1,5.25,7\n2,6,8\n"),  # a new column
+    ('1,"a"\n', '1,"a","x"\n', '1,"a b"\n', '1,"a b","x"\n'),
+    ("Der Hund", "Der Hund\n\nNeu.\n", "Der Hund, der bellt.", "Der Hund, der bellt.\n\nNeu.\n"),
+    ("T\nHund\n", "T\nHund bellt und \n", "T\nHund bellt und renn\n", "T\nHund bellt und renn\n"),  # saved after a space
+    ("a b\n", "a b W\n", "a L b\n typed", "a L b W\n typed"),
+    ("1;Meier\n", "1;Meier;Wien\n", "1;Meier Anna\n", "1;Meier Anna;Wien\n"),
+    ("[d]", "[d], [y]", "[d e f]", "[d e f], [y]"),
+    ("#v(1)", "#v(1.5)", "#v(1.25em)", "#v(1.5)"),  # one number changed on both sides
+    ("#f()", "#f(b: 1)", "#f(c: 2, d: 3)", "#f(b: 1, c: 2, d: 3)"),
+    ("the cat", "the dog", "the cats", "the dog"),  # one word changed on both sides
+    ("1;2\n", "1;2;W\n", "1;2;L\n", "1;2;W\n1;2;L\n"),
+])
+def test_text_typed_right_next_to_a_write_stays(base, write, live, right):
+    assert sync.merge3(base, write, live) == right
+
+
+@pytest.mark.parametrize("budget", [None, 0])
+def test_no_typed_word_is_lost_near_a_write(budget):
+    r = random.Random(13)
+    for _ in range(3000):
+        words = [r.choice(WORDS) + r.choice([" ", " ", ". ", "\n", "\n\n"]) for _ in range(r.choice([0, 1, 5, 20]))]
+        spot = r.randint(0, len(words))
+        sides = []
+        for mark in "WL":
+            side = words[:]
+            for k in range(r.randint(1, 3)):
+                i = max(0, min(len(side), spot + r.randint(-2, 2)))
+                side[i:i + r.choice([0, 0, 1, 3])] = [f"{mark}{k}{n} " for n in range(r.randint(2, 4))] + r.choice([[], ["\n"]])
+            sides.append("".join(side))
+        merged = sync.merge3("".join(words), *sides, None if budget is None else textdiff.Work(budget))
+        assert set(re.findall(r"[WL]\d+", " ".join(sides))) <= set(re.findall(r"[WL]\d+", merged)), (words, sides)
