@@ -7,8 +7,8 @@ const names = 'EXPORT_LOSSES, EXPORT_ERRORS, exportLosses'
 function load(globals = {}) {
   const window = {}, buttons = {}, toasts = []
   const $ = id => buttons[id] ||= { classList: { toggle(name, on) { this[name] = on } }, setAttribute(name, value) { this[name] = value } }
-  const all = { window, $, docId: 'd', t: (key, params) => key + (params?.n ? ':' + params.n : params?.msg ? ':' + params.msg : ''), toast: (...args) => toasts.push(args), expServer: null, ...globals }
-  const app = new Function(...Object.keys(all), `let importReady = true\n${source}\nreturn { ${names} }`)(...Object.values(all))
+  const all = { window, $, docId: 'd', docTitle: 'D', t: (key, params) => key + (params?.n ? ':' + params.n : params?.msg ? ':' + params.msg : ''), toast: (...args) => toasts.push(args), expServer: null, ...globals }
+  const app = new Function(...Object.keys(all), `let importReady = true\n${source}\nreturn { ${names}, open(id) { docId = id } }`)(...Object.values(all))
   return { ...app, window, $, toasts }
 }
 const read = path => fs.readFileSync('backend/' + path, 'utf8')
@@ -50,10 +50,12 @@ test('one export at a time, with one message for all losses', async () => {
 
 test('an error offers a new try, like the other exports', async () => {
   let fail = true
-  const app = load({ expServer: async () => { if (fail) throw new Error('x'); return '[]' } })
+  const exported = []
+  const app = load({ expServer: async (fmt, o) => { exported.push(o.doc); if (fail) throw new Error('x'); return '[{"code":"formula","count":1}]' } })
   await app.window.exportAs('docx')
   const [text, retry] = app.toasts[0]
   assert.equal(text, 'downloads.expServerFail:x'); assert.equal(app.window.exportRunning, false)
-  fail = false; await retry()
-  assert.equal(app.toasts.length, 1)
+  app.open('other'); fail = false; await retry() // the document that failed, by its name
+  assert.deepEqual(exported, ['d', 'd'])
+  assert.equal(app.toasts[1][0].description, 'D: downloads.lostFormulas:1')
 })

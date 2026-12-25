@@ -18,7 +18,7 @@ from backend.services import cite_export, cite_tex
 WORD_RE = re.compile(r"\d+|[^\W\d_]+")
 SAMPLES = 3
 CHECKED = 300  # different words looked up once more, fewer in a huge document
-_JOINED = str.maketrans("", "", "\u00ad\u200b\u2060")
+_JOINED = str.maketrans("\u03bf\u03dc", "o\u03dd", "\u00ad\u200b\u2060")
 _INLINE = "a|abbr|b|cite|code|del|em|i|ins|kbd|mark|q|s|samp|small|span|strong|sub|sup|u|var"  # they do not end a word
 _INLINE_RE = re.compile(rf"</?(?:{_INLINE})(?: [^>]*)?>")
 _TAG_RE = re.compile(r"<[^>]*>")
@@ -45,7 +45,7 @@ def missing(source: Text, *found: Text) -> list[str]:
 
 
 def _plain(text: str) -> str:
-    return unicodedata.normalize("NFKC", text.translate(_JOINED))
+    return unicodedata.normalize("NFKC", text).translate(_JOINED)
 
 
 def _letters(formulas: str) -> Counter[str]:
@@ -104,12 +104,13 @@ def of_docx(data: bytes) -> Text:
 _ARGUMENTS = {"begin": 1, "end": 1, "label": 1, "ref": 1, "eqref": 1, "hyperref": 0, "hypertarget": 1, "href": 1, "includegraphics": 1, "setcounter": 2, "renewcommand": 2,
               "def": 1, "multicolumn": 2, "multirow": 2, "vspace": 1, "hspace": 1, "mspace": 1, "tag": 1, "real": 1, "caption": 0, "addcontentsline": 3,
               "labelenumi": 1, "labelenumii": 1, "labelenumiii": 1, "labelenumiv": 1,
-              "autocite": 1, "textcite": 1, "citeauthor": 1, "citeyear": 1, "fullcite": 1, "nocite": 1}
-_CITES = {"autocite", "textcite", "citeauthor", "citeyear", "fullcite"}  # their option is text: "S. 3"
+              "autocite": 1, "cite": 1, "textcite": 1, "citeauthor": 1, "citeyear": 1, "fullcite": 1, "nocite": 1}
+_BREAKS = {"item", "footnote", "footnotetext", "pandocfootnotetext", "newline", "linebreak", "par"}  # a new word begins, in all others it can go on
+_CITES = {"autocite", "cite", "textcite", "citeauthor", "citeyear", "fullcite"}  # their option is text: "S. 3"
 _COLUMNS = {"longtable", "tabular", "minipage", "array"}
 GREEK = {n: unicodedata.lookup(f"GREEK {'CAPITAL' if n[0].isupper() else 'SMALL'} LETTER {'LAMDA' if n.lower() == 'lambda' else n.upper()}") for n in cite_export._GREEK.split()}
 _NAMES = {n: n for n in cite_tex._FUNCTIONS | {"sinh", "sec", "csc", "arcsin", "arccos", "arctan", "coth", "hom", "liminf", "limsup", "lg", "LaTeX", "TeX"}} | GREEK | {
-    n: c for n, c in cite_tex._LETTERS.items() if c.isalnum()}
+    n: c for n, c in cite_tex._LETTERS.items() if c.isalnum()} | {"hslash": "\u0127", "digamma": "\u03dd", "beth": "\u05d1", "gimel": "\u05d2", "daleth": "\u05d3"}
 _TOKEN_RE = re.compile(r"\\begin\{verbatim\}\n(.*?)\\end\{verbatim\}|\\([A-Za-z]+)\*?|\\(.)|[{}$]", re.DOTALL)
 _BRACE_RE = re.compile(r"\\.|[{}]", re.DOTALL)
 
@@ -134,8 +135,13 @@ def of_tex(source: str) -> Text:
             if m[3] in "()[]":
                 out[1].append(" ")
         elif name:
-            parts.append(_NAMES.get(name, " " if formula or name == "item" else ""))
-            if name in _ARGUMENTS:
+            parts.append(_NAMES.get(name, " " if formula or name in _BREAKS else ""))
+            if name == "texorpdfstring":  # the second is the first without formulas
+                end = _group(source, at)
+                for part, inner in zip(out, of_tex(source[at + 1:end - 1]), strict=True):
+                    part.append(inner)
+                at = _group(source, end)
+            elif name in _ARGUMENTS:
                 if name not in _CITES and source[at:at + 1] == "[":
                     at = max(at, source.find("]", at) + 1)
                 elif name in _CITES and source[at:at + 2] == "[{":

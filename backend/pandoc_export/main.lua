@@ -45,7 +45,28 @@ local function signs(inlines)
     return out
   end}
 end
-local function latex(inlines) inlines = signs(pandoc.Inlines(inlines)); return (pandoc.write(pandoc.Pandoc{pandoc.Plain(inlines)}, 'latex'):gsub('%s+$', '')) end
+-- The package of Pandoc for lines under and through the text fails at citations, formulas, notes and lines in lines.
+local function lines(x, inside)
+  local function drawn(command) return function(u)
+    local out, open, close = pandoc.Inlines{}, raw('\\' .. command .. '{'), raw('}')
+    local list, done = lines(u.content, true), true
+    for _, i in ipairs(list) do
+      local notes = pandoc.Inlines{}
+      i = pandoc.Inlines{i}:walk{Note = function(n) notes:insert(n); return {} end}
+      if #i > 0 then
+        if done then out:insert(open); done = false end
+        out:extend((i[1].t == 'Str' or i[1].t == 'Space') and i or pandoc.Inlines{raw('{')} .. i .. {raw('}')})
+      end
+      if #notes > 0 and not done then out:insert(close); done = true end
+      out:extend(notes)
+    end
+    if not done then out:insert(close) end
+    return inside and pandoc.Span(out) or out, false
+  end end
+  return x:walk{traverse = 'topdown', Underline = drawn('uline'), Strikeout = drawn('sout')}
+end
+local function escaped(inlines) return (pandoc.write(pandoc.Pandoc{pandoc.Plain(inlines)}, 'latex'):gsub('%s+$', '')) end
+local function latex(inlines) return escaped(signs(lines(pandoc.Inlines(inlines)))) end
 local function flat(s) return (s:gsub('\194\160', ' '):gsub('%s+', ' '):gsub('^ ', ''):gsub(' $', '')) end
 local function bare(number) return (flat(number):gsub('^[%(%[]', ''):gsub('[%.%):%]]+$', '')) end -- as references show it
 local function escape(s) return (s:gsub('%p', '%%%0')) end
@@ -78,7 +99,7 @@ local function read_index(blocks)
       end
       local number = flat(str(link))
       -- A template can write a heading by a second one without a number: the first one counts.
-      if not index[id] or index[id].number == '' then index[id] = {kind = attr(b, 'kind'), id = id, level = tonumber(attr(b, 'level')) or 1, text = attr(b, 'text'), number = number} end
+      if not index[id] or index[id].number == '' then index[id] = {kind = attr(b, 'kind'), id = id, level = tonumber(attr(b, 'level')) or 1, unlisted = attr(b, 'outlined') == 'false', text = attr(b, 'text'), number = number} end
     end
     return false
   end)
@@ -116,27 +137,74 @@ end
 
 -- Formulas ----------------------------------------------------------------------------------------
 
--- Only the reader of MathML makes formulas, and it escapes text. Commands that do more than print can never be right.
-local COMMANDS = pandoc.List{'input', 'include', 'write', 'immediate', 'openin', 'openout', 'read', 'readline', 'catcode', 'def', 'edef', 'gdef', 'xdef', 'let', 'futurelet',
-  'csname', 'expandafter', 'directlua', 'special', 'usepackage', 'newcommand', 'renewcommand', 'includegraphics', 'verbatiminput', 'lstinputlisting', 'scantokens'}
+-- All that Pandoc writes into a formula. Whatever else is there did not come from its reader of MathML.
+local COMMANDS, ENVIRONMENTS = {}, {}
+for name in ([[
+Bbbk Big Bigg Biggl Biggr Bigl Bigr Bumpeq Cap Cup Delta Diamond Doteq Downarrow Finv Game Gamma Im Join Lambda Leftarrow Leftrightarrow Lleftarrow Longleftarrow Longleftrightarrow
+Longrightarrow Lsh Omega Phi Pi Pr Psi Re Rightarrow Rrightarrow Rsh Sigma Subset Supset Theta Uparrow Updownarrow Upsilon Vdash Vvdash Xi acute aleph alpha amalg angle approx approxeq
+arccos arcsin arctan arg ast asymp backepsilon backprime backsim backsimeq backslash bar barwedge bcancel because beta beth between big bigcap bigcup bigg biggl biggr bigl bigodot bigoplus
+bigotimes bigr bigsqcup bigstar bigtriangledown bigtriangleup biguplus bigvee bigwedge binom blacklozenge blacksquare bot bowtie boxdot boxed boxminus boxplus boxtimes breve bullet bumpeq
+cancel cap cdot cdots centerdot check chi circ circeq circlearrowleft circlearrowright circledast circledcirc circleddash clubsuit complement cong coprod cos cosh cot coth csc cup
+curlyeqprec curlyeqsucc curlyvee curlywedge curvearrowleft curvearrowright dagger daleth dashv ddagger ddddot dddot ddot ddots deg delta det dfrac diamond diamondsuit digamma dim div
+divideontimes dot doteq dotplus doublebarwedge downarrow downdownarrows downharpoonleft downharpoonright ell enspace epsilon eqcirc eqsim eqslantgtr eqslantless equiv eta eth exists exp
+fallingdotseq flat forall frac frown gamma gcd genfrac geq geqq geqslant gg ggg gimel gnapprox gneq gneqq gnsim grave gtrapprox gtrdot gtreqless gtreqqless gtrless gtrsim hat heartsuit hom
+hookleftarrow hookrightarrow hslash hspace iiiint iiint iint imath in inf infty injlim int intercal iota jmath kappa ker lambda land langle lbrack lceil ldots left leftarrow leftarrowtail
+leftharpoondown leftharpoonup leftleftarrows leftrightarrow leftrightarrows leftrightharpoons leftrightsquigarrow leftthreetimes leq leqq leqslant lessapprox lessdot lesseqgtr lesseqqgtr
+lessgtr lesssim lfloor lg lgroup lhd lim liminf limits limsup ll lll ln lnapprox lneq lneqq lnsim log longleftarrow longleftrightarrow longmapsto longrightarrow looparrowleft looparrowright
+lozenge ltimes mapsto mathbb mathbf mathbin mathcal mathfrak mathit mathop mathrel mathring mathrm mathsf mathtt max measuredangle mid middle min models mp mspace mu multimap nLeftarrow
+nLeftrightarrow nRightarrow nVDash nVdash nabla natural ncong nearrow neg neq nexists ngeq ngtr ni nleftarrow nleftrightarrow nleq nless nmid not notin nparallel nprec npreceq nrightarrow
+nsim nsubseteq nsucc nsucceq nsupseteq ntriangleleft ntrianglelefteq ntriangleright ntrianglerighteq nu nvDash nvdash nwarrow odot oint omega ominus operatorname oplus oslash otimes
+overbrace overbracket overleftarrow overleftrightarrow overline overrightarrow overset parallel partial perp phantom phi pi pitchfork pm pounds prec precapprox preccurlyeq preceq precnapprox
+precnsim precsim prime prod projlim propto psi qquad quad rangle rbrack rceil rfloor rgroup rhd rho right rightarrow rightarrowtail rightharpoondown rightharpoonup rightleftarrows
+rightleftharpoons rightrightarrows rightsquigarrow rightthreetimes risingdotseq rtimes searrow sec setminus sharp sigma sim simeq sin sinh slash smallsetminus smile spadesuit sphericalangle
+sqcap sqcup sqrt sqsubseteq sqsupseteq square star subset subseteq subseteqq subsetneq subsetneqq substack succ succapprox succcurlyeq succeq succnapprox succnsim succsim sum sup supset
+supseteq supseteqq supsetneq supsetneqq swarrow tan tanh tau text textasciicircum textasciitilde textbackslash textbf textit textsf texttt tfrac therefore theta tilde times top triangledown
+triangleleft trianglelefteq triangleq triangleright trianglerighteq twoheadleftarrow twoheadrightarrow underbar underbrace underbracket underleftarrow underline underrightarrow underset
+uparrow updownarrow upharpoonleft upharpoonright uplus upsilon upuparrows vDash varepsilon varkappa varnothing varphi varpi varrho varsigma vartheta vartriangle vartriangleleft
+vartriangleright vdash vdots vec vee veebar widehat widetilde wp wr xcancel xi xleftarrow xrightarrow zeta
+]]):gmatch('%a+') do COMMANDS[name] = true end
+for name in ('matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix cases aligned array'):gmatch('%a+') do ENVIRONMENTS[name] = true end
+local function harmless(s)
+  local at, braces, envs = 1, 0, 0
+  while true do
+    at = s:find('[\\{}&%%#$^]', at)
+    if not at then return braces == 0 and envs == 0 end
+    local sign, name = s:sub(at, at), s:match('^\\(%a+)', at)
+    if name == 'begin' or name == 'end' then
+      if not ENVIRONMENTS[s:match('^{(%a+)}', at + #name + 1)] then return false end
+      envs = envs + (name == 'begin' and 1 or -1)
+    elseif name and not COMMANDS[name] or sign == '\\' and not name and not s:match('^[ {}|;:,!%%$_#&\\]', at + 1)
+      or sign == '&' and envs == 0 or sign:match('[%%#$]') or s:match('^%^%^', at) then return false end
+    braces = braces + (sign == '{' and 1 or sign == '}' and -1 or 0)
+    if braces < 0 or envs < 0 then return false end
+    at = at + (name and #name + 1 or sign == '\\' and 2 or 1)
+  end
+end
 local SIGNED = {['\238\128\129'] = '\\overline', ['\238\128\130'] = '\\underline', ['\238\128\131'] = '\\cancel'} -- see prelude.typ
 local function formula(m)
   local s = m.text
-  for name in s:gmatch('\\(%a+)') do
-    if COMMANDS:includes(name) then issue('formula'); return pandoc.Str(s) end
-  end
+  if not harmless(s) then issue('formula'); return pandoc.Str(s) end
   s = s:gsub('[_^]{}', '')  -- Word shows empty boxes for them
   for sign, command in pairs(SIGNED) do
     local n
     repeat s, n = s:gsub('\\underset{\\text{' .. sign .. '}}(%b{})', function(body) return command .. body end) until n == 0
   end
   if tex then
-    -- Outside of \text: letters with accents are missing in the font, and x'' as a power is an error before another power.
+    -- x'' is a power itself and an error beside another one
+    s = s:gsub("('+)(_?%b{})%^(%b{})", function(q, low, high) return low:sub(1, 1) == '_' and '{}' .. low .. '^{' .. q .. high:sub(2) or nil end)
+    s = s:gsub("('+)%^(%b{})", function(q, high) return '{}^{' .. q .. high:sub(2) end)
+    for _, sign in ipairs{'|', '\\Join'} do s = s:gsub(sign .. '\\limits', '\\mathop{' .. sign .. '}\\limits') end
+    -- LaTeX's fonts for letters in formulas have no Greek
+    s = s:gsub('\\math(%a%a+){([^{}]*)}', function(font, letter)
+      local greek = input.greek[letter] or letter:match('^\\%a+$')
+      return greek and (font == 'bf' and '\\boldsymbol{' .. greek .. '}' or '{' .. greek .. '}')
+    end)
+    -- Outside of \text: letters with accents are missing in the font.
     local out, at = {}, 1
     while at <= #s do
       local from, to = s:find('\\text%b{}', at)
       out[#out + 1] = s:sub(at, (from or #s + 1) - 1):gsub('\195[\128-\191]', function(c) return c ~= '\195\151' and c ~= '\195\183' and '\\text{' .. c .. '}' or nil end)
-        :gsub("%^{('+)}", function(q) return '^{' .. ('\\prime'):rep(#q) .. '}' end):gsub("'+", function(q) return '{}^{' .. ('\\prime'):rep(#q) .. '}' end)
+        :gsub("%^{('+)(}?)", function(q, rest) return '^{' .. ('\\prime'):rep(#q) .. (rest == '' and ' ' or rest) end):gsub("'+", function(q) return '{}^{' .. ('\\prime'):rep(#q) .. '}' end)
       if not from then break end
       out[#out + 1] = s:sub(from, to); at = to + 1
     end
@@ -144,6 +212,14 @@ local function formula(m)
   end
   m.text = s
   return m
+end
+
+-- LaTeX writes headings and captions into the contents, too: these commands do not survive that.
+local function moving(inlines)
+  return inlines:walk{Math = function(m)
+    for _, name in ipairs{'overset', 'underset', 'substack'} do m.text = m.text:gsub('\\' .. name, '\\protect%0') end
+    return m
+  end}
 end
 
 -- Pandoc turns the aligned lines of an equation into a plain matrix: \begin{matrix} a & {= b} \\ ... \end{matrix}
@@ -221,8 +297,8 @@ local function header(entry, content)
     if entry.number == '' then h.classes = {'unnumbered'} end
     return {h}
   end
-  if entry.number == '' or level > #LEVELS then
-    h.classes = {'unnumbered'}
+  if entry.number == '' or level > #LEVELS or entry.unlisted then  -- LaTeX lists all it numbers
+    h.classes = {'unnumbered', entry.unlisted and 'unlisted' or nil}
     if entry.number ~= '' then h.content = pandoc.Inlines{pandoc.Str(entry.number), pandoc.Space()} .. h.content end
     return {h}
   end
@@ -242,6 +318,18 @@ local function header(entry, content)
 end
 
 -- The content of a heading without the number Typst wrote before it.
+-- Pandoc writes titles without a number into the contents as they are: formulas break the bookmarks of the PDF then.
+local function listed(h)
+  h.content = moving(h.content):walk{Note = function(n) return pandoc.Note{pandoc.Plain(pandoc.utils.blocks_to_inlines(n.content, {pandoc.LineBreak()}))} end}
+  if h.level > #LEVELS or not h.classes:includes('unnumbered') or h.classes:includes('unlisted') then return h end
+  local function none() return {} end
+  local title = h.content:walk{Note = none, Image = none, Span = function(s) return s.content end, Link = function(l) return l.content end}
+  local plain = escaped{pandoc.Str(str(title:walk{RawInline = none, Math = function(m) return pandoc.Str((pandoc.write(pandoc.Pandoc{pandoc.Plain{m}}, 'plain'):gsub('%s+$', ''))) end}))}
+  local full = latex(title)
+  h.classes:insert('unlisted')
+  return {h, rawblock('\\addcontentsline{toc}{' .. LEVELS[h.level] .. '}{' .. (full == plain and full or '\\texorpdfstring{' .. full .. '}{' .. plain .. '}') .. '}')}
+end
+
 local function title_of(entry, list)
   local text = flat(str(list))
   if entry.number ~= '' and text:sub(1, #entry.number) == entry.number then
@@ -407,7 +495,10 @@ local function figure(g)
   words[kind] = words[kind] or entry.text
   if words[kind] ~= entry.text then change[#change + 1] = '\\renewcommand{\\' .. kind .. 'name}{' .. latex(pandoc.Inlines(entry.text)) .. '}' end
   numbered[g.identifier] = number
-  caption = pandoc.Caption{pandoc.Plain(caption_text(entry, list))}
+  list = moving(caption_text(entry, list)):walk{Math = function(m)  -- longtable makes a space of \\ and fails at \begin outside of braces
+    if m.text:match('\\begin') then m.text = m.text:gsub('\\\\%s', '\\cr '); return {raw('{'), m, raw('}')} end
+  end}
+  caption = pandoc.Caption{pandoc.Plain(list)}
   local out
   if single then single.caption = caption; single.identifier = id; out = single
   else out = pandoc.Figure(unfloat(body), caption, {id = id}) end
@@ -426,7 +517,7 @@ local function read_notes(d)
   end end
 end
 
-local function cite(s)
+local function cite(s, inside)
   if not is(s, 'cite') then return end
   local form, key = attr(s, 'form'), attr(s, 'key')
   local supplement
@@ -436,12 +527,20 @@ local function cite(s)
   record(s.content)
   s:walk{Span = function(x) if is(x, 'noteref') and notes[attr(x, 'note')] then record(notes[attr(x, 'note')]) end end}  -- styles with notes
   if form == 'none' or supplement and str(supplement) == '' then supplement = nil end
-  return raw('\\' .. command .. (supplement and '[{' .. latex(supplement) .. '}]' or '') .. '{' .. key .. '}')
+  local source = (supplement and '[{' .. latex(supplement) .. '}]' or '') .. '{' .. key .. '}'
+  if input.notes and (command == 'autocite' or command == 'textcite') then  -- biblatex's own notes get lost in captions
+    local out = pandoc.Inlines{raw('\\cite' .. source)}
+    if not inside then out = pandoc.Inlines{pandoc.Note{pandoc.Plain{out[1], pandoc.Str('.')}}} end
+    if command == 'textcite' then out:insert(1, raw('\\citeauthor{' .. key .. '}')) end
+    return out
+  end
+  return raw('\\' .. command .. source)
 end
 
 local function join_cites(list)  -- \autocite{a} \autocite{b} -> \autocite{a,b}
   local out = pandoc.Inlines{}
   for _, x in ipairs(list) do
+    if x.t == 'Note' and out[#out] and out[#out].t == 'Space' and str(x.content) == '.' then out:remove() end  -- a citation as a note stands at its word
     local key = x.t == 'RawInline' and x.text:match('^\\autocite{(.*)}$')
     local n = #out
     local before = key and (out[n] and out[n].t == 'Space' and n - 1 or n)
@@ -473,12 +572,17 @@ local function lead(blocks, inlines) -- put them before the text of the blocks
 end
 
 local visit, inline
-local used_notes, inner, stars = {}, nil, ''
+local used_notes, inner, stars, nested = {}, nil, '', 0
 local function note(s)
   local id = attr(s, 'note')
-  if not notes[id] or used_notes[id] then return pandoc.Superscript(s.content) end
-  used_notes[id] = true
+  if not notes[id] or used_notes[id] then
+    local number = tonumber(str(s.content))
+    if number and (used_notes[id] or 0) > 0 then record(s.content); return pandoc.Superscript{pandoc.Str(tostring(number - used_notes[id]))} end
+    return pandoc.Superscript(s.content)
+  end
   local outer = inner
+  if outer then nested = nested + 1 end
+  used_notes[id] = nested  -- they have a number in Typst only
   inner, stars = pandoc.Blocks{}, outer and stars or ''
   local body = confined(visit(notes[id]):walk(inline)) .. inner
   inner = outer
@@ -635,7 +739,9 @@ local function enumeration(d)
   local out = pandoc.Blocks{}
   for n, item in ipairs(items) do
     local label = labels and labels[n] and labels[n].content or pandoc.Inlines{}
-    if tex then items[n] = lead(item, {raw('[{' .. latex(label) .. '}]')})
+    if tex and #str(label) < 15 and not str(label):match('^%s*$') and not label:find_if(function(x) return x.t ~= 'Str' and x.t ~= 'Space' end) then
+      items[n] = lead(item, {raw('[{' .. latex(label) .. '}]')})
+    elseif tex then items[n] = lead(item, pandoc.Inlines{raw('[]')} .. label .. {pandoc.Space()})  -- would stand outside of the page
     else out:extend(lead(item, label .. {pandoc.Space()})) end
   end
   return tex and pandoc.BulletList(items) or out
@@ -691,7 +797,8 @@ function visit(blocks)
     elseif b.t == 'BulletList' or b.t == 'OrderedList' then
       b.content = b.content:map(function(item) return visit(item) end); add(b)
     elseif b.t == 'DefinitionList' then
-      b.content = b.content:map(function(item) return {item[1], pandoc.List(item[2]):map(function(x) return visit(x) end)} end); add(b)
+      -- in braces: LaTeX's term ends at the first bracket
+      b.content = b.content:map(function(item) return {tex and pandoc.Inlines{raw('{')} .. item[1] .. {raw('}')} or item[1], pandoc.List(item[2]):map(function(x) return visit(x) end)} end); add(b)
     elseif b.t ~= 'Para' and b.t ~= 'Plain' or not add_title(b) then add(b) end
     k = k + 1
   end
@@ -729,8 +836,8 @@ function Pandoc(d)
   end}
   blocks = blocks:filter(function(b) if is(b, 'notes') then read_notes(b); return false end return true end)
   -- First of all: citations can stand in notes and can be notes.
-  blocks = blocks:walk{Span = cite}
-  for id, item in pairs(notes) do notes[id] = item:walk{Span = cite} end
+  blocks = blocks:walk{Span = function(s) return cite(s) end}
+  for id, item in pairs(notes) do notes[id] = item:walk{Span = function(s) return cite(s, true) end} end
   blocks = visit(blocks)
   inline = {Image = image, Span = span}
   local cells = {Table = function(t)
@@ -753,7 +860,7 @@ function Pandoc(d)
   end}
   blocks = blocks:walk{Link = link}
   if tex then
-    blocks = signs(blocks:walk{Inlines = join_cites, CodeBlock = function(b) if b.text:match('\\end%s*{%s*verbatim') then return code_lines(b) end end})
+    blocks = signs(lines(blocks:walk{Header = listed}):walk{Inlines = join_cites, CodeBlock = function(b) if b.text:match('\\end%s*{%s*verbatim') then return code_lines(b) end end})
     local start = pandoc.Blocks{}
     for _, kind in ipairs{'figure', 'table'} do
       if words[kind] then start:insert(rawblock('\\renewcommand{\\' .. kind .. 'name}{' .. latex(pandoc.Inlines(words[kind])) .. '}')) end

@@ -12,8 +12,8 @@ const expName = (cd, fb) => {
   return m ? m[1] : fb
 }
 async function expServer(fmt, o) { // CLI sandbox: standards/pages/ppi (WASM cannot do them)
-  const doc = docId, epoch = openN, name = dlName('.' + fmt)
-  if (!await flushTab() || doc !== docId || epoch !== openN) throw new Error(t('downloads.saveBeforeExport'))
+  const doc = o.doc || docId, epoch = openN, name = dlName('.' + fmt)
+  if (doc === docId && (!await flushTab() || doc !== docId || epoch !== openN)) throw new Error(t('downloads.saveBeforeExport'))
   const q = new URLSearchParams({ format: fmt })
   if (o.std && o.std !== 'none') q.set('pdf_standard', o.std)
   if (o.pages) q.set('pages', o.pages)

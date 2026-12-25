@@ -33,13 +33,14 @@ def test_definitions_cannot_grow_without_end():
         cite_export.cited([bib.encode() + b"@book{a, title = a60}"], {"a"})
 
 
-@pytest.mark.parametrize("title", [r"\@input{x}", r"\@@end", r"\input{x}", r"\write18{id}", "^^5cinput", r"\csname input\endcsname", r"\def\a{}", "$x", "a}{b\\"])
+@pytest.mark.parametrize("title", [r"\@input{x}", r"\@@end", r"\input{x}", r"\write18{id}", "^^5cinput", r"\csname input\endcsname", r"\def\a{}", r"\href{run:calc.exe}{x}", r"\url|run:calc.exe|", "$x", "a}{b\\"])
 def test_code_and_broken_fields_are_refused(title):
     with pytest.raises(cite_export.Unusable):
         cite_export.cited([b"@book{a, title = {" + title.encode() + b"}, year = 2001}"], {"a"})
 
 
 def test_missing_keys_and_unreadable_files_are_refused():
-    for data, key in ((BIB, "nope"), (b"\xff\xfe", "a"), (b"a: {type: book}", "a"), (b'@book{a, url = {x} \\input{y}}', "a")):
+    for data, key in ((BIB, "nope"), (b"\xff\xfe", "a"), (b"a: {type: book}", "a"), (b'@book{a, url = {x} \\input{y}}', "a"),
+                      (b"@book{a, url = {run:calc.exe}}", "a"), (b"@book{a, url = {file:///C:/a.exe}}", "a"), (b"@book{a, eprint = {run:calc.exe}}", "a")):
         with pytest.raises(cite_export.Unusable):
             cite_export.cited([data], {key})

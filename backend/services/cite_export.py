@@ -22,6 +22,8 @@ _TEXT = ("c v u H k r b d t i j l L o O ss ae AE oe OE aa AA dh DH dj DJ th TH n
          "S P slash sqrt frac prime noopsort")
 COMMANDS = {*_GREEK.split(), *_TEXT.split(), *cite_tex._SYMBOLS, *cite_tex._LETTERS, *cite_tex._FUNCTIONS, *cite_tex._STYLES, *cite_tex._ACCENTS}
 SIGNS = {*"'\"`^~=.&%$#_{}-/ ,;:!|\\\n"}  # accents, escaped characters and spaces, but not \@
+LINK = r"(?:https?://|mailto:)"  # others could open files and programs of the reader
+_LINK_RE = re.compile(rf"\\(?:href|url)(?![A-Za-z])(?!\s*\{{\s*{LINK})")
 _COMMAND_RE = re.compile(r"\\([A-Za-z]+|.|$)", re.DOTALL)
 _SPECIAL_RE = re.compile(r"\\.|[&%#_^~]", re.DOTALL)
 
@@ -34,8 +36,13 @@ def _value(name: str, value: str) -> str:
     if name in VERBATIM:
         if re.search(r"[\\{}\s]", value.strip()):
             raise Unusable(name)
-        return value.strip()
-    if "^^" in value or any(m[1] not in COMMANDS if m[1].isalpha() else m[1] not in SIGNS for m in _COMMAND_RE.finditer(value)):
+        value = value.strip()
+        if name == "url" and value.startswith("www."):
+            value = "https://" + value
+        if value and not re.match({"url": LINK, "eprint": rf"{LINK}|arxiv:|(?![A-Za-z][\w+.-]*:)"}.get(name, ""), value, re.IGNORECASE):
+            raise Unusable(name)
+        return value
+    if "^^" in value or _LINK_RE.search(value) or any(m[1] not in COMMANDS if m[1].isalpha() else m[1] not in SIGNS for m in _COMMAND_RE.finditer(value)):
         raise Unusable(name)
     depth = 0
     for m in re.finditer(r"\\.|[{}]", value, re.DOTALL):

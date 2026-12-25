@@ -13,17 +13,18 @@ function exportLosses(header) { // [{code, count}] as JSON -> one sentence per k
   return Object.keys(EXPORT_LOSSES).filter(code => counts.get(code) > 0)
     .map(code => t(code === 'image' && counts.get(code) === 1 ? 'downloads.lostImage' : EXPORT_LOSSES[code], { n: counts.get(code) }))
 }
-window.exportAs = async fmt => {
-  if (!docId || window.exportRunning) return
+window.exportAs = async (fmt, doc = docId, title = docTitle) => {
+  if (!doc || window.exportRunning) return
+  const named = text => doc === docId ? text : title + ': ' + text // another document is open by now
   const busy = on => {
     window.exportRunning = on
     for (const id of ['exportBtn', 'mobileExport']) { $(id).classList.toggle('exporting', on); $(id).setAttribute('aria-busy', String(on)) }
   }
   busy(true)
   try {
-    const losses = exportLosses(await expServer(fmt, {}))
-    if (losses.length) toast({ description: losses.join(' '), type: 'warning', duration: 10000 + 4000 * losses.length })
+    const losses = exportLosses(await expServer(fmt, { doc }))
+    if (losses.length) toast({ description: named(losses.join(' ')), type: 'warning', duration: 10000 + 4000 * losses.length })
   } catch (e) {
-    toast(t('downloads.expServerFail', { msg: e.message || '' }), () => window.exportAs(fmt))
+    toast(named(t('downloads.expServerFail', { msg: e.message || '' })), () => window.exportAs(fmt, doc, title))
   } finally { busy(false) }
 }

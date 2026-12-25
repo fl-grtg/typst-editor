@@ -253,10 +253,27 @@ $x$ #html.elem("math", html.elem("semantics", html.elem("mi")[x] + html.elem("an
     'html.elem("sCript", attrs: (type: "math/tex"))[CODE]', 'html.elem("math", html.elem("semantics", html.elem("mi")[x] + html.elem("aNNotation", attrs: (encoding: "application/x-tex"))[CODE]))',
     'html.elem("mAth", html.elem("Annotation", attrs: (encoding: "application/x-tex"))[CODE])', 'html.elem("textarea", "<script type=\\"math/tex\\">CODE</script>")',
     'html.elem("span", attrs: (class: "math inline"))[CODE]', 'html.elem("math", html.elem("mtext")[CODE] + html.elem("mi")[CODE] + html.elem("mo", attrs: (form: "CODE"))[CODE])',
+    'html.elem("math", html.elem("semantics", html.elem("svg", html.elem("annotation", attrs: (encoding: "application/x-tex"))[CODE])))',
+    'html.elem("SVG", attrs: (viewBox: "0 0 1 1"), html.elem("math", html.elem("semantics", html.elem("annotation", attrs: (encoding: "application/x-tex"))[CODE])))',
+    'html.elem("math", html.elem("math")[a] + html.elem("svg", html.elem("script", attrs: (type: "math/tex"))[CODE]))',
     'html.elem("pre", attrs: (class: "latex"))[CODE]', 'html.elem("div", attrs: (data-x: "<annotation encoding=\\"application/x-tex\\">", id: "CODE"))[CODE]'])
 def test_no_tag_carries_latex(evil):
     text, _ = tex(f'#context if target() == "html" {{ {evil.replace("CODE", chr(92) * 2 + "input{x}")} }}')
     assert "\\input" not in text.replace("\\textbackslash", "") and not re.search(r"(?<!textbackslash )input\{x", text)
+
+
+def test_code_in_the_finished_file_stops_the_export(monkeypatch):
+    # As if the first layer let it through: Pandoc takes the TeX code of an annotation.
+    real = convert_export._marked
+    for source in (r"^^5cinput{x}", r"\InputIfFileExists{x}{}{}", r"x\\\input{x}", r"} \write18{x} {", "50 % 1", "a & b", r"\begin{verbatim}", "a_#1"):
+        evil = f'<math><semantics><svg><annotation encoding="application/x-tex">{source.replace("&", "&amp;")}</annotation></svg></semantics></math>'
+        monkeypatch.setattr(convert_export, "_marked", lambda text, mark, evil=evil: re.sub("<math.*?</math>", lambda _: evil, real(text, mark)))
+        text, out = tex("Eins $q$")
+        assert out["issues"]["formula"] == 1 and "\\(" not in text, text
+    for body in ("^^5c", r"\\\input{x}", r"\InputIfFileExists{x}{}{}", r"\def\x{}", "x \\begin{verbatim}\n\\input{x}\n\\end{verbatim}", r"\makeatletter"):
+        assert convert_export._runs_code(body), body
+    for body in ("\\begin{verbatim}\n\\input{x} ^^5c\n\\end{verbatim}", r"\\input", r"\textbackslash input\{x\} \^{}\^{}", r"\def\labelenumi{a}", r"\includegraphics{figures/a}"):
+        assert not convert_export._runs_code(body), body
 
 
 def test_unsafe_sources_stay_text():
@@ -342,6 +359,14 @@ def test_lists_keep_their_numbers():
 
 
 def test_formulas_with_lines_spaces_and_letters():
+    # Every command Pandoc writes for a formula has to be in the list of main.lua, and what the fonts for text do not have needs the font for formulas.
+    text, out = tex("""#for (name, s) in dictionary(sym) { if type(s) == symbol [$a #s b$ ] }
+$ mat(1, 2; 3, 4) cases(a "wenn" b, c & d) vec(a, b) binom(n, k) sqrt(x) root(3, x) lr([a, b/c)) limits(sum)_a^b attach(a, tl: 1, br: 2) hat(x y) arrow(x) dot.triple(x) $
+$ underbrace(a, "b") overbrace(a, b) underbracket(a) op("Hom")_x lim_(x -> 0) stretch(->)^"a" # % & \\$ \\_ {a} "\\ ^ ~ # % & $ _ {" f'_1^2 prime^2 a prime^T frak(a) cal(B) sans(c) mono(d) bb(E) $
+$Delta bold(alpha) bold("Wort") "μm"$""".replace(" # % & ", " \\# % \\& "))
+    assert "formula" not in out["issues"] and out["missing"] == []
+    for part in [r"{\Delta}", r"\boldsymbol{\alpha}", r"\mathbf{W}\mathbf{o}", r"\mu\text{m}", r"f_{1}^{\prime 2}", r"a{}^{\prime T}"]:
+        assert part in text, (part, text[-2500:])
     main = "$overline(x) + underline(y) + cancel(z) quad a + ä + x' x'' prime$"
     text, out = tex(main)
     assert out["issues"] == {} and "usepackage{cancel}" in out["data"].decode()
@@ -358,6 +383,27 @@ def test_signs_that_the_font_of_latex_does_not_have():
         assert tex(main)[1]["issues"] == {"script": 1}
 
 
+def test_titles_and_lines_that_latex_can_read():
+    text, out = tex("""#set heading(numbering: "1")
+#set math.equation(numbering: "(1)")
+#outline()
+= Nummer $underbrace(a, "b")$
+#heading(numbering: none)[Kopf ≤ $->$ #underline[H#sub[2]O #strike[@e]] #footnote[Nkopf]]
+#heading(outlined: false)[Versteckt#footnote[Naußen#footnote[Ninnen]]]
+$ x $ <e>
+#set enum(numbering: n => [Ein langer Text als Nummer #n])
++ Punkt
+/ #link("https://a.b")[Begriff [1]]: Sinn
+#figure(table[a], caption: [Matrix $mat(1; 2) limits(a)^"b"$])
+#figure(place(center, [Platz]), caption: [Bild])
+B#footnote[Nzwei]<z> und @z. """ + "Wort#footnote[Siehe dort.] " * 9)
+    assert out["missing"] == [] and out["issues"] == {} and "[normalem]{ulem}" in out["data"].decode()
+    for part in [r"\addcontentsline{toc}{section}{\texorpdfstring{Kopf \(\leq\) \(\rightarrow\) \uline{H{\textsubscript{2}}O", "}{Kopf ≤ → H2O", r"{2 Versteckt\footnote{", r"\protect\underset",
+                 "[]Ein langer Text als Nummer 1 Punkt", r"\item[{\href{", r"{\(\begin{pmatrix}", r"1 \cr 2", "Platz\n\\caption{Bild}", r"und \textsuperscript{3}"]:
+        assert part in text, (part, text)
+    assert "{Versteckt" not in text and r"\ul{" not in text
+
+
 def test_page_numbers_are_reported():
     main = '#set page(numbering: "1", footer: context counter(page).display())\n#set heading(numbering: "1")\n= A <a>\n'
     assert word(main)[1]["issues"] == {}
@@ -366,10 +412,19 @@ def test_page_numbers_are_reported():
     assert word(main + "#context counter(page).display()")[1]["issues"] == {"page": 1}
 
 
+CSL = b"""<?xml version="1.0" encoding="utf-8"?><style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0"><info><title>Own</title><id>own</id>
+<category citation-format="author-date"/><updated>2026-01-01T00:00:00+00:00</updated></info><citation><layout><text variable="title"/></layout></citation><bibliography><layout><text variable="title"/></layout></bibliography></style>"""
+
+
 def test_styles_for_citations():
-    files = [("refs.bib", BIB), ("own.csl", b"")]
+    files = [("refs.bib", BIB)]
     text, out = tex('A @kant[S. 4]. #footnote[B @noether]\n#bibliography("refs.bib", style: "chicago-notes")', files)
-    assert "style=verbose" in parts(out["data"])["main.tex"] and r"\autocite[{S. 4}]{kant}" in text and r"\footnote{B \autocite{noether}}" in text and out["issues"] == {}
+    assert "style=verbose" in parts(out["data"])["main.tex"] and r"A\footnote{\cite[{S. 4}]{kant}.}." in text and r"\footnote{B \cite{noether}}" in text and out["issues"] == {}
+    text, out = tex('#figure([x], caption: [Bild @kant])\n#bibliography("refs.bib", style: "chicago-notes")', files)
+    assert r"\caption[Bild]{Bild\pandocfootnotemark{1}}" in text and r"\pandocfootnotetext{1}{\cite{kant}.}" in text
+    for style, known in {"apa": "authoryear", "ieee": "numeric-comp,sorting=none", "mla": "authoryear", "own.csl": "authoryear"}.items():
+        text, out = tex(f'#cite(<kant>, form: "year")\n#bibliography("refs.bib", style: "{style}")', [("refs.bib", BIB), ("own.csl", CSL)])
+        assert f"style={known}]" in parts(out["data"])["main.tex"], style
     text, out = word('A @kant[S. 4]. #footnote[B @noether]\n#bibliography("refs.bib", style: "chicago-notes")', files)
     assert "Hartknoch" in parts(out["data"])["word/footnotes.xml"] and out["issues"] == {}
 

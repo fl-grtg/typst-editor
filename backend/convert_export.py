@@ -53,22 +53,26 @@ IGNORED_RE = re.compile(r"^warning: (?:`?)([\w.-]+)(?:`?) was ignored during (?:
 # Scripts, styles and TeX code for a formula as a whole, drawings as a whole, every other tag, and any "<" that is left.
 TAG_RE = re.compile(rb"""<(script|style|annotation|annotation-xml)\b(?:[^>"]++|"[^"]*+")*+>.*?</\1>|(<svg\b(?:[^>"]++|"[^"]*+")*+>(?:[^<]++|<(?!/svg>)(?:[^>"]++|"[^"]*+")*+>)*+</svg>)"""
                     rb"""|<(/?)([A-Za-z][^\s"/>]*+)((?:[^>"]++|"[^"]*+")*+)>|<""", re.DOTALL | re.IGNORECASE)
+ACTIVE_RE = re.compile(rb"<(script|style|annotation|annotation-xml)\b[^>]*>.*?</\1>|</?(?:script|style|annotation|annotation-xml)\b[^>]*>", re.DOTALL | re.IGNORECASE)
+FORMULA_RE = re.compile(rb"<math\b[^>]*>.*?</math>", re.DOTALL)
+FOREIGN_RE = re.compile(rb"<svg\b.*?</svg>|<img\b[^>]*>", re.DOTALL | re.IGNORECASE)  # in a formula
 INNER_TAG_RE = re.compile(rb"""<((?:[^>"]++|"[^"]*+")*+)>""")
 ATTRIBUTE_RE = re.compile(rb"""([^\s"=/]++)(?:="([^"]*+)")?""")
 # All that Pandoc gets to see. A tag that is not here loses only itself, not its content.
-TAGS = {t.encode() for t in (
+MATHML = ("math mrow mi mn mo ms mtext mspace msup msub msubsup munder mover munderover mfrac msqrt mroot mtable mtr mtd mmultiscripts mprescripts none mstyle "
+          "mpadded mphantom menclose mfenced").split()
+TAGS = {t.encode() for t in [*MATHML, *(
     "html head meta title body p div span h1 h2 h3 h4 h5 h6 ul ol li dl dt dd blockquote pre code a em strong b i u s del ins mark sub sup small br hr img table thead tbody "
-    "tfoot tr td th caption colgroup col figure figcaption section nav article aside header footer main address cite q kbd samp var "
-    "math mrow mi mn mo ms mtext mspace msup msub msubsup munder mover munderover mfrac msqrt mroot mtable mtr mtd mmultiscripts mprescripts none mstyle mpadded mphantom menclose mfenced").split()}
+    "tfoot tr td th caption colgroup col figure figcaption section nav article aside header footer main address cite q kbd samp var").split()]}
 # In the order in which _marked() looks for them, whatever the order in Typst's HTML
 ATTRIBUTES = [a.encode() for a in (
-    "src role class id href style data-key data-form data-lang data-kind data-label data-level data-style data-start data-text data-align data-widths alt width height colspan rowspan "
+    "src role class id href style data-key data-form data-lang data-kind data-label data-level data-outlined data-style data-start data-text data-align data-widths alt width height colspan rowspan "
     "name content lang display mathvariant linethickness accent accentunder form fence separator stretchy lspace rspace notation open close separators columnalign").split()]
 PICTURE_RE = re.compile(rb'<img src="data:image/([\w+.-]+);base64,([^"]*)"([^>]*)>|<svg [^>]*?viewBox="0 0 ([\d.]+) ([\d.]+)"[^>]*>.*?</svg>', re.DOTALL)
 
 
 # LaTeX's fonts have none of these: spaces of a special width, and marks without a width.
-SPACES = dict.fromkeys((*range(0x2000, 0x200B), 0x205F), " ") | {0x2007: "\u00a0", 0x202F: "\u00a0"} | dict.fromkeys((0x200B, 0x2060, 0xFE0E, 0xFE0F, 0xFEFF))
+SPACES = dict.fromkeys((*range(0x2000, 0x200B), 0x205F), " ") | {0x2007: "\u00a0", 0x202F: "\u00a0"} | dict.fromkeys((0x200B, 0x2060, 0xFE00, 0xFE01, 0xFE0E, 0xFE0F, 0xFEFF))
 
 
 # What Latin Modern, the default font of LaTeX, has. LaTeX leaves out other letters and only says so in its log.
@@ -77,7 +81,9 @@ LATIN_MODERN = ("0-7e a0-137 139-148 14a-165 168-17f 18e 192 1a0-1a1 1af-1b0 1cd
                 " 1ea0-1ef9 2010-2011 2013-2014 2016 2018-201a 201c-201e 2020-2022 2026 2030-2031 2039-203b 203d 203f-2040 2044-2046 2052 2054 20a1 20a4 20a6 20a9 20ab-20ac 20b1 2103 2116-2117 211e"
                 " 2120 2122 2126-2127 212e 2190-2193 2212 2215 2217 221a 221e 2222 2300 2329-232a 2422-2423 25e6 266a 26ad-26ae 27e6-27e7 fb00-fb04").split()
 OTHER_RE = re.compile("[^%s]" % "".join("-".join(rf"\u{int(n, 16):04x}" for n in part.split("-")) for part in LATIN_MODERN))
-SIGNS = {c: f"\\{name}" for name, c in [*convert_check.GREEK.items(), *cite_tex._LETTERS.items(), *cite_tex._SYMBOLS.items()][::-1] if len(c) == 1} | {"\u2032": r"{}^{\prime}", "\u2033": r"{}^{\prime\prime}", "\u1e9e": r"\text{SS}"}
+SIGNS = {c: f"\\{name}" for name, c in [*convert_check.GREEK.items(), *cite_tex._LETTERS.items(), *cite_tex._SYMBOLS.items()][::-1] if len(c) == 1} | {"\u2032": r"{}^{\prime}", "\u2033": r"{}^{\prime\prime}", "\u1e9e": r"\text{SS}", "\u03b5": r"\varepsilon", "\u03f5": r"\epsilon", "\u03c6": r"\varphi", "\u03d5": r"\phi"}
+GREEK = {c: sign for c, sign in SIGNS.items() if "\u0370" <= c <= "\u03ff" or c in "\u2202\u2207"} | {"\u03bf": "o"}  # omicron
+WORD_RE = re.compile(r"<mtext>([^<]*)</mtext>")  # in a formula
 ALPHABETS = {"DOUBLE-STRUCK": "mathbb", "SCRIPT": "mathcal", "FRAKTUR": "mathfrak", "BLACK-LETTER": "mathfrak"}
 
 
@@ -99,6 +105,12 @@ def _sign(c: str) -> str:
         return f"\\text{{\\textcircled{{{plain}}}}}"
     alphabet = next((a for part, a in ALPHABETS.items() if part in unicodedata.name(c, "")), "mathrm")
     return f"\\{alphabet}{{{plain}}}" if kind == "<font>" else ""
+
+
+def _words(m: re.Match[str]) -> str:
+    """Bold and Greek words in a formula: letters that only the font for formulas has."""
+    parts = re.sub(rf"((?![\ue001-\ue003]){OTHER_RE.pattern})", r"</mtext><mi>\1</mi><mtext>", m[0]).replace("<mtext></mtext>", "")
+    return parts if parts == m[0] else f"<mrow>{parts}</mrow>"
 
 
 class _Run:
@@ -151,30 +163,36 @@ def convert(kind: str, main_text: str, files: list[tuple[str, bytes]]) -> dict[s
         text = text.translate(SPACES)
         body, _, rest = text.partition("<body>")[2].partition(f'<div class="{mark}index">')
         content = convert_check.of_html(body + rest.partition(f'<div class="{mark}end">')[2], NUMBER_RE)
-        bibliography, keys = _bibliography(text, files, mark, issues) if kind == "tex" else ("", set())
+        bibliography, keys, style = _bibliography(text, files, mark, issues) if kind == "tex" else ("", set(), "")
         if language := re.search(rf'<div class="{mark}lang" data-lang="([a-z]+)"></div>', text):
             text = re.sub(rf'<html lang="(?!{language[1]}\b)[^"]*"', f'<html lang="{language[1]}"', text, count=1)
+        text = re.sub(r'<html lang="(?![A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*")[^"]*"', "<html", text, count=1)
         title = re.search(r"<title>(.*?)</title>", text, re.DOTALL)
         authors = re.search(r'<meta name="authors" content="([^"]*)"', text)
         about = {"title": html.unescape(title[1]) if title else "", "authors": html.unescape(authors[1]) if authors else ""}
-        info = {"mark": mark, "images": dict.fromkeys(images, True), "keys": dict.fromkeys(keys, True), "bibliography": bool(bibliography),
-                **about, "missing": MISSING, "signs": _signs(text, issues) if kind == "tex" else {}}
+        info = {"mark": mark, "images": dict.fromkeys(images, True), "keys": dict.fromkeys(keys, True), "bibliography": bool(bibliography), "notes": style == "verbose",
+                **about, "missing": MISSING, "signs": _signs(text, issues) if kind == "tex" else {}, "greek": GREEK}
+        if kind == "tex":
+            text = WORD_RE.sub(_words, text)
         (run.root / "input.json").write_text(json.dumps(info), encoding="utf-8")
         (run.root / "input.html").write_text(_marked(text, mark), encoding="utf-8")
         name = f"document.{kind}"
         args = ["-f", "html", "-t", "docx" if kind == "docx" else "latex", "--standalone", "--wrap=none", "--eol=lf", "--lua-filter", str(FOLDER / "main.lua"), "-o", name, "input.html"]
         if kind == "tex":
-            numeric = re.search(rf'<span class="{mark}cite"[^>]*>(?:<span[^>]*>.{{0,500}}?</span>)?<a [^>]*>\W*\d', text)
-            notes = re.search(rf'<span class="{mark}cite"[^>]*><sup role="doc-noteref"', text)
-            header = _biblatex("style=verbose" if notes else "style=numeric-comp,sorting=none" if numeric else "style=authoryear") if bibliography else ""
-            (run.root / "header.tex").write_text(header + "\\usepackage{cancel}\n" * ("\ue003" in text), encoding="utf-8")
+            header = _biblatex(style) if bibliography else ""
+            header += "\\usepackage{cancel}\n" * ("\ue003" in text) + "\\usepackage[normalem]{ulem}\n" * bool(re.search(r"<(?:u|s|del|ins)\b|text-decoration", text))
+            (run.root / "header.tex").write_text(header, encoding="utf-8")
             args[:0] = ["--number-sections", "--syntax-highlighting=none", "--include-in-header", "header.tex", "-V", "geometry:margin=2.5cm"]
         warnings = run.pandoc(*args)
         issues["formula"] += warnings.count("Could not convert TeX math")
         issues.update(json.loads((run.root / "issues.json").read_text(encoding="utf-8")) or {})
         data = (run.root / name).read_bytes()
         run.left()
-        found = convert_check.of_docx(data) if kind == "docx" else convert_check.of_tex(data.decode("utf-8").partition("\\begin{document}")[2])
+        body = "" if kind == "docx" else data.decode("utf-8").partition("\\begin{document}")[2]
+        if _runs_code(body):
+            log.error("LaTeX export stopped: code in the text")
+            raise problem(422, "not_convertible", "The document contains TeX code that cannot be exported")
+        found = convert_check.of_tex(body) if body else convert_check.of_docx(data)
         missing = convert_check.missing(content, found, convert_check.of_filter((run.root / "printed.json").read_text(encoding="utf-8")))
         issues["text"] += len(missing)
         if kind == "docx":
@@ -219,7 +237,12 @@ def _html(run: _Run, main_text: str, files: list[tuple[str, bytes]], tex: bool, 
                     raise
                 error = e
     if error:
-        run.typst("--format", "pdf", entry, f"{folder}/out.pdf")  # the document's own error comes first
+        try:
+            run.typst("--format", "pdf", entry, f"{folder}/out.pdf")  # the document's own error comes first
+        except HTTPException as e:
+            if "unknown variable: html" in str(e.detail):  # made for HTML
+                raise error from e
+            raise
         first = (error.detail.get("diagnostics") or [{}])[0].get("message", "") if isinstance(error.detail, dict) else ""
         raise problem(422, "not_convertible", f"The document can only be exported as PDF, not converted: {first}"[:300]) from error
     issues["page"] += any(_page_number(data) for name, data in files if name.endswith(".typ"))
@@ -230,7 +253,12 @@ def _html(run: _Run, main_text: str, files: list[tuple[str, bytes]], tex: bool, 
     page = out.read_bytes().removeprefix(b"<!DOCTYPE html>")
     if page.count(b"<") > HTML_TAGS_MAX:
         raise problem(413, "too_large", "The document is too long to convert")
-    return TAG_RE.sub(_plain_tag, page)
+
+    def formula(m: re.Match[bytes]) -> bytes:
+        text, found = FOREIGN_RE.subn(b"<mtext>%s</mtext>" % MISSING.encode(), m[0])
+        issues["formula"] += found
+        return text
+    return FORMULA_RE.sub(formula, TAG_RE.sub(_plain_tag, page))
 
 
 def _page_number(source: bytes) -> bool:
@@ -256,7 +284,7 @@ def _plain_tag(m: re.Match[bytes]) -> bytes:
     if m[1]:
         return b""
     if m[2]:
-        return INNER_TAG_RE.sub(lambda tag: b"<" + _escaped(tag[1]) + b">", m[2])
+        return ACTIVE_RE.sub(b"", INNER_TAG_RE.sub(lambda tag: b"<" + _escaped(tag[1]) + b">", m[2]))
     if not m[4]:
         return b"&lt;"
     return _tag(m[3], m[4].lower(), m[5]) if len(m[5]) < 300 else _tag.__wrapped__(m[3], m[4].lower(), m[5])
@@ -344,7 +372,7 @@ def _pictures(run: _Run, page: bytes, kind: str, issues: Counter[str]) -> tuple[
         alt = re.search(rb' alt="[^"]*"', m[3] or b"")
         return f'<img src="{names[key]}" {size}'.encode() + (alt[0] if alt else b"") + b">"
 
-    page = PICTURE_RE.sub(picture, page)
+    page = re.sub(rb"<svg\b(?:.*?</svg>)?", b'<img src="">', PICTURE_RE.sub(picture, page), flags=re.DOTALL | re.IGNORECASE)
     if len(page) > HTML_MAX:
         raise problem(413, "too_large", "The document is too long to convert")
     if drawings:
@@ -397,28 +425,32 @@ def _signs(text: str, issues: Counter[str]) -> dict[str, str]:
 NUMBER_RE = re.compile(r'((?:<span id="[^"]*"></span>|<mspace [^>]*/>)*)<span style="display: inline-block">([^<]*\d[^<]*)</span>(?:<mspace [^>]*/>)?</math>$')
 
 
+HTML_RE = re.compile(rf"<(?!/?(?:{'|'.join(MATHML)})[ />])[^>]*>")
+
+
 def _math(formula: str, mark: str) -> str:
     """Pandoc reads no formula with HTML inside. Packages such as equate write the number of the line there."""
-    if "<span" not in formula and "<div" not in formula and "<img" not in formula:
+    if not HTML_RE.search(formula):
         return formula
     number = NUMBER_RE.search(formula, max(0, len(formula) - 2000))
     if number:
         formula = re.sub(r"^(<math[^>]*>)<mspace [^>]*/>", r"\1", formula[:number.start()]) + "</math>"  # its place on the page
     formula = re.sub(r"<span[^>]*>([^<>]+)</span>", r"<mtext>\1</mtext>", formula)
-    formula = re.sub(r"</?(?:span|div|p)\b[^>]*>", "", formula)
+    formula = HTML_RE.sub("", formula)
     ids = "".join(re.findall(r'<span id="[^"]*"></span>', number[1])) if number else ""
     return formula + (f'{ids}<span class="{mark}number">{number[2]}</span>' if number else "")
 
 
-def _bibliography(text: str, files: list[tuple[str, bytes]], mark: str, issues: Counter[str]) -> tuple[str, set[str]]:
-    """The cited entries for LaTeX. ("", set()) keeps citations and references as Typst's text, which is always possible."""
+def _bibliography(text: str, files: list[tuple[str, bytes]], mark: str, issues: Counter[str]) -> tuple[str, set[str], str]:
+    """The cited entries for LaTeX, their keys and the style for biblatex. ("", set(), "") keeps citations and references as
+    Typst's text, which is always possible."""
     keys = {html.unescape(k) for k in re.findall(rf'<span class="{mark}cite" data-key="([^"]*)"', text)}
     sources = re.findall(rf'<div class="{mark}entry" data-kind="bibliography" data-label="[^"]*" data-level="(\d)" data-style="([^"]*)" data-text="([^"]*)"', text)
     if not sources:
-        return "", set()
+        return "", set(), ""
     if not keys and 'role="doc-biblioref"' in text:  # compiled without the marks
         issues["bibliography"] += 1
-        return "", set()
+        return "", set(), ""
     picked = []
     for name in (n for *_, names in sources for n in html.unescape(names).split("\n")):
         # The path is relative to a file we do not know: take the file that has the most of the cited keys.
@@ -430,16 +462,38 @@ def _bibliography(text: str, files: list[tuple[str, bytes]], mark: str, issues: 
     else:
         try:
             bibliography = cite_export.cited(picked, keys, everything=any(full == "1" for full, *_ in sources))
-            issues["style"] += any(style == "own" for _, style, _ in sources)
-            return bibliography, keys
+            style = html.unescape(sources[0][1])
+            issues["style"] += any(name == "own" or name.endswith(".csl") for _, name, _ in sources)
+            if style == "own" or style.endswith(".csl"):
+                ending = re.sub(r"^(?:\.{0,2}/)+", "", style)
+                own = re.search(rb'citation-format="([a-z-]+)"', next((d for n, d in files if n == ending or n.endswith("/" + ending)), b""))
+                style = own[1].decode() if own else "ieee" if re.search(rf'<span class="{mark}cite"[^>]*data-form="normal"[^>]*>(?:<span[^>]*>.{{0,500}}?</span>)?<a [^>]*>\W*\d', text) else "author-date"
+            return bibliography, keys, next((name for name, known in STYLES.items() if re.search(known, style)), "numeric-comp,sorting=none")
         except cite_export.Unusable:
             pass
     issues["bibliography"] += 1
-    return "", set()
+    return "", set(), ""
+
+
+# biblatex's style for the names of Typst's styles and the formats of CSL. All others have numbers.
+STYLES = {"verbose": r"note|modern-humanities", "alphabetic": r"label",
+          "authoryear": r"author|harvard|name-year|anthropolog|geophysic|meteorolog|politic|psychological|sociolog|civil-eng|^apa$|^mla|modern-lang|brasileira|bristol|copernicus|deutsche|frontiers|pensoft|linguist"}
 
 
 def _biblatex(style: str) -> str:
-    return f"\\usepackage{{csquotes}}\n\\usepackage[backend=biber,{style}]{{biblatex}}\n\\addbibresource{{references.bib}}\n"
+    return f"\\usepackage{{csquotes}}\n\\usepackage[backend=biber,style={style}]{{biblatex}}\n\\addbibresource{{references.bib}}\n"
+
+
+# What Pandoc and main.lua write themselves. Text in verbatim is not read as code.
+OURS_RE = re.compile(r"^\\begin\{verbatim\}\n.*?^\\end\{verbatim\}$|\\def\\(?:labelenum|LTcaptype)|\\renewcommand\{\\(?:the[a-z]+|figurename|tablename)\}|\\makeatletter\\@starttoc", re.DOTALL | re.MULTILINE)
+COMMAND_RE = re.compile(r"\^\^|\\(?:([A-Za-z@]+)|.)", re.DOTALL)
+CODE_RE = re.compile(r".*(?:input|write|catcode|csname|newcommand|environment|package|import|subfile|listing|lua|scantokens|@starttoc|makeatletter).*|include(?!graphics$).*|new(?:read|toks|count)"
+                     r"|open(?:in|out)|close(?:in|out)|read|readline|[egx]?def|let|futurelet|special|immediate|every.+|expandafter|primitive|shipout|loop|endlinechar|.*file.*", re.IGNORECASE)
+
+
+def _runs_code(body: str) -> bool:
+    """The last check before a .tex leaves the server: commands that read files or define others are never the document's text."""
+    return any(m[0] == "^^" or m[1] and CODE_RE.fullmatch(m[1]) for m in COMMAND_RE.finditer(OURS_RE.sub("", body)))
 
 
 def _polish(data: bytes, about: dict[str, str]) -> bytes:

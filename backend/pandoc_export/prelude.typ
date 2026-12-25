@@ -106,6 +106,9 @@
   show math.equation: set text(costs: (widow: 99%))
   show h: on-html(it => if text.costs.widow == 99% { it } else { [ ] })
   show ref.where(form: "page"): on-html(it => html.elem("span", attrs: (class: mark + "page"), ref(it.target, supplement: it.supplement)))
+  // With a note inside a note Typst's HTML has no contents: the notes stay at the heading.
+  let bare(it) = if it.func() == footnote { none } else if it.has("children") { it.children.map(bare).join() } else { it }
+  show outline.entry: on-html(it => if uses(it.inner(), (footnote,)) { link(it.element.location(), { it.prefix(); [ ]; bare(it.inner()) }) } else { it })
   let around = state(mark + "around", ()) // the numbers of the lists around this one
   show enum: on-html(it => {
     let n = if it.start != auto { it.start } else if it.reversed { it.children.len() } else { 1 }
@@ -138,7 +141,7 @@
   let canvas = on-html(it => if it.width != auto and it.height != auto and uses(it, (place,)) and text-of(it, except: (place,)).trim() == "" { picture(it) } else { it })
   show block: canvas
   show box: canvas
-  show figure: on-html(it => { note(it); if it.kind in (table, raw) or uses(it.body, (table, raw)) or not uses(it.body, (..layouts, ..shapes)) { it } else {
+  show figure: on-html(it => { note(it); if it.kind in (table, raw) or uses(it.body, (table, raw)) or not uses(it.body, (..layouts, ..shapes.filter(x => x != place))) { it } else {
     html.elem("figure", { picture(it.body); it.caption })
   }})
   show table: on-html(it => {
@@ -168,13 +171,13 @@
     }
     let found = languages.final().pairs().sorted(key: x => -x.last())
     if found != () { elem("lang", data-lang: found.first().first(), []) }
-    for (it, number) in all(heading, heading) { entry(it, "heading", number, data-level: str(it.level), data-text: text-of(it.body, except: (footnote,))) }
+    for (it, number) in all(heading, heading) { entry(it, "heading", number, data-level: str(it.level), data-outlined: repr(it.outlined), data-text: text-of(it.body, except: (footnote,))) }
     for (it, number) in all(math.equation.where(block: true), math.equation) { entry(it, "equation", number) }
     for (it, number) in all(figure, figure) {
       entry(it, if it.kind == table { "table" } else if it.kind == image { "figure" } else { "other" }, if it.caption == none { [] } else { number },
         data-text: if it.caption == none { "" } else { text-of(it.caption.supplement) })
     }
-    for it in query(bibliography) { entry(it, "bibliography", [], data-level: if it.full { "1" } else { "0" }, data-style: if type(it.style) == str and not it.style.ends-with(".csl") { it.style } else { "own" }, data-text: it.sources.map(x => if type(x) == str { x } else { "" }).join("\n")) }
+    for it in query(bibliography) { entry(it, "bibliography", [], data-level: if it.full { "1" } else { "0" }, data-style: if type(it.style) == str { it.style } else { "own" }, data-text: it.sources.map(x => if type(x) == str { x } else { "" }).join("\n")) }
   }
   elem("end", [])
 }
