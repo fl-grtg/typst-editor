@@ -267,6 +267,7 @@ async function importUpload(f) {
     const target = targets[i][0]
     if (target === 'file') { if (doc === docId && epoch === openN) { const path = await upText(f); if (path) await switchTab(path) } return }
     if (target === 'resource') {
+      if (f.size > TEXT_MAX) { toast(t('docs.maxKb')); return } // a global module holds less than a project's .bib
       const r = await askNewTpl(f.name)
       if (!r || !r.name.trim()) return
       await loadTpl()
