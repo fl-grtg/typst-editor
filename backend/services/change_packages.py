@@ -70,17 +70,40 @@ def snapshot(con, project: str, file: dict) -> str | None:
         raise HTTPException(400, "Use a binary proposal for this file") from error
 
 
+def occurrences(text: str, passages: list[str]) -> list[tuple[int, int]]:
+    """(how often, where first) for each passage, like text.count and text.find. Many passages share one walk over the text."""
+    if len(passages) < 30:
+        return [(text.count(p), text.find(p)) for p in passages]
+    starts: dict[int, dict[str, list[int]]] = {}  # by length: the first characters of the passages, and where those occur
+    size_of = [next((n for n in (32, 16, 8, 4) if len(p) >= n), 0) for p in passages]
+    for passage, size in zip(passages, size_of, strict=True):
+        if size:
+            starts.setdefault(size, {})[passage[:size]] = []
+    for size, found in starts.items():
+        for at in range(len(text) - size + 1):
+            hits = found.get(text[at:at + size])
+            if hits is not None and len(hits) < 100:
+                hits.append(at)
+    out = []
+    for passage, size in zip(passages, size_of, strict=True):
+        hits = starts[size][passage[:size]] if size else []
+        if not size or len(hits) == 100:
+            out.append((text.count(passage), text.find(passage)))
+            continue
+        places = [at for at in hits if text.startswith(passage, at)]
+        out.append((text.count(passage) if len(places) > 1 else len(places), places[0] if places else -1))
+    return out
+
+
 def apply_changes(text: str, changes: list[dict]) -> str:
     spans: list[tuple[int, int, str]] = []
-    for change in changes:
+    for change, (count, at) in zip(changes, occurrences(text, [c["old_string"] for c in changes]), strict=True):
         old, new = change["old_string"], change["new_string"]
-        count = text.count(old)
         if old == new or count != 1:
             # Occurrence hint for whatever stays hard-failing (draft
             # validation, whole-package accept): 0 usually means the
             # passage was already applied or removed meanwhile.
             raise HTTPException(409, f"Original passage changed or is ambiguous ({count} occurrences found)")
-        at = text.index(old)
         spans.append((at, at + len(old), new))
     spans.sort()
     if any(b[0] < a[1] or b[0] == a[0] for a, b in zip(spans, spans[1:], strict=False)):
@@ -90,6 +113,12 @@ def apply_changes(text: str, changes: list[dict]) -> str:
         out += [text[at:start], new]
         at = end
     return "".join([*out, text[at:]])
+
+
+def _inserted_already(base: str, current: str, changes: list[dict]) -> bool:
+    """An insertion of the proposal was made by hand meanwhile."""
+    new = [c["new_string"] for c in changes if c["old_string"] in c["new_string"]]
+    return any(now[0] > before[0] for now, before in zip(occurrences(current, new), occurrences(base, new), strict=True))
 
 
 def _text_max(file: dict) -> int:
@@ -639,7 +668,7 @@ def accept(
                             selected = [c for c in file["changes"] if selected_ids is None or c["id"] in selected_ids]
                             if not selected:
                                 raise HTTPException(409, "Change is no longer pending")
-                            if current != file.get("base") and any(c["old_string"] in c["new_string"] and (current or "").count(c["new_string"]) > file["base"].count(c["new_string"]) for c in selected):
+                            if current != file.get("base") and _inserted_already(file["base"], current or "", selected):
                                 raise HTTPException(409, "Original passage changed; insertion already applied")  # made by hand meanwhile: accepting would insert it twice
                             if current == file.get("base") or not file_id:
                                 # Exact re-match or a whole-package accept that
@@ -657,7 +686,8 @@ def accept(
                                     remaining.append({**file, "stale": True})
                                     stale_marked = True
                                     continue
-                            rest = [c for c in file["changes"] if c not in selected]
+                            taken = {id(c) for c in selected}
+                            rest = [c for c in file["changes"] if id(c) not in taken]
                             if rest:
                                 try:
                                     rebased = apply_changes(content, rest)

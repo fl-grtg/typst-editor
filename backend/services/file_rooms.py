@@ -102,6 +102,15 @@ def max_len(room: str) -> int:
     return project_files.max_size(split(room)[1])
 
 
+def keep(room: str, text: str) -> None:
+    """Put a copy of the live text into the trash, from where it can be restored."""
+    from backend.services import trash
+
+    project_id, path = split(room)
+    with db.tx() as con:
+        trash.archive(con, owner(room), "file", path, text.encode("utf-8"), project_id=project_id)
+
+
 def is_trashed(room: str) -> bool:
     """Checked on every sync step 1: the row only, the flusher notices unreadable bytes (current)."""
     project_id, path = split(room)

@@ -312,7 +312,7 @@ async def restore(path: str, snapshot: str, as_proposal: bool = True) -> dict:
             return await snapshots.restore_project_snap(_project(c, path), snapshot, SnapRestore(), fs.fake_request(c.user), c.user)
         if not whole:
             node = saved.resolve(path)
-            data = fs.read_bytes(node)
+            data = await asyncio.to_thread(fs.read_bytes, node)
             text = node["kind"] == "doc" or fs.is_text(node["name"])
             if not as_proposal:
                 dest = fs.resolve(c, path, create=True)

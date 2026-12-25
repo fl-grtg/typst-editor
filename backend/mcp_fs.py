@@ -670,9 +670,9 @@ async def write(ctx: Ctx, path: str, content: str | None = None, content_base64:
         if project(ctx, from_path)["project_id"] != view.pid:
             raise err(400, "bad_path", "Package copies stay in one project")
         original = view.resolve(from_path)
-        data, as_text = read_bytes(original), original["kind"] == "doc" or is_text(original["name"])
+        data, as_text = await asyncio.to_thread(read_bytes, original), original["kind"] == "doc" or is_text(original["name"])
     else:
-        data, as_text = source(ctx, content, content_base64, from_path)
+        data, as_text = await asyncio.to_thread(source, ctx, content, content_base64, from_path)
     if package:
         return await package_op(ctx, path, package, "write", data=data, text=as_text, base_version=base_version)
     node = resolve(ctx, path, create=True)
@@ -712,7 +712,7 @@ async def write(ctx: Ctx, path: str, content: str | None = None, content_base64:
         return text
 
     if kind in ("file", "new_file"):
-        current = read_bytes(node) if kind == "file" else None
+        current = await asyncio.to_thread(read_bytes, node) if kind == "file" else None  # may merge a long text
         if current is not None:
             check(current)
         return {"path": node["path"], "created": created, "version": await _save_file(ctx, node, data, current)}
@@ -758,11 +758,13 @@ async def edit(ctx: Ctx, path: str, edits: list[dict], base_version: str = "", p
     if node["kind"] == "doc":
         _, new = await set_doc(ctx, node["doc_id"], run)
     elif node["kind"] == "file":
-        old = text_of(ctx, node)
-        new = run(old)
+        def edited() -> tuple[str, str]:
+            old = text_of(ctx, node)  # may merge a long text: not on the event loop
+            return old, run(old)
+        old, new = await asyncio.to_thread(edited)
         await _save_file(ctx, node, new.encode(), old.encode())
     else:
-        new = run(text_of(ctx, node))
+        new = await asyncio.to_thread(lambda: run(text_of(ctx, node)))
         _save_template(ctx, node, new)
     out = {"path": node["path"], "replaced": done["replaced"], "version": version(new)}
     if done["changed"]:

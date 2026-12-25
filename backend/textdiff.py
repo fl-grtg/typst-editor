@@ -12,7 +12,6 @@ import random
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterator
-from itertools import islice
 
 BUDGET = 10_000_000  # items looked at per diff or merge, about 5 seconds; only text made to be slow gets there
 PLAIN = 200  # difflib does a range itself up to this many comparisons per item
@@ -71,8 +70,9 @@ class _Runs:
         if size > min(i2 - i1, j2 - j1):
             return None
         at, power = self._table(size, where)
-        for i, (start, end) in enumerate(zip(islice(self.ha, i1, i2 - size + 1), islice(self.ha, i1 + size, i2 + 1), strict=True), i1):
-            starts = at.get((end - start * power) % _MOD)
+        ha = self.ha
+        for i in range(i1, i2 - size + 1):
+            starts = at.get((ha[i + size] - ha[i] * power) % _MOD)
             if starts:
                 k = bisect_left(starts, j1)
                 if k < len(starts) and starts[k] + size <= j2:
@@ -106,7 +106,7 @@ class _Runs:
                 for j in starts[max(0, k - 1):k + 1]:
                     if j1 <= j <= j2 - 8:
                         size = max(size, self._reach(i, j, min(i2 - i, j2 - j)) + self._reach(i, j, min(i - i1, j - j1), True))
-        self.work.left -= 1000
+        self.work.left -= 5000
         return size
 
     def known(self, where: Range, size: int) -> tuple[int, int, int] | None:
@@ -202,27 +202,20 @@ def unified(a: list[str], b: list[str], before: str, after: str, context: int) -
                 yield from ("+" + line for line in b[j1:j2])
 
 
-def _pairs(a: list[str], b: list[str]) -> list[tuple[int, int]]:
-    """Equal items (i, j), rising on both sides: equal ends, and between them the longest chain of n-th occurrences."""
+def ends(a: list[str], b: list[str]) -> tuple[int, int]:
+    """How many items are equal at the start, and after that at the end."""
     top, end = 0, min(len(a), len(b))
     while top < end and a[top] == b[top]:
         top += 1
     low = 0
     while low < end - top and a[-1 - low] == b[-1 - low]:
         low += 1
-    seen: Counter[str] = Counter()
-    at = {}
-    for j in range(top, len(b) - low):
-        at[b[j], seen[b[j]]] = j
-        seen[b[j]] += 1
-    seen.clear()
-    pairs = []
-    for i in range(top, len(a) - low):
-        place = at.get((a[i], seen[a[i]]))
-        seen[a[i]] += 1
-        if place is not None:
-            pairs.append((i, place))
-    tails: list[int] = []  # per chain length: its smallest end in b, and the pair that ends it
+    return top, low
+
+
+def _rising(pairs: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """The longest chain of pairs that rises on both sides; the first sides rise already."""
+    tails: list[int] = []  # per chain length: its smallest second side, and the pair that ends it
     last: list[int] = []
     before = []
     for n, (_, j) in enumerate(pairs):
@@ -233,4 +226,27 @@ def _pairs(a: list[str], b: list[str]) -> list[tuple[int, int]]:
     while n >= 0:
         chain.append(pairs[n])
         n = before[n]
-    return [(i, i) for i in range(top)] + chain[::-1] + [(len(a) - k, len(b) - k) for k in range(low, 0, -1)]
+    return chain[::-1]
+
+
+def _pairs(a: list[str], b: list[str]) -> list[tuple[int, int]]:
+    """Equal items (i, j), rising on both sides, in linear time: first those found once on both sides, so that blank lines
+    cannot lead astray, and between them the n-th occurrences of the others."""
+    in_a, in_b = Counter(a), Counter(b)
+    at = {item: j for j, item in enumerate(b) if in_b[item] == 1}
+    out: list[tuple[int, int]] = []
+    i1 = j1 = 0
+    for i2, j2 in [*_rising([(i, at[item]) for i, item in enumerate(a) if in_a[item] == 1 and item in at]), (len(a), len(b))]:
+        x, y = a[i1:i2], b[j1:j2]
+        top, low = ends(x, y)
+        out += [(i1 + n, j1 + n) for n in range(top)]
+        places: dict[str, list[int]] = {}
+        for j in range(len(y) - low - 1, top - 1, -1):
+            places.setdefault(y[j], []).append(j)
+        rest = [(i, places[x[i]].pop()) for i in range(top, len(x) - low) if places.get(x[i])]
+        out += [(i1 + i, j1 + j) for i, j in _rising(rest)]
+        out += [(i2 - n, j2 - n) for n in range(low, 0, -1)]
+        if i2 < len(a) or j2 < len(b):
+            out.append((i2, j2))
+        i1, j1 = i2 + 1, j2 + 1
+    return out

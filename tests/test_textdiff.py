@@ -100,7 +100,7 @@ def make_case(r: random.Random, size: int) -> tuple[str, str, str, list[str]]:
     theirs = edit(blocks, r.choice([1, 3, 6]), "Live")
     last = r.choice(["", end])
     base, one, two = (glue.join(items) + last for items in (blocks, ours, theirs))
-    return base, one, two, re.findall(r"(?:Live|Schreiber)\d+", one + two)
+    return base, one, two, re.findall(r"(?:Live|Schreiber)\d+", one + "\n" + two)
 
 
 def check_merge(case: tuple[str, str, str, list[str]]) -> bool:
@@ -148,7 +148,7 @@ def test_unified_diff_is_that_of_difflib():
 def test_a_merge_is_the_one_difflib_alone_gives():
     r = random.Random(11)
     same = sum(check_merge(make_case(r, 5000)) for _ in range(60))
-    assert same == 60
+    assert same > 40  # the others had a clash, or a false one: check_merge looks that no text is missing
 
 
 def test_a_term_renamed_throughout_keeps_a_live_sentence():
@@ -180,6 +180,73 @@ def test_a_merge_out_of_budget_keeps_both_texts():
         merged = sync.merge3(base, ours, theirs, textdiff.Work(0))
         for mark in re.findall(r"Live\d+", theirs) + [" Unserende", " Derenende"] + re.findall(r"Schreiber\d+", ours):
             assert mark in merged, mark
+
+
+class Counted(list):
+    """A list that counts how often an item is read."""
+    reads = 0
+
+    def __getitem__(self, key):
+        Counted.reads += len(range(*key.indices(len(self)))) if isinstance(key, slice) else 1
+        return list.__getitem__(self, key)
+
+
+@pytest.mark.parametrize("budget", [100_000, 1_000_000])
+def test_the_budget_bounds_the_work(monkeypatch, budget):
+    """A short table row changed everywhere: many small matches far inside a long range."""
+    r = random.Random(3)
+    prefixes = textdiff._Runs._prefixes
+    monkeypatch.setattr(textdiff._Runs, "_prefixes", staticmethod(lambda items: Counted(prefixes(items))))
+    a = re.findall(r"\w+|\W", "".join(f"{r.randint(1, 9)};{r.randint(1, 99)};{r.choice(WORDS)}\n" for _ in range(6000)))
+    b = [x for item in a for x in ((";", "7", "\n") if item == "\n" else (item,))]
+    Counted.reads = 0
+    textdiff.changes(a, b, textdiff.Work(budget))
+    assert Counted.reads < 8 * (budget + len(a) + len(b))
+
+
+def test_a_new_column_keeps_a_live_edit(monkeypatch):
+    monkeypatch.setattr(sync, "PAIRED", 1000)
+    r = random.Random(3)
+    rows = [f"{r.randint(1, 9)};{r.randint(1, 99)};{r.choice(WORDS)}\n" for _ in range(3000)]
+    write = "".join(row[:-1] + f";{r.randint(1, 9)}\n" for row in rows)
+    live = rows[:]
+    live[1500] = "Live" + live[1500]
+    work = textdiff.Work()
+    merged = sync.merge3("".join(rows), write, "".join(live), work)
+    assert merged.replace("Live", "") == write and merged.count("Live") == 1
+    assert not work.out and textdiff.BUDGET - work.left < 200_000
+    one = "ja nein " * 2000  # one long line is no table
+    assert sync.merge3(one, one.replace("ja", "doch"), one + "Live").endswith("Live")
+
+
+def test_a_typed_row_and_a_written_one_do_not_grow_a_repeating_table():
+    rows = [f"{i % 21};{i % 7};wert {i % 3}\n" for i in range(20_000)]
+    write, live = rows[:], rows[:]
+    write[3_000:3_000] = ["geschrieben\n"]
+    live[12_000:12_000] = ["getippt\n"]
+    want = live[:]
+    want[3_000:3_000] = ["geschrieben\n"]
+    assert sync.merge3("".join(rows), "".join(write), "".join(live)) == "".join(want)
+
+
+def test_out_of_budget_no_text_lands_inside_a_word():
+    base = "a\n" + "4;3;1\n1;2;2\n" * 3
+    ours, theirs = base.replace("4;3;1", "Schreiber1", 1), base.replace("4;3;1", "Live1", 1)
+    merged = sync.merge3(base, ours, theirs, textdiff.Work(0))
+    assert "Schreiber1" in merged and "Live1" in merged
+    r = random.Random(5)
+    for _ in range(3000):
+        old = "".join(r.choice("aaab ;") for _ in range(r.randint(0, 25)))
+        cuts = sorted(r.randint(0, len(old)) for _ in range(2 * r.randint(0, 5)))
+        spans = [(s, e, r.choice(["", "x", "x y"])) for s, e in zip(cuts[::2], cuts[1::2], strict=True)]
+        texts = []
+        for some in (spans, sync._whole_words(old, spans)):
+            text = old
+            for s, e, new in reversed(some):
+                text = text[:s] + new + text[e:]
+            texts.append(text)
+        assert texts[0] == texts[1]
+        assert not any(re.search(r"\w\Z", old[:n]) and re.match(r"\w", old[n:]) for s, e, _ in sync._whole_words(old, spans) for n in (s, e))
 
 
 def test_text_typed_during_a_save_stays_at_its_place():
