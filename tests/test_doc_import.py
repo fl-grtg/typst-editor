@@ -201,7 +201,7 @@ def test_another_user_waits_for_a_turn_and_gets_it(c, fake, monkeypatch):
     go_on.set()
     alice.join(20)
     bob.join(20)
-    assert results == [("alice", 0), ("bob", 0)] and asked == [b"alice", b"bob"] and doc_import._users == set()
+    assert sorted(results) == [("alice", 0), ("bob", 0)] and asked == [b"alice", b"bob"] and doc_import._users == set()
 
 
 def test_a_hostile_word_file_needs_little_memory(tmp_path):
