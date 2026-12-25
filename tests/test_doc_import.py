@@ -216,7 +216,7 @@ def test_a_hostile_word_file_needs_little_memory(tmp_path):
         assert peak < 5 * size, part
     with pytest.raises(HTTPException) as e:
         convert._check_docx(docx("", extra={"word/header1.xml": b" " * (convert.XML_MAX + 1)}), tmp_path / "out", Counter())
-    assert e.value.detail["code"] == "too_large"  # type: ignore[index]
+    assert e.value.detail["code"] == "too_large_unpacked"  # type: ignore[index]
 
 
 def test_what_word_files_lose_is_counted():
@@ -233,7 +233,9 @@ def test_what_word_files_lose_is_counted():
     ("```{=typst}", "```typst"), ("```{1,3}", "```"), ("```js", "```js"), ("```{.python #a}", "```{.python #a}"), ("```", "```"), ("```a b``` c", "```a b``` c"),
 ])
 def test_opening_lines_of_code_blocks(line, wanted):
-    assert convert._plain_fences(f"{line}\n```x y\n".encode()).decode().split("\n")[0] == wanted
+    marks = "~~~" if "~" in line else "```"
+    before = line.split(marks)[0].replace("-", " ")
+    assert convert._plain_fences(f"{line}\n{before}```x y\n{before}{marks}\n".encode()).decode().split("\n")[0] == wanted
 
 
 def test_worker_checks_the_result_and_removes_its_folder(monkeypatch, tmp_path):

@@ -11,10 +11,15 @@ local str = utils.stringify
 local folder = pandoc.path.directory(PANDOC_SCRIPT_FILE)
 local C = dofile(pandoc.path.join{folder, 'common.lua'})
 local function part(name) return assert(loadfile(pandoc.path.join{folder, name}))(C) end
-local formulas, image_call, html, word = part 'formulas.lua', part 'images.lua', part 'html.lua', part 'word.lua'
+local formulas, image_call, html, word, front_matter =
+  part 'formulas.lua', part 'images.lua', part 'html.lua', part 'word.lua', part 'front.lua'
 local input, issue, quoted, typst, inline, raw, rawblock, trim =
   C.input, C.issue, C.quoted, C.typst, C.inline, C.raw, C.rawblock, C.trim
 local formula = formulas.formula
+
+-- What the document contains. A walk that looks at every word takes half a second per megabyte, so each step
+-- below runs only if there is something for it.
+local has = {}
 
 local labels, by_id = {}, {}       -- label -> kind; id in the source -> label
 local wanted = {}                  -- ids that a link or reference points at
@@ -106,85 +111,18 @@ local function clean_caption(blocks, kind)
   return blocks:filter(function(b) return not b.content or #b.content > 0 end), id, number
 end
 
--- Tables and figures -----------------------------------------------------------------------------
+-- Blocks ----------------------------------------------------------------------------------------
 
-local ALIGN = {AlignLeft = 'left', AlignRight = 'right', AlignCenter = 'center', AlignDefault = 'auto'}
-
-local function cell(c)
-  local args = {}
-  if c.col_span > 1 then args[#args + 1] = 'colspan: ' .. c.col_span end
-  if c.row_span > 1 then args[#args + 1] = 'rowspan: ' .. c.row_span end
-  local body = content(c.contents)
-  if #args == 0 then return body end
-  return 'table.cell(' .. table.concat(args, ', ') .. ')' .. body
+-- What stands inside a cell, a figure or a caption is written before the rest of the document, by the same rules.
+local shapes, finish = {traverse = 'topdown'}, {}
+local function prepare(x)
+  x = x:walk(shapes)
+  return (has.OrderedList or has.Header or has.Div) and x:walk(finish) or x
 end
 
-local function rows(list, out)
-  for _, r in ipairs(list) do
-    local cells = {}
-    for _, c in ipairs(r.cells) do cells[#cells + 1] = cell(c) end
-    if #cells > 0 then out[#out + 1] = '  ' .. indent(table.concat(cells, ', ')) .. ',' end
-  end
-end
-
-local function table_call(t)
-  local out, align, plain = {'table('}, {}, true
-  out[2] = '  columns: ' .. #t.colspecs .. ','
-  for _, c in ipairs(t.colspecs) do
-    local a = ALIGN[c[1]] or 'auto'
-    if a ~= 'auto' then plain = false end
-    align[#align + 1] = a
-  end
-  if not plain then
-    out[#out + 1] = '  align: ' .. (#align == 1 and align[1] or '(' .. table.concat(align, ', ') .. ')') .. ','
-  end
-  local head = {}
-  rows(t.head.rows, head)
-  if #head == 1 then out[#out + 1] = '  table.header(' .. head[1]:sub(3, -2) .. '),'
-  elseif #head > 1 then out[#out + 1] = '  table.header(\n  ' .. indent(table.concat(head, '\n')) .. '\n  ),' end
-  for _, b in ipairs(t.bodies) do rows(b.head, out); rows(b.body, out) end
-  rows(t.foot.rows, out)
-  out[#out + 1] = ')'
-  return table.concat(out, '\n')
-end
-
-local count = {tbl = 0, fig = 0}
-local function figure(call, caption, id, typed, kind)
-  count[kind] = count[kind] + 1
-  if typed and typed ~= tostring(count[kind]) then issue('renumbered') end
-  local label = ''
-  if id and wanted[id] then label = ' <' .. by_id[id] .. '>' end
-  local cap = #caption > 0 and '  caption: ' .. indent(content(caption)) .. ',\n' or ''
-  return rawblock('#figure(\n  ' .. indent(call) .. ',\n' .. cap .. ')' .. label)
-end
-
-local function render_table(t)
-  if #t.caption.long == 0 and not wanted[t.identifier] then return rawblock('#' .. table_call(t)) end
-  return figure(table_call(t), t.caption.long, t.identifier, t.attributes['x-typed'], 'tbl')
-end
-
-local function image_box(i)
-  local call, text = image_call(i)
-  return call and raw('#box(' .. call .. ')') or text
-end
-
-local function render_figure(f)
-  local pictures, other = {}, false
-  for _, b in ipairs(f.content) do
-    if b.t == 'Plain' or b.t == 'Para' then
-      for _, i in ipairs(b.content) do
-        if i.t == 'Image' then pictures[#pictures + 1] = i elseif i.t ~= 'Space' and i.t ~= 'SoftBreak' then other = true end
-      end
-    else other = true end
-  end
-  if #pictures == 1 and not other then
-    local i = pictures[1]
-    local call, text = image_call(i)
-    return figure(call or '[' .. inline{text} .. ']', f.caption.long, f.identifier, f.attributes['x-typed'], 'fig')
-  end
-  local inner = pandoc.Div(f.content):walk{Image = image_box, Table = function(t) return rawblock('#' .. table_call(t)) end}
-  return figure(content(inner.content), f.caption.long, f.identifier, f.attributes['x-typed'], 'fig')
-end
+C.prepare, C.indent, C.content, C.wanted, C.by_id = prepare, indent, content, wanted, by_id
+C.shapes, C.image_call = shapes, image_call
+part 'tables.lua'
 
 -- Numbering --------------------------------------------------------------------------------------
 
@@ -232,7 +170,7 @@ local function list_numbers(blocks)
   end
 end
 
-local function render_enum(l)
+function finish.OrderedList(l)
   if not enum_pattern then return end
   local start = l.start
   l.listAttributes = pandoc.ListAttributes(1, 'DefaultStyle', 'DefaultDelim')
@@ -243,17 +181,12 @@ end
 -- Links, references, citations -------------------------------------------------------------------
 
 local cited, declared = false, false
-local function after_ref(n)  -- can @label stand directly before this inline?
-  return not n or n.t == 'Space' or n.t == 'SoftBreak' or n.t == 'LineBreak' or n.t == 'Str' and n.text:match('^[,;)!?]') or n.t == 'Str' and n.text:match('^[.:]$')
+local function reference(label, number_only)
+  if number_only then return raw('#ref(<' .. label .. '>, supplement: none)') end
+  return raw(label:match('^[%w_][%w_:%.%-]*$') and '@' .. label or '#ref(<' .. label .. '>);')  -- see seal()
 end
 
-local function reference(label, number_only, nxt)
-  if number_only then return raw('#ref(<' .. label .. '>, supplement: none)' .. (after_ref(nxt) and '' or ';')) end
-  if after_ref(nxt) and label:match('^[%w_][%w_:%.%-]*$') then return raw('@' .. label) end
-  return raw('#ref(<' .. label .. '>);')
-end
-
-local function link(out, x, nxt)
+local function link(out, x)
   local id = x.target:sub(2); local label = by_id[id]; local kind = label and labels[label]
   if not label then
     if id ~= '' then issue('link_target') end
@@ -261,17 +194,17 @@ local function link(out, x, nxt)
   end
   local text = str(x)
   local word_ = text:match('^(%a+)%.?[%s\194\160]+%d[%d.]*$')
-  if kind ~= 'sec' and word_ and CAPTION[word_:lower()] == kind then return out:insert(reference(label, false, nxt)) end
-  if kind ~= 'sec' and text:match('^%d[%d.]*$') then return out:insert(reference(label, true, nxt)) end
+  if kind ~= 'sec' and word_ and CAPTION[word_:lower()] == kind then return out:insert(reference(label, false)) end
+  if kind ~= 'sec' and text:match('^%d[%d.]*$') then return out:insert(reference(label, true)) end
   x.target = '#' .. label; x.attr = pandoc.Attr(); out:insert(x)
 end
 
-local function cite(out, x, nxt)
+local function cite(out, x)
   local first, known = x.citations[1], true
   for _, c in ipairs(x.citations) do if not input.keys[c.id] then known = false end end
   if known then cited = true; return out:insert(x) end
   local label = #x.citations == 1 and by_id[first.id]
-  if label and labels[label] ~= 'sec' then return out:insert(reference(label, first.mode == 'SuppressAuthor', nxt)) end
+  if label and labels[label] ~= 'sec' then return out:insert(reference(label, first.mode == 'SuppressAuthor')) end
   if label then return out:insert(raw('#link(<' .. label .. '>)[' .. inline(by_id['text:' .. first.id]) .. ']')) end
   if declared or first.mode ~= 'AuthorInText' then issue('citation') end
   out:extend(x.content)
@@ -296,14 +229,17 @@ end
 -- Links, citations and spans first: some leave only their content behind, and marked() has to see its real neighbours.
 local function unwrap(list)
   local out = pandoc.Inlines{}
-  for k, x in ipairs(list) do
+  for _, x in ipairs(list) do
     local kind = x.t
-    if kind == 'Link' and x.target:match('^#') then link(out, x, list[k + 1])
-    elseif kind == 'Cite' then cite(out, x, list[k + 1])
+    if kind == 'Link' and x.target:match('^#') then link(out, x)
+    elseif kind == 'Cite' then cite(out, x)
     elseif kind == 'Span' and x.classes:includes('x-equation') then
       out:insert(math_block(x.attributes['x-tex'], number_equations or x.attributes['x-number'], by_id[x.identifier]))
     elseif kind == 'Span' and not x.classes:includes('mark') then out:extend(x.content)
-    else out:insert(x) end
+    else
+      if kind == 'Span' then x.identifier = '' end  -- labels come only from us
+      out:insert(x)
+    end
   end
   return out
 end
@@ -344,54 +280,26 @@ local function inlines(list)
   return joined
 end
 
+-- The words of a heading for a reference to it: without links and footnotes, which would appear a second time.
+local function heading_text(h)
+  local function open(x) return x.content end
+  local function gone() return {} end
+  return trim(h:walk{Note = gone, Image = gone, Link = open, Cite = open, Span = open}:walk{Inlines = inlines}.content)
+end
+
 -- Title ------------------------------------------------------------------------------------------
 
 local KNOWN = {title = 1, subtitle = 1, author = 1, date = 1, abstract = 1, lang = 1, keywords = 1, bibliography = 1, references = 1,
                nocite = 1, csl = 1, ['link-citations'] = 1, ['number-sections'] = 1, ['abstract-title'] = 1}
 
-local function meta_inlines(v)
-  local t = utils.type(v)
-  if t == 'Inlines' then return v end
-  if t == 'Blocks' then return utils.blocks_to_inlines(v) end
-  if t == 'string' then return pandoc.Inlines(v) end
-  if t == 'table' and v.name then return meta_inlines(v.name) end
-  return pandoc.Inlines{}
-end
-local function meta_list(v)
-  if v == nil then return {} end
-  local out = {}
-  for _, x in ipairs(utils.type(v) == 'List' and v or {v}) do
-    local i = trim(meta_inlines(x)); if #i > 0 then out[#out + 1] = i end
-  end
-  return out
-end
-
--- Title, author and abstract contain links, images and mentions like the text. They stand in front of it as Div
--- blocks while the filters run, and title_block() takes them out again.
-local FRONT = {'title', 'subtitle', 'author', 'date', 'abstract'}
-local function front_matter(meta)
-  local names, divs = {}, pandoc.Blocks{}
-  for _, name in ipairs(FRONT) do
-    local list = meta_list(meta[name])
-    if name == 'abstract' and utils.type(meta.abstract) == 'Blocks' then list = {meta.abstract} end
-    for k, x in ipairs(list) do
-      if k == 1 or name ~= 'title' then
-        names[#names + 1] = name; divs:insert(pandoc.Div(name ~= 'abstract' and pandoc.Plain(x) or utils.type(x) == 'Blocks' and x or pandoc.Para(x)))
-      end
-    end
-  end
-  return names, divs
-end
-
--- What the document contains. A walk that looks at every word takes half a second per megabyte, so each step
--- below runs only if there is something for it.
-local has = {}
 local function see(x) has[x.t] = true end
 
 -- Attributes that start with x- are notes between our own steps. A file must not set them.
+local UNNAMED = {Code = true, CodeBlock = true, Link = true, Image = true}  -- Pandoc would label some of them
 local function no_notes(x)
   has[x.t] = true
   local changed = false
+  if UNNAMED[x.t] and x.identifier ~= '' then x.identifier = ''; changed = true end
   for k in pairs(x.attributes) do if k:match('^x%-') then x.attributes[k] = nil; changed = true end end
   if x.classes:find_if(function(c) return c:match('^x%-') end) then
     x.classes = x.classes:filter(function(c) return not c:match('^x%-') end); changed = true
@@ -399,14 +307,11 @@ local function no_notes(x)
   if changed then return x end
 end
 
-local function title_block(meta, front, blocks)
-  local authors, keywords = meta_list(meta.author), meta_list(meta.keywords)
+local function title_block(meta, front, authors, blocks)
+  local keywords = front_matter.list(meta.keywords)
   local set, head = {}, {}
-  local function strings(list)
-    local out = {}
-    for _, i in ipairs(list) do out[#out + 1] = quoted(str(i)) end
-    return #out == 1 and out[1] or '(' .. table.concat(out, ', ') .. ')'
-  end
+  for k, i in ipairs(keywords) do keywords[k] = quoted(str(i)) end
+  local function strings(list) return #list == 1 and list[1] or '(' .. table.concat(list, ', ') .. ')' end
   if front.title[1] then set[#set + 1] = 'title: [' .. inline(front.title[1][1].content) .. ']'; head[1] = '#title()' end
   if #authors > 0 then set[#set + 1] = 'author: ' .. strings(authors) end
   if #keywords > 0 then set[#set + 1] = 'keywords: ' .. strings(keywords) end
@@ -427,6 +332,7 @@ local function title_block(meta, front, blocks)
   if number_headings then out[#out + 1] = '#set heading(numbering: "1.1")' end
   if number_equations then out[#out + 1] = '#set math.equation(numbering: "(1)")' end
   if enum_pattern and enum_pattern ~= '1.' and not enum_pattern:match('^1+%.$') then out[#out + 1] = '#set enum(numbering: ' .. quoted(enum_pattern) .. ')' end
+  if C.long_figure then out[#out + 1] = '#show figure: set block(breakable: true)' end
   local result = pandoc.Blocks{}
   if #out > 0 then result:insert(rawblock(table.concat(out, '\n'))) end
   if #head > 0 then result:insert(rawblock('#align(center)[\n  ' .. table.concat(head, '\n\n  ') .. '\n]')) end
@@ -455,6 +361,23 @@ local function add_bibliography(blocks, source)
   return blocks
 end
 
+function finish.Div(v) if not v.attributes['x-front'] then return v.content end end
+
+function finish.Header(h)
+  local label = h.attributes['x-label']; label = label and '\n<' .. label .. '>' or ''
+  local text = str(h)
+  local function keep(b)
+    if REFERENCES[pandoc.text.lower((text:gsub('^[%d.%s]+', '')))] then reference_heading = b.text end
+    return b
+  end
+  if number_headings then
+    local typed = text:match('^%d[%d.]*')
+    if typed then local c = h.content; drop(c, #typed); h.content = trim(c)
+    else return keep(rawblock('#heading(level: ' .. h.level .. ', numbering: none)[' .. inline(h.content) .. ']' .. label)) end
+  end
+  return keep(pandoc.RawBlock('typst', string.rep('=', h.level) .. ' ' .. inline(h.content) .. label))
+end
+
 -- The document -----------------------------------------------------------------------------------
 
 function Pandoc(d)
@@ -464,7 +387,7 @@ function Pandoc(d)
     if path:sub(1, #input.folder + 1) == input.folder .. '/' then path = path:sub(#input.folder + 2) end
     C.taken[path:lower()] = true
   end
-  local names, divs = front_matter(meta)
+  local names, divs, authors = front_matter.read(meta)
   divs:extend(blocks); blocks = divs
   if input.kind == 'docx' then blocks = word.styles(blocks) end
   local bib
@@ -485,14 +408,18 @@ function Pandoc(d)
   end
   if has_raw then blocks = blocks:walk{RawInline = html.raw, RawBlock = html.raw} end
   blocks = blocks:walk{Header = no_notes, Div = no_notes, Span = no_notes, Code = no_notes, CodeBlock = no_notes, Link = no_notes, Image = no_notes,
-                       Table = no_notes, Figure = no_notes, Math = see, Cite = see}
+                       Table = no_notes, Figure = no_notes, Math = see, Cite = see, OrderedList = see}
   for k, name in ipairs(names) do local b = blocks[k]; b.attributes['x-front'] = name; blocks[k] = b end
   -- Keep alternative texts as plain text, but not one that repeats the caption.
   if has.Figure then blocks = blocks:walk{Figure = function(g)
     local caption = str(g.caption.long)
     return g:walk{Image = function(i) if str(i.caption) == caption then i.caption = {} end return i end}
   end} end
-  if has.Image then blocks = blocks:walk{Image = function(i) i.attributes['x-alt'] = str(i.caption); i.caption = {}; return i end} end
+  if has.Image then blocks = blocks:walk{Image = function(i)
+    local out = pandoc.Inlines{}
+    pandoc.Span(i.caption):walk{Note = function(n) out:insert(n) end}  -- a footnote stays, behind the picture
+    i.attributes['x-alt'] = str(i.caption); i.caption = {}; out:insert(1, i); return out
+  end} end
 
   local heads = 0
   blocks:walk{Header = function() heads = heads + 1 end}
@@ -500,7 +427,7 @@ function Pandoc(d)
     blocks = pandoc.Blocks(blocks:map(function(b)
       if b.t == 'Para' and #b.content == 1 and b.content[1].t == 'Strong' then
         local text = str(b)
-        if #text < 100 and not text:match('[%.:,;!?]$') then issue('guessed_heading'); return pandoc.Header(1, b.content[1].content) end
+        if #text < 100 and not text:match('[%.:,;!?]$') then issue('guessed_heading'); has.Header = true; return pandoc.Header(1, b.content[1].content) end
       end
       return b
     end))
@@ -576,7 +503,7 @@ function Pandoc(d)
     if by_id[id] then issue('duplicate_label'); x.identifier = ''; return x end
     local name = input.kind == 'docx' and kind ~= 'sec' and kind .. '-' .. n[kind] or nil
     x.attributes['x-label'] = new_label(id, kind, name)
-    if kind == 'sec' then by_id['text:' .. id] = x.content end
+    if kind == 'sec' then by_id['text:' .. id] = heading_text(x) end
     return x
   end end
   local targets = {traverse = 'topdown', Header = target('sec'), Table = target('tbl'), Figure = target('fig')}
@@ -593,50 +520,19 @@ function Pandoc(d)
   -- Blocks, from the inside out
   list_numbers(blocks)
   if input.kind == 'docx' then blocks = blocks:walk{BulletList = word.tighten, OrderedList = word.tighten} end
-  local shapes = {traverse = 'topdown',
-    Figure = function(g) return render_figure(g), false end,
-    Table = function(t)
-      t = t:walk{Image = function(i) local call, text = image_call(i); return call and raw('#' .. call) or text end,
-                 OrderedList = render_enum, Table = function(n) return rawblock('#' .. table_call(n)) end}
-      return render_table(t), false
-    end}
-  if has.Image then
-    shapes.Image = image_box
-    shapes.Para = function(p)
-      if #p.content == 1 and p.content[1].t == 'Image' then
-        local call, text = image_call(p.content[1])
-        return call and rawblock('#' .. call) or pandoc.Para{text}, false
-      end
-    end
-  end
-  blocks = blocks:walk(shapes)
-  blocks = blocks:walk{
-    OrderedList = render_enum,
-    Header = function(h)
-      local label = h.attributes['x-label']; label = label and '\n<' .. label .. '>' or ''
-      local text = str(h)
-      local function keep(b)
-        if REFERENCES[pandoc.text.lower((text:gsub('^[%d.%s]+', '')))] then reference_heading = b.text end
-        return b
-      end
-      if number_headings then
-        local typed = text:match('^%d[%d.]*')
-        if typed then local c = h.content; drop(c, #typed); h.content = trim(c)
-        else return keep(rawblock('#heading(level: ' .. h.level .. ', numbering: none)[' .. inline(h.content) .. ']' .. label)) end
-      end
-      return keep(pandoc.RawBlock('typst', string.rep('=', h.level) .. ' ' .. inline(h.content) .. label))
-    end}
+  if not has.Image then shapes.Image, shapes.Para, shapes.Plain = nil, nil, nil end
+  blocks = prepare(blocks)
   local front = {}
-  for _, name in ipairs(FRONT) do front[name] = {} end
-  blocks = blocks:walk{Div = function(v)
-    local list = front[v.attributes['x-front']]
-    if not list then return v.content end
-    list[#list + 1] = v.content; return {}
-  end}
+  for _, name in ipairs(front_matter.parts) do front[name] = {} end
+  blocks = pandoc.Blocks(blocks):filter(function(b)
+    local list = b.t == 'Div' and front[b.attributes['x-front']]
+    if list then list[#list + 1] = b.content end
+    return not list
+  end)
   local source = bib and quoted(input.bib_name) or input.bibliography ~= '' and input.bibliography
   if source and (cited or meta.nocite) then blocks = add_bibliography(blocks, source)
   elseif meta.bibliography and not source then issue('bibliography_missing') end
-  blocks = C.resolve(title_block(meta, front, blocks))
+  blocks = C.resolve(title_block(meta, front, authors, blocks))
 
   local o = assert(io.open('output.json', 'wb'))
   o:write(pandoc.json.encode{issues = C.issues, images = pandoc.List(C.used), bibliography = bib or ''}); o:close()

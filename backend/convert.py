@@ -72,7 +72,7 @@ def _check_docx(data: bytes, target: Path, issues: Counter[str]) -> str:
         with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(target, "w", zipfile.ZIP_STORED) as out:
             entries = [e for e in source.infolist() if not e.is_dir() and not e.filename.startswith(SKIPPED_PARTS)]
             if len(entries) > config.load().MAX_FILES_PER_DOC + 1:
-                raise problem(413, "too_large", "The Word file has too many parts")
+                raise problem(413, "too_large_unpacked", "The Word file has too many parts")
             for e in entries:
                 name = e.filename
                 if name.startswith("/") or "\\" in name or ".." in PurePosixPath(name).parts or name.casefold() in seen:
@@ -85,7 +85,7 @@ def _check_docx(data: bytes, target: Path, issues: Counter[str]) -> str:
                     copy.write(part)
                     total += len(part) or _copy(stream, copy, limit)
                 if total > EXPORT_MAX or len(part) > XML_MAX:
-                    raise problem(413, "too_large", "The Word file is too large when unpacked (max 100 MB)")
+                    raise problem(413, "too_large_unpacked", "The Word file is too large when unpacked (max 100 MB)")
                 if name.startswith("word/") and xml:
                     if name == "word/styles.xml":  # the default language stands at the start
                         found = LANG_RE.search(part[:65536])
@@ -119,25 +119,52 @@ FENCE_RE = re.compile(r"((?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*)(`{3,}|~{3,})[ \t]*
 LANGUAGE_RE = re.compile(r"\{?=?([A-Za-z][\w+#.-]*)?")
 
 
+ITEM_RE = re.compile(r"[ \t>]*(?:[-*+]|\d+[.)])[ \t]")
+
+
 def _plain_fences(data: bytes) -> bytes:
     """Keep only the language of ```js title="a.js": with more words Pandoc reads no code block and joins the lines."""
     if b"```" not in data and b"~~~" not in data:
         return data
-    lines, fence = data.decode().split("\n"), ""
-    for i, line in enumerate(lines):
-        if not (m := FENCE_RE.fullmatch(line.rstrip("\r"))):
+    lines = data.decode().split("\n")
+    open_: dict[tuple[str, bool], tuple[int, int]] = {}  # fences without an end: length, and how far that was searched
+    i, listed = -1, False
+    while (i := i + 1) < len(lines):
+        line = lines[i].rstrip("\r")
+        if ITEM_RE.match(line):
+            listed = True
+        elif line[:1] not in ("", " ", "\t", ">"):
+            listed = False
+        if not (m := FENCE_RE.fullmatch(line)):
             continue
-        start, marks, rest = m.groups()
-        rest = rest.strip()
-        if fence:
-            if not rest and marks[0] == fence[0] and len(marks) >= len(fence):
-                fence = ""
-        elif "`" not in rest or marks[0] == "~":
-            fence = marks
-            if not re.fullmatch(r"[\w+#.-]*|\{\s*[.#][^{}]*\}", rest):
-                found = LANGUAGE_RE.match(rest)
-                lines[i] = start + marks + (found[1] or "" if found else "")
+        start, marks, rest = m[1], m[2], m[3].strip()
+        quote, _, space = start.rpartition(">")
+        if not listed and len(space.expandtabs(4)) >= (5 if quote or ">" in start else 4) or "`" in rest and marks[0] == "`":
+            continue  # indented code, or `code` in a paragraph
+        kind = (marks[0], ">" in start)
+        length, searched = open_.get(kind, (0, -1))
+        if searched > i and len(marks) >= length > 0:
+            continue
+        end = _fence_end(lines, i, marks, kind[1])
+        if end < 0:  # not a code block for Pandoc
+            open_[kind] = (len(marks), -end)
+            continue
+        if not re.fullmatch(r"[\w+#.-]*|\{\s*[.#][^{}]*\}", rest):
+            found = LANGUAGE_RE.match(rest)
+            lines[i] = start + marks + (found[1] or "" if found else "")
+        i = end
     return "\n".join(lines).encode()
+
+
+def _fence_end(lines: list[str], i: int, marks: str, quoted: bool) -> int:
+    """The line that closes the fence in line i, or minus the line where its quote or the file ends."""
+    for k in range(i + 1, len(lines)):
+        if quoted and not lines[k].lstrip().startswith(">"):
+            return -k
+        m = FENCE_RE.fullmatch(lines[k].rstrip("\r"))
+        if m and not m[3].strip() and m[2][0] == marks[0] and len(m[2]) >= len(marks):
+            return k
+    return -len(lines)
 
 
 # Word writes modern shapes twice, the second time (Fallback) for old programs.

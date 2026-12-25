@@ -38,7 +38,8 @@ def run(kind, data, tmp_path, files=(), compiles=True, **info) -> tuple[str, dic
             target = tmp_path / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
-        done = subprocess.run(["typst", "compile", "--root", ".", "main.typ"], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8")
+        done = subprocess.run(["typst", "compile", "--root", ".", "main.typ"], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8",
+                              timeout=30, preexec_fn=render._subprocess_preexec())  # some documents make Typst fill the memory
         assert done.returncode == 0, done.stderr + out["text"]
     return out["text"], out
 
@@ -157,6 +158,88 @@ def test_front_matter_goes_through_the_same_steps_as_the_text(tmp_path):
     assert pdf_words(tmp_path) == "AbstractOne.Two.END"
 
 
+def test_text_at_the_edges_of_our_brackets(tmp_path):
+    """A line break before a closing bracket, and characters that begin a list, a term or a heading in Typst."""
+    source = """---
+title: "T1<br>"
+author: [{given: Ada, family: "Bee<br>"}, {name: "/ Cee"}]
+date: "= D1"
+---
+
+| a1<br> | b1 |
+|---|---|
+| c1<br> | <br> |
+
+: / C2<br>
+
+x1^[/ n: m1<br>] ==- h1<br>== [= l1<br>](https://e.org) **/ s: t1**
+
+- / a2: b2
+- = 5 Euro
+- \\+ p2
+- 1\\. o2
+
+term / t2<br>
+:   / d: e2
+
+END"""
+    text, out = run("markdown", source.encode(), tmp_path)
+    words = pdf_words(tmp_path)
+    for wanted in ("T1", "AdaBee,/Cee", "=D1", "a1b1", "c1", "Table1:/C2", "/n:m1", "-h1", "=l1", "/s:t1", "/a2:b2", "=5Euro", "+p2", "1.o2", "term/t2", "/d:e2", "END"):
+        assert wanted in words, (wanted, words, text)
+    assert out["issues"] == {} and 'author: ("Ada Bee", "/ Cee")' in text
+    run("docx", docx(p("One", t("", "") + "<w:r><w:br/></w:r>", style="Title") + p("/ a: b", num=(2, 0)) + p("= c", num=(2, 0)) + p("END")), tmp_path)
+    assert "/a:b" in pdf_words(tmp_path) and "=c" in pdf_words(tmp_path)
+
+
+def test_content_of_captions_and_cells_gets_the_same_care(tmp_path):
+    source = """![C1 ![in](gone.png) ![web](https://x.org/a.png) ![p](/etc/passwd) ![ok](a.svg)](a.svg)
+
+<table><tr><td><table id="t"><caption>Inner C2</caption><tr><td>i1</td></tr></table></td><td><h2 id="h">One</h2></td><td><h2 id="h">Two</h2></td></tr></table>
+
+[@t]{.x}bar @t; [go](#t) [head](#h) [a^[f1]](https://e.org) <kbd>K1^[f2]</kbd> END
+"""
+    text, out = run("markdown", source.encode(), tmp_path, {"a.svg": SVG})
+    assert out["issues"] == {"image_missing": 2, "image_remote": 1, "duplicate_label": 1}
+    assert "gone.png\"" not in text and "passwd\"" not in text
+    words = pdf_words(tmp_path)
+    assert "Table1:InnerC2" in words and "Table1bar" in words and "f1" in words and "f2" in words and words.count("One") == 1
+
+
+def test_a_heading_used_as_the_text_of_a_reference(tmp_path):
+    text, out = run("markdown", b"# A [d](#gone) x[@nokey] n^[foot] {#h}\n\n# @h B {#k}\n\nsee @h and @k.\n", tmp_path)
+    assert pdf_words(tmp_path).count("foot") == 1 and "#link(<h>)[A d x" in text and out["issues"] == {"link_target": 1, "citation": 1}
+
+
+def test_a_label_in_a_header_that_is_repeated_on_the_next_page(tmp_path):
+    rows = "".join(f"<tr><td>r{i}q</td></tr>" for i in range(90))
+    source = f'<table><thead><tr><th><table id="t"><caption>In</caption><tr><td>x</td></tr></table></th></tr></thead><tbody>{rows}</tbody></table>\n\n[go](#t)\n'
+    run("markdown", source.encode(), tmp_path)
+    assert "r89q" in pdf_words(tmp_path)
+
+
+def test_long_tables_lose_no_rows(tmp_path):
+    """Typst cuts off a figure and a header at the end of the page. A tall header with a footnote took all memory."""
+    rows = "\n".join(f"| r{i}q | y |" for i in range(120))
+    text, _ = run("markdown", f"| a | b |\n|---|---|\n{rows}\n\n: Long\n".encode(), tmp_path)
+    words = pdf_words(tmp_path)
+    assert all(f"r{i}q" in words for i in range(120)) and "table.header" in text
+    for note in ("", t("n") + '<w:r><w:footnoteReference w:id="1"/></w:r>'):
+        tall = f"<w:tc>{p(note)}{''.join(p(f'z{i}q') for i in range(80))}</w:tc>"
+        text, _ = run("docx", docx(table([[tall, "b"], ["c", "d"]]) + p("END"), footnotes="F1" if note else ""), tmp_path)
+        words = pdf_words(tmp_path)
+        assert all(f"z{i}q" in words for i in range(80)) and "table.header" not in text and ("F1" in words) == bool(note)
+    assert "breakable" not in run("markdown", b"| a |\n|---|\n| b |\n\n: Short\n", tmp_path)[0]
+
+
+def test_code_fences_that_are_none(tmp_path):
+    keep = ["    ```js not a=b\n    x\n    ```", "```js a b\nx", ">     ```js a b", "> ```js a b\n> x\n\n~~~\ny\n~~~"]
+    for source in keep:
+        assert convert._plain_fences(f"text\n\n{source}\n".encode()).decode() == f"text\n\n{source}\n"
+    assert convert._plain_fences(b"> ```js a b\n> x\n\n~~~py c d\ny\n~~~\n") == b"> ```js a b\n> x\n\n~~~py\ny\n~~~\n"
+    assert convert._plain_fences(b"- a\n\n    ```js t=1\n    x\n    ```\n") == b"- a\n\n    ```js\n    x\n    ```\n"
+
+
 def test_code_blocks_keep_their_lines(tmp_path):
     source = '```js title="a.js" {1,3}\na\nb\n```\n\n````md\n```js title="keep"\n````\n\n1. x\n\n   ~~~py {2}\n   c\n   d\n   ~~~\n\n```{.python #id}\ne\n```\n'
     text, _ = run("markdown", source.encode(), tmp_path)
@@ -173,7 +256,7 @@ def test_many_cells_headings_and_formulas_keep_their_order(tmp_path):
 def test_a_reference_to_a_heading_shows_its_text(tmp_path):
     source = b"# My *first* part {#sec:a}\n\nSee @sec:a and [@sec:a].\n\n| a |\n|---|\n| in @sec:a |\n"
     text, _ = run("markdown", source, tmp_path)
-    assert text.count("#link(<sec:a>)[My #emph[first] part]") == 3, text
+    assert text.count("#link(<sec:a>)[My _first_ part]") == 3, text
 
 
 def test_word_reports_what_it_cannot_keep(tmp_path):
@@ -335,8 +418,8 @@ def test_word_bombs_stop_early(tmp_path, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(convert, "EXPORT_MAX", 1_000_000)
         m.setattr(pandoc, "run", lambda *a: pytest.fail("the archive must be refused before Pandoc sees it"))
-        assert failure("docx", docx(p("A" * 1_100_000)), tmp_path) == "too_large"
-    assert failure("docx", docx("", extra={f"word/media/{i}.png": b"x" for i in range(1100)}), tmp_path) == "too_large"
+        assert failure("docx", docx(p("A" * 1_100_000)), tmp_path) == "too_large_unpacked"
+    assert failure("docx", docx("", extra={f"word/media/{i}.png": b"x" for i in range(1100)}), tmp_path) == "too_large_unpacked"
     for bad in (b"no zip", b"\xd0\xcf\x11\xe0" + b"\0" * 600, docx("", extra={"../evil.xml": "x"})):
         assert failure("docx", bad, tmp_path) == "invalid_file"
     empty = BytesIO()

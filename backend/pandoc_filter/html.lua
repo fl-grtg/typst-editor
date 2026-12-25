@@ -5,12 +5,19 @@ local str = utils.stringify
 local issue, raw, rawblock = C.issue, C.raw, C.rawblock
 
 local SELF = {br = function() return pandoc.LineBreak() end}
+-- Code holds only plain text: footnotes and pictures follow it.
+local function code(c)
+  local rest = pandoc.Inlines{}
+  local function keep(x) rest:insert(x); return {} end
+  local text = str(pandoc.Inlines(c):walk{Note = keep, Image = keep})
+  if text ~= '' then rest:insert(1, pandoc.Code(text)) end
+  return rest
+end
 local PAIR = {sub = pandoc.Subscript, sup = pandoc.Superscript, b = pandoc.Strong, strong = pandoc.Strong,
               i = pandoc.Emph, em = pandoc.Emph, u = pandoc.Underline, ins = pandoc.Underline,
               s = pandoc.Strikeout, del = pandoc.Strikeout, strike = pandoc.Strikeout,
               mark = function(c) return pandoc.Span(c, {class = 'mark'}) end,
-              kbd = function(c) return pandoc.Code(str(c)) end, code = function(c) return pandoc.Code(str(c)) end,
-              tt = function(c) return pandoc.Code(str(c)) end}
+              kbd = code, code = code, tt = code}
 
 local function is_html(x) return (x.t == 'RawInline' or x.t == 'RawBlock') and x.format:match('^html') end
 local function tag_of(x) return is_html(x) and x.text:match('^%s*<(/?%a[%w]*)') end
@@ -55,7 +62,8 @@ local function html_inlines(list)
         for k = i + 1, j - 1 do inner:insert(list[k]) end
         inner = html_inlines(inner)
         local href = tag == 'a' and x.text:match('href%s*=%s*["\']([^"\']*)["\']')
-        if PAIR[tag] then out:insert(PAIR[tag](inner))
+        if PAIR[tag] == code then out:extend(code(inner))
+        elseif PAIR[tag] then out:insert(PAIR[tag](inner))
         elseif href then out:insert(pandoc.Link(inner, href)) else out:extend(inner) end
         i = j
       end
