@@ -5,6 +5,7 @@ import asyncio
 import json
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,7 @@ def web(monkeypatch):
     fake = _Web()
     monkeypatch.setattr(cite_lookup, "_fetch", fake.fetch)
     monkeypatch.setattr(cite_lookup, "BUSY_WAIT", 0)
+    monkeypatch.setattr(cite_lookup, "_crossref_turn", asyncio.Semaphore(1))  # it belongs to the loop that first waited on it
     cite_lookup._cache.clear()
     yield fake
     cite_lookup._cache.clear()
@@ -82,7 +84,12 @@ def fields(entry: dict[str, Any]) -> dict[str, str]:
     ("https://arxiv.org/pdf/1706.03762v5.pdf", ("arxiv", "1706.03762v5")),
     ("https://doi.org/10.48550/arXiv.1706.03762", ("arxiv", "1706.03762")),
     ("https://arxiv.org/abs/hep-th/9711200", ("arxiv", "hep-th/9711200")),
-    ("math.GT/0309136", ("arxiv", "math.GT/0309136")),
+    ("math.GT/0309136", ("arxiv", "math/0309136")),
+    ("https://arxiv.org/abs/math.GT/0309136v2", ("arxiv", "math/0309136v2")),
+    ("arXiv:1706.03762v7  [cs.CL]  2 Aug 2023", ("arxiv", "1706.03762v7")),
+    ("arXiv:2103.00020v1 [cond-mat.mes-hall] 26 Feb 2021", ("arxiv", "2103.00020v1")),
+    ("arXiv:1706.03762 [cs.CL]", ("arxiv", "1706.03762")),
+    ("arXiv:hep-th/9711200v3 22 Jan 1998", ("arxiv", "hep-th/9711200v3")),
     ("ISBN 978-0-262-03561-3", ("isbn", "9780262035613")),
     ("0-8044-2957-X", ("isbn", "9780804429573")),
 ])
@@ -90,7 +97,7 @@ def test_identify(raw, want):
     assert cite_lookup.identify(raw) == want
 
 
-@pytest.mark.parametrize("raw", ["hello world", "9780262035614", "10.1038/", "https://example.org/paper", "12345"])
+@pytest.mark.parametrize("raw", ["hello world", "9780262035614", "10.1038/", "https://example.org/paper", "12345", "1706.03762 and more"])
 def test_identify_rejects(raw):
     with pytest.raises(HTTPException) as e:
         cite_lookup.identify(raw)
@@ -167,6 +174,67 @@ def test_isbn_with_one_catalogue_down(web):
     assert fails("9780262035613") == (502, "unavailable")  # Open Library has no such book, but Crossref could not say so
     web.json("openlibrary.org", recorded("openlibrary-book"))
     assert look("9780262035613")["key"] == "goodfellow2017"
+
+
+def _isbn13(n: int) -> str:
+    s = f"978{n:09d}"
+    return s + str(-sum(int(c) * (3 if i % 2 else 1) for i, c in enumerate(s)) % 10)
+
+
+def _slow_catalogues(web, monkeypatch, crossref: float, library: float = 0) -> None:
+    async def fetch(url, accept):
+        await asyncio.sleep(crossref if "crossref" in url else library)
+        return await web.fetch(url, accept)
+
+    monkeypatch.setattr(cite_lookup, "_fetch", fetch)
+    web.json("api.crossref.org", recorded("crossref-isbn"))
+    book = next(iter(recorded("openlibrary-book").values()))
+    web.answers["openlibrary.org"] = (200, {}, json.dumps({"ISBN:" + _isbn13(n): book for n in range(30)}).encode())
+
+
+def test_waiting_for_crossref_does_not_use_up_the_isbn_search(web, monkeypatch):
+    _slow_catalogues(web, monkeypatch, 0.02)
+    monkeypatch.setattr(cite_lookup, "BOOK_SEARCH", 0.25)
+
+    async def many():
+        return await asyncio.gather(*(cite_lookup.lookup(_isbn13(n)) for n in range(25)))  # 0.5 s of Crossref, one after the other
+
+    assert {e["doi"] for e in asyncio.run(many())} == {"10.1007/978-3-319-24574-4"}
+
+
+@pytest.mark.parametrize("limit", ["BOOK_SEARCH", "BOOK_WAIT"])
+def test_a_book_without_crossref_is_kept_only_briefly(web, monkeypatch, limit):
+    _slow_catalogues(web, monkeypatch, 30)
+    monkeypatch.setattr(cite_lookup, limit, 0.05)
+    assert look(_isbn13(1))["key"] == "goodfellow2017"
+    (until, _), = cite_lookup._cache.values()
+    assert until - time.monotonic() <= cite_lookup.PARTIAL_SECONDS
+    _slow_catalogues(web, monkeypatch, 0)
+    assert look(_isbn13(1))["key"] == "goodfellow2017"  # the same answer when it is added a moment later
+    monkeypatch.setattr(cite_lookup.time, "monotonic", lambda: until + 1)
+    assert look(_isbn13(1))["doi"] == "10.1007/978-3-319-24574-4"
+
+
+def test_one_request_for_everybody_who_waits(web, monkeypatch):
+    _slow_catalogues(web, monkeypatch, 0.05)
+    web.json("api.crossref.org", recorded("crossref-article"))
+
+    async def three():
+        first, *others = (asyncio.create_task(cite_lookup.lookup(q)) for q in ("10.1038/nature14539", "10.1038/NATURE14539", "doi:10.1038/nature14539"))
+        await asyncio.sleep(0.01)
+        first.cancel()  # its browser went away
+        assert [e["key"] for e in await asyncio.gather(*others)] == ["lecun2015"] * 2
+        assert first.cancelled() or first.done()
+        assert not cite_lookup._running
+
+    asyncio.run(three())
+    assert len(web.asked) == 1
+
+
+def test_a_lookup_ends_at_the_deadline(web, monkeypatch):
+    _slow_catalogues(web, monkeypatch, 30)
+    monkeypatch.setattr(cite_lookup, "DEADLINE", 0.05)
+    assert fails("10.1038/nature14539") == (502, "unavailable") and not cite_lookup._cache and not cite_lookup._running
 
 
 def test_errors(web):

@@ -11,6 +11,8 @@ import logging
 import re
 import time
 from collections import OrderedDict
+from collections.abc import Coroutine
+from functools import partial
 from typing import Any
 from urllib.parse import quote, unquote, urljoin
 
@@ -27,21 +29,26 @@ CSL_JSON = "application/vnd.citationstyles.csl+json"
 MAX_BYTES = 6_000_000  # papers of large collaborations list thousands of authors
 TIMEOUT = 10.0  # per network operation
 DEADLINE = 25.0  # one lookup, all requests together
-BOOK_SEARCH = 7.0  # Crossref's ISBN search is sometimes slow, and Open Library usually has the book too
+BOOK_SEARCH = 7.0  # Crossref's ISBN search is sometimes slow, and Open Library usually has the book too; waiting for its turn does not count
+BOOK_WAIT = 22.0  # both book catalogues together, that wait included: leaves an answer of Open Library time to be used
 MAX_REDIRECTS = 3
 BUSY_WAIT = 1.0  # before the one retry after HTTP 429
 CACHE_SECONDS, MISS_SECONDS, CACHE_MAX = 3600, 300, 256
+PARTIAL_SECONDS = 60  # a catalogue failed: the entry stays the same until it is added, then the better one gets another chance
 _BOOK_TYPES = ("book", "monograph", "edited-book", "reference-book", "proceedings")
 
 _DOI = re.compile(r"10\.\d{4,9}/[^\s\"<>{}\\^`|]+")
 _DOI_SICI = re.compile(r"10\.\d{4,9}/[^\s\"{}\\^`|]+")  # old Wiley DOIs contain < and >
+# The stamp on arXiv PDFs may follow: arXiv:1706.03762v7 [cs.CL] 2 Aug 2023
+_ARXIV_STAMP = r"(?:\s*\[[a-z][\w.-]{1,20}\])?(?:\s+\d{1,2}\s+[a-z]{3,9}\.?\s+\d{4})?"
 _ARXIV_ID = r"(?:\d{4}\.\d{4,5}|[a-z][a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d{1,3})?"
-_ARXIV = re.compile(rf"(?:arxiv\s*:\s*|(?:https?://)?(?:[a-z]+\.)?arxiv\.org/(?:abs|pdf|html|format)/|10\.48550/arxiv\.)?({_ARXIV_ID})(?:\.pdf)?(?:[?#].*)?/?", re.IGNORECASE)
+_ARXIV = re.compile(rf"(?:arxiv\s*:\s*|(?:https?://)?(?:[a-z]+\.)?arxiv\.org/(?:abs|pdf|html|format)/|10\.48550/arxiv\.)?({_ARXIV_ID})(?:{_ARXIV_STAMP}|(?:\.pdf)?(?:[?#].*)?/?)", re.IGNORECASE)
 _DOI_URL = re.compile(r"^(?:https?://)?(?:dx\.|www\.)?doi\.org/|^doi\s*:\s*", re.IGNORECASE)
 _BIORXIV_VERSION = re.compile(r"(10\.(?:1101|64898)/[\d.]*\d)v\d+(?:\..*)?$")
 _PAGE_SUFFIX = re.compile(r"/(?:full|pdf|epdf|abstract|html|meta|summary)(?:/.*)?$", re.IGNORECASE)
 
 _cache: OrderedDict[tuple[str, str], tuple[float, dict[str, Any] | None]] = OrderedDict()
+_running: dict[tuple[str, str], asyncio.Task[dict[str, Any] | None]] = {}  # one request per identifier, however many wait for it
 _crossref_turn = asyncio.Semaphore(1)  # Crossref allows anonymous clients one request at a time
 
 
@@ -73,8 +80,7 @@ def identify(raw: str) -> tuple[str, str]:
     """('doi' | 'arxiv' | 'isbn', normalized identifier) of pasted text, or 400."""
     text = raw.strip().strip("<>").strip()
     if m := _ARXIV.fullmatch(unquote(_DOI_URL.sub("", text))):
-        found = m.group(1)
-        return "arxiv", found.lower() if found[0].isdigit() else found
+        return "arxiv", re.sub(r"\.[a-z]{2}(?=/)", "", m.group(1).lower())  # math.GT/0309136 is registered as math/0309136
     if isbn := _isbn(text):
         return "isbn", isbn
     by_resolver = bool(_DOI_URL.match(text))
@@ -151,8 +157,8 @@ async def _get_json(url: str, accept: str = "application/json") -> Any:
             raise _unavailable() from exc
 
 
-async def _crossref(path: str) -> dict[str, Any] | None:
-    async with _crossref_turn:
+async def _crossref(path: str, limit: float | None = None) -> dict[str, Any] | None:
+    async with _crossref_turn, asyncio.timeout(limit):
         data = await _get_json("https://api.crossref.org/works" + path)
     message = data.get("message") if isinstance(data, dict) else None
     return message if isinstance(message, dict) else None
@@ -181,11 +187,11 @@ async def _arxiv(arxiv_id: str) -> dict[str, Any] | None:
     return cite_entry.from_datacite(work, arxiv_id=arxiv_id) if work else None
 
 
-async def _isbn_book(isbn: str) -> dict[str, Any] | None:
+async def _isbn_book(isbn: str) -> tuple[dict[str, Any] | None, bool]:
+    """The entry and whether both catalogues answered."""
     async def crossref() -> dict[str, Any] | None:
         types = ",".join("type:" + t for t in _BOOK_TYPES)
-        async with asyncio.timeout(BOOK_SEARCH):
-            found = await _crossref(f"?filter=isbn:{isbn},{types}&rows=1")
+        found = await _crossref(f"?filter=isbn:{isbn},{types}&rows=1", BOOK_SEARCH)
         items = found.get("items") if found else None
         return cite_entry.from_crossref(items[0], isbn=isbn) if isinstance(items, list) and items and isinstance(items[0], dict) else None
 
@@ -195,35 +201,59 @@ async def _isbn_book(isbn: str) -> dict[str, Any] | None:
         return cite_entry.from_open_library(book, isbn) if isinstance(book, dict) else None
 
     # Crossref knows editors and DOIs but few trade books; Open Library knows most books but calls everybody an author.
-    results = await asyncio.gather(crossref(), open_library(), return_exceptions=True)
+    async def bounded(search: Coroutine[Any, Any, dict[str, Any] | None]) -> dict[str, Any] | None:
+        async with asyncio.timeout(BOOK_WAIT):
+            return await search
+
+    results = await asyncio.gather(bounded(crossref()), bounded(open_library()), return_exceptions=True)
+    failed = next((r for r in results if isinstance(r, BaseException)), None)
     entries = [r for r in results if isinstance(r, dict)]
     if entries:
-        return next((e for e in entries if e["creators"]), entries[0])
-    for r in results:
-        if isinstance(r, BaseException):  # one catalogue did not answer: "not found" would be a guess
-            raise r
-    return None
+        return next((e for e in entries if e["creators"]), entries[0]), failed is None
+    if failed:  # one catalogue did not answer: "not found" would be a guess
+        raise failed
+    return None, True
+
+
+async def _resolve(key: tuple[str, str], ident: str) -> dict[str, Any] | None:
+    kind, complete = key[0], True
+    try:
+        async with asyncio.timeout(DEADLINE):
+            if kind == "isbn":
+                entry, complete = await _isbn_book(ident)
+            else:
+                entry = await (_doi if kind == "doi" else _arxiv)(ident)
+    except TimeoutError as exc:
+        raise _unavailable() from exc
+    except ValueError as exc:  # the finished entry did not parse: never hand it out
+        log.warning("citation lookup: unusable metadata for a %s", kind)
+        raise _error(404, "no_metadata", "The registry's data for this identifier is unusable") from exc
+    _cache[key] = (time.monotonic() + (MISS_SECONDS if entry is None else CACHE_SECONDS if complete else PARTIAL_SECONDS), entry)
+    _cache.move_to_end(key)
+    while len(_cache) > CACHE_MAX:
+        _cache.popitem(last=False)
+    return entry
+
+
+def _finished(key: tuple[str, str], task: asyncio.Task[dict[str, Any] | None]) -> None:
+    if _running.get(key) is task:
+        del _running[key]
+    if not task.cancelled():
+        task.exception()  # seen, also when nobody waits any more
 
 
 async def lookup(raw: str) -> dict[str, Any]:
     kind, ident = identify(raw)
-    key, now = (kind, ident.lower()), time.monotonic()
+    key = (kind, ident.lower())
     hit = _cache.get(key)
-    if hit and hit[0] > now:
+    if hit and hit[0] > time.monotonic():
         entry = hit[1]
     else:
-        try:
-            async with asyncio.timeout(DEADLINE):
-                entry = await {"doi": _doi, "arxiv": _arxiv, "isbn": _isbn_book}[kind](ident)
-        except TimeoutError as exc:
-            raise _unavailable() from exc
-        except ValueError as exc:  # the finished entry did not parse: never hand it out
-            log.warning("citation lookup: unusable metadata for a %s", kind)
-            raise _error(404, "no_metadata", "The registry's data for this identifier is unusable") from exc
-        _cache[key] = (now + (CACHE_SECONDS if entry else MISS_SECONDS), entry)
-        _cache.move_to_end(key)
-        while len(_cache) > CACHE_MAX:
-            _cache.popitem(last=False)
+        task = _running.get(key)
+        if task is None:
+            task = _running[key] = asyncio.create_task(_resolve(key, ident))
+            task.add_done_callback(partial(_finished, key))
+        entry = await asyncio.shield(task)  # a caller that leaves does not take the answer away from the others
     if entry is None:
         raise _not_found()
     if not entry["title"]:
