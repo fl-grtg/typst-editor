@@ -84,6 +84,7 @@ const TEXT_EXT = /\.(typ|bib|csv|tsv|json|yaml|yml|toml|xml|txt|csl)$/i
 const fileExt = n => { const b = String(n || '').split('/').pop(), d = b.lastIndexOf('.'); return d > 0 ? b.slice(d + 1).toLowerCase() : '' }
 const fmtSize = bytes => bytes < 1048576 ? t('files.sizeKb', { kb: Math.max(1, Math.round(bytes / 1024)) }) : t('docs.sizeMb', { mb: (bytes / 1048576).toFixed(1) })
 const tabCanEdit = k => (!k || k.startsWith('@doc/') || TEXT_EXT.test(k)) && !openedTrashed && docRole !== 'reviewer' && (!k || k.startsWith('@doc/') || !docResReadonly)
+const tabLock = k => editMode(tabCanEdit(k) && !window.changeSession && !sessionStarting) // suggestion mode unlocks the tab itself: text typed before it took over would be lost
 const fileStashKey = (d, k) => 'typst-filestash-' + d + '-' + encodeURIComponent(k) // pagehide stash per file tab (keepalive may fail)
 let tabSeq = 0 // switch generation: a slow fetch must not write into a newer tab
 const tabVersions = new Map()
@@ -327,7 +328,7 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
   if (!activeFile) saveDocScroll() // leaving the document text: keep its spot before the file buffer replaces it
   if (name && TEXT_EXT.test(name) || name && !lastFiles.some(f => f.path === name)) { try { await loadProjectFiles(true) } catch (e) {} } // fresh list: a new upload must not be dropped as 'deleted', a text tab starts from the current version
   if (my !== tabSeq || dk !== docId) return false
-  if (!name) { closeFileLive(); activeFile = ''; setT(shadow); cm.dispatch({ effects: editableComp.reconfigure(editMode(tabCanEdit(''))) }); $('cNew').style.display = openedTrashed ? 'none' : ''; $('save').title = ''; paintTabs(); paintOwn(); paintShared(lastShared); gutter(); closePop(); paintOutline(); reanchor(); refreshHl(); tabRestoreState(''); scrollApplyEditor(); paintErr(); queueRender(); pushPresence(); renderPeers(); return true }
+  if (!name) { closeFileLive(); activeFile = ''; setT(shadow); cm.dispatch({ effects: editableComp.reconfigure(tabLock('')) }); $('cNew').style.display = openedTrashed ? 'none' : ''; $('save').title = ''; paintTabs(); paintOwn(); paintShared(lastShared); gutter(); closePop(); paintOutline(); reanchor(); refreshHl(); tabRestoreState(''); scrollApplyEditor(); paintErr(); queueRender(); pushPresence(); renderPeers(); return true }
   let text, room = null // the old tab keeps its room until this switch commits
   const file = lastFiles.find(f => f.path === name)
   if (!TEXT_EXT.test(name)) {
@@ -355,7 +356,7 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
     if (!cached || new TextDecoder().decode(cached.bytes) !== text) tabLive()
     if (fileCommentsOk()) enterFileComments()
   }
-  cm.dispatch({ effects: editableComp.reconfigure(editMode(tabCanEdit(name))) })
+  cm.dispatch({ effects: editableComp.reconfigure(tabLock(name)) })
   $('cNew').style.display = mainThreads !== null ? '' : 'none'
   $('save').textContent = tabCanEdit(name) ? t('docs.saved') : ''
   $('save').title = tabCanEdit(name) ? '' : t('shell.readOnly')

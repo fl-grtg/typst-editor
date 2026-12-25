@@ -21,19 +21,34 @@ test('closing a live tab never force-saves its Yjs snapshot over the room', () =
   assert.deepEqual(calls, [])
 })
 
-test('an explicit save never escalates a 409 to force on its own; the retry stays bound to its document', async () => {
+test('an explicit save repeats a 409 but never escalates it to force on its own; the retry stays bound to its document', async () => {
   const posts = [], toasts = []
   const c = vm.createContext({ window: {}, docId: 'd1', tplName: '', activeFile: '', synced: true, docRole: 'owner', ytext: { toString: () => 'x' },
-    prov: { wsconnected: true }, navigator: { onLine: true }, saveT: 0, tplT: 0, clearTimeout() {}, wsLive: () => true, t: k => k,
+    prov: { wsconnected: true }, navigator: { onLine: true }, saveT: 0, tplT: 0, clearTimeout() {}, setTimeout: f => f(), wsLive: () => true, t: k => k,
     $: () => ({}), toast: (msg, fn) => toasts.push(fn),
     api: async (m, u, body) => { posts.push(body); const e = new Error('conflict'); e.status = 409; throw e } })
   vm.runInContext(fn(docs, 'async function saveNow('), c)
   await c.saveNow(false, false)
-  assert.equal(posts.length, 1)
-  assert.equal(posts[0].force, undefined)
+  assert.equal(posts.length, 4)
+  assert.ok(posts.every(body => body.force === undefined))
+  assert.equal(toasts.length, 1)
   vm.runInContext("docId = 'd2'", c)
   toasts[0]()
-  assert.equal(posts.length, 1) // another document is open now: the stale retry does nothing
+  assert.equal(posts.length, 4) // another document is open now: the stale retry does nothing
+})
+
+test('typing on while a save is under way is no conflict: the save repeats with the current text', async () => {
+  const posts = [], toasts = [], save = {}
+  let text = 'a'
+  const c = vm.createContext({ window: {}, docId: 'd1', tplName: '', activeFile: '', synced: true, docRole: 'owner', ytext: { toString: () => text },
+    prov: { wsconnected: true }, navigator: { onLine: true }, saveT: 0, tplT: 0, clearTimeout() {}, setTimeout: f => f(), wsLive: () => true, t: k => k,
+    $: () => save, toast: msg => toasts.push(msg),
+    api: async (m, u, body) => { posts.push(body.content); if (posts.length === 1) { text = 'ab'; throw Object.assign(new Error('conflict'), { status: 409 }) } } })
+  vm.runInContext(fn(docs, 'async function saveNow('), c)
+  await c.saveNow(false, false)
+  assert.deepEqual(posts, ['a', 'ab'])
+  assert.deepEqual(toasts, [])
+  assert.equal(save.textContent, 'docs.saved')
 })
 
 const preview = read('web/js/50-preview.js')

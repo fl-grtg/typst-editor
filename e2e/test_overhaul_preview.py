@@ -120,7 +120,7 @@ def test_pv3_long_doc_virtualized_anchor_and_follow(page):
 
 
 POPOUT_PAGES = "\n\n#pagebreak()\n\n".join(f"= Section {i}\n\nMarkerword{i} opens this page." for i in range(1, 13))
-PV_TOP = "document.querySelector('#preview').scrollTop"
+PV_FIRST = "document.querySelector('#preview').scrollTop < 40"  # page 1: at the very top, or at the edge of the paper when its heading was the target
 PV_LAST = "(() => { const p = document.querySelector('#preview'), s = p.querySelector('.pvPage:last-child').getBoundingClientRect(), r = p.getBoundingClientRect(); return s.top < r.top + r.height * .6 })()"
 
 
@@ -164,11 +164,9 @@ def _show(view, n):
 
 def _click_word(page, view, n):
     """Click Markerword<n> on its page in `view` (main window or pop-out); return the cursor's source line."""
-    canvas = view.locator(f'.pvPage[data-page="{n}"] canvas')
-    canvas.scroll_into_view_if_needed()
-    expect(view.locator(f'.pvPage[data-page="{n}"][data-done] canvas')).to_be_visible(timeout=PREVIEW_TIMEOUT)
-    still(view, f'.pvPage[data-page="{n}"]')
-    box = canvas.bounding_box()
+    still(view)  # after typing the preview still jumps to the cursor once
+    expect(view.locator(_show(view, n))).to_be_visible(timeout=PREVIEW_TIMEOUT)  # drawing replaces the canvas: scroll to its page
+    box = still(view, "#preview", n)  # the page maps clicks and rests
     clicks = page.evaluate("window.__pvClicks || 0")
     view.mouse.click(box["x"] + box["width"] * .25, box["y"] + box["height"] * .16)
     page.wait_for_function("n => (window.__pvClicks || 0) > n", arg=clicks)
@@ -179,13 +177,13 @@ def test_pv4_popout_follows_and_jumps_like_the_split_preview(page):
     _popout_doc(page, "e2e_ovpop1")
     in_split = _click_word(page, page, 3)
     _cursor(page, "ControlOrMeta+Home")
-    page.wait_for_function(PV_TOP + " === 0")
+    page.wait_for_function(PV_FIRST)
     popup = _pop_out(page)
 
     _cursor(page, "ControlOrMeta+End")
     popup.wait_for_function(PV_LAST)
     _cursor(page, "ControlOrMeta+Home")
-    popup.wait_for_function(PV_TOP + " === 0")
+    popup.wait_for_function(PV_FIRST)
     page.evaluate("window.__notReloaded = true")
     assert _click_word(page, popup, 3) == in_split
     page.keyboard.type("Typedhere")  # the cursor is in the editor text, as after a click in the split preview
@@ -196,7 +194,7 @@ def test_pv4_popout_follows_and_jumps_like_the_split_preview(page):
 
     # scrolling the pop-out takes the editor along
     _cursor(page, "ControlOrMeta+Home")
-    popup.wait_for_function(PV_TOP + " === 0")
+    popup.wait_for_function(PV_FIRST)
     popup.locator("#preview").hover()
     popup.mouse.wheel(0, 20_000)
     page.wait_for_function("document.querySelector('#cm .cm-scroller').scrollTop > 100")

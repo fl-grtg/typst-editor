@@ -56,15 +56,17 @@ Every behaviour change needs a test. Bug fixes should come with a regression tes
 
 CI never reruns failed tests. Do not add `pytest-rerunfailures`, retry loops around assertions, or a rerun of the job. A test that fails without a real bug is itself a bug: fix it before merging. Most flaky e2e tests so far were real race conditions in the app, so check the app first.
 
-- Wait for a condition, never for a fixed time. Use `expect(...)` or `page.wait_for_function(...)`. A fixed sleep is too short on a loaded runner and wastes time on a fast one. `wait_for_timeout` is only allowed to show that something does *not* happen, with a comment that says what. `tests/test_e2e_rules.py` caps the number of fixed sleeps. The cap can go down, never up.
+- Wait for a condition, never for a fixed time. Use `expect(...)`, `page.wait_for_function(...)` or, for something outside the page, `wait_until(...)` from `e2e/helpers.py`. Do not pass a `timeout=` below the 30 s default. A fixed sleep is too short on a loaded runner and wastes time on a fast one. `wait_for_timeout` is only allowed to show that something does *not* happen, with a comment that says what. `tests/test_e2e_rules.py` caps the number of fixed sleeps. The cap can go down, never up.
 - Do not assert a value you read once while it can still change. `assert loc.is_visible()`, `inner_text()` or `evaluate(...)` right after an action reads a state the app may not have reached yet. Use `expect(loc)` or wait for the state first.
-- Wait for the app's ready signals before you act. The helpers in `e2e/helpers.py` already do this: `register()` and `login()` wait until the sidebar is painted, `put_source()` waits for the live sync, `still()` waits until the preview has no compile running and stopped scrolling, and `preview_click()` also waits for the page's text index and the click mapping. If a test needs a new signal, add a `window.__...` test hook to the app instead of a sleep.
+- Wait for the app's ready signals before you act. `page.goto()` and `page.reload()` return once the app has finished booting (`window.__ready`), and `page.set_viewport_size()` returns once the app has seen the resize. Pages run with reduced motion; a test about an animation turns it on with `page.emulate_media(reduced_motion="no-preference")`. The helpers in `e2e/helpers.py` also wait: `register()` and `login()` wait until the sidebar is painted, `put_source()` waits for the live sync, `still()` waits until the preview has no compile running and stopped scrolling, and `preview_click()` also waits for the page's text index and the click mapping. If a test needs a new signal, add a `window.__...` test hook to the app instead of a sleep.
 - For buttons that only show on hover, use `hover_click()`: a sidebar repaint can move the row away from the mouse.
-- Run every new or changed e2e test 16 times under load before you push: 4 rounds of 4 parallel runs, each with its own server. All 16 must pass.
+- Run every new or changed e2e test 16 times under load before you push: 4 rounds of 4 parallel runs, each with its own server. `E2E_STRESS=1` slows the browser down four times and delays every server answer at random. All 16 must pass.
 
   ```bash
-  for round in 1 2 3 4; do for i in 1 2 3 4; do pytest -q -p no:cacheprovider "e2e/test_file.py::test_name" & done; wait; done
+  for round in 1 2 3 4; do for i in 1 2 3 4; do E2E_STRESS=1 pytest -q -p no:cacheprovider "e2e/test_file.py::test_name" & done; wait; done
   ```
+
+- A failed e2e test leaves a screenshot, the page's HTML and the console output in `test-results/`; CI uploads them. `E2E_TRACE=1` also records a Playwright trace, which makes the run much slower.
 
 - Backend tests run in parallel (`pytest -n auto`). Do not use fixed ports, shared files outside `tmp_path`, or global state that another test reads.
 

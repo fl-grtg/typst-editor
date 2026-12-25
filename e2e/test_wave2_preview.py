@@ -79,7 +79,7 @@ def test_11_image_survives_incremental_compile(page, tmp_path):
 
 def test_12_hidpi_zoom_rerasterizes_canvas(browser, base_url):
     ctx = browser.new_context(base_url=base_url, device_scale_factor=2, locale="en-US")
-    ctx.set_default_timeout(15_000)
+    ctx.set_default_timeout(30_000)
     try:
         page = ctx.new_page()
         register(page, "e2e_hidpi")

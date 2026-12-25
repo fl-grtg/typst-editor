@@ -106,7 +106,6 @@ def _setup(page, slug, title, source, files=()):
         for name, _mime, data in files:
             assert put_file(page.request, doc['project_id'], name, data).ok
         page.reload()
-        page.wait_for_function('window.__booted === true')
         page.locator('aside .doc.sub', has_text=title).first.click()
     put_source(page, source)
     expect(page.locator('#preview .pvPage[data-done] canvas').first).to_be_visible(timeout=PREVIEW_TIMEOUT)

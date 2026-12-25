@@ -10,7 +10,6 @@ def _open_doc(page, name, content="= Intro\n\nSome needletexte here.\n"):
     created = page.request.post("/api/docs/create", data={"title": "Alpha doc", "content": content}).json()
     doc = next(d for d in page.request.get("/api/docs").json()["own"] if d["id"] == created["id"])
     page.goto("/")
-    page.wait_for_function("window.__booted === true")
     page.locator("#nav .fhd.project b", has_text="Alpha doc").first.click()
     expect(page.locator("#title")).to_have_text("Alpha doc")
     expect(page.locator("#wsTxt")).to_contain_text("Live")
@@ -39,7 +38,6 @@ def test_mention_list_is_not_clipped_and_keyboard_picks(page):
     _, pid = _open_doc(page, "qw_alice")
     assert page.request.post(f"/api/projects/{pid}/members", data={"username": "qw_bob", "role": "reviewer"}).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
     expect(page.locator("#title")).to_have_text("Alpha doc")
     expect(page.locator("#wsTxt")).to_contain_text("Live")
     page.click("#cm .cm-content")
@@ -110,7 +108,7 @@ def test_agent_mention_space_converts_to_chip_and_agent_avatar_stays_distinct(pa
     # Agent's own comment (via MCP) renders the bot icon avatar rather than the human owner's profile image
     with httpx.Client(
         base_url=base_url,
-        timeout=15,  # same deadline as the browser actions, including the first streamed MCP tool call
+        timeout=60,
         headers={"Authorization": f"Bearer {key['key']}", "Accept": "application/json, text/event-stream"},
     ) as agent_req:
         init = agent_req.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -227,7 +225,6 @@ def test_deleting_a_comment_closes_its_card_instead_of_jumping_to_a_neighbour(pa
     for quote in ("first", "second"):
         assert page.request.post(f"/api/docs/{did}/comments", data={"anchor": 3, "quote": quote, "anchor_quote": quote, "text": f"note {quote}"}).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
     expect(page.locator("#title")).to_have_text("Alpha doc")
     expect(page.locator("#wsTxt")).to_contain_text("Live")
     page.locator("[data-comment-id]", has_text="second").click()
@@ -242,13 +239,11 @@ def test_deleting_a_comment_closes_its_card_instead_of_jumping_to_a_neighbour(pa
 def test_reload_reopens_the_document_of_this_tab(page, ctx):
     _open_doc(page, "qw_reload")
     page.reload()
-    page.wait_for_function("window.__booted === true")
     expect(page.locator("#title")).to_have_text("Alpha doc")
     expect(page.locator("#welcome")).to_be_hidden()
 
     other = ctx.new_page()  # a new tab starts on the start page
     other.goto("/")
-    other.wait_for_function("window.__booted === true")
     expect(other.locator("#welcome")).to_be_visible()
     other.close()
 
@@ -256,7 +251,5 @@ def test_reload_reopens_the_document_of_this_tab(page, ctx):
     tab.hover()
     tab.locator("button.tx").click()
     expect(page.locator("#welcome")).to_be_visible()
-    page.reload()
-    page.wait_for_function("window.__booted === true")
-    page.wait_for_timeout(500)
+    page.reload()  # returns once a last document would be open again
     expect(page.locator("#welcome")).to_be_visible()

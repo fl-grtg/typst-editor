@@ -1,7 +1,7 @@
 """Late UI responses stay attached to the document that requested them."""
 from playwright.sync_api import expect
 
-from e2e.helpers import doc_project, expand_project, full_sidebar, put_file, register
+from e2e.helpers import doc_project, expand_project, full_sidebar, put_file, register, wait_until
 
 
 def _docs(page, username):
@@ -13,7 +13,6 @@ def _docs(page, username):
         assert response.ok, response.text()
         ids.append(response.json()["id"])
     page.reload()
-    page.wait_for_function("window.__booted === true")
     expect(page.locator("#nav .fhd.project b").filter(has_text="Audit first")).to_be_visible()
     return ids
 
@@ -54,8 +53,7 @@ def test_late_comments_do_not_leak_to_next_document(page):
     pending = []
     page.route(f"**/api/docs/{first}/comments", lambda route: pending.append(route))
     _open(page, "Audit first")
-    page.wait_for_timeout(150)
-    assert pending
+    wait_until(page, lambda: pending, "the comments request")
     _open(page, "Audit second")
     for route in pending:
         route.fulfill(json={"comments": [{"id": "old", "anchor": 1, "text": "Old comment",
@@ -75,8 +73,7 @@ def test_formatter_does_not_replace_a_document_opened_during_load(page):
     page.locator('#menubar [data-menu="edit"]').click()
     page.locator('#menu button').filter(has_text='Formatting').click()
     page.locator('#submenu button').filter(has_text='Format document').click()
-    page.wait_for_timeout(150)
-    assert pending, "formatter import must remain pending for the race"
+    wait_until(page, lambda: pending, "the formatter import")  # stays pending for the race
     _open(page, "Audit second")
     for route in pending:
         route.continue_()
@@ -100,7 +97,6 @@ def test_keyboard_on_nested_document_action_runs_that_action(page):
     inp.fill('Audit renamed')
     inp.press('Enter')
     expect(page.locator("#title")).to_have_text("Audit renamed")
-    page.wait_for_timeout(250)
     after = len(page.request.get("/api/docs").json()["own"])
     assert after == before
 

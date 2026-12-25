@@ -12,7 +12,6 @@ def _projects(page):
     for pid, name in ((a, "a1.typ"), (a, "a2.typ"), (a, "a3.typ"), (b, "b1.typ")):
         assert put_file(api, pid, name, "= " + name).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
     expand_project(page, "Alpha")
     expand_project(page, "Beta")
     return a, b

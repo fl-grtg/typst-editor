@@ -50,4 +50,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD pytho
 # backend/services/proxy.py); uvicorn rewriting the peer first would make the app's peer check see the client.
 # FORWARDED_ALLOW_IPS (default loopback) must cover the proxy IP, else X-Forwarded-For/Proto is ignored
 # (e.g. FORWARDED_ALLOW_IPS=172.16.0.0/12 behind compose/Caddy on a bridge network).
-CMD ["sh", "-c", "uvicorn backend.main:app --host \"${HOST:-0.0.0.0}\" --port ${PORT:-8978} --workers 1 --no-proxy-headers"]
+# exec: uvicorn must receive the stop signal itself. Behind a shell it never did, and every stop ended in a kill after the grace period.
+CMD ["sh", "-c", "exec uvicorn backend.main:app --host \"${HOST:-0.0.0.0}\" --port ${PORT:-8978} --workers 1 --no-proxy-headers"]

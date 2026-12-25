@@ -18,9 +18,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.15"
-          cache: pip
-      - run: pip install -r requirements.txt -r requirements-dev.txt
-      - run: pip check
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+          cache-dependency-glob: "requirements*.txt"
+      - run: uv pip install --system -r requirements.txt -r requirements-dev.txt
+      - run: uv pip check --system
       - name: Install Typst 0.15.1
         run: |
           curl -fsSL --retry 3 -o /tmp/typst.tar.xz https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz
@@ -42,8 +46,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.15"
-          cache: pip
-      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+          cache-dependency-glob: "requirements*.txt"
+      - run: uv pip install --system -r requirements.txt -r requirements-dev.txt
       - run: ruff check backend/ scripts/ tests/ e2e/
       - run: mypy backend/ scripts/ tests/ e2e/
       - run: python web/check_i18n.py
@@ -59,7 +67,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      # No pip hash-lock: risky (rotating wheels); `pip check` is enough as a consistency gate.
+      # No pip hash-lock: risky (rotating wheels); `uv pip check` is enough as a consistency gate.
       # No coverage gate and no image-scan gate: informational only, never fails the build (flaky/slow).
       - name: Validate compose files
         run: |
@@ -79,7 +87,8 @@ jobs:
           provenance: false
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ runner.arch }}
-          cache-to: type=gha,scope=${{ runner.arch }},mode=max
+          # Only main writes the cache: pull requests read it, and saving their own copy took 10 s per run.
+          cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,scope={0},mode=max', runner.arch) || '' }}
       - name: Load the single-platform archive for Compose
         run: |
           command -v skopeo || sudo apt-get install -y skopeo
@@ -154,8 +163,14 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "requirements*.txt"
       - run: uv pip install --system -r requirements.txt -r requirements-e2e.txt
-      - name: Install Chromium
+      - name: Install Typst 0.15.1, build the page and install Chromium
         run: |
+          (
+            curl -fsSL --retry 3 -o /tmp/typst.tar.xz https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz
+            tar -xJf /tmp/typst.tar.xz -C /tmp
+            sudo install /tmp/typst-x86_64-unknown-linux-musl/typst /usr/local/bin/typst
+          ) & typst=$!
+          python web/build.py & page=$!
           playwright install --only-shell chromium
           # ubuntu-latest already ships Chromium's shared libs; --with-deps mostly
           # downloads CJK fonts and hits intermittent 3-4 min Azure apt-mirror stalls.
@@ -165,14 +180,8 @@ jobs:
           with sync_playwright() as p:
               p.chromium.launch().close()
           ' || playwright install-deps chromium-headless-shell
-      - name: Install Typst 0.15.1
-        run: |
-          curl -fsSL --retry 3 -o /tmp/typst.tar.xz https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz
-          tar -xJf /tmp/typst.tar.xz -C /tmp
-          sudo install /tmp/typst-x86_64-unknown-linux-musl/typst /usr/local/bin/typst
-      # Keep two workers per runner: extra Chromium processes compete with WASM compiles.
-      - run: python web/build.py
-      - run: pytest e2e -q -n 2 --durations=10 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+          wait $typst; wait $page
+      - run: pytest e2e -q -n 4 --dist worksteal --durations=10 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

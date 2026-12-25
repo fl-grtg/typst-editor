@@ -1,7 +1,7 @@
 """Proposal mode keeps discussions at changes and can decide live suggestions."""
 from playwright.sync_api import expect
 
-from e2e.helpers import register, register_api
+from e2e.helpers import register, register_api, wait_until
 
 
 def _seed_doc(page, user, title, content):
@@ -12,11 +12,7 @@ def _seed_doc(page, user, title, content):
 
 
 def _wait_for_content(page, did, content):
-    for _ in range(50):
-        if page.request.get(f'/api/docs/{did}').json()['content'] == content:
-            return
-        page.wait_for_timeout(200)
-    assert page.request.get(f'/api/docs/{did}').json()['content'] == content
+    wait_until(page, lambda: page.request.get(f'/api/docs/{did}').json()['content'] == content, 'the saved text')
 
 
 def test_proposal_comments_stay_at_changes_and_live_suggestions_can_be_decided(page):

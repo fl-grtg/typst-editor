@@ -41,7 +41,6 @@ def test_global_library_and_table_can_be_created_and_reused(page):
         assert page.request.post("/api/docs/create", data={"title": title,
                                  "content": '#include "layout.typ"\n@reference'}).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
     expect(page.locator("#tpls")).to_contain_text("sources.bib")
     expect(page.locator("#tpls")).to_contain_text("numbers.csv")
     for title in ["Global one", "Global two"]:
@@ -66,7 +65,6 @@ def test_shared_same_name_uses_owner_copy_and_cannot_edit_it(page, browser, base
         assert peer.request.post("/api/templates", data={"name": "shared.typ", "content": "Peer private marker"}).ok
         assert page.request.post(f"/api/docs/{did}/share", data={"username": "shared_shelf_peer", "role": "editor"}).ok
         peer.reload()
-        peer.wait_for_function("window.__booted === true")
         peer.locator("#shared .fhd.project b").filter(has_text="Shared resource test").click()
         expect(peer.locator("#title")).to_have_text("Shared resource test")
         expect(peer.locator("#preview .pvPage[data-done]").first).to_be_visible(timeout=60_000)
@@ -95,7 +93,6 @@ def test_undo_does_not_import_previous_document_text(page):
     for title, content in [("Undo first", "First original"), ("Undo second", "Second original")]:
         assert page.request.post("/api/docs/create", data={"title": title, "content": content}).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
     page.locator("#nav .fhd.project b").filter(has_text="Undo first").click()
     expect(page.locator("#cm .cm-content")).to_contain_text("First original")
     page.click("#cm .cm-content")

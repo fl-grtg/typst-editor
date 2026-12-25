@@ -197,6 +197,7 @@ def test_eye_alone_follows_the_cursor_but_never_jumps_on_clicks(page):
 
 
 def test_sync_wins_over_a_running_jump_animation(page):
+    page.emulate_media(reduced_motion="no-preference")
     register(page, "e2e_click_anim")
     create_doc(page, "Click animation doc")
     type_source(page, LINKED)
@@ -321,7 +322,7 @@ def test_a_running_header_never_drags_the_editor_to_page_one(page):
       pv.scrollTop += p.getBoundingClientRect().top - pv.getBoundingClientRect().top - pv.clientHeight / 2 + 10
     }""")
     # reading point just inside page 3: the running header is the nearest text, the editor must still follow down
-    page.wait_for_function("() => document.querySelector('#cm .cm-scroller').scrollTop > 300", timeout=10_000)
+    page.wait_for_function("() => document.querySelector('#cm .cm-scroller').scrollTop > 300")
 
 
 def test_scrolling_up_after_a_page_bottom_click_keeps_the_editor_view(page):

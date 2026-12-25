@@ -69,13 +69,15 @@ jobs:
           command -v skopeo || sudo apt-get install -y skopeo
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           sources=()
+          copies=()
           for arch in X64 ARM64; do
             archive="oci-archive:images/$arch.tar"
             digest=$(skopeo inspect --raw "$archive" | sha256sum | cut -d' ' -f1)
             ref="$image@sha256:$digest"
-            skopeo copy --preserve-digests "$archive" "docker://$ref"
+            skopeo copy --preserve-digests "$archive" "docker://$ref" & copies+=($!)
             sources+=("$ref")
           done
+          for copy in "${copies[@]}"; do wait "$copy"; done
           exact=""
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             # A retry may need to finish publishing aliases, never replace a version.

@@ -24,7 +24,7 @@ function loadZoteroStatus(force = false) {
     .catch(() => { zoteroStatus = { connected: false }; return zoteroStatus })
     .finally(() => {
       zoteroStatusLoading = null
-      if ($('setPop')?.style.display !== 'none') renderSettings()
+      if ($('setPop')?.style.display !== 'none') renderLoadedSettings()
     })
   return zoteroStatusLoading
 }

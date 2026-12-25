@@ -11,7 +11,6 @@ def _setup(page, name):
     pid = doc["project_id"]
     assert put_file(page.request, pid, "lib.typ", "#let a = 1").ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
     page.locator("#nav .fhd.project b", has_text="Main").first.click()
     expect(page.locator("#title")).to_have_text("Main")
     wait_doc_sync(page)

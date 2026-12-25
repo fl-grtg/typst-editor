@@ -18,7 +18,6 @@ def test_only_typ_files_offer_the_document_conversion(page, base_url):
     assert put_file(api, pid, "Chapters/part.typ", "Part").ok
     assert put_file(api, pid, "data.csv", "a,b").ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
     expand_project(page, "Convert")
     _menu(page, "file::", "data.csv")
     expect(page.locator("#menu")).not_to_contain_text("Convert")
@@ -46,7 +45,6 @@ def test_a_document_converts_to_a_typ_file_in_its_folder(page, base_url):
     api.post(f"{base_url}/api/projects/{pid}/docs", data={"title": "Main", "content": '#import "Style.typ": x\n#x'})
     api.post(f"{base_url}/api/projects/{pid}/docs", data={"title": "Style", "content": "#let x = 1"})
     page.reload()
-    page.wait_for_function("window.__booted === true")
     expand_project(page, "Convert2")
     _menu(page, "document:", "Style")
     menu = page.locator("#menu")
