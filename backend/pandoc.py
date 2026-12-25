@@ -22,6 +22,7 @@ MEM_BYTES = 1_000_000_000
 CPU_S = 30
 FSIZE_BYTES = 100 * 1024 * 1024
 HEAP_EXHAUSTED = 251  # exit code of the Haskell runtime when -M is reached
+FILTER_ERRORS = (83, 84)  # our own filter failed: a bug here, not in the file
 ENV_ALLOW = ("PATH", "TZ", "SYSTEMROOT", "WINDIR")
 
 
@@ -95,7 +96,7 @@ def run(args: list[str], cwd: Path, timeout: float | None = None) -> None:
         return
     with open(errors, "rb") as f:
         detail = f.read(2000).decode("utf-8", "replace")
-    log.info("pandoc exit %d: %s", code, detail)
+    log.log(logging.WARNING if code in FILTER_ERRORS else logging.INFO, "pandoc exit %d: %s", code, detail)
     if code == HEAP_EXHAUSTED or code < 0:  # below zero: stopped by a signal, here one of the limits
         raise problem(422, "too_complex", "The file needs too much memory or time to convert")
     raise problem(422, "conversion_failed", "The file could not be read")

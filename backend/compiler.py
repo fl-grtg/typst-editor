@@ -6,7 +6,7 @@ from collections.abc import Callable
 import msgpack
 from fastapi import Body, FastAPI, HTTPException, Response
 
-from backend import render
+from backend import convert, render
 
 app = FastAPI(openapi_url=None)
 OPERATIONS: dict[str, Callable[..., object]] = {
@@ -15,6 +15,7 @@ OPERATIONS: dict[str, Callable[..., object]] = {
     "pages": render._compile_pdf_pages,
     "export": render._compile_export_doc,
     "check": render._check_source,
+    "import": convert.convert,
 }
 
 
