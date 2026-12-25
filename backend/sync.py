@@ -553,6 +553,8 @@ async def _flusher_loop() -> None:
 
 PAIRED = 10_000_000  # words compared with words, from where a chance match no longer counts (textdiff.solid)
 _TOKEN = re.compile(r"\w+|\s+|.", re.S)
+_WORDS = re.compile(r"\w+")
+_CELL = re.compile(r"\A[;,\t]|[;,\t]\Z")  # a new table cell
 _WORD, _WORD_START, _WORD_END = re.compile(r"\w"), re.compile(r"\w*"), re.compile(r"\w+\Z")
 
 
@@ -593,8 +595,9 @@ def _whole_words(old: str, spans: list[tuple[int, int, str]]) -> list[tuple[int,
 
 
 def merge3(base: str, ours: str, theirs: str, work: textdiff.Work | None = None, both: bool = True, mine: list[tuple[int, int, str]] | None = None) -> str:
-    """Their changes (base -> theirs) on top of ours (base -> ours); where both touched the same span, ours wins.
-    When the diff was cut short, spans can hold more than the clash: then their lines stay below ours (both=False: ours wins there too).
+    """Their changes (base -> theirs) on top of ours (base -> ours); where both changed the same word, ours wins. Where they
+    added more than that, or the diff was cut short and a span can hold more than the clash, their lines stay below ours
+    (both=False: ours wins there too).
     mine: _linear_spans(base, ours) when known, for a merge without a budget."""
     if ours == base or theirs == ours:
         return theirs
@@ -606,7 +609,7 @@ def merge3(base: str, ours: str, theirs: str, work: textdiff.Work | None = None,
         spans = _fine_spans(base, ours, work), _fine_spans(base, theirs, work)
         if work.out:
             spans = _whole_words(base, spans[0]), _whole_words(base, spans[1])
-        merged, clash, size = _merge(base, ours, theirs, *spans, both and work.out, not work.out)
+        merged, clash, size = _merge(base, ours, theirs, *spans, both, not work.out)
         if not clash and size <= 1000:
             return merged
     # Rows that repeat can mislead the diff: into a clash that is none, a row at the wrong place, a doubled passage.
@@ -620,14 +623,61 @@ def _linear_spans(old: str, new: str) -> list[tuple[int, int, str]]:
     return _whole_words(old, _fine_spans(old, new, textdiff.Work(0)))
 
 
+def _joins(left: str, right: str) -> bool:
+    return bool(_WORD.match(left[-1:]) and _WORD.match(right[:1]))
+
+
+def _words_changed(base: str, spans: list[tuple[int, int, str]]) -> list[int]:
+    """For each span how many words its change writes; spans with no word between them are one change."""
+    runs: list[list[int]] = []  # (spans, words)
+    last = 0
+    for s, e, new in spans:
+        if not runs or _WORD.search(base, last, s):
+            runs.append([0, 0])
+        runs[-1][0] += 1
+        runs[-1][1] += len(_WORDS.findall(new))
+        last = e
+    return [words for count, words in runs for _ in range(count)]
+
+
+def _side_by_side(base: str, at: int, new: str, mine: list[tuple[int, int, str]]) -> tuple[str, str] | None:
+    """What to put before and after our insertion when theirs is at the same place; None when they cannot share a line."""
+    if len(mine) != 1 or mine[0][:2] != (at, at):
+        return None
+    n, left, right = mine[0][2], base[max(0, at - 1):at], base[at:at + 1]
+    typed = new.strip()
+    if (not typed and new in n) or typed and re.search(rf"(?<!\w){re.escape(typed)}(?!\w)", n):  # the write was made from a text that had it already
+        return "", ""
+    if _CELL.search(new):
+        return None
+    if _joins(left, new):  # they went on with the word before
+        return None if _joins(left, n) else (new, "")
+    tail = n[-5000:].rstrip()
+    for k in range(min(len(tail), len(new)), 0, -1):  # they went on after what the write has already
+        if new.startswith(tail[-k:]) and not _joins(tail[:-k], tail[-k:]) and not _joins(tail, new[k:]):
+            rest = new[k:]
+            return "", rest[len(n) - len(n.rstrip()):] if rest[:1].isspace() else rest
+    if _joins(n, right) and not _joins(new, right):  # the write went on with the word after
+        return new, ""
+    glue = "" if n[-1:].isspace() or new[0].isspace() else "\n" if "\n" in n + new else " " if _joins(n, new) else ""
+    return "", glue + new
+
+
 def _merge(base: str, ours: str, theirs: str, mine: list[tuple[int, int, str]], others: list[tuple[int, int, str]], both: bool,
-           touching: bool) -> tuple[str, bool, int]:
+           exact: bool) -> tuple[str, bool, int]:
     """(merged text, whether both sides changed one place, how much text the two diffs change).
     both: their lines of such a place stay as lines of their own below ours; inside a line they would break words and table cells.
-    touching: an insertion right at a change is such a place too. Spans of whole words can stand side by side instead."""
+    exact: the spans are as small as they get, so one changed word of theirs is no more than that and gives way to ours."""
     def clashing(ts: int, te: int, new: str, ms: int, me: int, n: str) -> bool:
-        if max(ts, ms) < min(te, me) or (touching and (ts == te or ms == me)):
+        if max(ts, ms) < min(te, me):
             return True
+        if exact and (ts == te or ms == me):  # an insertion right at a change: the same word when it continues that one
+            if _CELL.search(new if ts == te else n):  # rows that repeat can put cells of two rows next to each other
+                return True
+            if me <= ts and (_joins(n or base[ms:me], new or base[ts:te]) or _joins(base[ms:me], new)):
+                return True
+            if te <= ms and (_joins(new or base[ts:te], n or base[ms:me]) or _joins(new, base[ms:me])):
+                return True
         left = n if me <= ts else new
         if "\n" in left and left[-1] != "\n":  # it would go on in another line
             return True
@@ -638,12 +688,20 @@ def _merge(base: str, ours: str, theirs: str, mine: list[tuple[int, int, str]], 
     moved = [0, *accumulate(len(n) - (e - s) for s, e, n in mine)]
     out, at, clash, size, grown, kept_to = [], 0, False, 0, 0, 0
     kept: list[tuple[int, str, bool]] = []  # (where, text, as lines of their own)
-    for ts, te, new in others:
+    for (ts, te, new), words in zip(others, _words_changed(base, others), strict=True):
         first, last = bisect_left(ends, ts), bisect_right(starts, te)  # overlaps or touches
-        if any(clashing(ts, te, new, *span) for span in mine[first:last]):
+        side = _side_by_side(base, ts, new, mine[first:last]) if ts == te else None
+        if side:
+            ahead, behind = side
+            d = moved[first]
+            out += [ours[at:ts + d], ahead, mine[first][2], behind]
+            size += ts + d - at + len(ahead) + len(mine[first][2]) + len(behind)
+            at = ts + d + len(mine[first][2])
+        elif any(clashing(ts, te, new, *span) for span in mine[first:last]):
             if (ts, te, new) not in mine[first:last]:
                 clash = True
-                if both and new.strip() and all(new != n for _, _, n in mine[first:last]):
+                word = exact and words < 2 and (ts < te or _joins(base[max(0, ts - 1):ts], new) or _joins(new, base[ts:ts + 1]))
+                if both and not word and new.strip() and all(new != n for _, _, n in mine[first:last]):
                     place = size + max(0, ends[last - 1] + moved[last] - at)
                     top, low = max(kept_to, theirs.rfind("\n", 0, ts + grown) + 1), theirs.find("\n", ts + grown + len(new)) + 1 or len(theirs)
                     if low - top > 5000:  # no table row: only what is new there, apart from the words around it

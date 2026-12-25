@@ -190,6 +190,16 @@ def test_outside_write_merges_into_live_room(c):
     assert project_files.store.get(pid, "chapters/intro.typ") == b"= Intro!\nHello live\n"
 
 
+def test_text_typed_right_after_saved_text_survives_an_outside_write(c):
+    register_user(c, "alice")
+    pid = _project(c)
+    key = file_rooms.key(pid, "chapters/intro.typ")
+    sync.edit_text(key, lambda s: s.replace("Hello", "Hello and what I just typed"))
+    put_file(c, pid, "chapters/intro.typ", b"= Intro\nHello from the upload\n", force="true")
+    asyncio.run(sync.sync_file_rooms())
+    assert sync.room_text(key) == "= Intro\nHello from the upload and what I just typed\n"
+
+
 def test_reload_catches_up_without_doubling(c):
     register_user(c, "alice")
     pid = _project(c)

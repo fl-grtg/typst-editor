@@ -391,3 +391,41 @@ def test_a_clash_in_one_long_line_does_not_double_the_line():
     line = "ja nein " * 2000
     merged = sync.merge3(line, line.replace("nein", "S", 1), line.replace("nein", "L", 1), textdiff.Work(0))
     assert merged.startswith("ja S L ") and len(merged) < len(line) + 5
+
+
+@pytest.mark.parametrize(("base", "write", "live", "right"), [
+    ("", "written", "typed", "written typed"),
+    ("a b", "a W b", "a typed b", "a W typed b"),
+    ("one\ntwo\n", "one W\ntwo\n", "one typed words\ntwo\n", "one W typed words\ntwo\n"),
+    ("one\n", "one\nW\n", "one\ntyped line\n", "one\nW\ntyped line\n"),
+    ("one", "one W", "one\n", "one W\n"),
+    ("the old cat", "the new cat", "the old typed cat", "the new typed cat"),
+    ("say hel", "say hel W", "say hello there you", "say hello there you W"),  # saved in the middle of a word
+    ("say hel", "say help", "say hello there you", "say help\nsay hello there you\n"),
+    ("a\nb\nc\n", "a\nc\n", "a\nb typed\nc\n", "a\nb typed\nc\n"),
+    ("a b c", "a X c", "a Y with more words c", "a X c\na Y with more words c\n"),
+    ("a", "a hello world", "a hello", "a hello world"),  # the write was made from a text that had the typing already
+    ("a", "a hello", "a hello world", "a hello world"),
+    ("a", "a W hello", "a hello world", "a W hello world"),
+    ("the cat", "the dog", "the cats", "the dog"),  # one word changed on both sides
+    ("1;2\n", "1;2;W\n", "1;2;L\n", "1;2;W\n1;2;L\n"),
+])
+def test_text_typed_right_next_to_a_write_stays(base, write, live, right):
+    assert sync.merge3(base, write, live) == right
+
+
+@pytest.mark.parametrize("budget", [None, 0])
+def test_no_typed_word_is_lost_near_a_write(budget):
+    r = random.Random(13)
+    for _ in range(3000):
+        words = [r.choice(WORDS) + r.choice([" ", " ", ". ", "\n", "\n\n"]) for _ in range(r.choice([0, 1, 5, 20]))]
+        spot = r.randint(0, len(words))
+        sides = []
+        for mark in "WL":
+            side = words[:]
+            for k in range(r.randint(1, 3)):
+                i = max(0, min(len(side), spot + r.randint(-2, 2)))
+                side[i:i + r.choice([0, 0, 1, 3])] = [f"{mark}{k}{n} " for n in range(r.randint(2, 4))] + r.choice([[], ["\n"]])
+            sides.append("".join(side))
+        merged = sync.merge3("".join(words), *sides, None if budget is None else textdiff.Work(budget))
+        assert set(re.findall(r"[WL]\d+", " ".join(sides))) <= set(re.findall(r"[WL]\d+", merged)), (words, sides)
