@@ -84,7 +84,7 @@ Rate limits are counted per client and endpoint group. All values are requests p
 | `RATE_TEMPLATES_PER_MIN` | `20` | Template saves, deletes and moves |
 | `RATE_TPLFOLDERS_PER_MIN` | `20` | Template folder operations |
 | `RATE_ZOTERO_PER_MIN` | `30` | Zotero requests (connect, browse, search, import, sync) |
-| `RATE_PACKAGES_PER_MIN` | `300` | `@preview` packages requested by browsers. Read links also spend `RATE_READ_PER_MIN` on packages the server has not cached yet |
+| `RATE_PACKAGES_PER_MIN` | `300` | Requests per user for `@preview` packages the server has not cached yet, and for the package index. For read links: all package requests per client; packages not cached yet also spend `RATE_READ_PER_MIN` |
 
 Behind a reverse proxy, rate limits only work per client if proxy headers are trusted. Otherwise all users share the proxy's bucket. See [Reverse proxy and TLS](reverse-proxy.md).
 

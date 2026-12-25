@@ -17,10 +17,24 @@ const PV_WORKER_URL = '/vendor/typst-all-in-one-0.8.0-rc3-89646b6f5523.js' // pi
 const PV_WORKER_WASM = '/vendor/typst-compiler-0.8.0-rc3-map-8d4689f3ae93.wasm' // patched to report letter origins (compiler/README.md); worker compiles only: no renderer WASM needed (pdf.js draws)
 const pkgUrl = () => location.origin + '/api/packages/preview/' // @preview packages come through our server, which caches them (backend/services/packages.py)
 let pkgReadToken = '' // account-less read view: its token stands in for the session
+function pkgLoader(m, api, url, failed) { // the preview worker gets a copy of this source: use no outer names
+  m.FetchPackageRegistry.prototype.pullPackageData = p => {
+    const x = new XMLHttpRequest()
+    try {
+      x.overrideMimeType('text/plain;charset=x-user-defined') // one char per byte
+      x.open('GET', url(p.name + '-' + p.version + '.tar.gz'), false) // the compiler cannot wait for a promise
+      x.send()
+    } catch (e) {} // server unreachable: status 0
+    if (x.status === 200) return Uint8Array.from(x.response, c => c.charCodeAt(0))
+    if (x.status !== 404) failed()
+  }
+  // A compiler never asks again for a package it did not get, even after reset(). A new one does, and keeps the packages loaded so far.
+  return async () => api.setCompiler(await m.TypstSnippet.buildLocalCompiler.call(api))
+}
 // measured 10.10.: no `new Worker` anywhere in web/ — compile + full raster ran on the main thread, typing stalled on big docs
 const PV_WORKER_SRC = `
 self.window = self // typst bundle touches bare window at import time (renderer heritage): alias it, compile never needs DOM
-var T = null, M = null, baseFontBytes = [], loadedFontSig = '|'
+var T = null, M = null, renewCompiler = null, baseFontBytes = [], loadedFontSig = '|'
 var lastKey = '', lastPdf = null, lastDiags = [], lastMap = null
 function nowMs() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now() }
 function fix(v, n) {
@@ -63,7 +77,7 @@ onmessage = function (e) {
   if (j.cmd === 'init') {
     import(j.bundle).then(async function (m) {
       var api = m.$typst || m.default || m
-      m.FetchPackageRegistry.prototype.resolvePath = function (p) { return j.packages + p.name + '-' + p.version + '.tar.gz' } // instead of packages.typst.org
+      renewCompiler = pkgLoader(m, api, function (file) { return j.packages + file }, function () { postMessage({ kind: 'pkgFailed' }) })
       var raw = await Promise.all((j.fonts || []).map(function (u) {
         return fetch(u).then(function (r) { return r.ok ? r.arrayBuffer() : null }).then(function (b) { return b ? new Uint8Array(b) : null }).catch(function () { return null })
       }))
@@ -93,6 +107,7 @@ onmessage = function (e) {
     var fontsApplied = false
     var t0 = nowMs(), fontsMs = 0, shadowMs = 0, resetMs = 0, compileMs = 0, diagMs = 0
     try {
+      if (j.fresh) { await renewCompiler(); loadedFontSig = '|' } // comes with j.full and the fonts: the new compiler has neither
       var tf = nowMs()
       var fontsChanged = await applyWorkerFonts(j)
       fontsMs = nowMs() - tf
@@ -338,7 +353,8 @@ function ensureTypst() {
     const fontLoader = (m.preloadRemoteFonts || m.loadFonts)(mainBaseFonts, { assets: false }) // local fonts, no remote fetch
     window.$typst.setCompilerInitOptions({ getModule: () => '/vendor/typst-compiler-0.8.0-rc3-map-8d4689f3ae93.wasm', beforeBuild: [fontLoader] })
     window.$typst.setRendererInitOptions({ getModule: () => '/vendor/typst-renderer-0.8.0-rc3-b6947e0293db.wasm', beforeBuild: [fontLoader] })
-    m.FetchPackageRegistry.prototype.resolvePath = p => pkgUrl() + p.name + '-' + p.version + '.tar.gz' + (pkgReadToken && '?read=' + encodeURIComponent(pkgReadToken)) // same as in PV_WORKER_SRC
+    mainRenew = pkgLoader(m, window.$typst, file => pkgUrl() + file + (pkgReadToken && '?read=' + encodeURIComponent(pkgReadToken)),
+      () => { mainPkgAt = Date.now(); if (pvWorkerFail) pkgRetryLater() })
     typstMod = m
   }).catch(e => {
     typstPm = null // allow retry: watchdog retries instead of stalling
@@ -381,7 +397,7 @@ function pvEnsureWorker() { // compile worker (Blob URL: no shell/backend change
   if (pvWorker || pvWorkerFail) return pvWorker
   let w = null, blobUrl = ''
   try {
-    blobUrl = URL.createObjectURL(new Blob([PV_WORKER_SRC], { type: 'text/javascript' }))
+    blobUrl = URL.createObjectURL(new Blob([pkgLoader + '\n', PV_WORKER_SRC], { type: 'text/javascript' }))
     w = new Worker(blobUrl, { type: 'module' })
   } catch (e) { if (blobUrl) URL.revokeObjectURL(blobUrl); pvWorkerFail = true; return null } // no Worker (exotic browser): main-thread fallback below
   const dropWorker = () => { try { w.terminate() } catch (_) {} if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = '' } }
@@ -400,13 +416,14 @@ function pvEnsureWorker() { // compile worker (Blob URL: no shell/backend change
       if (m.fail && docId) render() // worker dead on arrival: fall back without waiting for the watchdog
       return
     }
+    if (m.kind === 'pkgFailed') { pvPkgAt = Date.now(); pkgRetryLater(); return }
     if (m.kind === 'map') { paperMapped(m.id, m.map); return }
     if (m.kind !== 'done') return
     const j = pvJobs.get(m.id)
     if (!j) return
     pvJobs.delete(m.id)
     if (m.fail) j.bad(Object.assign(new Error(m.fail), { diags: m.diags, mapped: !!m.mapped, fontsApplied: !!m.fontsApplied }))
-    else j.ok(m)
+    else { pkgTries = 0; j.ok(m) }
   }
   w.onerror = () => { // worker died: pending jobs fail into the error path; the first crashes get a fresh worker, repeated ones fall back to the main thread
     pvEnsureWorker.crashes = (pvEnsureWorker.crashes || 0) + 1
@@ -426,6 +443,20 @@ let pvSentFontSig = '|' // font signature last applied inside the worker (rebuil
 let pvSentMainPath = '', pvSentFiles = new Map() // mainPath + fileSig map last mapped in worker (enables safe delta shadow updates)
 let pvShownKey = '', pvShownDoc = '' // exact input key currently displayed on screen (skips redundant PDF reload on identical cacheHit)
 function pvResetShadowState() { pvMapped = false; pvSentSig = ''; pvSentMainPath = ''; pvSentFiles = new Map(); pvShownKey = ''; pvShownDoc = '' }
+const PKG_PAUSE = 15000 // a package request failed (rate limit, registry down): earliest retry, as long as the server itself pauses
+let pvPkgAt = 0, mainPkgAt = 0, mainRenew = null // time of that failure per compiler (0: none), and how the main thread renews its own
+let pkgTries = 0, pkgT = 0, pkgAuto = 0 // retries without the user typing, less and less often; pkgAuto: the render started by the last one
+const pkgWait = () => Math.min(PKG_PAUSE * 2 ** pkgTries++, 120000) + 500
+function pkgRetryLater() {
+  clearTimeout(pkgT)
+  pkgT = setTimeout(() => { if (docId) { pkgAuto = renderN + 1; render() } }, pkgWait())
+}
+async function mainPkgRenew() { // true: the main-thread compiler is new, without files and fonts
+  if (!mainPkgAt || Date.now() - mainPkgAt < PKG_PAUSE) return false
+  mainPkgAt = 0
+  await mainRenew()
+  return true
+}
 function pvCall(job, id) { // one compile round-trip (rejects into the render error path, keeps last good preview)
   const queuedAt = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()
   return new Promise((ok, bad) => {
@@ -434,7 +465,8 @@ function pvCall(job, id) { // one compile round-trip (rejects into the render er
       const queueMs = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - queuedAt
       const w = pvEnsureWorker()
       if (!w || pvWorkerFail || !pvWorkerOk) { done(); bad(new Error(t('preview.compileFailed'))); return }
-      const mainPath = job.mainPath || ''
+      const mainPath = job.mainPath || '', fresh = pvPkgAt > 0 && Date.now() - pvPkgAt >= PKG_PAUSE
+      if (fresh) { pvPkgAt = 0; pvResetShadowState(); pvSentFontSig = '|' }
       const sameSig = job.sig === pvSentSig && mainPath === pvSentMainPath && pvMapped
       let full = !sameSig, deltaFiles = null
       if (full && pvMapped && mainPath === pvSentMainPath && job.fileSigs && pvSentFiles.size) {
@@ -445,7 +477,7 @@ function pvCall(job, id) { // one compile round-trip (rejects into the render er
           full = false
         }
       }
-      const message = { ...job, full }
+      const message = { ...job, full, fresh }
       delete message.fileSigs
       if (!full) delete message.files
       if (deltaFiles && deltaFiles.length) message.deltaFiles = deltaFiles
@@ -602,6 +634,7 @@ async function shadowAll(main) { // project files as shadow, the document at doc
   const pf = await pvFiles()
   const current = () => id === docId && epoch === openN
   if (!pf || !current()) return false
+  if (await mainPkgRenew()) { shadowSig = ''; mainFontSig = '|' }
   await syncMainFonts(main)
   if (!current()) return false
   if (pf.sig !== shadowSig) { // files changed: full remap once, else only the document text below
@@ -837,7 +870,7 @@ async function renderNow(id) {
         if (pvObs) pvObs.disconnect()
         pvSlots = []; pvPageSize = null; pvShownKey = ''; pvShownDoc = ''
         $('preview').replaceChildren(p)
-        if (firstMsg) { if (navigator.onLine !== false) toast(t('preview.typstError', { msg: firstMsg.slice(0, 140) })) } // offline: inline message suffices, no toast spam (worker path)
+        if (firstMsg) { if (navigator.onLine !== false && id !== pkgAuto) toast(t('preview.typstError', { msg: firstMsg.slice(0, 140) })) } // offline: inline message suffices, no toast spam (worker path)
         else if (navigator.onLine !== false) toast(t('preview.loadFailed'), () => render())
       } else if (errLines.length && !lined && errKey !== lastErrToast && navigator.onLine !== false) { lastErrToast = errKey; toast(t('preview.typstError', { msg: firstMsg.slice(0, 140) })) } // line errors: red marks + badge suffice, no toast per keystroke
       lastInfra = !errLines.length && !$('preview').querySelector('.pvPage[data-done]') // infra (not content): watchdog retries
@@ -1681,6 +1714,7 @@ async function renderDirect(id, preview) { // fallback: no worker (exotic browse
       if (pvStale(id, myDoc, myTplName)) return // stale: skip wasted full compile
       const compiler = await $typst.getCompiler()
       cmp = await compiler.compile({ mainFilePath: docMain(), format: 1, diagnostics: 'full' }) // 1 = pdf: bytes + diagnostics in one compile
+      if (cmp.result) pkgTries = 0
     } finally { release() }
     if (pvStale(id, myDoc, myTplName)) return // stale: skip wasted pdfjs work
     const pw = typeof pvEnsurePdfWorker === 'function' ? pvEnsurePdfWorker() : null
@@ -1737,7 +1771,7 @@ async function renderDirect(id, preview) { // fallback: no worker (exotic browse
         p.append(document.createTextNode(firstMsg ? t('preview.couldNotRender', { msg: firstMsg }) : t('preview.couldNotRenderBare')))
         const btn = el('button', null, t('preview.tryAgain')); btn.onclick = () => render(); p.appendChild(btn)
         $('preview').replaceChildren(p)
-        if (firstMsg) { if (navigator.onLine !== false) toast(t('preview.typstError', { msg: firstMsg.slice(0, 140) })) } // offline: inline message suffices, no toast spam
+        if (firstMsg) { if (navigator.onLine !== false && id !== pkgAuto) toast(t('preview.typstError', { msg: firstMsg.slice(0, 140) })) } // offline: inline message suffices, no toast spam
         else if (navigator.onLine !== false) toast(t('preview.loadFailed'), () => render())
       } else if (errLines.length && !lined && errKey !== lastErrToast && navigator.onLine !== false) { lastErrToast = errKey; toast(t('preview.typstError', { msg: firstMsg.slice(0, 140) })) } // line errors: red marks + badge suffice, no toast per keystroke
       lastInfra = !errLines.length && !$('preview').querySelector('canvas') // infra (not content): watchdog retries

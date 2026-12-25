@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 import logging
 import os
 import re
 import tempfile
+import threading
 import time
+import zlib
 from contextlib import suppress
 from pathlib import Path
+from typing import IO
 
 import httpx
 from fastapi import HTTPException
@@ -23,17 +27,19 @@ INDEX = "index.json"
 # <name>-<version>.tar.gz as the registry publishes them: kebab-case name, plain three-part version.
 ARCHIVE_RE = re.compile(r"(?=.{1,100}\Z)[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\.tar\.gz")
 ARCHIVE_MAX = 64 * 1024 * 1024
+ARCHIVE_UNPACKED_MAX = 512 * 1024 * 1024
 INDEX_MAX = 32 * 1024 * 1024
 CACHE_MAX = 1024 * 1024 * 1024  # all archives together, the least recently used ones go first
 INDEX_TTL = 600  # the registry's own max-age
 DEADLINE = 60  # seconds for one whole download (httpx only limits each read); the preview gives up after 90
-RETRY_AFTER = 15  # no new attempt this soon after a failure: a broken import asks again on every keystroke
+RETRY_AFTER = 15  # no new attempt this soon after a failure, whoever asks; browsers wait as long (PKG_PAUSE in 50-preview.js)
 MISSING_FOR = 60
 TMP_PREFIX = ".tmp-"
 
 _running: dict[Path, asyncio.Task[None]] = {}
 _failed: dict[Path, tuple[float, int, str]] = {}  # file (or its folder: whole registry) -> (until, status, detail)
 _slots = asyncio.Semaphore(8)
+_prune_lock = threading.Lock()
 
 
 def _folder() -> Path:
@@ -134,17 +140,33 @@ async def _fetch(name: str, path: Path) -> None:
                 os.unlink(tmp)
 
 
+def _check_gzip(f: IO[bytes]) -> None:
+    """Read to the end, which compares length and checksum: a reply cut short looks complete otherwise."""
+    size = 0
+    try:
+        with gzip.GzipFile(fileobj=f) as unpacked:
+            while chunk := unpacked.read(1024 * 1024):
+                size += len(chunk)
+                if size > ARCHIVE_UNPACKED_MAX:
+                    raise ValueError(f"unpacks to more than {ARCHIVE_UNPACKED_MAX} bytes")
+    except (EOFError, gzip.BadGzipFile, zlib.error) as e:
+        raise ValueError(f"broken gzip archive: {e}") from e
+    if not size:
+        raise ValueError("empty archive")
+
+
 def _publish(tmp: Path, path: Path) -> None:
-    """Check and store a finished download. An archive stays for good, so a proxy's error page must not get in."""
+    """Check and store a finished download. An archive stays for good, so a broken one or an error page must not get in."""
     with open(tmp, "rb+") as f:
         if path.name == INDEX:
             if not isinstance(json.load(f), list):
                 raise ValueError("not a package index")
-        elif f.read(2) != b"\x1f\x8b":
-            raise ValueError("not a gzip archive")
+        else:
+            _check_gzip(f)
         os.fsync(f.fileno())
     os.replace(tmp, path)
-    _prune(path.parent)
+    with _prune_lock:  # parallel runs would count each other's files
+        _prune(path.parent)
 
 
 def _prune(folder: Path) -> None:
@@ -163,5 +185,5 @@ def _prune(folder: Path) -> None:
         if total <= CACHE_MAX:
             break
         with suppress(OSError):
-            p.unlink()
+            p.unlink(missing_ok=True)
             total -= size

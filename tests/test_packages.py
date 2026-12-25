@@ -5,6 +5,8 @@ import asyncio
 import gzip
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import httpx
 import pytest
@@ -16,6 +18,7 @@ from backend.services import packages
 
 URL = "/api/packages/preview/"
 CETZ = "cetz-0.5.2.tar.gz"
+BIG = gzip.compress(os.urandom(500))
 
 
 class Registry:
@@ -98,6 +101,10 @@ def test_other_names_never_reach_the_registry(c, registry, name):
     lambda req: httpx.Response(302, headers={"location": "http://169.254.169.254/"}),
     lambda req: httpx.Response(200, content=b"<html>please log in</html>"),
     lambda req: httpx.Response(200, content=b"\x1f\x8b" + b"x" * 2000),  # over the lowered cap below
+    lambda req: httpx.Response(200, content=b"\x1f\x8b"),
+    lambda req: httpx.Response(200, content=BIG[:len(BIG) // 2]),  # connection closed halfway, no Content-Length
+    lambda req: httpx.Response(200, content=BIG[:-8] + bytes(4) + BIG[-4:]),  # wrong checksum
+    lambda req: httpx.Response(200, content=gzip.compress(bytes(100_000))),  # unpacks past the lowered cap
     lambda req: httpx.Response(200, headers={"content-encoding": "gzip"}, content=gzip.compress(b"\x1f\x8b")),
     lambda req: httpx.Response(500),
     offline,
@@ -105,6 +112,7 @@ def test_other_names_never_reach_the_registry(c, registry, name):
 def test_bad_replies_are_not_stored_and_not_retried_at_once(c, registry, monkeypatch, reply):
     register_user(c, "alice")
     monkeypatch.setattr(packages, "ARCHIVE_MAX", 1000)
+    monkeypatch.setattr(packages, "ARCHIVE_UNPACKED_MAX", 10_000)
     registry.reply = reply
     assert [c.get(URL + CETZ).status_code for _ in range(2)] == [502, 502]
     assert registry.asked == [CETZ]
@@ -138,7 +146,7 @@ def test_index_is_refreshed_and_stale_when_the_registry_is_down(c, registry):
 
 def test_cache_drops_what_was_not_used_for_longest(c, registry, monkeypatch):
     names = [f"p-0.0.{i}.tar.gz" for i in range(3)]
-    registry.files = {n: gzip.compress(b"") + b"0" * 80 for n in names}
+    registry.files = {n: gzip.compress(os.urandom(70)) for n in names}
     monkeypatch.setattr(packages, "CACHE_MAX", 200)  # room for two
     asyncio.run(packages.get(names[0]))
     asyncio.run(packages.get(names[1]))
@@ -149,6 +157,33 @@ def test_cache_drops_what_was_not_used_for_longest(c, registry, monkeypatch):
     assert packages.cached(names[0])  # used again: names[1] is now the oldest
     asyncio.run(packages.get(names[2]))
     assert sorted(p.name for p in folder().iterdir()) == [names[0], names[2]]
+
+
+def test_parallel_cleanups_delete_no_more_than_needed(c, monkeypatch):
+    folder().mkdir(parents=True)
+    for i in range(20):
+        p = folder() / f"p-0.0.{i}.tar.gz"
+        p.write_bytes(bytes(10))
+        os.utime(p, (i + 1, i + 1))
+    monkeypatch.setattr(packages, "CACHE_MAX", 100)
+    unlink = Path.unlink
+
+    def slow(self, missing_ok=False):
+        time.sleep(0.005)  # lets the other threads list the same files
+        unlink(self, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", slow)
+    new = []
+    for i in range(20, 24):  # four downloads finish together
+        tmp = folder() / f"{packages.TMP_PREFIX}{i}"
+        tmp.write_bytes(gzip.compress(b"x"))
+        new.append((tmp, folder() / f"p-0.0.{i}.tar.gz"))
+    size = new[0][0].stat().st_size
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda a: packages._publish(*a), new))
+    left = sorted(p.name for p in folder().iterdir())
+    kept_old = (100 - 4 * size) // 10
+    assert left == sorted([f"p-0.0.{i}.tar.gz" for i in range(20 - kept_old, 24)])
 
 
 def test_access_needs_a_session_or_a_read_link(c, registry, monkeypatch):
@@ -166,10 +201,24 @@ def test_access_needs_a_session_or_a_read_link(c, registry, monkeypatch):
     assert [c.get(f"{URL}nope-1.0.{i}.tar.gz", params={"read": tok}).status_code for i in range(3)] == [404, 429, 429]
 
 
-def test_rate_limit(c, registry, monkeypatch):
+def test_only_new_packages_count_for_a_user(c, registry, monkeypatch):
     monkeypatch.setenv("RATE_PACKAGES_PER_MIN", "2")
     register_user(c, "alice")
-    assert [c.get(URL + CETZ).status_code for _ in range(3)] == [200, 200, 429]
+    assert [c.get(URL + CETZ).status_code for _ in range(5)] == [200] * 5
+    assert [c.get(f"{URL}nope-1.0.{i}.tar.gz").status_code for i in range(3)] == [404, 429, 429]
+    assert c.get(URL + CETZ).status_code == 200
+    c.post("/api/logout")
+    register_user(c, "bob")  # same address, own budget
+    assert [c.get(f"{URL}nope-1.0.{i}.tar.gz").status_code for i in range(3)] == [404, 404, 429]
+
+
+def test_stored_packages_stay_limited_for_read_links(c, registry, monkeypatch):
+    monkeypatch.setenv("RATE_PACKAGES_PER_MIN", "3")
+    register_user(c, "alice")
+    did = make_doc(c)
+    tok = c.post(f"/api/docs/{did}/read-token", json={}).json()["token"]
+    c.post("/api/logout")
+    assert [c.get(URL + CETZ, params={"read": tok}).status_code for _ in range(4)] == [200, 200, 200, 429]
 
 
 def test_browser_may_only_connect_to_us(c):
