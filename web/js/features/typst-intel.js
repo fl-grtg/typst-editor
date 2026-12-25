@@ -48,7 +48,7 @@ function typstResolveSignature(state, pos, fullName, math = false) { // lookup b
     if (!sym?.signature) return null
     return {
       name: fullName,
-      params: sym.params.map(p => ({ ...p, typeStr: p.defaultVal || '', types: p.types || '', doc: p.doc || '' })),
+      params: sym.params.map(p => ({ ...p, typeStr: p.defaultVal || (p.builtin ? p.types : ''), types: p.types || '', doc: p.doc || '' })),
       doc: sym.doc || '',
       source: sym.def?.file ? typstSource(sym.def.file) || '' : '',
       builtin: false,
@@ -137,7 +137,7 @@ function typstBuiltinHover(view, pos) {
   if (!w) return null
   const word = state.doc.sliceString(w.from, w.to)
   const line = state.doc.lineAt(pos)
-  const beforeWord = line.text.slice(0, w.from - line.from)
+  const beforeWord = line.text.slice(Math.max(0, w.from - line.from - 1024), w.from - line.from)
   const qualMatch = beforeWord.match(/([\p{ID_Start}_][\p{ID_Continue}_-]*)\.$/u)
   const fullName = qualMatch ? qualMatch[1] + '.' + word : word
   // Hovering a named argument key inside a call? Show that parameter's accepted types/values!
@@ -255,14 +255,14 @@ function typstIntelComplete(ctx, before, blocked) {
   if (doc.length > TYPST_INDEX_MAX) return null
 
   // 1. `#import "file.typ": a, |` -> suggest ONLY actual accessible module exports (never locals)
-  const impItems = before.match(/(?:#|^|[\s{;])import\s+("[^"\n]+"|[\p{ID_Start}_][\p{ID_Continue}_.-]*)\s*:\s*(\([^;()]*|[^;\n(]*)$/u)
+  const impItems = before.match(/(?:#|^|[\s{;])import\s+("[^"\n]+"|[\p{ID_Start}_][\p{ID_Continue}_.-]*)\s*:(\s*\([^;()]*|[^;\n(]*)$/u)
   if (impItems && (!blocked || blocked === 'Error') && typeof bibRef === 'function') {
     const folder = activeFile ? splitEntryPath(activeFile).dir : docFolder
     const quoted = impItems[1].startsWith('"') && impItems[1].slice(1, -1)
     const targetPath = quoted && !quoted.startsWith('@') ? bibRef(quoted, folder) : quoted || impItems[1]
     const exportsMap = !quoted ? typstMember(typstScope(ctx.state, pos), targetPath)?.members
       : quoted.startsWith('@') ? typstPackage(quoted) : typstModuleExports(targetPath)
-    impItems[2] = impItems[2].replace(/^\(/, '')
+    impItems[2] = impItems[2].replace(/^\s*\(/, '')
     if (exportsMap) {
       const already = new Set(impItems[2].split(',').slice(0, -1).map(s => s.trim().split(/\s+as\s+/)[0]).filter(Boolean))
       const tail = (impItems[2].split(',').pop() || '').trimStart()
@@ -328,11 +328,11 @@ function typstIntelComplete(ctx, before, blocked) {
               view.dispatch({ changes: { from, to, insert: ins }, selection: { anchor: from + ins.length }, userEvent: 'input.complete' })
             },
             type: 'property',
-            detail: [p.types, p.typeStr].filter(Boolean).join(' = ') || t('editor.param'),
+            detail: [...new Set([p.types, p.typeStr])].filter(Boolean).join(' = ') || t('editor.param'),
             info: p.doc || undefined,
             boost: 75,
           }))
-        if (pre) opts.push(...importedOptions(ctx.state, pos, pre, '', '').filter(o => o.label.toLowerCase().startsWith(pre)))
+        if (pre && typstInCode(ctx.state, pos)) opts.push(...importedOptions(ctx.state, pos, pre, '', '').filter(o => o.label.toLowerCase().startsWith(pre)))
         if (opts.length) return { from: pos - (wm ? wm[1].length : 0), filter: false, options: opts.slice(0, 50) }
       }
     }
@@ -341,7 +341,9 @@ function typstIntelComplete(ctx, before, blocked) {
   // 5. Imported names without # in code and equations, such as `circle` inside `canvas({ import draw: * })`
   const bare = before.match(/(?<![#@.\p{ID_Continue}-])[\p{ID_Start}_][\p{ID_Continue}_-]*$/u)
   if ((bare || (ctx.explicit && /\s$/.test(before))) && (!blocked || blocked === 'Error') && typstInCode(ctx.state, pos)) {
-    const options = importedOptions(ctx.state, pos, bare?.[0] || '', '', '')
+    const call = typstCallAt(ctx.state, pos)
+    if (!bare && call?.activeNamed) return null // `justify: |` asks for the values it accepts
+    const options = importedOptions(ctx.state, pos, bare?.[0] || '', '', '', call && (!bare || call.activeNamed) ? -20 : 30)
     if (options.length) return { from: pos - (bare?.[0].length || 0), options }
   }
 
@@ -351,7 +353,8 @@ function typstInCode(state, pos) { // code or equation at pos, where names stand
   const node = CMV.syntaxTree(state).resolveInner(pos, -1), { parent } = node
   if (/^(LetBinding|Params)$/.test(parent?.name) && node.name === 'Ident' && !(node.prevSibling && parent.getChild('Eq')?.from < node.from)) return false
   if (parent?.name === 'Closure' && parent.firstChild.from === node.from) return false
-  if (parent?.name === 'Named' && parent.firstChild.from === node.from && parent.parent.name === 'Params') return false
+  if (parent?.name === 'Named' && parent.firstChild.from === node.from) return false // a parameter or the key of a dictionary
+  if (parent?.name === 'Dict' && node.name === 'Ident') return false // a key without its colon yet
   for (let n = node; n; n = n.parent) {
     if (/^(ModuleImport|ModuleInclude|ContentBlock|Markup)$/.test(n.name)) return false
     if (/^(Code|CodeBlock|Args|MathArgs|Math|Equation|LetBinding|SetRule|ShowRule|Contextual|Conditional|WhileLoop|ForLoop|Array|Dict|Parenthesized|Binary|Unary)$/.test(n.name)) return true
@@ -363,14 +366,16 @@ function typstUnshadow(ctx, result) { // the bundled source knows no imports: dr
   if (!scope) return result
   for (let n = CMV.syntaxTree(ctx.state).resolveInner(ctx.pos, -1); n; n = n.parent) if (n.name === 'ImportItems') return null
   const line = ctx.state.doc.lineAt(ctx.pos)
-  const path = line.text.slice(0, ctx.pos - line.from).match(/([\p{ID_Start}_][\p{ID_Continue}_-]*)(?:\.[\p{ID_Continue}_-]+)*\.[\p{ID_Continue}_-]*$/u)
+  const path = line.text.slice(Math.max(0, ctx.pos - line.from - 1024), ctx.pos - line.from).match(/([\p{ID_Start}_][\p{ID_Continue}_-]*)(?:\.[\p{ID_Continue}_-]+)*\.[\p{ID_Continue}_-]*$/u)
   if (path && scope.has(path[1])) return null
   const isLocal = o => /^Local /.test(o.detail)
   const call = typstCallAt(ctx.state, ctx.pos)
   let options = result.options
   if (call && scope.has(call.name.split('.')[0]) && typstBuiltinSignatures[(call.math ? 'math.' : '') + call.name]) {
-    options = options.filter(isLocal)
-    if (result.from < ctx.pos) options.push(...(call.math ? typstMathCompletions : typstGlobalCompletions))
+    // `#let text = text.with(…)` still takes the values of the built-in, its parameters come from typstIntelComplete
+    const same = typstMember(scope, call.name)?.params?.some(p => p.builtin)
+    options = options.filter(o => same ? o.type !== 'property' : isLocal(o))
+    if (result.from < ctx.pos && !same) options.push(...(call.math ? typstMathCompletions : typstGlobalCompletions))
   }
   options = options.filter(o => isLocal(o) || o.type === 'property' || !scope.has(o.label))
   return options.length ? { ...result, options } : null

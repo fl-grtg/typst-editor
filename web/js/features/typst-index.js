@@ -25,43 +25,49 @@ function typstParseCached(text) {
   return tree
 }
 
+const TYPST_LINE_MAX = 1000 // characters read of a comment line, a default value or a chain of fields: package text can be hostile
 function typstDocComment(text, letFrom) { // preceding /// or // comment lines immediately above a #let
-  const ls = text.lastIndexOf('\n', letFrom - 1) + 1
-  if (ls <= 0) return ''
+  const before = text.slice(Math.max(0, letFrom - TYPST_LINE_MAX), letFrom), ls = letFrom - before.length + before.lastIndexOf('\n') + 1
+  if (!before.includes('\n')) return ''
   let out = []
   let end = ls - 1
   for (let steps = 0; steps < 300 && end >= 0; steps++) {
     const start = text.lastIndexOf('\n', end - 1) + 1
-    const line = text.slice(start, end).trim()
+    const line = text.slice(start, Math.min(end, start + TYPST_LINE_MAX)).trim()
     if (!line.startsWith('//')) break
     out.unshift(line)
     end = start - 1
   }
   if (out.some(l => l.startsWith('///'))) out = out.filter(l => l.startsWith('///'))
-  else out = out.slice(-12).filter(l => /[\p{L}\p{N}]/u.test(l)) // no lines drawn between sections
+  else out = out.slice(-12).filter(l => /[\p{L}\p{N}`]/u.test(l)) // no lines drawn between sections
   return out.map(l => l.replace(/^\/\/\/?\s?/, '')).join('\n').trim()
 }
 
 const typstDocText = (s, max) => { // readable plain text from the markup of a doc comment
-  s = s.replace(/#link\("[^"\n]*"\)\[([^\]\n]*)\]/g, '$1').replace(/^=+ +/gm, '').replace(/\n\s*\n\s*/g, '\n\n').trim()
+  s = s.slice(0, max * 4).replace(/#link\("[^"\n]*"\)\[([^\]\n]*)\]/g, '$1').replace(/^=+ +/gm, '').replace(/\n\s*\n\s*/g, '\n\n').trim()
   return s.length > max ? s.slice(0, max).trimEnd() + '…' : s
 }
 const typstDocTypes = s => s.split(/[,|]/).map(x => x.trim()).filter(Boolean).join(' | ')
 
 function typstApplyDoc(raw, params) { // tidy's `- name (type): text` lines belong to the parameters, the rest describes the function
   const doc = [], sink = params.some(p => p.spread)
-  let cur = null
-  for (const line of raw.replace(/^[ \t]*(`{3,})[^`][\s\S]*?\1/gm, '').split('\n')) {
-    const m = line.match(/^\s*- (?:\.\.)?([\p{ID_Start}_][\p{ID_Continue}_-]*)\s*\(([^()]*)\)\s*(?:=\s*([^:]+?)\s*)?:\s*(.*)$/u)
+  let cur = null, inCode = false
+  const lines = raw.split('\n'), lastFence = lines.findLastIndex(l => l.includes('```'))
+  for (const [i, line] of lines.entries()) { // code examples are left out
+    const fences = line.match(/`{3,}/g)?.length || 0, wasCode = inCode
+    if (fences % 2) inCode = !inCode && i < lastFence
+    if (wasCode || inCode || (fences && /^\s*```/.test(line))) { cur = null; if (!inCode) doc.push(''); continue }
+    // Every part ends where the next one starts, so that a long line cannot make the match go back and forth.
+    const m = line.match(/^\s*- (?:\.\.)?([\p{ID_Start}_][\p{ID_Continue}_-]*)\s*\(([^()]*)\)\s*(?:=([^:]*))?:(.*)/u)
     let p = m && params.find(p => p.name === m[1])
     if (m && !p && sink) { // an option that `..args` collects
-      p = { name: m[1], named: true, spread: false, defaultVal: m[3] || '', raw: '' }
+      p = { name: m[1], named: true, spread: false, defaultVal: (m[3] || '').trim(), raw: '' }
       params.push(p)
     }
     if (p) {
       p.types ||= typstDocTypes(m[2])
       cur = p.doc ? null : p
-      p.doc ||= m[4]
+      p.doc ||= m[4].trim()
     } else if (cur && /^\s+\S/.test(line)) cur.doc += ' ' + line.trim()
     else if (!/^\s*->/.test(line)) { cur = null; doc.push(line) }
   }
@@ -73,11 +79,11 @@ function typstParseParams(paramsNode, text) { // structured parameter list from 
   if (!paramsNode) return []
   const out = [], short = s => { s = s.replace(/\s+/g, ' ').trim(); return s.length > 80 ? s.slice(0, 79) + '…' : s }
   let doc = []
-  for (let c = paramsNode.firstChild; c; c = c.nextSibling) {
+  for (let c = paramsNode.firstChild; c && out.length < 100; c = c.nextSibling) {
     let p = null
     if (c.name === 'LineComment') {
-      const m = text.slice(c.from, c.to).match(/^\/\/\/ ?(.*)/)
-      if (m) doc.push(m[1])
+      const m = text.slice(c.from, Math.min(c.to, c.from + TYPST_LINE_MAX)).match(/^\/\/\/ ?(.*)/)
+      if (m && doc.length < 300) doc.push(m[1])
     } else if (c.name === 'Ident') {
       const name = text.slice(c.from, c.to)
       p = { name, named: false, spread: false, defaultVal: '', raw: name }
@@ -107,6 +113,17 @@ function typstParseParams(paramsNode, text) { // structured parameter list from 
   return out
 }
 
+// The bundled parameters of a built-in function, in the shape of typstParseParams.
+function typstBuiltinSymbol(name) {
+  const params = typeof typstBuiltinSignatures !== 'undefined' && Object.hasOwn(typstBuiltinSignatures, name) && typstBuiltinSignatures[name]
+  if (!Array.isArray(params)) return undefined
+  return { signature: '()', doc: '', params: params.map(([name, flags, accepts]) => {
+    const types = (Array.isArray(accepts) ? accepts : []).slice(0, 4).map(s => s.replace(/^(?:type|value):/, '')).join(' | ')
+    const named = !!(flags & 2)
+    return { name, named, spread: !named && !!(flags & 4), defaultVal: '', types, builtin: true, raw: named ? name + ': ' + types : name }
+  }) }
+}
+
 const typstSignature = params => '(' + params.filter(p => p.raw).map(p => p.raw).join(', ') + ')'
 
 function typstWithArgs(sym, args, text) { // the function that `sym.with(...)` returns
@@ -114,10 +131,10 @@ function typstWithArgs(sym, args, text) { // the function that `sym.with(...)` r
   for (let c = args?.firstChild; c; c = c.nextSibling) {
     if (c.name === 'Named') {
       const p = params.find(p => p.named && p.name === text.slice(c.firstChild.from, c.firstChild.to))
-      if (p) p.defaultVal = text.slice(c.firstChild.to, c.to).replace(/^\s*:/, '').replace(/\s+/g, ' ').trim().slice(0, 80)
+      if (p) p.defaultVal = text.slice(c.firstChild.to, Math.min(c.to, c.firstChild.to + TYPST_LINE_MAX)).replace(/^\s*:/, '').replace(/\s+/g, ' ').trim().slice(0, 80)
       if (p?.raw) p.raw = p.name + ': ' + p.defaultVal
     } else if (!/^(LeftParen|RightParen|Comma|Space|Spread|LineComment|BlockComment|Error)$/.test(c.name)) {
-      const i = params.findIndex(p => !p.named && !p.spread)
+      const i = params.findIndex(p => !p.named && !p.spread && !p.builtin) // built-ins sort positional arguments by type
       if (i >= 0) params.splice(i, 1)
     }
   }
@@ -138,8 +155,8 @@ function typstDictKeys(letNode, text) { // extract top-level dict keys from `#le
 
 function typstValuePreview(letNode, fn, text) { // compact initializer preview for non-function constants
   if (fn) return ''
-  const eq = text.indexOf('=', letNode.from)
-  if (eq < 0 || eq >= letNode.to) return ''
+  const eq = letNode.from + text.slice(letNode.from, Math.min(letNode.to, letNode.from + TYPST_LINE_MAX)).indexOf('=')
+  if (eq < letNode.from) return ''
   const rhs = text.slice(eq + 1, Math.min(letNode.to, eq + 120)).replace(/\s+/g, ' ').trim()
   return rhs.length > 64 ? rhs.slice(0, 61) + '…' : rhs
 }
@@ -157,8 +174,8 @@ function typstLabelContext(text, labelFrom) { // surrounding heading or caption/
   return ''
 }
 
-// Everything else that ends before the cursor cannot bind a name that is visible there.
-const TYPST_BINDS = /^(Typst|Markup|Code|Error|LetBinding|ModuleImport|Params|Destructuring|Spread|Named|Ident)$/
+const TYPST_SCOPED = /^(CodeBlock|ContentBlock|Closure|ForLoop)$/ // names defined inside end with it
+const TYPST_PATTERN = /^(Params|Destructuring|Spread|Named|Ident)$/ // the parts that bind a name without `let` or `import`
 // scopeOnly: just the names visible at the cursor, package imports included. Skips the rest of the text, so it is fast enough for every key.
 function typstIndex(sources, cursor = null, pos = 0, scopeOnly = false) {
   const modules = new Map(sources.filter(s => s.path).map(s => [s.path, s]))
@@ -184,10 +201,9 @@ function typstIndex(sources, cursor = null, pos = 0, scopeOnly = false) {
       links.push({ ...hit, target: sym.def })
       if (!alias) sym.uses.push(hit)
     }
-    const scoped = /^(CodeBlock|ContentBlock|Closure|ForLoop)$/
     const bindings = new Set(), pending = new Map()
     const skipTo = scopeOnly ? (file === cursor ? pos : Infinity) : -1
-    const lookup = (n, scope) => n.name === 'Ident' ? scope.get(word(n))
+    const lookup = (n, scope) => n.to - n.from > TYPST_LINE_MAX ? undefined : n.name === 'Ident' ? scope.get(word(n))
       : n.name === 'FieldAccess' ? lookup(n.firstChild, scope)?.members?.get(word(n.lastChild)) : undefined
     const tree = file.tree || typstParseCached(text)
     const words = scopeOnly ? Array.from(text.matchAll(/\b(?:let|import)\b/g), m => m.index) : []
@@ -197,15 +213,15 @@ function typstIndex(sources, cursor = null, pos = 0, scopeOnly = false) {
       to: file === cursor ? pos : text.length,
       enter(node) {
         const skip = node.to < skipTo
-        if (!node.name) { // a chunk of the incremental parser, about a page
+        if (skip && !TYPST_PATTERN.test(node.name)) { // ends before the cursor: only a definition in the same scope matters
           while (words[nextWord] < node.from) nextWord++
-          return !(skip && node.to - node.from > 200 && !(words[nextWord] < node.to))
+          if (!(words[nextWord] < node.to) || TYPST_SCOPED.test(node.name)) return false
         }
-        if (skip && !TYPST_BINDS.test(node.name)) return false
+        if (!node.name) return // a chunk of the incremental parser
         const n = node.node, parent = n.parent, scope = scopes.at(-1)
-        if (scoped.test(n.name)) scopes.push(new Map(scope))
+        if (TYPST_SCOPED.test(n.name)) scopes.push(new Map(scope))
         if (file === cursor && n.from <= pos && pos <= n.to) visible = scopes.at(-1)
-        if (n.name === 'Heading') {
+        if (n.name === 'Heading' && !scopeOnly) {
           const raw = word(n)
           const hm = raw.match(/^(=+)\s+(.+)$/)
           if (hm) headings.push({ file, from: n.from, to: n.to, level: hm[1].length, title: hm[2].replace(/\s*<[\p{ID_Continue}_:.-]+>\s*$/u, '').trim() })
@@ -280,10 +296,12 @@ function typstIndex(sources, cursor = null, pos = 0, scopeOnly = false) {
           // `#let b = a` and `#let b = a.with(...)` take the parameters of a
           const value = fn ? null : n.lastChild, callee = value?.name === 'FuncCall' ? value.firstChild : null
           const isWith = callee?.name === 'FieldAccess' && word(callee.lastChild) === 'with'
-          let from = value && value.from !== id.from && lookup(isWith ? callee.firstChild : value, scope)
-          if (from && isWith) from = from.params?.length ? typstWithArgs(from, value.getChild('Args'), text) : null
+          const origin = value && value.from !== id.from && (isWith ? callee.firstChild : value)
+          let from = origin && lookup(origin, scope)
+          if (origin?.name === 'Ident' && !scope.has(word(origin))) from = typstBuiltinSymbol(word(origin))
+          if (from && (isWith || from.params?.[0]?.builtin)) from = from.params?.length ? typstWithArgs(from, isWith && value.getChild('Args'), text) : null
           // Lilaq and others document a function without a body, then define it as the result of a call that cannot be read.
-          const old = value && !from && scope.get(word(id))
+          const old = value && (!from || from.params?.[0]?.builtin) && scope.get(word(id))
           if (old?.isStub && old.def.file === file) from = old
           const doc = typstApplyDoc(typstDocComment(text, n.from), params)
           const sym = {
@@ -335,7 +353,7 @@ function typstIndex(sources, cursor = null, pos = 0, scopeOnly = false) {
         use(n, sym, sym?.alias)
       },
       leave(n) {
-        if (scoped.test(n.name)) scopes.pop()
+        if (TYPST_SCOPED.test(n.name)) scopes.pop()
         if (n.name === 'LetBinding' && pending.has(n.from)) {
           const sym = pending.get(n.from)
           scopes.at(-1).set(sym.def.name, sym)
@@ -487,7 +505,7 @@ function typstScope(state, pos) { // names visible at pos, or null if the docume
 const typstMember = (scope, path) => path.split('.').reduce((m, k) => m?.members?.get(k), { members: scope })
 const typstSource = file => file.package || file.path
 
-function importedOptions(state, pos, prefix, qualifier = '', hash = '#') {
+function importedOptions(state, pos, prefix, qualifier = '', hash = '#', boost = 80) {
   const visible = typstScope(state, pos)
   if (!visible) return []
   const options = [], q = prefix.toLowerCase()
@@ -499,7 +517,7 @@ function importedOptions(state, pos, prefix, qualifier = '', hash = '#') {
     options.push({
       label: hash + name, type: sym?.signature ? 'function' : sym?.members ? 'namespace' : 'variable',
       detail: [sym?.signature, sym?.def && typstSource(sym.def.file)].filter(Boolean).join(' · '),
-      info: sym?.doc || undefined, boost: hash || qualifier ? 80 : 30,
+      info: sym?.doc || undefined, boost,
       ...(sym?.signature && { apply: parenApply }),
     })
   }

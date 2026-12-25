@@ -252,7 +252,7 @@ function typstComplete(ctx) {
     if (intel) return intel
   }
   // The package is still on its way: nothing else fits after `import "…":` or `name.`, so the list may come later.
-  const loads = (member || /\bimport\s+[^;\n]+:[^;\n]*$/.test(before)) && typstPkgLoads()
+  const loads = (member || /\bimport\s.*:/.test(before.slice(Math.max(before.lastIndexOf(';'), before.lastIndexOf('\n')) + 1))) && typstPkgLoads()
   if (loads) return loads.then(() => ctx.aborted ? null : typstComplete(ctx))
   if (kwm && (!blocked || blocked === 'Error')) { // keywords + snippets share one range incl. # (templates carry # or are markup)
     const q = kwm[1].toLowerCase()
