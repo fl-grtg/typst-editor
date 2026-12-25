@@ -2,7 +2,7 @@
    Editor
    ========================================================================== */
 #editWrap { flex: 1; display: flex; position: relative; background: var(--editor); min-width: 0; min-height: 0; }
-#cmWrap { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; background: var(--editor); --ed: 14px; --lh: 23px; padding: 0; }
+#cmWrap { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; background: var(--editor); --ed: 14PX; --lh: 23PX; padding: 0; }
 #cm { flex: 1; min-height: 0; overflow: hidden; padding: 8px 8px 0 0; }
 #sugBar { display: flex; align-items: center; gap: 8px; flex: none; min-height: 38px; padding: 6px 10px 6px 14px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--suggestion) 7%, var(--panel)); font-size: 12px; color: var(--sub); }
 #sugBar .sugDot { width: 6px; height: 6px; border-radius: 50%; background: var(--suggestion); flex: none; }
@@ -20,14 +20,15 @@
 #sugBar .sugDiscard:not(:disabled):hover { background: var(--hover); color: var(--text); }
 #cm .cm-editor { height: 100%; }
 #cm .cm-editor.cm-focused { outline: none; }
+/* Lengths in the text lines and their gutter are PX: they go with the editor font size, not with the interface size. */
 #cmWrap .cm-content { font: var(--ed)/var(--lh) var(--mono); color: var(--text); caret-color: var(--acc); }
-#cmWrap .cm-line { padding: 0 10px 0 6px; }
-#cmWrap .cm-cursor { border-left-color: var(--acc); border-left-width: 2px; }
+#cmWrap .cm-line { padding: 0 10PX 0 6PX; }
+#cmWrap .cm-cursor { border-left-color: var(--acc); border-left-width: 2PX; }
 #cmWrap .cm-selectionBackground { background: var(--acc-soft) !important; }
 #cmWrap .cm-focused .cm-selectionBackground { background: color-mix(in srgb, var(--acc) 24%, transparent) !important; }
 #cmWrap .cm-activeLine { background: var(--hover); }
 #cmWrap .cm-gutters { background: var(--editor); border: 0; color: var(--faint); }
-#cmWrap .cm-lineNumbers .cm-gutterElement { min-width: 64px; padding: 0 12px 0 16px; font: 11.5px var(--mono); line-height: var(--lh); text-align: right; }
+#cmWrap .cm-lineNumbers .cm-gutterElement { min-width: 64PX; padding: 0 12PX 0 16PX; font: 11.5PX var(--mono); line-height: var(--lh); text-align: right; }
 #cmWrap .cm-scroller::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; } /* compact rail on both axes */
 #cmWrap .cm-scroller::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 6px; }
 #cmWrap .cm-scroller::-webkit-scrollbar-track, #cmWrap .cm-scroller::-webkit-scrollbar-track-piece, #cmWrap .cm-scroller::-webkit-scrollbar-corner { background: transparent; }
@@ -36,13 +37,13 @@
 #cmWrap .cm-lineNumbers .cm-gutterElement.hasThread.hasSuggestion { color: var(--suggestion); }
 /* Fold lane right of numbers: shares editor bg, chevrons hover-revealed, folded stays visible */
 #cmWrap .cm-foldGutter { background: var(--editor); }
-#cmWrap .cm-foldGutter .cm-gutterElement { padding: 0 4px 0 0; line-height: var(--lh); min-width: 18px; }
-#cmWrap .cm-foldGutter .foldMk { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: var(--lh); border-radius: 4px; color: var(--faint); cursor: pointer; opacity: 0; transition: opacity .12s; }
+#cmWrap .cm-foldGutter .cm-gutterElement { padding: 0 4PX 0 0; line-height: var(--lh); min-width: 18PX; }
+#cmWrap .cm-foldGutter .foldMk { display: inline-flex; align-items: center; justify-content: center; width: 16PX; height: var(--lh); border-radius: 4PX; color: var(--faint); cursor: pointer; opacity: 0; transition: opacity .12s; }
 #cmWrap .cm-gutters:hover .cm-foldGutter .foldMk { opacity: 1; }
 #cmWrap .cm-foldGutter .foldMk.fold-closed { opacity: 1; color: var(--text); }
 #cmWrap .cm-foldGutter .foldMk:hover { background: var(--hover); color: var(--text); opacity: 1; }
 @media (hover: none) { #cmWrap .cm-foldGutter .foldMk { opacity: 1; } } /* touch: no hover-reveal, always show */
-#cmWrap .cm-foldPlaceholder { background: var(--hover); color: var(--sub); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 6px; margin: 0 4px; font-size: 11px; }
+#cmWrap .cm-foldPlaceholder { background: var(--hover); color: var(--sub); border: 1PX solid var(--line-2); border-radius: 4PX; padding: 0 6PX; margin: 0 4PX; font-size: 11PX; }
 #cmWrap .cm-tooltip { border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: var(--sh-pop); overflow: hidden; background: var(--card); }
 #cmWrap.cardOpen .cm-tooltip-hover { display: none !important; } /* an open inline card wins: never two floating cards at once */
 #cmWrap:has(.cm-tooltip-autocomplete) .cm-tooltip-hover { display: none; }
@@ -107,7 +108,7 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(:is(#pop
 #cmWrap .cm-scroller { overflow-x: clip; }
 #cmWrap.wrapOff .cm-scroller { overflow-x: auto; } /* wrapping off: long lines scroll horizontally */
 /* Semi-transparent highlights so CM6's blue selection layer shines right through when selecting across marks */
-#cmWrap .cm-hl { background: rgba(255, 196, 0, .24); border-radius: 0; box-shadow: inset 0 -1.5px 0 rgba(212, 160, 23, .45); }
+#cmWrap .cm-hl { background: rgba(255, 196, 0, .24); border-radius: 0; box-shadow: inset 0 -1.5PX 0 rgba(212, 160, 23, .45); }
 #cmWrap .cm-hl:hover { background: rgba(255, 196, 0, .38); cursor: pointer; }
 #cmWrap .cm-hl-multi { background: rgba(255, 184, 0, .38); box-shadow: inset 0 -2px 0 rgba(212, 160, 23, .85); }
 #cmWrap .cm-hl-multi:hover { background: rgba(255, 184, 0, .50); }
@@ -129,8 +130,8 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(:is(#pop
 #cmWrap .cm-tooltip-lint { background: var(--card); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: var(--sh-pop); }
 #cmWrap .cm-tooltip-lint .cm-diagnostic { font: 12.5px/1.55 var(--ui); }
 #cmWrap .cm-lintRange-active { background-color: var(--danger-soft); }
-.peer { display: inline-block; width: 0; height: 1.2em; margin-left: -1px; vertical-align: text-top; border-left: 2px solid #ff5f57; cursor: default; }
-.peerName { font: 600 11px/1.5 var(--ui); background: var(--card); border: 1px solid; border-radius: 5px; padding: 0 5px; margin-left: 4px; white-space: nowrap; box-shadow: var(--sh-pop); vertical-align: text-top; cursor: default; }
+.peer { display: inline-block; width: 0; height: 1.2em; margin-left: -1PX; vertical-align: text-top; border-left: 2PX solid #ff5f57; cursor: default; }
+.peerName { font: 600 11PX/1.5 var(--ui); background: var(--card); border: 1PX solid; border-radius: 5PX; padding: 0 5PX; margin-left: 4PX; white-space: nowrap; box-shadow: var(--sh-pop); vertical-align: text-top; cursor: default; }
 /* Off-screen collaborators: one compact avatar row per edge, only while the caret is outside the viewport */
 #cmWrap .peerEdge { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; z-index: 8; display: none; flex-wrap: wrap; justify-content: center; align-items: center; row-gap: 2px; max-width: calc(100% - 28px); max-height: calc(100% - 12px); overflow-y: auto; overscroll-behavior: contain; padding: 0 4px; border: 1px solid var(--line-2); border-radius: 13px; background: color-mix(in srgb, var(--card) 92%, transparent); box-shadow: var(--sh-pop); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 #cmWrap .peerEdge.top { top: 6px; }
@@ -168,7 +169,7 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(:is(#pop
 .csvEditor td, .csvEditor th { border: 1px solid var(--line-2); padding: 0; min-width: 140px; width: 140px; height: 30px; touch-action: manipulation; }
 .csvEditor th { background: var(--panel); color: var(--sub); font-weight: 500; }
 .csvEditor th.csvRowHead { min-width: 42px; width: 42px; }
-.csvEditor input[type=text] { display: block; width: 140px; height: 29px; min-height: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 4px 8px; touch-action: manipulation; }
+.csvEditor input[type=text] { display: block; width: 140px; height: calc(30px - 1PX); min-height: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 4px 8px; touch-action: manipulation; }
 .csvEditor td.csv-selected input[readonly] { touch-action: none; }
 .csvEditor input:focus { outline: 2px solid var(--acc); outline-offset: -2px; }
 .bibInlineAdd { position: relative; width: 100%; margin-top: 6px; }

@@ -429,7 +429,7 @@ body.settings-open #modal { z-index: 302; }
 body.settings-open :is(#menu, #submenu) { z-index: 303; } /* menus opened from the panel (API key pills) */
 #setPop {
   position: fixed; z-index: 301; left: 50% !important; right: auto !important; top: calc(var(--visible-height, 100dvh) / 2) !important;
-  transform: translate(-50%, -50%); width: min(960px, calc(100% - 32px)) !important; /* % of the initial containing block follows CSS zoom, 100vw does not */
+  transform: translate(-50%, -50%); width: min(960px, calc(100vw - 32px)) !important;
   height: min(640px, calc(var(--visible-height, 100dvh) - 40px)); max-height: calc(var(--visible-height, 100dvh) - 40px);
   overflow: hidden; overscroll-behavior: contain; padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg);
   background: var(--card); box-shadow: var(--sh-modal); display: flex; flex-direction: column;

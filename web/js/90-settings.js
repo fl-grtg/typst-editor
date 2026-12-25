@@ -363,9 +363,10 @@ function showKeyWebhook(k, anchor) {
     return
   }
   document.body.appendChild(pop)
-  const r = layRect(anchor), pw = pop.offsetWidth, ph = pop.offsetHeight
-  const vh = layVV().h
-  pop.style.left = Math.max(12, Math.min(r.left + r.width / 2 - pw / 2, layW() - pw - 12)) + 'px'
+  const r = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight
+  const vv = window.visualViewport
+  const vh = vv ? Math.min(window.innerHeight, vv.height) : window.innerHeight
+  pop.style.left = Math.max(12, Math.min(r.left + r.width / 2 - pw / 2, window.innerWidth - pw - 12)) + 'px'
   pop.style.top = (r.bottom + 6 + ph <= vh - 12 ? r.bottom + 6 : Math.max(12, r.top - ph - 6)) + 'px'
   document.addEventListener('pointerdown', onOut, true)
   window.addEventListener('resize', onResize)
@@ -434,6 +435,10 @@ function closeSettingsMenu() {
 }
 let settingsMenuWait = null
 function renderLoadedSettings() { // data arrived in the background: never close the menu the user just opened
+  if ($('setPop').querySelector('input[type="range"]:active')) { // nor replace the slider under the pointer: the drag would be lost
+    for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => setTimeout(renderLoadedSettings), { once: true })
+    return
+  }
   if (!settingsMenuOpen()) return renderSettings()
   if (settingsMenuWait) return
   settingsMenuWait = new MutationObserver(() => {
@@ -443,7 +448,7 @@ function renderLoadedSettings() { // data arrived in the background: never close
   })
   settingsMenuWait.observe($('menu'), { attributes: true, attributeFilter: ['hidden', 'data-name'] })
 }
-function settingRange(labelKey, id, min, max, def, step, get, unit, set, stops, deferApply) { // slider row: label, filled track, live value, reset (deferApply: paint on input, apply on change)
+function settingRange(labelKey, id, min, max, def, step, get, unit, set, stops, onRelease) { // slider row: label, filled track, live value, reset
   const row = el('div', 'row settingRow settingRangeRow')
   const label = el('label', null, t(labelKey)); label.htmlFor = id
   const box = el('div', 'settingRange')
@@ -452,8 +457,7 @@ function settingRange(labelKey, id, min, max, def, step, get, unit, set, stops, 
   const val = el('span', 'val')
   const reset = icoBtn('settingReset', ICO_UNDO); reset.type = 'button'
   reset.title = t('settings.resetDefault'); reset.setAttribute('aria-label', reset.title + ': ' + label.textContent)
-  const paint = shown => { // no re-render while dragging: the row updates itself
-    const v = Math.round(shown === undefined ? +get() : shown)
+  const paint = (v = Math.round(+get())) => { // no re-render while dragging: the row updates itself
     const text = (stops ? stops[v] : v) + unit
     if (id === 'edSizeSet') row.style.setProperty('--ed', text)
     input.value = v; val.textContent = text
@@ -461,8 +465,10 @@ function settingRange(labelKey, id, min, max, def, step, get, unit, set, stops, 
     input.style.setProperty('--fill', ((v - min) / (max - min) * 100) + '%')
     reset.disabled = v === def
   }
-  input.oninput = () => { if (deferApply) paint(+input.value); else { set(+input.value); paint() } }
-  if (deferApply) input.onchange = () => { set(+input.value); paint() } // the interface-size slider resizes itself while dragged (CSS zoom): applying live would run away from the pointer
+  if (onRelease) { // the size slider scales itself: applied while dragging, it would run away from the pointer
+    input.oninput = () => paint(+input.value)
+    input.onchange = () => { set(+input.value); paint() }
+  } else input.oninput = () => { set(+input.value); paint() }
   reset.onclick = e => { e.stopPropagation(); set(def); paint(); input.focus() }
   paint(); box.append(input, val, reset); row.append(label, box)
   return row
@@ -717,8 +723,8 @@ function renderSettings() {
   ], setThemeMode)
   const names = [t('settings.paletteDefault'), t('settings.palettePaper'), t('settings.paletteSage'), t('settings.paletteSlate'), t('settings.paletteTeal'), t('settings.paletteInk')]
   const paletteRow = appearanceChoices(t('settings.palette'), paletteMode(), ['default', ...PALETTES].map((name, i) => [name, names[i]]), setPaletteMode)
-  const ur = settingRange('settings.uiSize', 'uiSizeSet', UI_MIN, UI_MAX, UI_DEF, UI_STEP, () => uiScale, ' %', setUi, null, true)
   put('appearance', grp(t('settings.preferences'), sec(lr)))
+  const ur = settingRange('settings.uiSize', 'uiSizeSet', UI_MIN, UI_MAX, UI_DEF, UI_STEP, () => uiScale, ' %', setUi, null, true)
   put('appearance', grp(t('menu.appearance'), sec(hr, paletteRow, ur)))
   const tr = settingRange('settings.tabWidth', 'tabWidthSet', 0, TAB_WIDTHS.length - 1, 0, 1, () => TAB_WIDTHS.indexOf(tabW), '', index => {
     tabW = TAB_WIDTHS[index]; lsSet('typst_tab', tabW)
@@ -1148,8 +1154,8 @@ function updSplitAria() {
 }
 function verticalLimits() {
   const space = $('mid').clientHeight - $('vsplit').offsetHeight
-  const min = Math.min(Math.floor(space / 2), 100 + $('tabs').offsetHeight + $('toolBarWrap').offsetHeight)
-  return { min, max: Math.max(min, space - 120) }
+  const min = Math.min(Math.floor(space / 2), uiPx(100) + $('tabs').offsetHeight + $('toolBarWrap').offsetHeight)
+  return { min, max: Math.max(min, space - uiPx(120)) }
 }
 function updVsplitAria() {
   const split = $('vsplit')
@@ -1269,10 +1275,10 @@ function revealDrawerFile() {
   autoCloseDrawer()
   if (document.body.classList.contains('read')) setView('editor')
 }
-const sideW = () => parseFloat(getComputedStyle($('app')).getPropertyValue('--sideW')) || 300
+const sideW = () => parseFloat(getComputedStyle($('app')).getPropertyValue('--sideW')) * 16 || 300 // the variable is in rem: this width scales too
 function setSideW(w) { // rail + slot: all projects and the project panel share the width
   w = Math.max(SIDE_MIN, Math.min(SIDE_MAX, w))
-  $('app').style.setProperty('--sideW', w + 'px')
+  $('app').style.setProperty('--sideW', w / 16 + 'rem')
   $('sideSplit').setAttribute('aria-valuenow', Math.round(w))
 }
 try { const sw = +localStorage.getItem('typst_side'); if (sw >= SIDE_MIN && sw <= SIDE_MAX) setSideW(sw) } catch (e) {}
@@ -1282,7 +1288,7 @@ bindDrag($('sideSplit'), (ev, start, st) => {
     $('sideSplit').classList.add('drag')
     return { x0: ev.clientX, w0: sideW() }
   }
-  setSideW(st.w0 + (ev.clientX - st.x0) * 100 / uiScale)
+  setSideW(st.w0 + (ev.clientX - st.x0) / uiPx(1))
 }, () => {
   $('sideSplit').classList.remove('drag')
   document.body.classList.remove('sideDrag')
@@ -1306,13 +1312,13 @@ const wsOlToggle = () => { const shut = !$('wsSide').classList.contains('olShut'
 $('wsOlH').onclick = wsOlToggle; kb($('wsOlH'), wsOlToggle)
 bindDrag($('wsSplit'), (ev, start, st) => {
   if (start) {
-    const side = $('wsSide'), cs = getComputedStyle(side), top = layRect($('wsFiles')).top
+    const side = $('wsSide'), cs = getComputedStyle(side), top = $('wsFiles').getBoundingClientRect().top
     const h = side.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) // the basis is a share of the panel's content box
-    const dy = ev.clientY * 100 / uiScale - layRect($('wsFiles')).bottom // grab offset: the border follows the pointer without a jump
+    const dy = ev.clientY - $('wsFiles').getBoundingClientRect().bottom // grab offset: the border follows the pointer without a jump
     $('wsSplit').classList.add('drag')
     return { top, h, dy, pct: 0 }
   }
-  st.pct = wsSplitSet((ev.clientY * 100 / uiScale - st.dy - st.top) / st.h * 100)
+  st.pct = wsSplitSet((ev.clientY - st.dy - st.top) / st.h * 100)
 }, st => {
   $('wsSplit').classList.remove('drag')
   if (st.pct) lsSet('typst_ws_split', st.pct)
@@ -1325,9 +1331,9 @@ $('wsSplit').addEventListener('keydown', e => {
 bindDrag($('vsplit'), (ev, start, st) => { // mobile and portrait tablet: drag editor height (pointer: mouse + touch)
   if (start) {
     $('vsplit').classList.add('drag')
-    return { y0: ev.clientY, h0: layRect($('leftCol')).height }
+    return { y0: ev.clientY, h0: $('leftCol').getBoundingClientRect().height }
   }
-  resizeVertical(st.h0 + (ev.clientY - st.y0) * 100 / uiScale)
+  resizeVertical(st.h0 + ev.clientY - st.y0)
 }, () => {
   $('vsplit').classList.remove('drag')
   movePop()
@@ -1359,14 +1365,14 @@ $('vsplit').addEventListener('keydown', e => { // arrows: resize editor height
   e.preventDefault()
   resizeVertical($('leftCol').offsetHeight + (e.key === 'ArrowDown' ? 20 : -20))
 })
-const portraitTablet = matchMedia('(min-width:721px) and (max-width:1100px) and (orientation:portrait)')
+const portraitTablet = uiMatch('(min-width:721px) and (max-width:1100px) and (orientation:portrait)')
 portraitTablet.addEventListener('change', () => { $('leftCol').style.height = ''; $('leftCol').style.flex = '' })
 if (window.visualViewport) {
   let lastHeight = 0
   const fitKeyboard = () => {
     const vv = window.visualViewport
     if (Math.abs(vv.scale - 1) < 0.01) {
-      const height = Math.round(vv.height * 100 / uiScale) // layout px: CSS consumes the var, vv.height stays screen px under CSS zoom
+      const height = Math.round(vv.height)
       document.documentElement.style.setProperty('--visible-height', height + 'px')
       const keyboard = mobileLayout.matches && innerHeight - vv.height > 100
       document.body.classList.toggle('keyboard', keyboard)
@@ -1405,11 +1411,19 @@ function setView(m) { // 3-way segment: editor | split | read (not 1 read-mode b
 }
 $('vEdit').onclick = () => setView('editor')
 for (const [id, m] of [['vSplit', 'split'], ['vRead', 'read']]) $(id).onclick = () => { if (window.pvWinDoc) pvWinClose(m); else setView(m) } // asking for the preview here brings it back
-// editor font + preview zoom + interface size (edSize/pvZoom/uiScale declared above)
+// editor font + preview zoom (edSize/pvZoom declared above)
 function setEd(v) { edSize = Math.max(ED_MIN, Math.min(ED_MAX, Math.round(v))); applyEd(); saveSet() }
 window.editorFont = { min: ED_MIN, max: ED_MAX, step: ED_STEP, get: () => edSize, set: setEd } // the slider rows mirror the Settings value
-function setUi(v) { uiScale = Math.max(UI_MIN, Math.min(UI_MAX, Math.round(v / UI_STEP) * UI_STEP)); applyUi(); lsSet('typst_ui', uiScale); dispatchEvent(new Event('resize')) } // a viewport change that fires no resize: split floors, fit modes and popovers follow it here
-window.uiSize = { min: UI_MIN, max: UI_MAX, step: UI_STEP, get: () => uiScale, set: setUi } // same bridge as editorFont/previewZoom: ui-layer converts screen coords by it
+function applyUi(v) {
+  uiScale = uiClamp(v)
+  document.documentElement.style.fontSize = uiPx(16) + 'px'
+  window.uiFit(document)
+  if (window.pvWinDoc) window.uiFit(window.pvWinDoc)
+  uiQueries.forEach(follow => follow())
+  dispatchEvent(new Event('resize')) // to every layout the window is now smaller or larger
+}
+function setUi(v) { applyUi(v); lsSet('typst_ui', uiScale) }
+addEventListener('storage', e => { if (e.key === 'typst_ui') applyUi(+e.newValue || UI_DEF) }) // changed in another tab
 function setPv(v) { // explicit % leaves fit modes, slots follow at once (not via the zoomV observer only)
   if (pvZoomMode !== 'pct') pvModeSet('pct')
   pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.round(v)))
@@ -1425,7 +1439,6 @@ function applyEd() {
   paintSteps()
   if (popAnchor != null) movePop()
 }
-function applyUi() { document.documentElement.style.zoom = uiScale / 100 } // CSS zoom: %/vw layout shrinks with it, rects/innerWidth stay screen px: layRect/layW/layH convert
 function applyPv() {
   const label = pvZoom + '%'
   for (const z of [$('zoomV'), $('mobileZoomValue')]) {
@@ -1680,7 +1693,7 @@ async function pvClickSync(e) { // preview -> editor: the word, formula or pictu
   const x = e.clientX - r.left, y = e.clientY - r.top
   const vw = (items[0] && items[0].vw) || cv.width || 1
   const vh = (items[0] && items[0].vh) || cv.height || 1
-  const top = pv.scrollTop, clickY = top + (e.clientY - pv.getBoundingClientRect().top) * 100 / uiScale, epoch = openN // screen delta back to layout px for scrollTop math
+  const top = pv.scrollTop, clickY = top + e.clientY - pv.getBoundingClientRect().top, epoch = openN
   const moved = await smClick(pi, items, x, y, r.width / vw, r.height / vh, r.width, r.height, cv)
   if (epoch !== openN) return
   if (!moved) {
@@ -1724,7 +1737,6 @@ $('zPlus').onclick = () => stepPv(PV_STEP)
 $('fitBtn').onclick = fitPv
 applyEd() // apply saved font at once
 applyPv()
-applyUi() // apply saved interface size at once (the head script already painted it)
 updExports()
 closeView() // boot with no doc: onboarding card, no blobs, no comment button, read-only
 if (mobileLayout.matches) document.body.classList.add('noside')

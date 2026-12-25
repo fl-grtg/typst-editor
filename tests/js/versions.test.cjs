@@ -45,7 +45,6 @@ test('the hover card waits 500 ms on the same version before showing', () => {
   }
   const c = setup({
     $: () => hist, el, innerWidth: 1024, innerHeight: 768,
-    layRect: node => node.getBoundingClientRect(), layW: () => 1024, layH: () => 768,
     document: { documentElement: { lang: 'en' }, addEventListener() {}, body: { appendChild: x => (cards.push(x), x) } },
     setTimeout: (fn, ms) => (timer = { id: ++seq, fn, ms }).id,
     clearTimeout: id => { if (timer?.id === id) timer = null },

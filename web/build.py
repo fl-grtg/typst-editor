@@ -11,12 +11,18 @@ content. ``@@include-glob js/features/*.js@@`` inlines every matching file
 replaced by one <script type="application/json"> tag merging
 web/i18n/<lang>/<area>.json, or by nothing when web/i18n/ is absent.
 Stdlib only, no Node needed at build or run time.
+
+Interface size: every ``px`` length in the CSS and every icon size (``<svg width="14"``)
+is written out as ``rem`` (16px = 1rem), so the root font size alone scales the app.
+Write ``PX`` for a length that must not follow (document text, printed pages, units
+inside an SVG). Media queries keep px; the shell moves them (``uiFit``).
 """
 from __future__ import annotations
 
 import json
 import re
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent
@@ -25,6 +31,22 @@ SHELL = WEB / "index.shell.html"
 MARK = re.compile(r"^@@include ([\w./-]+)@@\n", re.M)
 GLOB_MARK = re.compile(r"^@@include-glob ([\w./*?-]+)@@\n", re.M)
 I18N_MARK = re.compile(r"^@@i18n@@\n", re.M)
+
+CSS_PX = re.compile(r'(@media[^{]*|url\("[^"]*"\))|(?<![\w.])(\d*\.?\d+)px\b')
+SVG_TAG = re.compile(r"<svg\s[^<>]*>")
+SVG_SIZE = re.compile(r'(?<=\s)(width|height)="([\d.]+)"')
+
+
+def _rem(px: str) -> str:
+    return re.sub(r"^0\.", ".", f"{Decimal(px) / 16:f}") + "rem"  # a 16th is exact, so 100 % matches the px in the source
+
+
+def scalable_css(css: str) -> str:
+    return CSS_PX.sub(lambda m: m.group(1) or _rem(m.group(2)), css)
+
+
+def scalable_icons(page: str) -> str:
+    return SVG_TAG.sub(lambda t: SVG_SIZE.sub(lambda m: f'{m.group(1)}="{_rem(m.group(2))}"', t.group()), page)
 
 
 def _read(p: Path) -> str:
@@ -70,7 +92,7 @@ def build() -> str:
             raise SystemExit(f"include escapes web/: {m.group(1)}")
         if not p.is_file():
             raise SystemExit(f"include not found: {m.group(1)}")
-        return _read(p)
+        return scalable_css(_read(p)) if p.suffix == ".css" else _read(p)
 
     def sub_glob(m: re.Match[str]) -> str:
         parts = []
@@ -82,7 +104,7 @@ def build() -> str:
         return "".join(parts)
 
     out = MARK.sub(sub, _read(SHELL))
-    out = GLOB_MARK.sub(sub_glob, out)
+    out = scalable_icons(GLOB_MARK.sub(sub_glob, out))
     out = out.replace("@@typstyle-wasm@@", _vendor_url("typstyle-wasm"))
     out = out.replace("@@typstyle-glue@@", _vendor_url("typstyle-glue"))
     return I18N_MARK.sub(lambda _: _i18n_tag(), out)

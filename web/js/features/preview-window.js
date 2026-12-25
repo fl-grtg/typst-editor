@@ -95,6 +95,7 @@ function pvWinOpen() {
   doc.open(); doc.write('<!doctype html><meta charset="utf-8"><body>'); doc.close()
   const base = doc.createElement('base'); base.href = location.href; doc.head.append(base)
   for (const n of document.head.querySelectorAll('style, link[rel~=stylesheet], link[rel~=icon]')) doc.head.append(n.cloneNode(true))
+  window.uiFit(doc)
   const view = document.body.classList.contains('read') ? 'read' : document.body.classList.contains('editonly') ? 'editor' : 'split'
   window.name ||= 'typst-editor-' + Date.now()
   smoothStop(pv)

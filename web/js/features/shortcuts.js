@@ -938,10 +938,13 @@ function openHelp(anchor) {
   ov.style.display = 'block'
   const ref = (anchor && anchor.getClientRects?.().length ? anchor : null) || [...document.querySelectorAll('#menubar [data-menu="help"]')].find(x => x.getClientRects().length)
   const w = card.offsetWidth || 260, h = card.offsetHeight || 190
-  const { w: vw, h: vh, x: ox, y: oy } = layVV()
+  const vv = window.visualViewport
+  const vw = vv ? Math.min(innerWidth, vv.width) : innerWidth
+  const vh = vv ? Math.min(innerHeight, vv.height) : innerHeight
+  const ox = vv ? vv.offsetLeft : 0, oy = vv ? vv.offsetTop : 0
   let left = ox + vw - w - 12, top = oy + 52
   if (ref) {
-    const r = layRect(ref)
+    const r = ref.getBoundingClientRect()
     left = Math.max(ox + 8, Math.min(r.left, ox + vw - w - 8))
     top = r.bottom + 6 + h <= oy + vh - 8 ? r.bottom + 6 : Math.max(oy + 8, r.top - h - 6)
   }

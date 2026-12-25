@@ -58,7 +58,7 @@ function scrollCtx({ lines, heights, pages, imgs = [], maths = [], pageH = 800, 
   const pvTextDone = textDone || pages.map(() => true)
   const cm = { state: { doc: d.doc }, scrollDOM: sc, lineBlockAt: d.lineBlockAt }
   const ctx = vm.createContext({
-    window: {}, Math, Date, Map, Set, Int32Array, Array, Object, Number, String, uiScale: 100,
+    window: {}, Math, Date, Map, Set, Int32Array, Array, Object, Number, String,
     docFolder: '', tabName: k => String(k) || 'main.typ', activeFile: '',
     pvMetaGen: 1, pvBibSig: 'sig', pvSlots, pvTexts, pvTextDone, pvLinks: pages.map(() => []),
     pvImgs: imgs.length ? [imgs] : [],
@@ -332,7 +332,7 @@ test('fit zoom skips unchanged labels and only rounds width down on phones', () 
   const label = { get textContent() { return writes.at(-1) }, set textContent(s) { writes.push(s) } }
   const c = vm.createContext({
     $: id => id === 'preview' ? pv : label,
-    sizeCanvas() {}, paintSteps() {}, saveSet() {}, pvModePaint() {},
+    sizeCanvas() {}, paintSteps() {}, saveSet() {}, pvModePaint() {}, uiPx: n => n,
     pvPageSize: { width: 600, height: 800 }, pvZoomMode: 'page', pvZoom: 80, PV_MIN: 10, PV_MAX: 400,
   })
   vm.runInContext(cut(preview, 'function pvModeApply', 'function pvQueueRescale')

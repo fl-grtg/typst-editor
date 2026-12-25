@@ -32,7 +32,7 @@ function csvWriteBlock(rows, block, r, c, clear = null) {
 const csvGrid = el('div', 'csvEditor'); csvGrid.hidden = true; csvGrid.tabIndex = 0; $('editWrap').append(csvGrid)
 let csvRaw = false, csvIdentity = '', csvSelection = [0, 0], csvAnchor = [0, 0], csvSelected = false, csvEditing = null, csvPointer = null, csvCut = null
 let csvDelimiter = ',', csvSource = null, csvRows = [], csvExtent = [200, 40], csvWindow = '', csvEditable = false
-const CSV_H = 30, CSV_W = 140, CSV_HEAD = 42
+let CSV_H = 30, CSV_W = 140, CSV_HEAD = 42 // the cell size in the CSS
 function csvUsed(rows) {
   let height = 0, width = 0
   rows.forEach((row, r) => row.forEach((v, c) => { if (v !== '') { height = Math.max(height, r + 1); width = Math.max(width, c + 1) } }))
@@ -83,6 +83,7 @@ function csvBeginEdit(initial = null) {
 }
 function csvRender() {
   if (csvGrid.hidden) return
+  CSV_H = uiPx(30); CSV_W = uiPx(140); CSV_HEAD = uiPx(42)
   const r0 = Math.max(0, Math.floor(csvGrid.scrollTop / CSV_H) - 2), c0 = Math.max(0, Math.floor(csvGrid.scrollLeft / CSV_W) - 1)
   const rn = Math.ceil((csvGrid.clientHeight || 600) / CSV_H) + 6, cn = Math.ceil((csvGrid.clientWidth || 800) / CSV_W) + 4
   csvExtent[0] = Math.max(csvExtent[0], r0 + rn + 100); csvExtent[1] = Math.max(csvExtent[1], c0 + cn + 20)

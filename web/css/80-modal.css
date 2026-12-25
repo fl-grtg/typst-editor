@@ -6,7 +6,7 @@
   padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
   background: rgba(10, 12, 16, .32); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
 }
-#mCard { width: min(440px, 94%); max-height: min(90%, calc(var(--visible-height, 100dvh) - 32px)); overflow: auto; overscroll-behavior: contain; padding: 22px; background: var(--card); border-radius: var(--r-xl); box-shadow: var(--sh-modal); } /* % of the fixed overlay follows CSS zoom, vw/vh do not */
+#mCard { width: min(440px, 94vw); max-height: min(90vh, calc(var(--visible-height, 100dvh) - 32px)); overflow: auto; overscroll-behavior: contain; padding: 22px; background: var(--card); border-radius: var(--r-xl); box-shadow: var(--sh-modal); }
 #mCard b#mHead, .mTop b { font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
 #mInp { margin: 12px 0 4px; min-height: 38px; padding: 8px 12px; border-radius: var(--r-md); font-size: 14px; }
 .mBody { margin: 14px 0 4px; color: var(--sub); font-size: 13px; line-height: 1.45; }
@@ -46,11 +46,11 @@
 .pk .pkTx { flex: 1; min-width: 0; }
 .pk b { display: block; font-size: 13.5px; font-weight: 600; }
 .pk span { display: block; margin-top: 1px; font-size: 12.5px; font-weight: 400; color: var(--sub); }
-#mCard:has(form.vsCard) { width: min(560px, 96%); position: relative; max-height: calc(var(--visible-height, 100dvh) - max(16px, (var(--visible-height, 100dvh) - 600px) / 2, 16px + env(safe-area-inset-top)) - 16px - env(safe-area-inset-bottom)); } /* anchor for the close X; height derived from the same top offset so the footer can never leave the viewport */
+#mCard:has(form.vsCard) { width: min(560px, 96vw); position: relative; max-height: calc(var(--visible-height, 100dvh) - max(16px, (var(--visible-height, 100dvh) - 600px) / 2, 16px + env(safe-area-inset-top)) - 16px - env(safe-area-inset-bottom)); } /* anchor for the close X; height derived from the same top offset so the footer can never leave the viewport */
 #modal:has(form.vsCard) { align-items: flex-start; padding-top: max(16px, calc((var(--visible-height, 100dvh) - 600px) / 2), calc(16px + env(safe-area-inset-top))); } /* fixed top anchor: the log expands downward, the settings do not move */
 body:has(form.vsCard) :is(#menu, #submenu) { z-index: calc(var(--z-modal) + 1); } /* settingPicker menus from inside the modal render above it */
 .mCloseX { position: absolute; top: 18px; right: 10px; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--sub); font-size: 14px; box-shadow: none; } .mCloseX:hover { background: var(--hover); color: var(--text); }
-#mCard:has(form.vsCard) .mCloseX { position: fixed; z-index: 6; top: calc(max(16px, (var(--visible-height, 100dvh) - 600px) / 2, 16px + env(safe-area-inset-top)) + 18px); right: calc((100% - min(560px, 96%, 100% - 32px)) / 2 + 10px + (env(safe-area-inset-right) - env(safe-area-inset-left)) / 2); background: var(--card); box-shadow: var(--sh-1); } /* pinned to the card corner at every size: scrolling the form never loses the only close control, and the card background keeps it readable over scrolled fields; z-index keeps it above positioned form controls */
+#mCard:has(form.vsCard) .mCloseX { position: fixed; z-index: 6; top: calc(max(16px, (var(--visible-height, 100dvh) - 600px) / 2, 16px + env(safe-area-inset-top)) + 18px); right: calc((100vw - min(560px, 96vw, 100vw - 32px)) / 2 + 10px + (env(safe-area-inset-right) - env(safe-area-inset-left)) / 2); background: var(--card); box-shadow: var(--sh-1); } /* pinned to the card corner at every size: scrolling the form never loses the only close control, and the card background keeps it readable over scrolled fields; z-index keeps it above positioned form controls */
 /* New project and new document: the Settings layout, a panel rail beside the content */
 #mCard:has(#galGrid) {
   position: relative; display: grid; width: min(760px, 100%); height: 560px; padding: 0; overflow: hidden;
@@ -277,7 +277,7 @@ body:has(form.vsCard) :is(#menu, #submenu) { z-index: calc(var(--z-modal) + 1); 
 .zoteroMark { stroke: var(--zotero); stroke-width: 1.7; }
 .doiMark { stroke: var(--acc); stroke-width: 1.35; }
 @keyframes zoteroSpin { to { transform: rotate(360deg); } }
-.fileTools button.spinning .zoteroSpin, .zoteroBadge.spinning .zoteroSpin { transform-origin: 8px 8px; animation: zoteroSpin 1s linear infinite; }
+.fileTools button.spinning .zoteroSpin, .zoteroBadge.spinning .zoteroSpin { transform-origin: 8PX 8PX; animation: zoteroSpin 1s linear infinite; }
 #nav .zoteroBadge.warn, #tools .fileTools button.warn { color: var(--danger); }
 .zoteroSyncStatus { display: flex; flex-direction: column; gap: 4px; margin: 0 0 14px; font-size: 13px; color: var(--sub); }
 #mExtra .zoteroSyncStatus + .vsSwitch { margin-bottom: 14px; }

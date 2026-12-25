@@ -2,6 +2,7 @@
    Base
    ========================================================================== */
 *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { font-size: 16PX; } /* 1rem, scaled by the interface size (uiFit in the shell) */
 html, body { height: 100%; margin: 0; overscroll-behavior: none; }
 body:has(#app.on) { overflow: hidden; }
 button, a, summary, [role="button"], label { touch-action: manipulation; }

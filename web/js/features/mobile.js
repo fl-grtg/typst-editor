@@ -82,7 +82,7 @@
     })
     panel.addEventListener('pointermove', e => {
       if (e.pointerId !== start?.pointerId) return
-      const x = (start.clientX - e.clientX) * 100 / uiScale, y = (e.clientY - start.clientY) * 100 / uiScale
+      const x = start.clientX - e.clientX, y = e.clientY - start.clientY
       const distance = sheet ? y : x
       if (!panel.hasPointerCapture(e.pointerId)) {
         if (Math.abs(sheet ? x : y) > 10) { start = null; return }
@@ -97,7 +97,7 @@
     }, { passive: false })
     function finish(e) {
       if (e.pointerId !== start?.pointerId) return
-      const distance = (sheet ? e.clientY - start.clientY : start.clientX - e.clientX) * 100 / uiScale
+      const distance = sheet ? e.clientY - start.clientY : start.clientX - e.clientX
       start = null
       const moved = !!panel.style.translate
       panel.style.removeProperty('translate')

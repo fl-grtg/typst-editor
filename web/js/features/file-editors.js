@@ -566,10 +566,10 @@ function paintBib() {
     }
     proposalPainters.push(paintProposal); paintProposal()
     row.append(caption); input.value = value; input.spellcheck = false
-    if (multiline) input.style.height = Math.min(134, 38 + 18 * (value.split('\n').length - 1)) + 'px'
+    if (multiline) input.style.height = uiPx(Math.min(134, 38 + 18 * (value.split('\n').length - 1))) + 'px'
     input.readOnly = !editable || !!disabled
     input.oninput = () => {
-      if (multiline) { input.style.height = '38px'; input.style.height = Math.min(134, Math.max(38, input.scrollHeight)) + 'px' }
+      if (multiline) { input.style.height = uiPx(38) + 'px'; input.style.height = Math.min(uiPx(134), Math.max(uiPx(38), input.scrollHeight)) + 'px' }
       const latest = parseBib(getT())[bibSelected]
       if (!latest || latest.invalid) return
       const invalid = validation(input.value)

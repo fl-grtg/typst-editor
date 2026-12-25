@@ -119,7 +119,6 @@ function makeMentionCtx() {
   const c = vm.createContext({
     el: dom.el, document: dom.document, window: { getSelection: () => dom.selection },
     innerWidth: 1000, innerHeight: 800, user: 'alice',
-    layRect: el => el.getBoundingClientRect(), layVV: () => ({ w: 1000, h: 800, x: 0, y: 0 }),
     colOf: name => 'col:' + name,
     t: (k, p) => (k === 'settings.agentBy' ? `${p.name} · Agent of ${p.owner}` : k),
     Event: class { constructor(type) { this.type = type } },

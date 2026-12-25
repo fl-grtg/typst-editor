@@ -40,7 +40,7 @@ function renderPeers() { // bar only when editor active, dot for all online in d
     const s = document.createElement('span'); s.className = 'dot'; s.setAttribute('role', 'listitem')
     s.title = me ? t('comments.peerSelf', { name: n }) : n; s.setAttribute('aria-label', me ? t('comments.peerSelf', { name: n }) : n)
     s.style.display = 'inline-flex'; s.style.alignItems = 'center'; s.style.justifyContent = 'center'
-    s.style.fontSize = '9px'; s.style.fontWeight = '700'; s.style.color = '#fff'
+    s.style.fontSize = '.5625rem'; s.style.fontWeight = '700'; s.style.color = '#fff'
     paintAvatar(s, n, c)
     return s
   }
@@ -319,16 +319,16 @@ function pickPop(head, opts, anchor = null, o = {}) { // compact menu-style anch
     window.__menuPopOrigin = null
     const ref = anchor && anchor.getClientRects?.().length ? anchor : null
     const w = pop.offsetWidth || 200, h = pop.offsetHeight || 160
-    let left = Math.round((layW() - w) / 2), topY = Math.min(88, Math.max(12, Math.round((layH() - h) / 3)))
+    let left = Math.round((innerWidth - w) / 2), topY = Math.min(88, Math.max(12, Math.round((innerHeight - h) / 3)))
     if (origin) {
       let l = origin.left
-      if (origin.anchorLeft != null && l + w > layW() - 8) l = origin.anchorLeft - w - 3
-      left = Math.max(8, Math.min(l, layW() - w - 8))
-      topY = Math.max(8, Math.min(origin.top, layH() - h - 8))
+      if (origin.anchorLeft != null && l + w > innerWidth - 8) l = origin.anchorLeft - w - 3
+      left = Math.max(8, Math.min(l, innerWidth - w - 8))
+      topY = Math.max(8, Math.min(origin.top, innerHeight - h - 8))
     } else if (ref) {
-      const r = layRect(ref)
-      left = Math.max(8, Math.min(r.left, layW() - w - 8))
-      topY = r.bottom + 6 + h <= layH() - 8 ? r.bottom + 6 : Math.max(8, r.top - h - 6)
+      const r = ref.getBoundingClientRect()
+      left = Math.max(8, Math.min(r.left, innerWidth - w - 8))
+      topY = r.bottom + 6 + h <= innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - h - 6)
     }
     pop.style.left = left + 'px'; pop.style.top = topY + 'px'
     const onDown = e => { if (!pop.contains(e.target)) done(-1, !e.target.closest?.('#menu, #submenu, #railAv')) }
@@ -625,12 +625,12 @@ function showPop(id) { // toggle one popup, close rest (one helper not 5 blocks)
 function anchorPop(p, btn, align = 'left') { // popover under its trigger: getBoundingClientRect, clamped (no framework)
   try {
     if (!btn || !p.offsetParent) return
-    const r = layRect(btn), pr = layRect(p.offsetParent)
+    const r = btn.getBoundingClientRect(), pr = p.offsetParent.getBoundingClientRect()
     const w = p.offsetWidth || 300
     const raw = align === 'right' ? r.right - pr.left - w : typeof align === 'number' ? r.left - pr.left + align : r.left - pr.left
     const left = Math.max(8, Math.min(raw, pr.width - w - 8))
     p.style.left = left + 'px'
-    if (p.id !== 'setPop') p.style.maxHeight = 'min(70vh, calc(var(--visible-height, 100dvh) - 64px))' // settings never scrolls: card grows with content
+    if (p.id !== 'setPop') p.style.maxHeight = 'min(70vh, calc(var(--visible-height, 100dvh) - 4rem))' // settings never scrolls: card grows with content
   } catch (e) {}
 }
 function connectedNode(node) { // a repaint (e.g. a thread marked done) swaps the mark nodes: find the one standing for the same thread or change
@@ -647,14 +647,14 @@ function movePop() {
   const target = window.suggestionPopup || (popFresh && !selection.empty ? selection : thread && threadEditorRange(thread))
   const from = target?.from ?? posOfLine(text, popAnchor)
   const to = target?.to ?? from
-  const r = layRect($('editWrap')), editor = layRect(cm.scrollDOM)
-  const first = layCoords(cm.coordsAtPos(Math.min(from, text.length))), last = layCoords(cm.coordsAtPos(Math.min(to, text.length)))
+  const r = $('editWrap').getBoundingClientRect(), editor = cm.scrollDOM.getBoundingClientRect()
+  const first = cm.coordsAtPos(Math.min(from, text.length)), last = cm.coordsAtPos(Math.min(to, text.length))
   const nodes = window.suggestionPopup?.nodes || []
-  const boxes = nodes.map(connectedNode).filter(Boolean).map(node => layRect(node))
+  const boxes = nodes.map(connectedNode).filter(Boolean).map(node => node.getBoundingClientRect())
   if ($('cmWrap').hidden && boxes.length) {
     const anchor = boxes[0], above = Math.max(0, anchor.top - r.top - 8), below = Math.max(0, r.bottom - anchor.bottom - 8)
-    const up = above > below, available = Math.max(above, below), height = Math.min(pop.scrollHeight, 360, available)
-    pop.style.visibility = ''; pop.style.maxHeight = Math.max(40, Math.min(360, available)) + 'px'
+    const up = above > below, available = Math.max(above, below), height = Math.min(pop.scrollHeight, uiPx(360), available)
+    pop.style.visibility = ''; pop.style.maxHeight = Math.max(40, Math.min(uiPx(360), available)) + 'px'
     pop.style.top = Math.max(0, up ? anchor.top - r.top - height - 8 : anchor.bottom - r.top + 8) + 'px'
     pop.style.left = Math.max(8, Math.min(anchor.left - r.left, r.width - pop.offsetWidth - 8)) + 'px'
     return
@@ -664,13 +664,13 @@ function movePop() {
   const bottom = Math.max(last ? last.bottom : editor.bottom, bounds ? bounds.bottom : -Infinity)
   const above = Math.max(0, top - Math.max(r.top, editor.top) - 10)
   const below = Math.max(0, Math.min(r.bottom, editor.bottom) - bottom - 10)
-  const wanted = Math.min(pop.scrollHeight, 360)
+  const wanted = Math.min(pop.scrollHeight, uiPx(360))
   const up = popUp != null && (popUp ? above : below) >= 90 ? popUp : above >= wanted || (below < wanted && above >= below)
   const available = up ? above : below
   if (available < 90) {
     pop.style.visibility = 'hidden'
     if (++popLayoutTries > 3) return
-    const padding = Math.min(360, Math.max(160, wanted)) + 24
+    const padding = Math.min(uiPx(360), Math.max(uiPx(160), wanted)) + 24
     if (cm.contentDOM.style.paddingTop !== padding + 'px') {
       cm.contentDOM.style.paddingTop = padding + 'px'
       cm.dispatch({ effects: EditorView.scrollIntoView(Math.min(from, text.length), { y: 'start', yMargin: padding }) })
@@ -685,8 +685,8 @@ function movePop() {
   popLayoutTries = 0
   popUp = up
   pop.style.visibility = ''
-  pop.style.maxHeight = Math.min(360, available) + 'px'
-  const height = Math.min(pop.scrollHeight, available, 360)
+  pop.style.maxHeight = Math.min(uiPx(360), available) + 'px'
+  const height = Math.min(pop.scrollHeight, available, uiPx(360))
   pop.style.top = (up ? top - r.top - height - 10 : bottom - r.top + 10) + 'px'
   if (nodes.length && !boxes.length && pop.style.left) return // its mark is gone: the card stays where it was opened
   const left = boxes.length ? boxes[0].left : first ? first.left : r.left + 56 // the card's first mark wins over the line start

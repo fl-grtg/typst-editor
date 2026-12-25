@@ -177,13 +177,13 @@ $('reviewMenu').ontoggle = e => {
   const on = e.newState === 'open'
   $('reviewFilterBtn').setAttribute('aria-expanded', String(on))
   if (!on) return
-  const menu = $('reviewMenu'), r = layRect($('reviewFilterBtn'))
+  const menu = $('reviewMenu'), r = $('reviewFilterBtn').getBoundingClientRect()
   reviewSearch.value = ''
   renderReviewOptions()
-  menu.style.left = Math.max(8, Math.min(r.right + 6, layW() - menu.offsetWidth - 8)) + 'px'
-  const bottom = layH() - menu.offsetHeight - 8
+  menu.style.left = Math.max(8, Math.min(r.right + 6, innerWidth - menu.offsetWidth - 8)) + 'px'
+  const bottom = innerHeight - menu.offsetHeight - 8
   const top = r.bottom + 5 <= bottom ? r.bottom + 5 : r.top - menu.offsetHeight - 5
-  menu.style.top = (r.right + menu.offsetWidth + 14 <= layW() ? Math.min(r.top, bottom) : top >= 8 ? top : bottom) + 'px'
+  menu.style.top = (r.right + menu.offsetWidth + 14 <= innerWidth ? Math.min(r.top, bottom) : top >= 8 ? top : bottom) + 'px'
   reviewSearch.focus({ preventScroll: true })
 }
 

@@ -87,8 +87,7 @@ function context(doc, extra = {}) {
     document: doc, window: {}, t: key => key, api: async () => ({}), toast: () => {},
     svgI: () => '', el: (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n },
     icoBtn: () => doc.createElement('button'), $: () => stub, kb: () => {},
-    setTimeout: fn => timer.push(fn), innerWidth: 1000, innerHeight: 800,
-    layRect: el => el.getBoundingClientRect(), layW: () => 1000, layH: () => 800, ...extra,
+    setTimeout: fn => timer.push(fn), innerWidth: 1000, innerHeight: 800, ...extra,
   })
   vm.runInContext(inbox, c)
   return { c, timer }

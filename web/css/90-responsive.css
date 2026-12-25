@@ -12,6 +12,18 @@
   #exportBtn span, #histBtn span { display: none; }
   #exportBtn, #histBtn { width: 32px; padding: 0; }
 }
+@media (min-width: 721px) and (max-width: 1100px) {
+  #menubar { display: none; }
+  #menuMore { display: inline-flex; }
+  header { grid-template-columns: auto minmax(0, 1fr) auto; }
+  #docHead { align-items: flex-start; max-width: 100%; }
+  .dhLeft { position: static; margin-right: 4px; }
+  .dhSide { position: static; margin-left: 2px; }
+  #docHead .l1 { max-width: 100%; }
+  #exportBtn span, #shareBtn span, #histBtn span { display: none; }
+  #exportBtn, #shareBtn, #histBtn, #inboxBtn { width: 32px; height: 32px; padding: 0; }
+  #viewSeg button { width: 34px; height: 28px; }
+}
 @media (min-width: 721px) and (max-width: 1100px) and (orientation: portrait) {
   #mid { flex-direction: column; }
   #leftCol { width: 100% !important; flex: 1; max-height: calc(100% - 130px); }
@@ -75,7 +87,7 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   :root { --menu-row: 44px; --z-scrim: 225; --z-drawer: 230; }
   #app { height: var(--visible-height, 100dvh); }
   #editWrap { --find-row: 40px; }
-  input:not([type="range"]), textarea, select, .commentInput { font-size: 16px !important; }
+  input:not([type="range"]), textarea, select, .commentInput { font-size: max(16PX, 16px) !important; }
   #login { margin-top: max(16px, 8dvh); padding: 24px; }
   #login input, #login #go { min-height: 46px; }
   #welcome { padding: 26px 20px calc(32px + env(safe-area-inset-bottom)); }
@@ -150,15 +162,15 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #pvTools .grp { display: contents; }
   /* The dock already shows the zoom. Keep all five split controls reachable in narrow panes. */
   body:not(.read) #pvTools #zoomV { display: none; }
-  #preview, body.read #preview { padding-block: 12px; overscroll-behavior: contain; }
+  #preview, body.read #preview { padding-block: 12PX; overscroll-behavior: contain; }
   #preview .pvPage:last-child { margin-bottom: 0; }
   #preview .empty { margin-top: 16px; }
 
   /* Keyboard accessory strip and optional Typst keys. */
   #cm { padding: 4px 0 0; }
-  #cmWrap .cm-lineNumbers .cm-gutterElement { min-width: 29px; padding-inline: 4px; color: var(--faint); font-size: 11px; }
-  #cmWrap .cm-foldGutter .cm-gutterElement { min-width: 14px; padding: 0; }
-  #cmWrap .cm-line { padding-inline: 2px 8px; }
+  #cmWrap .cm-lineNumbers .cm-gutterElement { min-width: 29PX; padding-inline: 4PX; color: var(--faint); font-size: 11PX; }
+  #cmWrap .cm-foldGutter .cm-gutterElement { min-width: 14PX; padding: 0; }
+  #cmWrap .cm-line { padding-inline: 2PX 8PX; }
   #cmWrap .cm-tooltip-autocomplete li { min-height: 34px; }
   #cmWrap .cm-tooltip-autocomplete > ul { max-height: min(200px, calc(var(--visible-height, 100dvh) * .34)); }
   #toolBarWrap { order: 5; display: flex; align-items: center; padding-inline: 4px; background: var(--editor); border-top: 1px solid var(--line); }
@@ -544,6 +556,7 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
     #wsSide #wsOl, #wsSide #wsSplit { display: none; }
     #side #wsFiles { flex: 1; }
   }
+  @media (max-height: 340px) { #side .sbRail { overflow-y: auto; scrollbar-width: none; } } /* a large interface in a low window */
 }
 @media (prefers-reduced-transparency: reduce) { #pvTools, #modal, #helpOverlay { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
@@ -553,5 +566,5 @@ body.pvwin #pvTools { display: flex !important; bottom: 16px; width: auto; flex-
 body.pvwin #pvTools .grp { display: flex; }
 body.pvwin #pvTools #zoomV { display: block !important; }
 body.pvwin #pvTools button { min-width: 30px; height: 28px; }
-body.pvwin #preview { padding: 16px 16px 72px; }
-body.pvwin #preview .pvPage:last-child { margin-bottom: 16px; }
+body.pvwin #preview { padding: 16PX 16PX 72px; }
+body.pvwin #preview .pvPage:last-child { margin-bottom: 16PX; }

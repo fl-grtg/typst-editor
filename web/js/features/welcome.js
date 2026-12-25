@@ -8,7 +8,7 @@ function setWelcome(on) {
   if (on) paintWelcome()
 }
 function welcomeIcon(path, size = 15) {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`
+  return `<svg width="${size / 16}rem" height="${size / 16}rem" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`
 }
 function wIco(name) { // a function, not a table: closeView() paints during boot, before a const here would exist
   return {

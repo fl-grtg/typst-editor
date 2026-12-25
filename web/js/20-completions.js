@@ -414,7 +414,7 @@ function docNear(view, pos, a, b) { // command docs for nearest word (also at br
 function commentPreview(list) { // author, time, text and number of replies, for a mark under the mouse
   const div = document.createElement('div'); div.className = 'typ-hover full'
   for (const th of list.slice(0, 3)) {
-    const h = document.createElement('div'); h.style.marginBottom = '6px'
+    const h = document.createElement('div'); h.style.marginBottom = '.375rem'
     const nm = document.createElement('b'); nm.textContent = commentAuthor(th); nm.style.color = colOf(th.username)
     h.appendChild(nm); h.appendChild(document.createTextNode(' · ' + ago(th.created_at)))
     if (th.suggestion_status === 'pending') {
@@ -429,13 +429,13 @@ function commentPreview(list) { // author, time, text and number of replies, for
     }
     if (th.text) { const p = document.createElement('div'); appendMentionNodes(p, th.text, false); h.appendChild(p) }
     if (th.replies && th.replies.length) {
-      const r = document.createElement('div'); r.style.color = 'var(--sub)'; r.style.fontSize = '12px'
+      const r = document.createElement('div'); r.style.color = 'var(--sub)'; r.style.fontSize = '.75rem'
       r.textContent = th.replies.length === 1 ? t('comments.repliesOne', { n: th.replies.length }) : t('comments.repliesMany', { n: th.replies.length }); h.appendChild(r)
     }
     div.appendChild(h)
   }
   if (list.length > 3) {
-    const m = document.createElement('div'); m.style.color = 'var(--sub)'; m.style.fontSize = '12px'
+    const m = document.createElement('div'); m.style.color = 'var(--sub)'; m.style.fontSize = '.75rem'
     m.textContent = t('comments.moreHover', { n: list.length - 3 }); div.appendChild(m)
   }
   return div
@@ -454,7 +454,7 @@ function commentHover(view, pos) { // full comment view + command docs below, cl
     const d = docNear(view, pos, a, b)
     if (d) {
       const s = document.createElement('div')
-      s.style.borderTop = '1px solid var(--line)'; s.style.marginTop = '6px'; s.style.paddingTop = '6px'; s.style.color = 'var(--sub)'
+      s.style.borderTop = '1px solid var(--line)'; s.style.marginTop = '.375rem'; s.style.paddingTop = '.375rem'; s.style.color = 'var(--sub)'
       s.textContent = d; div.appendChild(s)
     }
     div.style.cursor = 'pointer'; div.onclick = () => openThreadCard(view.state.doc.lineAt(a).number, list[0])
@@ -495,7 +495,7 @@ function scheduleErrTip(line = null) {
     const mark = line?.querySelector('.cm-errMark')
     if (!mark?.isConnected) return
     const anchor = line.querySelector('.cm-lintRange-error, .cm-lintPoint-error') || mark
-    const r = layRect(anchor), bounds = layRect(cm.scrollDOM)
+    const r = anchor.getBoundingClientRect(), bounds = cm.scrollDOM.getBoundingClientRect()
     if (r.bottom < bounds.top || r.top > bounds.bottom) return
     errTipHover = line
     const tip = errTipEl = el('div', 'typ-hover err')
@@ -520,7 +520,10 @@ function scheduleErrTip(line = null) {
     }
     tip.onmouseleave = errTipLeave
     document.body.appendChild(tip)
-    const { w: vw, h: vh, x: ox, y: oy } = layVV()
+    const vv = window.visualViewport
+    const vw = vv ? Math.min(innerWidth, vv.width) : innerWidth
+    const vh = vv ? Math.min(innerHeight, vv.height) : innerHeight
+    const ox = vv ? vv.offsetLeft : 0, oy = vv ? vv.offsetTop : 0
     tip.style.left = Math.max(ox + 8, Math.min(r.left, ox + vw - tip.offsetWidth - 8)) + 'px'
     const below = r.bottom + 6
     tip.style.top = Math.max(oy + 8, below + tip.offsetHeight < oy + vh - 8 ? below : r.top - tip.offsetHeight - 6) + 'px'

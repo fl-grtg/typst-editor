@@ -22,9 +22,9 @@ PREVIEW_TIMEOUT = 60_000
 
 
 def _css_px(value):
-    match = re.search(r"(-?\d+(?:\.\d+)?)px", value)
+    match = re.search(r"(-?(?:\d+\.)?\d+)(px|rem)", re.sub(r"(?<!\d)\.", "0.", value))  # the build writes CSS lengths as rem
     assert match, value
-    return float(match.group(1))
+    return float(match.group(1)) * (16 if match.group(2) == "rem" else 1)
 
 
 def _new_file_tab(page, name, content=""):

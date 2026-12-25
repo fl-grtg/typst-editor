@@ -163,7 +163,7 @@ function paperPlaceCard() {
   if (!a || !b) return
   const col = $('rightCol').getBoundingClientRect(), pv = $('preview').getBoundingClientRect(), gap = 8
   const above = a.top - pv.top - gap * 2, below = pv.bottom - b.bottom - gap * 2
-  paperBox.style.maxHeight = Math.max(160, Math.min(420, pv.height - 2 * gap)) + 'px'
+  paperBox.style.maxHeight = Math.max(uiPx(160), Math.min(uiPx(420), pv.height - 2 * gap)) + 'px'
   const h = paperBox.offsetHeight, w = paperBox.offsetWidth
   let y = below >= h || below >= above ? b.bottom + gap : a.top - h - gap
   y = Math.max(pv.top + gap, Math.min(y, pv.bottom - h - gap))
