@@ -232,7 +232,7 @@ async function loadSess() {
   } catch (e) {
     if (sessLoading === request) { settingsError(e.message); sessList = [] }
   } finally {
-    if (sessLoading === request) { sessLoading = null; renderSettings() }
+    if (sessLoading === request) { sessLoading = null; renderLoadedSettings() }
   }
 }
 window.setLang = setLang
@@ -244,7 +244,7 @@ else paintThemeBtn()
 function loadKeys() {
   if (apiKeysLoading) return; apiKeysLoading = true
   api('GET', '/api/keys').then(d => { apiKeys = d.keys || [] })
-    .catch(e => { settingsError(e.message); apiKeys = [] }).finally(() => { apiKeysLoading = false; renderSettings() })
+    .catch(e => { settingsError(e.message); apiKeys = [] }).finally(() => { apiKeysLoading = false; renderLoadedSettings() })
 }
 const shortD = s => {
   if (!s) return t('settings.never')
@@ -429,8 +429,20 @@ function settingPicker(label, value, options, change, opts = {}) { // opts.check
   }
   return b
 }
+const settingsMenuOpen = () => !$('menu').hidden && ($('menu').dataset.name === 'settings' || !!$('setPop').querySelector('.keyPick[aria-expanded="true"]'))
 function closeSettingsMenu() {
-  if ($('menu').dataset.name === 'settings' || $('setPop').querySelector('.keyPick[aria-expanded="true"]')) window.closeMenu(false)
+  if (settingsMenuOpen()) window.closeMenu(false)
+}
+let settingsMenuWait = null
+function renderLoadedSettings() { // data arrived in the background: never close the menu the user just opened
+  if (!settingsMenuOpen()) return renderSettings()
+  if (settingsMenuWait) return
+  settingsMenuWait = new MutationObserver(() => {
+    if (settingsMenuOpen()) return
+    settingsMenuWait.disconnect(); settingsMenuWait = null
+    renderSettings()
+  })
+  settingsMenuWait.observe($('menu'), { attributes: true, attributeFilter: ['hidden', 'data-name'] })
 }
 function settingRange(labelKey, id, min, max, def, step, get, unit, set, stops) { // slider row: label, filled track, live value, reset
   const row = el('div', 'row settingRow settingRangeRow')

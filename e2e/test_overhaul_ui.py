@@ -38,7 +38,7 @@ def _new_file_tab(page, name, content=""):
 
 
 def _wait_saved(page):
-    expect(page.locator("#save")).to_contain_text("Saved", timeout=10_000)
+    expect(page.locator("#save")).to_contain_text("Saved")
 
 
 def _wait_toasts_settled(page):
@@ -115,7 +115,7 @@ def test_ui_save_failure_blocks_switch_and_keeps_dirty(page):
         # blocked: still on bfile, dirty text intact, error shown, nothing lost
         expect(page.locator("#tabs button.tab", has_text="bfile.typ")).to_have_attribute("aria-selected", "true")
         expect(page.locator("#cm .cm-content")).to_contain_text("plus dirty")
-        expect(page.locator("#save")).to_contain_text("Error", timeout=10_000)
+        expect(page.locator("#save")).to_contain_text("Error")
         expect(page.locator("#toast")).to_be_visible()
         expect(page.locator("#toast")).to_contain_text("bfile.typ")
     finally:
@@ -398,7 +398,6 @@ def test_ui_toast_welcome_keyboard_mobile(browser, base_url):
         page = ctx.new_page()
         register_api(page, "e2e_toastwelcome")
         page.goto("/")
-        page.wait_for_function("window.__booted === true")
         expect(page.locator("#welcome")).to_be_visible()
         expect(page.locator("body")).to_have_class(re.compile(r"\bwelcome\b"))
         page.evaluate("() => window.toast({ title: 'Welcome notice', description: 'Still visible above the keyboard', duration: 0 })")
@@ -442,7 +441,6 @@ def test_ui_toast_welcome_landscape_mobile(browser, base_url):
         page = ctx.new_page()
         register_api(page, "e2e_toastwelcomewide")
         page.goto("/")
-        page.wait_for_function("window.__booted === true")
         expect(page.locator("#welcome")).to_be_visible()
         page.evaluate("() => window.toast({ title: 'Landscape welcome', description: 'Keeps the base inset', duration: 0 })")
         expect(page.locator("#toast .toast")).to_have_count(1)
@@ -636,7 +634,7 @@ def test_ui_toast_mobile_layout(browser, base_url):
         tapped = page.locator("#toast .toast", has_text="Tap dismisses")
         expect(tapped).to_have_count(1)
         tapped.locator(".toastBody").tap()
-        expect(tapped).to_have_count(0, timeout=5000)
+        expect(tapped).to_have_count(0)
 
 def test_ui_toast_short_viewport_and_keyboard(browser, base_url):
     with browser.new_context(base_url=base_url, locale="en-US", is_mobile=True, has_touch=True,

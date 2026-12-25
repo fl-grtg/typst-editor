@@ -1,7 +1,7 @@
 """Klick-Sync: Preview -> Editor trifft die Sektion, auch ohne exakten Worttreffer."""
 import re
 
-from helpers import create_doc, preview_click, register, still, type_source
+from helpers import PAGE_IN_VIEW, create_doc, preview_click, register, still, type_source
 from playwright.sync_api import expect
 
 from backend.services.tutorial import TUTORIAL
@@ -11,14 +11,6 @@ PREVIEW_TIMEOUT = 60_000
 # The seeded tutorial fits on one page; force the diagram onto page 2 so the
 # chart coordinates stay stable (same layout as the manual sync test doc).
 CHART_SOURCE = TUTORIAL.replace("\n\n// Centered bar diagram", "\n#pagebreak()\n// Centered bar diagram")
-
-PAGE_IN_VIEW = """(n) => {
-  const pv = document.getElementById('preview')
-  const s = pv.querySelector('.pvPage[data-page="' + n + '"]')
-  if (!s) return false
-  const pr = pv.getBoundingClientRect(), sr = s.getBoundingClientRect()
-  return sr.top >= pr.top - 5 && sr.top < pr.bottom
-}"""
 
 SOURCE = """= Alpha
 
@@ -197,6 +189,7 @@ def test_eye_alone_follows_the_cursor_but_never_jumps_on_clicks(page):
 
 
 def test_sync_wins_over_a_running_jump_animation(page):
+    page.emulate_media(reduced_motion="no-preference")
     register(page, "e2e_click_anim")
     create_doc(page, "Click animation doc")
     type_source(page, LINKED)
@@ -321,7 +314,7 @@ def test_a_running_header_never_drags_the_editor_to_page_one(page):
       pv.scrollTop += p.getBoundingClientRect().top - pv.getBoundingClientRect().top - pv.clientHeight / 2 + 10
     }""")
     # reading point just inside page 3: the running header is the nearest text, the editor must still follow down
-    page.wait_for_function("() => document.querySelector('#cm .cm-scroller').scrollTop > 300", timeout=10_000)
+    page.wait_for_function("() => document.querySelector('#cm .cm-scroller').scrollTop > 300")
 
 
 def test_scrolling_up_after_a_page_bottom_click_keeps_the_editor_view(page):

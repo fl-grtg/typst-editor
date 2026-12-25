@@ -1250,7 +1250,7 @@ function queueSave() { // the document text: Yjs carries every keystroke (offlin
   $('save').textContent = t('docs.saving')
   saveT = setTimeout(() => saveNow(false, true), SAVE_MS)
 }
-async function saveNow(force, auto) {
+async function saveNow(force, auto, tries = 0) {
   if (window.changeSession) { if (!auto) await submitChangeSession(); return } // explicit (Ctrl+S/menu) saves at once; autosave passes auto=true and stays quiet on failure
   if (window.suggestionDraft && !auto) { await sendSuggestionDraft(); return }
   clearTimeout(saveT); clearTimeout(tplT)
@@ -1268,6 +1268,10 @@ async function saveNow(force, auto) {
   try { await api('POST', `/api/docs/${doc}/save`, { content: ytext.toString(), ...(force ? { force: true } : {}) }); if (here()) $('save').textContent = t('docs.saved') }
   catch (e) {
     if (!here()) return // another document is open now: its status line and a Force Save are not this one's
+    if (e.status === 409 && !force && tries < 3) { // usually our own typing: the save and the live edits travel separately, the room has the same text a moment later
+      await new Promise(resolve => setTimeout(resolve, 300))
+      return here() ? saveNow(false, auto, tries + 1) : undefined
+    }
     $('save').textContent = saveErr(e)
     if (auto && (navigator.onLine === false || !wsLive())) return // quiet: status line already says it, no toast spam
     const retry = f => () => { if (here()) saveNow(f) }

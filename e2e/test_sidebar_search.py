@@ -1,7 +1,7 @@
 """Sidebar search: filter menu, scoped tree matches, content hits and find handoff."""
 from playwright.sync_api import expect
 
-from e2e.helpers import full_sidebar, modules_panel, put_file, register
+from e2e.helpers import full_sidebar, modules_panel, put_file, register, wait_until
 
 
 def _setup(page, name):
@@ -15,7 +15,6 @@ def _setup(page, name):
     assert page.request.post(f"/api/projects/{pid}/folders", data={"path": "assets/leer"}).ok
     assert page.request.post("/api/projects", data={"title": "Beta project"}).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
     return did, pid
 
 
@@ -57,7 +56,6 @@ def test_filter_menu_states_and_session_persistence(page):
     expect(menu).to_have_count(0)
 
     page.reload()
-    page.wait_for_function("window.__booted === true")
     menu = _open_filters(page)
     expect(menu.locator('[data-sf="shared"]')).to_have_attribute("aria-checked", "false")
     assert _has_filter_dot(page)
@@ -78,9 +76,7 @@ def test_filter_menu_tools_and_content_checkbox(page):
     expect(menu.locator('[data-act="reset"]')).to_have_attribute("title", "Reset filters")
     assert _has_filter_dot(page)
     # The filled funnel uses the text color while the menu is open (not muted gray).
-    page.wait_for_timeout(200)  # color transition
-    assert page.eval_on_selector("#qFilter", "e => getComputedStyle(e).color") == \
-        page.eval_on_selector("body", "e => getComputedStyle(e).color")
+    expect(page.locator("#qFilter")).to_have_css("color", page.eval_on_selector("body", "e => getComputedStyle(e).color"))
 
     menu.locator('[data-act="reset"]').click()
     expect(menu.locator('[data-sf="content"]')).to_have_attribute("aria-checked", "true")
@@ -105,16 +101,13 @@ def test_filter_menu_tools_and_content_checkbox(page):
     # The filled funnel follows the empty one on hover: text color, not muted gray.
     page.keyboard.press("Escape")
     page.hover("#qFilter")
-    page.wait_for_timeout(250)  # color transition
-    assert page.eval_on_selector("#qFilter", "e => getComputedStyle(e).color") == \
-        page.eval_on_selector("body", "e => getComputedStyle(e).color")
+    expect(page.locator("#qFilter")).to_have_css("color", page.eval_on_selector("body", "e => getComputedStyle(e).color"))
 
 
 def test_projects_and_shared_areas_drop_out_when_filtered(page):
     register(page, "search_areas")
     assert page.request.post("/api/docs/create", data={"title": "Own needle", "content": "x"}).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
 
     page.fill("#q", "needle")
     expect(page.locator("#own .fhd.project b", has_text="Own needle")).to_be_visible()
@@ -175,7 +168,8 @@ def test_content_search_badges_and_opens_find_in_document(page):
     badge = row.locator(".hitN")
     expect(badge).to_have_text("1")
     expect(badge).to_be_visible()
-    geo = badge.evaluate("""b => {
+    geo = badge.evaluate("""async b => {
+      await new Promise(done => requestAnimationFrame(() => setTimeout(done, 0)))  // placed on the next frame
       const r = b.getBoundingClientRect(), row = b.parentElement.getBoundingClientRect()
       const side = document.getElementById('side'), cs = getComputedStyle(b)
       return { position: cs.position, background: cs.backgroundColor, color: cs.color,
@@ -195,13 +189,13 @@ def test_content_search_badges_and_opens_find_in_document(page):
 
     # Only the highlight crosses the badge. The wider drag target must stay behind it.
     page.hover("#sideSplit")
-    assert badge.evaluate("""b => {
+    wait_until(page, lambda: badge.evaluate("""b => {
       const splitter = document.getElementById('sideSplit')
       const line = getComputedStyle(splitter, '::after')
       const r = b.getBoundingClientRect()
       return Number(line.zIndex) > Number(getComputedStyle(b).zIndex)
         && document.elementFromPoint(r.left + 4, r.top + r.height / 2) === b
-    }""")
+    }"""), "the badge above the drag target")  # a repaint places the badge one frame later
     page.mouse.move(900, 600)
 
     # Clicking the blob opens the file, just like clicking the row (the event bubbles).
@@ -294,7 +288,6 @@ def test_content_search_supports_a_single_character(page):
     created = page.request.post("/api/docs/create", data={"title": "Gamma", "content": "quasar"}).json()
     assert created["id"]
     page.reload()
-    page.wait_for_function("window.__booted === true")
 
     page.fill("#q", "q")
     row = page.locator(":is(#own, #wsFiles) .doc", has_text="Gamma")
@@ -345,7 +338,6 @@ def test_modules_search_filters_categories_and_highlights(page):
     # The project funnel has the bulk clear/reset tools too.
     assert page.request.post("/api/docs/create", data={"title": "Mod doc", "content": "x"}).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
     page.click(".sbRail [data-rail='docs']")
     page.locator("#nav .fhd.project b", has_text="Mod doc").first.click()
     page.click("#wsQFilter")

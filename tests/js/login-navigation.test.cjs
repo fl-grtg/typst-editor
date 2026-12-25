@@ -22,12 +22,13 @@ test('boot reopens the document of this tab only when it is still visible to the
       api: async () => ({ user: 'alice' }), loadSpell() {}, paintMe() {},
       $: () => ({ style: {}, classList: { add() {} } }), cm: { measure() {} },
       bootDoc, docId, openingDoc, tplName: '', URLSearchParams, location: { search: '' },
-      sidebar: async () => {}, watchSidebar() {}, loadInbox: async () => {}, loadServerFonts: async () => {}, loadTpl: async () => {}, checkJoin: async () => false,
+      sidebar: async () => {}, watchSidebar() {}, loadInbox: async () => {}, loadServerFonts: async () => {}, loadTpl: async () => {}, checkJoin: async () => false, window: {},
       lastOwn: [{ id: 'd0' }], lastShared: [{ id: 'd1' }], openDoc: id => opened.push(id),
       console,
     })
     await vm.runInContext(restore, context)
     assert.deepEqual(opened, want)
+    assert.equal(context.window.__ready, true) // the e2e suite waits for this after every navigation
   }
 })
 
@@ -41,7 +42,7 @@ test('boot exchanges a URL token and reports an invalid one after the session ch
     api: async () => ({ user: 'alice' }), loadSpell() {}, paintMe() {},
     $: id => nodes[id] || { style: {}, classList: { add() {} } }, cm: { measure() {} },
     sidebar: async () => {}, watchSidebar() {}, loadInbox: async () => {}, loadServerFonts: async () => {}, loadTpl: async () => {},
-    checkJoin: async () => false, lastOwn: [], lastShared: [], openDoc() {},
+    checkJoin: async () => false, window: {}, lastOwn: [], lastShared: [], openDoc() {},
     bootDoc: null, docId: '', openingDoc: false, tplName: '', URLSearchParams, location: { search: '', hash: '' }, console,
     hadOidcErr: false, hadInvite: false, t: k => k, loadAuthConfig: async () => {},
     ...extra,
@@ -204,7 +205,7 @@ test('a legacy ?token= login link leaves the address bar after the exchange', as
   const context = vm.createContext({
     api: async () => ({ user: 'alice' }), loadSpell() {}, paintMe() {}, $: () => ({ style: {}, classList: { add() {} } }), cm: { measure() {} },
     sidebar: async () => {}, watchSidebar() {}, loadInbox: async () => {}, loadServerFonts: async () => {}, loadTpl: async () => {},
-    checkJoin: async () => false, lastOwn: [], lastShared: [], openDoc() {}, bootDoc: null, docId: '', openingDoc: false, tplName: '', URLSearchParams, console,
+    checkJoin: async () => false, window: {}, lastOwn: [], lastShared: [], openDoc() {}, bootDoc: null, docId: '', openingDoc: false, tplName: '', URLSearchParams, console,
     location: { pathname: '/', search: '?token=tpl_abc&x=1', hash: '' }, history: { replaceState(_s, _t, url) { replaced = url } },
   })
   await vm.runInContext(restore, context)
@@ -245,7 +246,7 @@ test('login and session restore remove #login and enable/clear static non-login 
     api: async () => ({ user: 'alice' }), loadSpell() {}, paintMe() {},
     $: id => bootNodes[id] || { style: {}, classList: { add() {} } }, cm: { measure() {} },
     sidebar: async () => {}, watchSidebar() {}, loadInbox: async () => {}, loadServerFonts: async () => {}, loadTpl: async () => {},
-    checkJoin: async () => false, lastOwn: [], lastShared: [], openDoc() {},
+    checkJoin: async () => false, window: {}, lastOwn: [], lastShared: [], openDoc() {},
     bootDoc: null, docId: '', openingDoc: false, tplName: '', URLSearchParams, location: { search: '', hash: '' }, console,
   }))
   assert.equal(bootNodes.login.removed, true)
@@ -261,7 +262,7 @@ test('login and session restore remove #login and enable/clear static non-login 
     loadSpell() {}, paintMe() {}, t: k => k, regMode: false, joinToken: () => '',
     $: id => loginNodes[id] || { style: {}, classList: { add() {} } }, cm: { measure() {} },
     sidebar: async () => {}, watchSidebar() {}, loadInbox: async () => {}, loadServerFonts: async () => {}, loadTpl: async () => {},
-    checkJoin: async () => false, openN: 0, docId: '', tplName: '', lastOwn: [], lastShared: [], openDoc() {},
+    checkJoin: async () => false, window: {}, openN: 0, docId: '', tplName: '', lastOwn: [], lastShared: [], openDoc() {},
     URLSearchParams, location: { search: '' },
   })
   vm.runInContext(loginFn, ctx)

@@ -15,7 +15,6 @@ def _open(page, name, files=(), prefix=""):
     for path in files:
         assert put_file(page.request, pid, path, "Example").ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
     page.locator("#nav .fhd.project b", has_text="Guide").first.click()
     expect(page.locator("#title")).to_have_text("Guide")
     wait_doc_sync(page)
@@ -36,9 +35,9 @@ def test_import_completion_uses_module_signature(page):
     page.keyboard.press("Control+End")
     page.keyboard.type(" #bad")
     page.keyboard.press("Control+Space")
-    choice = page.locator(".cm-tooltip-autocomplete li", has_text="lib.typ").filter(has_text="badge")
+    choice = page.locator(".cm-tooltip-autocomplete:not(.cm-tooltip-autocomplete-disabled) li", has_text="lib.typ").filter(has_text="badge")
     expect(choice).to_contain_text("(n)")
-    choice.click()
+    choice.click()  # not while the list still updates: the editor ignores clicks on a stale one
     expect(page.locator("#cm .cm-content")).to_contain_text("Plain badge #badge()")
 
 

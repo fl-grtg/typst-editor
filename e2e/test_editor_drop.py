@@ -13,7 +13,6 @@ def _project(page, content="First line\nSecond line"):
     for name, data in (("pic.png", b"\x89PNG\r\n\x1a\n"), ("data.csv", "a,b\n1,2\n"), ("notes.zip", b"PK")):
         assert put_file(api, pid, name, data).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
     page.locator("#nav .fhd.project b", has_text="Drops").first.click()
     expect(page.locator("#cm .cm-line").first).to_have_text(content.splitlines()[0])
     return pid

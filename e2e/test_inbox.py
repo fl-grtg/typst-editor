@@ -75,7 +75,6 @@ def test_mention_and_change_notice_in_the_inbox(browser, base_url):
         # bob follows everything in this project
         assert bob.request.put(f"/api/projects/{pid}/watch", data={"level": "all"}).ok
         bob.reload()
-        bob.wait_for_function("window.__booted === true")
         expect(bob.locator("#inboxBtn")).to_be_visible()
         expect(bob.locator("#inboxN")).to_be_hidden()
         # alice mentions bob in a comment on line 2
@@ -113,7 +112,6 @@ def test_watch_level_from_the_bell_on_the_project_row(page):
     page.request.post("/api/docs/create", data={"title": "Doc", "content": "x"})
     pid = page.request.get("/api/docs").json()["own"][0]["project_id"]
     page.reload()
-    page.wait_for_function("window.__booted === true")
     head = page.locator("aside .fhd.project", has_text="Doc")
     head.hover()
     head.get_by_role("button", name="Notifications: Comments & suggestions").click()
@@ -139,7 +137,6 @@ def test_watch_level_from_the_bell_on_the_project_row(page):
     expect(box).to_have_count(0)
 
     page.reload()
-    page.wait_for_function("window.__booted === true")
     head = page.locator("aside .fhd.project", has_text="Doc")
     bell = head.get_by_role("button", name="Notifications: Everything")
     expect(bell).to_be_hidden()  # hover-only, even with a non-default level
@@ -151,5 +148,4 @@ def test_inbox_bell_is_visible_without_the_event_stream(page):
     register(page, "bell_no_sse")
     page.route("**/api/events", lambda route: route.abort())
     page.reload()
-    page.wait_for_function("window.__booted === true")
     expect(page.locator("#inboxBtn")).to_be_visible()

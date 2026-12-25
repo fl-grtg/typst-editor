@@ -5,7 +5,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from e2e.helpers import create_doc, expand_project, file_paths, file_text, put_file, register
+from e2e.helpers import create_doc, expand_project, file_paths, file_text, put_file, register, wait_until
 
 
 # covers every pair of extension, action and change instead of the full 2x2x2 matrix
@@ -105,13 +105,55 @@ def test_bib_draft_marks_and_opens_changed_input_immediately(page):
     assert file_text(page.request, project, 'sources.bib') == base
 
 
+def test_tab_opening_while_suggestion_mode_starts_stays_locked_until_it_is_part_of_it(page):
+    register(page, 'bib_start_lock')
+    create_doc(page, 'Lock Bib')
+    expect(page.locator('#wsTxt')).to_have_text('Live')
+    document = next(d for d in page.request.get('/api/docs').json()['own'] if d['title'] == 'Lock Bib')
+    project = document['project_id']
+    base = '@book{key, title={Old title}, author={Jane}, year={2026}}\n'
+    assert put_file(page.request, project, 'sources.bib', base).ok
+    row = page.locator(':is(#own, #wsFiles) .doc .t').filter(has_text='sources.bib')
+    expect(row).to_be_visible()
+    lists, released = [], []
+
+    def hold(route):
+        if released:
+            route.continue_()
+        else:
+            lists.append(route)
+    page.route(f'**/api/projects/{project}/files', hold)
+    row.click()
+    wait_until(page, lambda: lists, 'the tab switch to load the file list')
+    page.locator('#suggestionToggle').click()
+    expect(page.locator('#suggestionToggle')).to_have_attribute('aria-pressed', 'true')
+
+    # Hold every read of the file from the moment its tab is open: that is suggestion mode taking the tab over.
+    page.evaluate("""() => {
+      const plain = window.fetch, open = () => document.querySelector('#tabs .tab[aria-selected=true]')?.title.includes('sources.bib')
+      const released = new Promise(done => { window.__release = done })
+      window.fetch = async (...args) => {
+        if (String(args[0].url || args[0]).endsWith('/files/sources.bib') && open()) { window.__heldRead = true; await released }
+        return plain(...args)
+      }
+    }""")
+    released.append(True)
+    for route in lists:
+        route.continue_()
+    title = page.locator('.bibField[data-field="title"] textarea')
+    expect(title).to_have_value('Old title')
+    page.wait_for_function('window.__heldRead')
+    expect(title).not_to_be_editable()  # text typed now would be lost
+    page.evaluate('window.__release()')
+    title.fill('A longer new title')
+    expect(page.locator('.bibField[data-field="title"]')).to_have_class(re.compile('bib-proposed'))
+    expect(title).to_have_value('A longer new title')
+    assert file_text(page.request, project, 'sources.bib') == base
+
+
 def _wait_file(page, project, path, needle):
     """The module tab is live: its text reaches the server through the file's room, not a PUT."""
-    for _ in range(75):
-        if needle in file_text(page.request, project, path):
-            return
-        page.wait_for_timeout(200)
-    raise AssertionError(f'{needle!r} never reached {path}')
+    wait_until(page, lambda: needle in file_text(page.request, project, path), f'{needle!r} in {path}')
 
 
 def test_bib_form_adds_custom_field(page):
@@ -636,7 +678,6 @@ def test_hover_preview_never_stacks_with_an_open_comment_card(page):
     response = page.request.post('/api/docs/create', data={'title': 'Hover cards', 'content': 'Hover card line\n'})
     document = response.json()['id']
     page.reload()
-    page.wait_for_function("window.__booted === true")
     page.locator('#nav .fhd.project b').filter(has_text='Hover cards').click()
     expect(page.locator('#cm .cm-content')).to_contain_text('Hover card line')
     posted = page.request.post(f'/api/docs/{document}/comments', data={'anchor': 1, 'text': 'Hover card note', 'quote': 'Hover card line'})

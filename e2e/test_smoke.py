@@ -36,7 +36,7 @@ def test_4_two_browsers_see_same_edit(browser, base_url, ctx, page):
     create_doc(page, "Collab doc")
     type_source(page, "shared text from A")
     ctx2 = browser.new_context(base_url=base_url, locale="en-US")
-    ctx2.set_default_timeout(15_000)
+    ctx2.set_default_timeout(30_000)
     try:
         p2 = ctx2.new_page()
         login(p2, "e2e_dave")
@@ -71,7 +71,7 @@ def test_6_export_typ_downloads(page):
 
 def test_7_mobile_viewport_login_and_open_doc(browser, base_url):
     mctx = browser.new_context(base_url=base_url, locale="en-US", viewport={"width": 390, "height": 844})
-    mctx.set_default_timeout(15_000)
+    mctx.set_default_timeout(30_000)
     try:
         mp = mctx.new_page()
         register(mp, "e2e_grace")
@@ -112,7 +112,6 @@ def test_8_wrong_password_shows_error(page):
 
 def test_9_password_visibility_toggle(page):
     page.goto("/")
-    page.wait_for_function("window.__booted === true")
     page.fill("#p", "pass1234pass")
     toggle = page.locator("#showPw")
     expect(page.locator("#p")).to_have_attribute("type", "password")

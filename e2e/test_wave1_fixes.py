@@ -70,7 +70,7 @@ def test_7_heal_interval_falls_back_without_reference_error(page):
 
 def test_login_does_not_reload_when_module_fails(page):
     page.route("**/vendor-cm.js*", lambda route: route.abort())
-    page.goto("/")
+    page.goto("/", wait_until="commit")
     page.fill("#u", "test")
     page.fill("#p", "12345678")
     page.evaluate("window.__loginGuardMarker = 1")
@@ -82,7 +82,6 @@ def test_login_does_not_reload_when_module_fails(page):
 def test_8_settings_sliders_keep_dialog_open(page):
     from helpers import open_settings
     register(page, "e2e_gina")
-    page.wait_for_function("window.__booted === true")  # app ready (no document is open at the start)
     pop = open_settings(page)
     pop.locator('.setNavItem[data-category="editor"]').click()  # sliders live in the Editor view now
     font, zoom = pop.locator("#edSizeSet"), pop.locator("#pvZoomSet")

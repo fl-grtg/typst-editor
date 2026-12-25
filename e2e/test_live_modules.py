@@ -1,7 +1,7 @@
 """A project invite link brings a new person in; both then type into the same module file live."""
 from playwright.sync_api import expect
 
-from e2e.helpers import put_file, register
+from e2e.helpers import put_file, register, wait_until
 
 
 def _type_at_end(page, text):
@@ -28,7 +28,6 @@ def test_invite_link_then_live_module(browser, base_url):
         assert api.post(f"/api/projects/{pid}/docs", data={"title": "Main", "content": '#include "chapter.typ"\n'}).ok
         assert put_file(api, pid, "chapter.typ", "Chapter one").ok
         alice.reload()
-        alice.wait_for_function("window.__booted === true")
         alice.locator("#nav .fhd.project b", has_text="Thesis").first.click()
         expect(alice.locator("#title")).to_have_text("Main")
 
@@ -42,7 +41,6 @@ def test_invite_link_then_live_module(browser, base_url):
         expect(alice.locator("#invList > div")).to_have_count(1)
 
         bob.goto(url)
-        bob.wait_for_function("window.__booted === true")
         expect(bob.locator("#joinNote")).to_be_visible()
         bob.click("#mode")
         expect(bob.locator("#inv")).to_be_hidden()  # the link itself admits the new account
@@ -71,17 +69,13 @@ def test_invite_link_then_live_module(browser, base_url):
         alice.fill("#popNew", "Is this chapter done?")
         alice.keyboard.press("Enter")
         expect(alice.locator("#cBadge")).to_be_visible()
-        expect(bob.locator("#cBadge")).to_be_visible(timeout=20_000)
+        expect(bob.locator("#cBadge")).to_be_visible()
         bob.click("#cBadge")
         expect(bob.locator("#commentsPop")).to_contain_text("Is this chapter done?")
         bob.locator("#commentsPop").evaluate("p => p.style.display = 'none'")
         bob.locator("#tabs button.tab").first.click()  # back to the document text: its own (empty) comment list
         expect(bob.locator("#cBadge")).to_be_hidden()
-        for _ in range(50):
-            if api.get(f"/api/projects/{pid}/files/chapter.typ").text() == "Chapter one from Alice and Bob":
-                break
-            alice.wait_for_timeout(200)
-        assert api.get(f"/api/projects/{pid}/files/chapter.typ").text() == "Chapter one from Alice and Bob"
+        wait_until(alice, lambda: api.get(f"/api/projects/{pid}/files/chapter.typ").text() == "Chapter one from Alice and Bob")
     finally:
         a.close()
         b.close()

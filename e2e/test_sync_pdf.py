@@ -38,7 +38,7 @@ PAGE_TWO_IN_VIEW = """() => {
   const s = pv.querySelector('.pvPage[data-page="2"]')
   if (!s || pv.scrollTop <= 0) return false
   const pr = pv.getBoundingClientRect(), sr = s.getBoundingClientRect()
-  return sr.top >= pr.top - 5 && sr.top < pr.bottom
+  return sr.top >= pr.top - 40 && sr.top < pr.bottom
 }"""
 
 
@@ -68,6 +68,7 @@ def test_1_external_link_opens_a_tab_and_keeps_the_cursor(page):
 
 
 def test_3_internal_link_glides_instead_of_teleporting(page):
+    page.emulate_media(reduced_motion="no-preference")
     register(page, "e2e_pdf_glide")
     create_doc(page, "PDF glide doc")
     source, _ = _source(page)
@@ -81,7 +82,12 @@ def test_3_internal_link_glides_instead_of_teleporting(page):
 
     page.evaluate("""() => {  // one sample per frame until the preview rests away from the top
       const pv = document.getElementById('preview'), s = window.__pvSamples = []
-      const t0 = performance.now()
+      // each drawn frame is 16 ms for the animation, however slowly the runner draws
+      const raf = window.requestAnimationFrame.bind(window), t0 = performance.now()
+      let now = t0, frame = 0
+      const step = () => { frame = 0; now += 16 }
+      performance.now = () => now
+      window.requestAnimationFrame = cb => { frame = frame || raf(step); return raf(() => cb(now)) }
       const tick = () => {
         s.push(Math.round(pv.scrollTop))
         const n = s.length, rest = n > 3 && s[n - 1] > 0 && s[n - 1] === s[n - 2] && s[n - 2] === s[n - 3]

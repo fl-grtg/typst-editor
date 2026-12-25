@@ -15,9 +15,71 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("playwright.sync_api")
-from playwright.sync_api import expect, sync_playwright  # noqa: E402
+from playwright.sync_api import Browser, BrowserContext, Page, expect, sync_playwright  # noqa: E402
 
-expect.set_options(timeout=15_000)  # assertion waits match the ctx action timeout (expect default is only 5s)
+TIMEOUT = 30_000  # only a failing test ever waits this long, so be generous to a loaded runner
+expect.set_options(timeout=TIMEOUT)
+
+# E2E_STRESS=1 makes races fail on the first run instead of on every fiftieth: the page gets a quarter of the CPU
+# and every API answer arrives after a random delay. See CONTRIBUTING.md, "Tests must not be flaky".
+STRESS = os.environ.get("E2E_STRESS") == "1"
+# E2E_TRACE=1 records a Playwright trace. Off by default: serializing the 2 MB page on every action
+# took over 40 % of the suite's time.
+TRACE = os.environ.get("E2E_TRACE") == "1"
+
+_new_context = Browser.new_context
+
+
+def _calm_context(self, **kwargs):
+    # No CSS animations and no gliding scrolls: less work per frame, and no test measures something that still moves.
+    # A test about an animation turns it on with page.emulate_media(reduced_motion="no-preference").
+    context = _new_context(self, **{"reduced_motion": "reduce", **kwargs})
+    context.add_init_script("window.__noWarm = true")  # the app warms up a second compiler when idle: a quarter of a test's CPU time
+    context.set_default_timeout(TIMEOUT)
+    context.set_default_navigation_timeout(60_000)  # the first load of a cold browser can stall on a busy runner
+    return context
+
+
+Browser.new_context = _calm_context  # type: ignore[method-assign]
+_goto, _reload, _set_viewport_size = Page.goto, Page.reload, Page.set_viewport_size
+
+
+def _wait_ready(page):
+    # Right after the load event the app still restores the session, paints the sidebar and reopens the last document.
+    page.wait_for_function("() => !document.getElementById('app') || window.__ready === true", timeout=60_000)
+
+
+def _goto_ready(self, url, **kwargs):
+    response = _goto(self, url, **kwargs)
+    if kwargs.get("wait_until") != "commit":  # for a test in which the app never gets ready
+        _wait_ready(self)
+    return response
+
+
+def _reload_ready(self, **kwargs):
+    response = _reload(self, **kwargs)
+    _wait_ready(self)
+    return response
+
+
+def _resize_ready(self, viewport_size):
+    _set_viewport_size(self, viewport_size)
+    # resize and media query listeners run with the next frame, after the call has returned
+    self.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))")
+
+
+# Patched for the whole suite, so no test can forget to wait.
+Page.goto, Page.reload, Page.set_viewport_size = _goto_ready, _reload_ready, _resize_ready  # type: ignore[method-assign]
+
+if STRESS:
+    _new_page = BrowserContext.new_page
+
+    def _slow_page(self):
+        page = _new_page(self)
+        self.new_cdp_session(page).send("Emulation.setCPUThrottlingRate", {"rate": 4})
+        return page
+
+    BrowserContext.new_page = _slow_page  # type: ignore[method-assign]
 
 
 def pytest_addoption(parser):
@@ -83,11 +145,8 @@ def base_url(tmp_path_factory):
     # write and the server hangs (late-test page.goto timeouts). A file
     # never blocks and keeps the log for the failure tail below.
     logf = open(_SERVER_LOG_PATH, "wb")
-    # 600k PBKDF2 rounds cost ~0.3s per register/login; the browser suite tests no hashing.
-    boot = ("import uvicorn, backend.auth as a; a.CURRENT_ROUNDS = 10_000; "
-            f"uvicorn.run('backend.main:app', host='127.0.0.1', port={port})")
     proc = subprocess.Popen(
-        [sys.executable, "-c", boot],
+        [sys.executable, str(ROOT / "e2e" / "server.py"), str(port), "stress" if STRESS else ""],
         cwd=ROOT, env=env, stdout=logf, stderr=subprocess.STDOUT,
     )
     url = f"http://127.0.0.1:{port}"
@@ -120,6 +179,8 @@ def base_url(tmp_path_factory):
 
 
 _BROWSER_RECYCLE = 10
+# Every test compiles the 29 MB Typst compiler again. The baseline tier without checking unused functions is enough for test documents.
+WASM_FLAGS = "--js-flags=--wasm-lazy-validation --liftoff-only"
 
 
 @pytest.fixture(scope="session")
@@ -134,7 +195,7 @@ def _playwright_browser():
                 if state["browser"] is not None:
                     state["browser"].close()
                 try:
-                    state["browser"] = p.chromium.launch()
+                    state["browser"] = p.chromium.launch(args=[WASM_FLAGS])
                 except Exception as e:  # browser binary missing
                     pytest.fail(f"no Playwright browser available: {e}")
                 state["uses"] = 0
@@ -153,22 +214,25 @@ def browser(_playwright_browser):
 @pytest.fixture()
 def ctx(browser, base_url, request):
     c = browser.new_context(base_url=base_url, accept_downloads=True, locale="en-US")
-    c.set_default_timeout(15_000)
-    # DOM snapshots are enough to debug a failure; per-action screenshots and
-    # JS source maps nearly double trace overhead. Failure screenshots are
-    # captured separately below, so keep the trace itself lean.
-    c.tracing.start(screenshots=False, snapshots=True, sources=False)
+    console: list[str] = []
+    c.on("console", lambda m: console.append(f"{m.type}: {m.text}"))
+    c.on("weberror", lambda e: console.append(f"uncaught: {e.error}"))
+    if TRACE:
+        c.tracing.start(screenshots=False, snapshots=True, sources=False)
     yield c
     if getattr(request.node, 'rep_call', None) and request.node.rep_call.failed:
         dest = ROOT / 'test-results' / re.sub(r'[^A-Za-z0-9_-]', '_', request.node.nodeid)
         dest.mkdir(parents=True, exist_ok=True)
-        c.tracing.stop(path=str(dest / 'trace.zip'))
+        (dest / 'console.txt').write_text("\n".join(console), encoding="utf-8")
         for i, page in enumerate(c.pages):
             try:
                 page.screenshot(path=str(dest / f'page-{i}.png'))
+                (dest / f'page-{i}.html').write_text(page.evaluate("document.body.outerHTML"), encoding="utf-8")
             except Exception:
                 pass
-    else:
+        if TRACE:
+            c.tracing.stop(path=str(dest / 'trace.zip'))
+    elif TRACE:
         c.tracing.stop()
     c.close()
 

@@ -1,6 +1,7 @@
 """Per-test isolation: temporary SQLite database and files directory."""
 import os
 import shutil
+import sqlite3
 import tempfile
 import time
 
@@ -10,6 +11,19 @@ from fastapi.testclient import TestClient
 # main initializes SQLite at import, before pytest can install its fixtures.
 _IMPORT_DATA = tempfile.TemporaryDirectory(prefix="typst-tests-")
 os.environ.setdefault("DATA_DIR", _IMPORT_DATA.name)
+
+_sqlite_connect = sqlite3.connect
+
+
+def _connect_without_fsync(*args, **kwargs):
+    # Test databases never have to survive a power cut. Waiting for the disk on every commit
+    # took most of the suite's time and made it depend on how busy the runner's disk is.
+    con = _sqlite_connect(*args, **kwargs)
+    con.execute("PRAGMA synchronous=OFF")
+    return con
+
+
+sqlite3.connect = _connect_without_fsync  # type: ignore[assignment]
 
 import backend.main as main  # noqa: E402
 from backend import auth, db, deps, ratelimit, render, sync  # noqa: E402
@@ -61,13 +75,26 @@ def _clear_sync():
         render._PERF_LOG.clear()
 
 
+@pytest.fixture(scope="session")
+def _empty_db(tmp_path_factory):
+    """The migrated, empty database: built once per worker, copied for every test."""
+    path = tmp_path_factory.mktemp("empty-db") / "app.db"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(db, "DB_PATH", path)
+        db.init_db()
+        con = db.connect()
+        con.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # the copy takes only the main file
+        con.close()
+    return path
+
+
 @pytest.fixture()
-def c(tmp_path, monkeypatch):
+def c(tmp_path, monkeypatch, _empty_db):
     monkeypatch.setenv("REGISTRATION", "open")  # Tests need open registration (Prod default is invite-only)
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     monkeypatch.setattr(deps, "FILES_DIR", tmp_path / "files")
     fonts_svc.clear_cache()
-    db.init_db()
+    shutil.copyfile(_empty_db, tmp_path / "app.db")
     with TestClient(main.app) as client:
         yield client
     fonts_svc.clear_cache()

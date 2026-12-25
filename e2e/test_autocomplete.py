@@ -2,8 +2,13 @@
 import re
 
 import pytest
-from helpers import create_doc, doc_project, put_file, register, type_source
+from helpers import create_doc, doc_project, put_file, register, still, type_source
 from playwright.sync_api import expect
+
+
+def _wait_listed(page, path):
+    """An uploaded file reaches the open page through a server event; completions and compiles know it from then on."""
+    expect(page.locator(f'#wsFiles [data-package-key="file::{path}"]')).to_be_attached()
 
 
 @pytest.mark.parametrize(("initial", "suffix", "wanted", "stale"), [
@@ -20,8 +25,7 @@ def test_completion_list_updates_while_typing(page, initial, suffix, wanted, sta
         for name in ('plot.typ', 'photo.typ'):
             response = put_file(page.request, doc_project(page.request, doc_id), name, 'Included text')
             assert response.ok, response.text()
-        # Reopen to load the uploaded names through the normal document flow.
-        page.locator('.doc.cur').click()
+            _wait_listed(page, name)
         type_source(page, '= Files ready')
         expect(page.locator('#preview .pvPage[data-done]').first).to_be_visible(timeout=60_000)
     type_source(page, initial)
@@ -44,7 +48,7 @@ def test_include_and_import_offer_quoted_paths_before_the_opening_quote(page):
     doc_id = page.locator('.doc.cur').get_attribute('data-package-key').split(':')[1]
     response = put_file(page.request, doc_project(page.request, doc_id), "chapters/intro.typ", "Introduction")
     assert response.ok, response.text()
-    page.locator('.doc.cur').click()
+    _wait_listed(page, "chapters/intro.typ")
     type_source(page, "= Ready")
     expect(page.locator("#preview .pvPage[data-done]").first).to_be_visible(timeout=60_000)
     selected = page.locator(".cm-tooltip-autocomplete li[aria-selected] .cm-completionLabel")
@@ -238,9 +242,9 @@ def test_bibliography_keys_complete_refs_and_cites(page):
     doc_id = page.locator('.doc.cur').get_attribute('data-package-key').split(':')[1]
     response = put_file(page.request, doc_project(page.request, doc_id), 'bibliography.bib', '@book{smith2020, title={Test}, year={2020}}')
     assert response.ok, response.text()
-    page.locator('.doc.cur').click()  # reopen to pick up the new .bib in the file list
+    _wait_listed(page, 'bibliography.bib')
     type_source(page, '#bibliography("bibliography.bib")\n\n')
-    expect(page.locator('#preview .pvPage[data-done]').first).to_be_visible(timeout=60_000)
+    still(page)  # the compile collects the citation keys
 
     item = page.locator('.cm-tooltip-autocomplete:not(.cm-tooltip-autocomplete-disabled) li').filter(
         has=page.locator('.cm-completionLabel', has_text=re.compile(r'^smith2020$')))

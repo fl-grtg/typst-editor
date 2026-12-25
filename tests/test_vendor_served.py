@@ -30,16 +30,16 @@ def test_vendor_page_urls_served_immutable(c):
     manifest = json.loads((ROOT / "vendor" / "manifest.json").read_text(encoding="utf-8"))
     for name in manifest["entry"].values():  # every primary asset is referenced by the page
         assert name in names, name
-    for name in names:
-        r = c.get(f"/vendor/{name}")
+    served = {name: c.get(f"/vendor/{name}") for name in names}
+    for name, r in served.items():
         assert r.status_code == 200, name
         assert r.headers.get("cache-control") == "public, max-age=31536000, immutable", name
-    js = c.get("/vendor/" + next(n for n in names if n.startswith("yjs-13")))
+    js = served[next(n for n in names if n.startswith("yjs-13"))]
     assert js.headers.get("content-type", "").split(";")[0] in {"text/javascript", "application/javascript"}
     wasm_names = [n for n in names if n.endswith(".wasm")]
     assert len(wasm_names) >= 2  # compiler + renderer, plus typstyle (Wave 2B)
     for name in wasm_names:
-        assert "wasm" in c.get(f"/vendor/{name}").headers.get("content-type", ""), name
+        assert "wasm" in served[name].headers.get("content-type", ""), name
 
 
 def test_vendor_unknown_is_404(c):

@@ -1,16 +1,29 @@
 """Shared selectors/flows for the browser smoke tests (ids come from web/index.shell.html)."""
+import time
+
 from playwright.sync_api import Locator, Page, expect
-from playwright.sync_api import TimeoutError as PwTimeout
+
+# The start of page n is on screen. The paper may begin a little above the pane:
+# a follow that aims at the first heading leaves the page margin partly cut off.
+PAGE_IN_VIEW = """(n) => {
+  const pv = document.getElementById('preview')
+  const s = pv.querySelector('.pvPage[data-page="' + n + '"]')
+  if (!s) return false
+  const pr = pv.getBoundingClientRect(), sr = s.getBoundingClientRect()
+  return sr.top >= pr.top - 40 && sr.top < pr.bottom
+}"""
 
 
 def _goto_home(page: Page) -> None:
-    # Ein Retry nur bei Navigation-Timeout: CI-Runner stallsen gelegentlich
-    # beim Kaltaufbau frischer Kontexte (15s), lokal + App-seitig unauffällig.
-    try:
-        page.goto("/")
-    except PwTimeout:
-        page.goto("/")
-    page.wait_for_function("window.__booted === true")
+    page.goto("/")  # waits until the app is ready, see conftest.py
+
+
+def wait_until(page: Page, condition, what: str = "condition") -> None:
+    """Wait for something only Python can see (a request that arrived, a file on the server)."""
+    deadline = time.monotonic() + 30
+    while not condition():
+        assert time.monotonic() < deadline, f"timed out waiting for {what}"
+        page.wait_for_timeout(50)  # also lets Playwright deliver events and route handlers
 
 
 def _check_name(name: str) -> None:
@@ -63,10 +76,10 @@ def hover_click(host: Locator, target: Locator) -> None:
 
 
 _STILL = """([sel, n]) => {
-  const el = document.querySelector(sel)
-  if (el.id === 'preview' && !window.__pvIdle()) return false
+  const el = document.querySelector(sel), app = window.__pvIdle ? window : window.opener  // the pop-out preview belongs to the main window
+  if (el.id === 'preview' && !app.__pvIdle()) return false
   const c = n && el.querySelector('.pvPage[data-page="' + n + '"][data-done] canvas')
-  if (n && !(c && window.__pvClickReady(c))) return false
+  if (n && !(c && app.__pvClickReady(c))) return false
   const r = (c || el).getBoundingClientRect(), key = [el.scrollTop, r.x, r.y, r.width, r.height].join()
   const still = key === window.__still
   window.__still = key
@@ -144,6 +157,8 @@ def open_project(page: Page, title: str) -> None:
     """Open a project from the full sidebar (clicking its name opens its document and project panel)."""
     full_sidebar(page)
     page.locator("#nav .fhd.project b", has_text=title).first.click()
+    if page.evaluate("() => !matchMedia('(max-width:720px)').matches"):
+        expect(page.locator("#wsHead .fhd.project")).to_contain_text(title)  # opening ends by switching the sidebar
 
 
 def open_settings(page: Page):

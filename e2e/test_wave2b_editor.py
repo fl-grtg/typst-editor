@@ -144,7 +144,6 @@ def test_10_line_wrap_setting(page):
     assert page.eval_on_selector(scroller, "n => n.scrollLeft") == 200
 
     page.reload()
-    page.wait_for_function("window.__booted === true")
     assert page.eval_on_selector("#cmWrap", "n => n.classList.contains('wrapOff')")
     assert page.evaluate("() => localStorage.getItem('typst_wrap')") == "0"
 
@@ -254,7 +253,6 @@ def test_11_shortcut_settings_conflict_reset(page):
     assert page.evaluate("() => [...document.querySelectorAll('#setPop .shortcutSettings .grp')].slice(1).every(g => parseFloat(getComputedStyle(g).borderTopWidth) > 0)")  # categories are divided
     assert page.evaluate("() => JSON.parse(localStorage.getItem('typst_shortcuts'))['format']") == "mod+alt+k"
     page.reload()
-    page.wait_for_function("window.__booted === true")
     expect(page.locator("#railAv")).to_be_visible()
     pop = open_settings(page)
     pop.locator('.setNavItem[data-category="shortcuts"]').click()

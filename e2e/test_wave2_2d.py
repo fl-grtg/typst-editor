@@ -4,7 +4,6 @@ from playwright.sync_api import expect
 
 
 def _open_settings(page):
-    page.wait_for_function("window.__booted === true")  # app ready (no document is open at the start)
     return open_settings(page)
 
 
@@ -112,7 +111,7 @@ def test_2d_sessions_theme_and_focus(page):
     assert page.locator("html").get_attribute("data-theme") is None
     # sessions list lives in its own category now: switch to it, check, switch back
     pop.locator('.setNavItem[data-category="sessions"]').click()
-    expect(pop.locator(".sessRow").first).to_be_visible(timeout=10_000)
+    expect(pop.locator(".sessRow").first).to_be_visible()
     expect(pop.get_by_text("No keys yet.", exact=True)).to_be_attached()
     pop.locator('.setNavItem[data-category="appearance"]').click()
     # Keyboard: focus the language menu, Tab moves on with a visible frame.

@@ -5,18 +5,10 @@ test_1: identical headings and body lines in three sections — the cursor in th
 test_2: a line that only matches the paper through a word run (`#emph[…]` hides
     source words) still finds its page.
 """
-from helpers import create_doc, register, still, type_source
+from helpers import PAGE_IN_VIEW, create_doc, register, still, type_source
 from playwright.sync_api import expect
 
 PREVIEW_TIMEOUT = 60_000
-
-PAGE_IN_VIEW = """(n) => {
-  const pv = document.getElementById('preview')
-  const s = pv.querySelector('.pvPage[data-page="' + n + '"]')
-  if (!s) return false
-  const pr = pv.getBoundingClientRect(), sr = s.getBoundingClientRect()
-  return sr.top >= pr.top - 5 && sr.top < pr.bottom
-}"""
 
 DUPLICATE_SECTIONS = """= Notes
 

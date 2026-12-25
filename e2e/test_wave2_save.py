@@ -36,7 +36,7 @@ def _type_offline(page, text):
     page.click("#cm .cm-content")
     page.keyboard.press("ControlOrMeta+End")
     page.keyboard.type(text, delay=30)
-    expect(page.locator("#cm .cm-content")).to_contain_text(text.strip(), timeout=10_000)
+    expect(page.locator("#cm .cm-content")).to_contain_text(text.strip())
 
 
 def test_9_idle_sends_no_save_requests(page):
@@ -44,7 +44,7 @@ def test_9_idle_sends_no_save_requests(page):
     create_doc(page, "2E idle doc")
     saves = _save_posts(page)
     type_source(page, "= Idle\n\nNo periodic saves")
-    expect(page.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
+    expect(page.locator("#wsTxt")).to_have_text("Live")
     page.wait_for_timeout(7_000)  # >2x SAVE_MS: any periodic saver would have fired
     assert saves == [], f"idle sent {len(saves)} save requests: {saves[:3]}"
     expect(page.locator("#cm .cm-content")).to_contain_text("No periodic saves")
@@ -54,21 +54,21 @@ def test_10_offline_and_back_keeps_text(page, ctx):
     register(page, "e2e_2e_conn")
     create_doc(page, "2E conn doc")
     type_source(page, "baseline")
-    expect(page.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
+    expect(page.locator("#wsTxt")).to_have_text("Live")
     cloud = page.locator("#wsDot")
     normal = cloud.evaluate("el => getComputedStyle(el).color")
     danger = page.locator("#eBadge").evaluate("el => getComputedStyle(el).color")
     assert normal != danger
     ctx.set_offline(True)
     try:
-        expect(page.locator("#wsTxt")).not_to_have_text("Live", timeout=10_000)
+        expect(page.locator("#wsTxt")).not_to_have_text("Live")
         expect(cloud).to_have_css("color", danger)
         _type_offline(page, " plus offline")
-        expect(page.locator("#save")).to_contain_text("Offline", timeout=10_000)
+        expect(page.locator("#save")).to_contain_text("Offline")
         expect(cloud).to_have_css("color", danger)
     finally:
         ctx.set_offline(False)
-    expect(page.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
+    expect(page.locator("#wsTxt")).to_have_text("Live")
     expect(cloud).to_have_css("color", normal)
     expect(page.locator("#cm .cm-content")).to_contain_text("plus offline")
     txt = page.locator("#cm .cm-content").inner_text()
@@ -80,12 +80,12 @@ def test_11_offline_sends_no_save_and_stays_quiet(page, ctx):
     register(page, "e2e_2e_nosave")
     create_doc(page, "2E offline doc")
     type_source(page, "baseline")
-    expect(page.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
-    expect(page.locator("#toast")).to_be_hidden(timeout=10_000)  # drain online phase: clean slate
+    expect(page.locator("#wsTxt")).to_have_text("Live")
+    expect(page.locator("#toast")).to_be_hidden()  # drain online phase: clean slate
     saves = _save_posts(page)  # isolate the offline window below
     ctx.set_offline(True)
     try:
-        expect(page.locator("#wsTxt")).not_to_have_text("Live", timeout=10_000)
+        expect(page.locator("#wsTxt")).not_to_have_text("Live")
         _type_offline(page, " plus offline")
         page.keyboard.press("ControlOrMeta+s")  # explicit save stays local too while offline
         seen = []
@@ -94,11 +94,11 @@ def test_11_offline_sends_no_save_and_stays_quiet(page, ctx):
             if page.locator("#toast").is_visible():
                 seen.append(page.locator("#toast").inner_text())
         assert saves == [], f"offline sent {len(saves)} save requests: {saves[:3]}"
-        expect(page.locator("#save")).to_contain_text("Offline", timeout=10_000)
+        expect(page.locator("#save")).to_contain_text("Offline")
         assert seen == [], f"offline showed {len(seen)} toast(s): {seen[0][:100]!r}"
     finally:
         ctx.set_offline(False)
-    expect(page.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
+    expect(page.locator("#wsTxt")).to_have_text("Live")
     page.wait_for_timeout(2_000)  # reconnect sync lands
     txt = page.locator("#cm .cm-content").inner_text()
     assert txt.count("plus offline") == 1, f"offline edit duplicated on reconnect: {txt[-120:]!r}"
@@ -108,10 +108,10 @@ def test_12_template_offline_stays_quiet(page, ctx):
     register(page, "e2e_2e_tploff")
     create_doc(page, "2E tpl doc")
     type_source(page, "template body")
-    expect(page.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
+    expect(page.locator("#wsTxt")).to_have_text("Live")
     open_private_copy(page, 'off.typ')
-    expect(page.locator("#title")).to_have_text("off.typ", timeout=15_000)
-    expect(page.locator("#toast")).to_be_hidden(timeout=10_000)  # drain online phase: clean slate
+    expect(page.locator("#title")).to_have_text("off.typ")
+    expect(page.locator("#toast")).to_be_hidden()  # drain online phase: clean slate
     seen = []
     ctx.set_offline(True)
     try:
@@ -120,7 +120,7 @@ def test_12_template_offline_stays_quiet(page, ctx):
             page.wait_for_timeout(500)
             if page.locator("#toast").is_visible():
                 seen.append(page.locator("#toast").inner_text())
-        expect(page.locator("#save")).to_contain_text("Offline", timeout=10_000)
+        expect(page.locator("#save")).to_contain_text("Offline")
         assert seen == [], f"offline showed {len(seen)} toast(s): {seen[0][:100]!r}"
     finally:
         ctx.set_offline(False)
@@ -134,20 +134,20 @@ def test_13_offline_draft_merges_after_reopening(page, ctx):
     register(page, "e2e_2e_draft")
     create_doc(page, "2E draft doc")
     type_source(page, "baseline")
-    expect(page.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
+    expect(page.locator("#wsTxt")).to_have_text("Live")
     doc = page.evaluate("JSON.parse(sessionStorage.getItem('typst_last_doc') || '{}').id")
     page.wait_for_function("async id => (await (await fetch('/api/docs/' + id)).json()).content === 'baseline'", arg=doc, polling=300)
     ctx.set_offline(True)
     try:
         page.evaluate("window.sockets.forEach(s => s.close())")  # set_offline only blocks new connections
-        expect(page.locator("#wsTxt")).not_to_have_text("Live", timeout=10_000)
+        expect(page.locator("#wsTxt")).not_to_have_text("Live")
         _type_offline(page, " mine")
         assert ctx.request.post(f"/api/docs/{doc}/save", data={"content": "theirs baseline", "force": True}).ok
         page.goto("about:blank")  # the room dies here, before it could sync
     finally:
         ctx.set_offline(False)
     page.goto("/")
-    expect(page.locator("#cm .cm-content")).to_have_text("theirs baseline", timeout=20_000)
+    expect(page.locator("#cm .cm-content")).to_have_text("theirs baseline")
     page.locator("#toast").get_by_role("button", name="Restore").click()
     expect(page.locator("#cm .cm-content")).to_have_text("theirs baseline mine")
     page.wait_for_function("async id => (await (await fetch('/api/docs/' + id)).json()).content === 'theirs baseline mine'", arg=doc, polling=300)
@@ -157,7 +157,7 @@ def test_14_refused_text_blocks_leaving_when_it_cannot_be_kept(page):
     register(page, "e2e_2e_refused")
     create_doc(page, "2E refused doc")
     type_source(page, "baseline")
-    expect(page.locator("#wsTxt")).to_have_text("Live", timeout=20_000)
+    expect(page.locator("#wsTxt")).to_have_text("Live")
     page.evaluate("""() => {
         const set = Storage.prototype.setItem
         Storage.prototype.setItem = function (key, value) {

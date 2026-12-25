@@ -24,7 +24,6 @@ def _project(page):
     assert put_file(api, pid, "Chapters/part.typ", "Part text").ok
     assert put_file(api, pid, "refs.bib", "@book{k, title={T}}").ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
     expand_project(page, "Tree")
     return pid, did
 
@@ -55,7 +54,7 @@ def test_tree_lists_documents_and_nested_files_and_opens_them_as_tabs(page):
     page.click("#cm .cm-content")
     page.keyboard.press("End")
     page.keyboard.type(" edited")
-    expect(page.locator("#save")).to_contain_text("Saved", timeout=20_000)
+    expect(page.locator("#save")).to_contain_text("Saved")
     assert page.request.get(f"/api/projects/{pid}/files/Chapters/part.typ").text() == "Part text edited"
     page.locator('#wsFiles [data-package-key="file::img/dot.png"]').click()
     expect(page.locator("#imageFile img")).to_be_visible()
@@ -91,7 +90,7 @@ def _import(page, name, data):
     for _ in range(10):  # a pick while the previous import still refreshes the sidebar is ignored (upBusy): pick again
         page.set_input_files("#docPick", files=[{"name": name, "mimeType": "application/zip", "buffer": data}])
         try:
-            expect(head).to_have_text(f"New project “{name.removesuffix('.zip')}”", timeout=1500)
+            expect(head).to_have_text(f"New project “{name.removesuffix('.zip')}”")
             break
         except AssertionError:
             pass

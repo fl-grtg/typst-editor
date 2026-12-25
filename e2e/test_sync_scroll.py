@@ -101,7 +101,7 @@ def test_outline_clicks_never_land_on_the_page_one_toc_and_scroll_stays_monotoni
     rows = page.locator("#ol .doc")
     for idx, want_page in ((0, 2), (2, 4), (1, 3), (0, 2)):
         rows.nth(idx).click()
-        page.wait_for_function("(want) => (" + VIS_PAGE + ")() === want", arg=want_page, timeout=15_000)
+        page.wait_for_function("(want) => (" + VIS_PAGE + ")() === want", arg=want_page)
         still(page)
         assert page.evaluate(VIS_PAGE) == want_page
 
@@ -128,7 +128,7 @@ def test_outline_clicks_never_land_on_the_page_one_toc_and_scroll_stays_monotoni
     page.wait_for_function("""() => {
       const pv = document.getElementById('preview')
       return pv.scrollTop > 0 && pv.scrollHeight - pv.clientHeight - pv.scrollTop < 2
-    }""", timeout=5_000)
+    }""")
 
 
 def test_asymmetric_repeated_headings_keep_page_one_anchored_and_click_every_page(page):
@@ -156,6 +156,6 @@ def test_asymmetric_repeated_headings_keep_page_one_anchored_and_click_every_pag
     for idx in range(rows.count()):
         want = int(rows.nth(idx).locator(".pg").inner_text())
         rows.nth(idx).click()
-        page.wait_for_function("(want) => (" + VIS_PAGE + ")() === want", arg=want, timeout=15_000)
+        page.wait_for_function("(want) => (" + VIS_PAGE + ")() === want", arg=want)
         still(page)
         assert page.evaluate(VIS_PAGE) == want

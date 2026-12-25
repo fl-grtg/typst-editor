@@ -529,7 +529,7 @@ function queueRender() {
   const delay = typeof pvPerfDelay === 'function' ? pvPerfDelay() : RENDER_MS
   renderT = setTimeout(render, delay)
 } // adaptive compile debounce: 50ms on fast docs, coalesces bursts on heavy docs
-window.__pvIdle = () => !window.__pvQueued && !window.__pvRenders // test hook: no compile queued or running, so pages, text index and links stay put
+window.__pvIdle = () => !window.__pvQueued && !window.__pvRenders && !syncAfterRender // test hook: no compile queued or running and no jump to the edited place due, so pages, text index, links and scroll position stay put
 window.__pvText = () => pvTexts.flat().map(i => i.s).join(' ') // test hook: extracted PDF text layer across pages
 async function pvFiles() { // stale list after a co-editor deleted a file: refresh once, then compile without it
   try { return await pvFilesOnce() } catch (e) {
@@ -539,21 +539,25 @@ async function pvFiles() { // stale list after a co-editor deleted a file: refre
     return pvFilesOnce()
   }
 }
-async function loadProjectFiles(force) { // the project file list (compile root of the open document); false = superseded
+async function loadProjectFiles(force) { // the project file list (compile root of the open document); false = another document is open
   if (!docId || !docProject) return true
   if (!force && !filesDirty && Date.now() - filesAt < FILES_TTL) return true // list only when changed/stale, not per keystroke
-  const id = docId, epoch = openN, n = ++filesLoadN
+  return filesFlight = fetchProjectFiles(++filesLoadN)
+}
+async function fetchProjectFiles(n) {
+  const id = docId, epoch = openN
   let r
   try { r = await api('GET', `/api/projects/${docProject}/files`) }
   catch (e) { console.warn('file list stale, using cache', e); return id === docId && epoch === openN } // 429/offline: reuse lastFiles, no wipe
-  if (id !== docId || epoch !== openN || n !== filesLoadN) return false
+  if (id !== docId || epoch !== openN) return false
+  if (n !== filesLoadN) return filesFlight // a newer load took over: wait for its list. Giving up made the preview start again, overtake the next load and never finish on a slow connection
   lastFiles = r.files; docResReadonly = r.readonly !== false
   filesDirty = false; filesAt = Date.now()
   const sig = docResReadonly + '|' + lastFiles.map(f => f.path + ':' + f.version).join('|')
   if (sig !== lastMedia) { lastMedia = sig; renderMediaChips(lastFiles); tabSig = ''; queueTabs(); globalThis.zoteroFollowTab?.() } // manager chips and tabs only on change
   return true
 }
-let filesLoadN = 0
+let filesLoadN = 0, filesFlight = null
 async function pvFilesOnce() { // file list + bytes + bib keys (no compiler mapping: worker preview and main-thread export share it)
   const myDoc = docId, epoch = openN
   if (!myDoc) return null
@@ -715,7 +719,7 @@ async function render() {
   }
 }
 async function renderNow(id) {
-  const preview = $('preview'), myDoc = docId, myTplName = tplName, myEpoch = openN
+  const preview = $('preview'), myDoc = docId, myTplName = tplName
   if (!myDoc || myTplName) return
   pvBar() // zoom pill extras once (needs consts from later files)
   if (pvWorkerFail || !pvEnsureWorker()) return renderDirect(id, preview) // no worker: main-thread compile
@@ -731,7 +735,7 @@ async function renderNow(id) {
     const tFiles = pNow()
     const pf = await pvFiles()
     const filesMs = pNow() - tFiles
-    if (!pf) { if (myEpoch === openN && myDoc === docId) queueRender(); return } // a resource poll superseded the list load: retry, no other render would
+    if (!pf) return // another document is open: its own render follows
     if (pvStale(id, myDoc, myTplName)) return // stale: skip wasted compile
     const tFonts = pNow()
     const rf = await collectRenderFonts(main)

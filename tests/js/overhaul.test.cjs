@@ -110,7 +110,7 @@ test('a file opened before the file list knows it saves against the version it w
   const c = context({ activeFile: '', tabDirty: false, tabSeq: 0, TEXT_EXT: /\.(typ|bib|csv|tsv|json|yaml|yml|toml|xml|txt|csl)$/i,
     lastFiles: [], loadProjectFiles: async () => false, fileRead: async () => ({ text: 'New file', version: 'v-read' }),
     flushTab: async () => true, stashFileLive: () => true, tabSaveState: () => {}, setT: text => { shown = text },
-    cm: { dispatch: () => {} }, editableComp: { reconfigure: () => {} }, editMode: () => {},
+    cm: { dispatch: () => {} }, editableComp: { reconfigure: () => {} }, tabLock: () => {},
     paintTabs: () => {}, paintOwn: () => {}, paintShared: () => {}, lastShared: [], gutter: () => {}, closePop: () => {}, paintOutline: () => {},
     tabRestoreState: () => {}, scrollApplyEditor: () => {}, paintErr: () => {}, queueRender: () => {}, reanchor: () => {}, refreshHl: () => {},
     offerFileStash: async () => {}, tabSig: '', RangeSet: { of: () => {} }, setHl: { of: () => {} },
@@ -324,10 +324,26 @@ test('a superseded project file list is dropped, the newest one sets the list an
   lists[1].resolve({ files: [{ path: 'b.png', version: 'v2' }], readonly: false })
   assert.equal(await fresh, true)
   lists[0].resolve({ files: [{ path: 'a.png', version: 'v1' }], readonly: true })
-  assert.equal(await old, false)
+  assert.equal(await old, true)
   assert.deepEqual(c.lastFiles.map(f => f.path), ['b.png'])
   assert.equal(c.docResReadonly, false)
   assert.equal(c.filesDirty, false)
+})
+
+test('an overtaken project file list waits for the newest one instead of giving up', async () => {
+  const lists = [deferred(), deferred()]
+  let calls = 0, settled = false
+  const c = context({ docProject: 'project-a', filesDirty: true, filesAt: 0, FILES_TTL: 15000, lastMedia: '', docResReadonly: true,
+    api: () => lists[calls++].promise, renderMediaChips: () => {}, queueTabs: () => {}, console })
+  vm.runInContext(part('web/js/50-preview.js', 'async function loadProjectFiles(', 'async function pvFilesOnce('), c)
+  const old = c.loadProjectFiles(true).then(ok => { settled = true; return ok })
+  c.loadProjectFiles(true)
+  lists[0].resolve({ files: [{ path: 'a.png', version: 'v1' }], readonly: true })
+  await new Promise(done => setImmediate(done))
+  assert.equal(settled, false) // giving up here restarted the preview, which overtook the next load, and so on
+  lists[1].resolve({ files: [{ path: 'b.png', version: 'v2' }], readonly: false })
+  assert.equal(await old, true)
+  assert.deepEqual(c.lastFiles.map(f => f.path), ['b.png'])
 })
 
 test('sidebar role changes disable the main editor in place and preserve drafts and Yjs', () => {

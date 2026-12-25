@@ -3,7 +3,7 @@ import re
 import struct
 import zlib
 
-from helpers import create_doc, preview_click, put_file, put_source, register, still
+from helpers import PAGE_IN_VIEW, create_doc, preview_click, put_file, put_source, register, still
 from playwright.sync_api import expect
 
 PREVIEW_TIMEOUT = 60_000
@@ -70,14 +70,6 @@ Beta tail line.
 '''
 LINES = MAIN.split('\n')
 
-PAGE_IN_VIEW = """(n) => {
-  const pv = document.getElementById('preview')
-  const s = pv.querySelector('.pvPage[data-page="' + n + '"]')
-  if (!s) return false
-  const pr = pv.getBoundingClientRect(), sr = s.getBoundingClientRect()
-  return sr.top >= pr.top - 5 && sr.top < pr.bottom
-}"""
-
 
 def _png(w=32, h=12):
     def chunk(kind, data):
@@ -128,7 +120,6 @@ def _setup(page, slug, title, source, pages=PAGES, headings=2, resources=True, e
     if extra_typ:  # a second source file: the multi-source guard must be exercised, not bypassed
         assert put_file(page.request, doc['project_id'], extra_typ, b'= Extra\n').ok
     page.reload()
-    page.wait_for_function('window.__booted === true')
     page.locator('aside .doc.sub', has_text=title).first.click()
     put_source(page, source)
     _ready(page, pages, headings)
@@ -191,7 +182,7 @@ def test_cursor_on_an_image_line_shows_its_page(page):
             break
         page.keyboard.press('ArrowDown')
     assert _line(page) == 11, _line(page)
-    page.wait_for_function(PAGE_IN_VIEW, arg=2, timeout=10_000)  # the cursor on the image line shows its page
+    page.wait_for_function(PAGE_IN_VIEW, arg=2)  # the cursor on the image line shows its page
 
 def test_a_textless_page_scrolls_the_editor_to_its_line(page):
     register(page, 'e2e_sync_textless')
@@ -201,7 +192,6 @@ def test_a_textless_page_scrolls_the_editor_to_its_line(page):
     filler = '\n'.join(f'Filler line {i:03d}.' for i in range(80))
     source = filler + '\n\n#pagebreak()\n\n#image("dot.png", width: 200pt)\n\n#pagebreak()\n\nLast tail line.\n'
     page.reload()
-    page.wait_for_function('window.__booted === true')
     page.locator('aside .doc.sub', has_text='Textless page doc').first.click()
     put_source(page, source)
     expect(page.locator('#preview .pvPage[data-done] canvas').first).to_be_visible(timeout=PREVIEW_TIMEOUT)
@@ -220,5 +210,5 @@ def test_a_textless_page_scrolls_the_editor_to_its_line(page):
     page.mouse.move(pv['x'] + pv['width'] / 2, pv['y'] + pv['height'] / 2)
     # a reader wheel: a script scroll right after the editor keys counts as the editor still leading
     page.mouse.wheel(0, slot.evaluate("s => s.getBoundingClientRect().top - document.getElementById('preview').getBoundingClientRect().top"))
-    page.wait_for_function("b => document.querySelector('#cm .cm-scroller').scrollTop > b + 200", arg=before, timeout=10_000)  # reader scroll -> follow estimate
+    page.wait_for_function("b => document.querySelector('#cm .cm-scroller').scrollTop > b + 200", arg=before)  # reader scroll -> follow estimate
     assert page.evaluate(PAGE_IN_VIEW, pages - 1)

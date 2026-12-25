@@ -1,7 +1,7 @@
 """Settings trigger: rail avatar opens the account menu (Settings + Sign out), and Settings has Sign out."""
 import base64
 
-from helpers import create_doc, open_settings, register
+from helpers import create_doc, open_settings, register, wait_until
 from playwright.sync_api import expect
 
 
@@ -314,3 +314,23 @@ def test_zotero_connect_stays_readable_and_allows_retry(page):
     expect(field).to_be_editable()
     expect(field).to_be_focused()
     expect(field).to_have_value("test-key")
+
+
+def test_settings_data_arriving_late_keeps_an_open_menu(page):
+    register(page, "e2e_set_late")
+    held = []
+    page.route("**/api/sessions", lambda route: held.append(route))
+    pop = open_settings(page)
+    pop.locator('.setNavItem[data-category="editor"]').click()
+    pop.locator("#spellSel").click()
+    german = page.get_by_role("menuitem", name="German")
+    expect(german).to_be_visible()
+    wait_until(page, lambda: held, "the sessions request")
+    with page.expect_response("**/api/sessions"):
+        held[0].continue_()
+    page.evaluate("() => new Promise(done => setTimeout(done, 0))")  # the answer's handlers ran
+    expect(german).to_be_visible()
+    german.click()
+    expect(pop.locator("#spellSel")).to_have_text("German")
+    pop.locator('.setNavItem[data-category="sessions"]').click()
+    expect(pop.get_by_text("This device")).to_be_visible()  # painted once the menu closed

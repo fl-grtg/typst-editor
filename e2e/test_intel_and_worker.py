@@ -12,7 +12,6 @@ def _open_project(page, name, main_source, files):
     for path, content in files.items():
         assert put_file(page.request, pid, path, content).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
     page.locator("#nav .fhd.project b", has_text="Main").first.click()
     expect(page.locator("#title")).to_have_text("Main")
     wait_doc_sync(page)
@@ -141,7 +140,6 @@ def test_real_worker_delta_shadow_error_recovery_and_doc_switch(page):
     ).json()["id"]
     assert did2
     page.reload()
-    page.wait_for_function("window.__booted === true")
     page.locator("#nav .fhd.project b", has_text="Main").first.click()
     page.locator("#wsFiles .doc", has_text="Main").first.click()
     expect(page.locator("#title")).to_have_text("Main")
@@ -164,7 +162,7 @@ def test_real_worker_delta_shadow_error_recovery_and_doc_switch(page):
     page.locator("#tabs .tab", has_text="Main").first.click()
     expect(page.locator("#title")).to_have_text("Main")
     type_source(page, '#include "part.typ"\n#unknown_broken_fn_xyz()\n')
-    expect(page.locator("#eBadge")).to_be_visible(timeout=20_000)
+    expect(page.locator("#eBadge")).to_be_visible()
     type_source(page, '#include "part.typ"\nRecovered v3 ok\n')
     page.wait_for_function("() => (window.__pvText && window.__pvText()).includes('Recovered v3 ok')", timeout=30_000)
 

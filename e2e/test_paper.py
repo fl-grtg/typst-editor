@@ -76,7 +76,6 @@ def _project(page: Page) -> str:
 
 def _open(page: Page) -> None:
     page.reload()
-    page.wait_for_function("window.__booted === true")
     open_project(page, "Paper")
     page.wait_for_function("window.__paper.now()", timeout=60_000)
 
@@ -106,7 +105,7 @@ def test_select_copy_and_comment_on_the_page(ctx):
     page.wait_for_function("window.__paper.marks.length === 3")
     assert sorted(_marks(page)) == wanted
     page.reload()  # the app opens the same document again by itself
-    page.wait_for_function("window.__booted === true && window.__paper?.now()", timeout=60_000)
+    page.wait_for_function("window.__paper?.now()", timeout=60_000)
     page.wait_for_function("window.__paper.marks.length === 3")
     assert sorted(_marks(page)) == wanted
 
@@ -317,7 +316,6 @@ def test_touch_hold_selects_a_word_and_a_handle_extends_it(browser, base_url):
         register(page, "paper_touch")
         _project(page)
         page.reload()
-        page.wait_for_function("window.__booted === true")
         page.locator(".wDocTile", has_text="Paper").tap()
         page.locator("#vRead").tap()
         page.wait_for_function("window.__paper.now()", timeout=60_000)

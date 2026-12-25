@@ -51,7 +51,6 @@ def test_personal_resource_rename_after_sidebar_refresh(page):
     response = page.request.post("/api/templates", data={"name": "module.typ", "content": "= Module"})
     assert response.ok, response.text()
     page.reload()
-    page.wait_for_function("window.__booted === true")
 
     modules_panel(page)
     row = page.locator("#tpls .doc").filter(has=page.locator(".t", has_text="module.typ")).first
@@ -120,7 +119,6 @@ def test_sidebar_project_menu_opens_anchored(page):
     response = page.request.post("/api/projects", data={"title": "Sidebar project"})
     assert response.ok, response.text()
     page.reload()
-    page.wait_for_function("window.__booted === true")
 
     group = page.locator(".project-group").filter(has=page.locator(".fhd.project b", has_text="Sidebar project")).first
     head = group.locator(".fhd.project")
@@ -154,9 +152,9 @@ def test_project_switcher_icons_scroll_and_search(page):
     pid = api.post("/api/projects", data={"title": "Team"}).json()["id"]
     assert api.post(f"/api/projects/{pid}/members", data={"username": "switch_peer", "role": "editor"}).ok
     page.goto("/")
-    page.wait_for_function("window.__booted === true")
     folder = page.locator("#nav .fhd.project", has_text="Folder 9")
     hover_click(folder, folder.locator(".pinBtn"))
+    expect(folder.locator(".pinBtn")).to_have_attribute("aria-pressed", "true")  # saved on the server first
     open_project(page, "Folder 0")
     page.locator("#wsHead .wsName").click()
     pop = page.locator("#projPop")
@@ -235,7 +233,6 @@ def test_copy_submenu_can_be_reached_with_the_mouse(page):
     box = copy.bounding_box()
     assert box
     page.mouse.move(box["x"] + box["width"] - 10, box["y"] + box["height"] / 2)
-    page.wait_for_timeout(150)
     page.mouse.move(box["x"] + box["width"] + 24, box["y"] + box["height"] / 2 + 12, steps=6)
     page.wait_for_timeout(450)  # longer than the old instant-close window
     expect(sub).to_be_visible()
@@ -253,7 +250,6 @@ def test_copy_to_another_folder_keeps_the_document_title(page):
     pid = next(d["project_id"] for d in page.request.get("/api/docs").json()["own"] if d["title"] == "Keep title")
     assert page.request.post(f"/api/projects/{pid}/folders", data={"path": "target"}).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
 
     row = page.locator(":is(#own, #wsFiles) .doc").filter(has=page.locator(".t", has_text="Keep title")).first
     row.hover()
@@ -275,7 +271,6 @@ def test_folder_module_submenu_skips_the_type_picker(page):
     pid = next(d["project_id"] for d in page.request.get("/api/docs").json()["own"] if d["title"] == "Folder module")
     assert page.request.post(f"/api/projects/{pid}/folders", data={"path": "sub"}).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
 
     folder = page.locator("aside .fhd.folder").filter(has=page.locator("b", has_text="sub")).first
     folder.hover()
@@ -287,8 +282,8 @@ def test_folder_module_submenu_skips_the_type_picker(page):
 
     inp = page.locator("aside input.renameInput")
     expect(inp).to_have_value("file.typ")  # suggested name with the chosen extension
-    page.wait_for_timeout(50)
-    assert inp.evaluate("el => [el.selectionStart, el.selectionEnd]") == [0, 4]  # only "file" is selected
+    expect(inp).to_be_focused()
+    page.wait_for_function("() => { const i = document.activeElement; return i.selectionStart === 0 && i.selectionEnd === 4 }")  # only "file" is selected
     inp.fill("mod")
     inp.press("Enter")
     expect(page.locator("#modal")).to_be_hidden()
@@ -305,8 +300,8 @@ def test_module_suggestion_selects_only_the_name(page):
 
     inp = page.locator("#tpls input.renameInput")
     expect(inp).to_have_value("file.typ")
-    page.wait_for_timeout(50)
-    assert inp.evaluate("el => [el.selectionStart, el.selectionEnd]") == [0, 4]
+    expect(inp).to_be_focused()
+    page.wait_for_function("() => { const i = document.activeElement; return i.selectionStart === 0 && i.selectionEnd === 4 }")
     inp.fill("quick")
     inp.press("Enter")
     expect(page.locator("#tpls .doc .t", has_text="quick.typ")).to_be_visible()
@@ -318,7 +313,6 @@ def test_rename_keeps_the_folder_path_out_of_the_input(page):
     pid = next(d["project_id"] for d in page.request.get("/api/docs").json()["own"] if d["title"] == "Rename path")
     assert put_file(page.request, pid, "sub/notes.typ", "= Notes").ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
 
     row = page.locator("aside .doc").filter(has=page.locator(".t", has_text="notes.typ")).first
     row.hover()
@@ -326,8 +320,8 @@ def test_rename_keeps_the_folder_path_out_of_the_input(page):
     page.locator("#menu button").filter(has_text="Rename").click()
     inp = page.locator("aside input.renameInput")
     expect(inp).to_have_value("notes.typ")  # no "sub/" prefix
-    page.wait_for_timeout(50)
-    assert inp.evaluate("el => [el.selectionStart, el.selectionEnd]") == [0, 5]
+    expect(inp).to_be_focused()
+    page.wait_for_function("() => { const i = document.activeElement; return i.selectionStart === 0 && i.selectionEnd === 5 }")
     inp.fill("renamed.typ")
     inp.press("Enter")
     expect(page.locator("#modal")).to_be_hidden()  # nothing quotes it: no confirmation
@@ -345,7 +339,6 @@ def test_duplicate_document_does_not_clone_files_in_other_folders(page):
     assert uploaded.ok, uploaded.text()
 
     page.reload()
-    page.wait_for_function("window.__booted === true")
     row = page.locator(":is(#own, #wsFiles) .doc").filter(has=page.locator(".t", has_text="Duplicate files")).first
     row.hover()
     row.locator("button[data-side-menu]").click()
@@ -363,7 +356,6 @@ def test_folder_upload_lands_in_that_folder(page):
     pid = next(d["project_id"] for d in page.request.get("/api/docs").json()["own"] if d["title"] == "Folder upload")
     assert page.request.post(f"/api/projects/{pid}/folders", data={"path": "sub"}).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
 
     for name, mime, data in (("note.txt", "text/plain", b"hello"), ("pic.png", "image/png", b"\x89PNG\r\n")):
         folder = page.locator("aside .fhd.folder").filter(has=page.locator("b", has_text="sub")).first
@@ -400,7 +392,6 @@ def test_folder_upload_input_survives_garbage_collection(page):
     pid = next(d["project_id"] for d in page.request.get("/api/docs").json()["own"] if d["title"] == "Folder upload gc")
     assert page.request.post(f"/api/projects/{pid}/folders", data={"path": "sub"}).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
     page.evaluate("HTMLInputElement.prototype.click = function () { window.__picked = new WeakRef(this) }")  # no real dialog
 
     folder = page.locator("aside .fhd.folder").filter(has=page.locator("b", has_text="sub")).first
@@ -417,7 +408,6 @@ def test_empty_trash_lives_behind_the_section_three_dot(page):
     doc = next(d for d in page.request.get("/api/docs").json()["own"] if d["title"] == "Trash menu doc")
     assert page.request.delete(f"/api/docs/{doc['id']}").ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
 
     trash_panel(page)
     head = page.locator("#trashH")
@@ -449,7 +439,6 @@ def test_module_and_trash_rows_sit_close_to_their_sections(page):
     doc = next(d for d in page.request.get("/api/docs").json()["own"] if d["title"] == "Indent trash")
     assert page.request.delete(f"/api/docs/{doc['id']}").ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
 
     modules_panel(page)
     assert page.locator("#tpls .doc").first.evaluate("el => getComputedStyle(el).marginLeft") == "0px"
@@ -466,7 +455,6 @@ def test_move_into_a_subfolder_and_copy_to_another_project(page):
     target_pid = page.request.post("/api/projects", data={"title": "Transfer target"}).json()["id"]
     assert page.request.post(f"/api/projects/{target_pid}/folders", data={"path": "ablage"}).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
 
     def row():
         item = page.locator(":is(#own, #wsFiles) .doc").filter(has=page.locator(".t", has_text="Transfer source")).first
@@ -516,7 +504,6 @@ def test_read_only_member_can_still_copy_entries_out_of_a_shared_project(page, b
         register(peer, "e2e_ro_reviewer")
         assert page.request.post(f"/api/projects/{pid}/members", data={"username": "e2e_ro_reviewer", "role": "reviewer"}).ok
         peer.reload()
-        peer.wait_for_function("window.__booted === true")
         recent = peer.locator('[aria-labelledby="wRecentH"]')
         expect(recent.locator(".wDocTile", has_text="Shared source").locator(".wShared")).to_have_accessible_name("shared by e2e_ro_owner")
         expect(recent.locator(".wDocTile", has_text="Tutorial").locator(".wShared")).to_have_count(0)
@@ -550,7 +537,6 @@ def test_folder_copy_to_another_project_is_rolled_back_when_an_entry_conflicts(p
     assert page.request.post(f"/api/projects/{pid}/docs", data={"title": "A ok", "folder": "src", "content": "fine"}).ok
     assert page.request.post(f"/api/projects/{pid}/docs", data={"title": "B needs util", "folder": "src", "content": '#include "/util.typ"'}).ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
 
     row = page.locator(":is(#own, #wsFiles) .fhd.folder").filter(has=page.locator("b", has_text="src")).first
     row.hover()
@@ -592,7 +578,7 @@ def test_a_stale_sidebar_list_never_closes_a_fresh_document(page):
 
     held["route"].fulfill(response=held["response"])
     page.unroute("**/api/docs")
-    page.wait_for_timeout(1500)
+    page.wait_for_timeout(500)  # the late list must not switch the document
     expect(page.locator("#title")).to_have_text("Stale list B")
 
 
@@ -630,7 +616,6 @@ def test_trash_groups_projects_and_folders_and_deletes_or_restores_them_whole(pa
         assert put_file(api, projects[title], "data.csv", "a,b").ok
         assert api.delete(f"/api/projects/{projects[title]}").ok
     page.reload()
-    page.wait_for_function("window.__booted === true")
     trash_panel(page)
 
     groups = page.locator("#trash .trashGroup")
