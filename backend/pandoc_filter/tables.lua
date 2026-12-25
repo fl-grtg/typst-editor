@@ -62,6 +62,7 @@ end
 -- the memory is full. So we estimate the lines, rather too many: a page has about 45. A header is also repeated on
 -- the next page, with every label in it, and a label must be unique.
 local LONG = 20
+local PAGE = 32  -- a figure of up to so many lines moves to the next page as a whole; table rows are taller than lines
 local function lines(blocks, width)
   local n, once = 0, false  -- once: must not be repeated
   local function text(b) n = n + 1 + #str(b) // width end
@@ -73,7 +74,7 @@ local function lines(blocks, width)
     RawInline = function(x) if x.text:match(' <[^<> ]+>$') then once = true end end}
   return n, once
 end
-local function row_lines(list, columns)
+local function row_lines(list, columns, limit)
   local all, any = 0, false
   for _, r in ipairs(list) do
     local most = 0
@@ -82,7 +83,7 @@ local function row_lines(list, columns)
       most = math.max(most, n); any = any or once
     end
     all = all + most
-    if all > LONG then break end
+    if all > limit then break end
   end
   return all, any
 end
@@ -90,12 +91,12 @@ end
 function shapes.Table(t)
   local plain = #t.caption.long == 0 and not wanted[t.identifier]
   local columns, id = math.max(#t.colspecs, 1), t.identifier
-  local head, once = row_lines(t.head.rows, columns)
+  local head, once = row_lines(t.head.rows, columns, LONG)
   if not plain then
     counted('tbl', t.attributes['x-typed'])
-    local all = head + lines(t.caption.long, 80) + row_lines(t.foot.rows, columns)
-    for _, b in ipairs(t.bodies) do if not C.long_figure then all = all + row_lines(b.body, columns) end end
-    C.long_figure = C.long_figure or all > LONG
+    local all = head + lines(t.caption.long, 80) + row_lines(t.foot.rows, columns, PAGE)
+    for _, b in ipairs(t.bodies) do if not C.long_table then all = all + row_lines(b.body, columns, PAGE) end end
+    C.long_table = C.long_table or all > PAGE
   end
   local call = table_call(prepare(t), once or head > LONG)
   return plain and rawblock('#' .. call) or figure(call, prepare(pandoc.Div(t.caption.long)).content, id), false
@@ -126,7 +127,7 @@ function shapes.Figure(f)
     else other = true end
   end
   counted('fig', f.attributes['x-typed'])
-  C.long_figure = C.long_figure or lines(f.content, 80) + lines(f.caption.long, 80) > LONG + 4
+  C.long_figure = C.long_figure or (#pictures ~= 1 or other) and lines(f.content, 80) + lines(f.caption.long, 80) > PAGE
   local body
   if #pictures == 1 and not other then
     local call, text = image_call(pictures[1])

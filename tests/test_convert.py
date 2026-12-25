@@ -253,6 +253,17 @@ def test_many_cells_headings_and_formulas_keep_their_order(tmp_path):
     assert found == [(str(i),) * 5 for i in range(300)], text[:600]
 
 
+def test_only_a_table_longer_than_a_page_is_split(tmp_path):
+    picture = "![" + "A long caption. " * 30 + "](a.svg)\n\n"
+    def rows(n): return "| a | b |\n|---|---|\n" + "".join(f"| row{i}x | b |\n" for i in range(n)) + "\n: Caption\n"
+    text, _ = run("markdown", (picture + rows(30)).encode(), tmp_path, {"a.svg": SVG})
+    words = pdf_words(tmp_path)
+    assert "breakable" not in text and all(f"row{i}x" in words for i in range(30))
+    text, _ = run("markdown", (picture + rows(33)).encode(), tmp_path, {"a.svg": SVG})
+    words = pdf_words(tmp_path)
+    assert "#show figure.where(kind: table): set block(breakable: true)" in text and all(f"row{i}x" in words for i in range(33))
+
+
 def test_a_reference_to_a_heading_shows_its_text(tmp_path):
     source = b"# My *first* part {#sec:a}\n\nSee @sec:a and [@sec:a].\n\n| a |\n|---|\n| in @sec:a |\n"
     text, _ = run("markdown", source, tmp_path)

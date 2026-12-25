@@ -332,7 +332,10 @@ local function title_block(meta, front, authors, blocks)
   if number_headings then out[#out + 1] = '#set heading(numbering: "1.1")' end
   if number_equations then out[#out + 1] = '#set math.equation(numbering: "(1)")' end
   if enum_pattern and enum_pattern ~= '1.' and not enum_pattern:match('^1+%.$') then out[#out + 1] = '#set enum(numbering: ' .. quoted(enum_pattern) .. ')' end
-  if C.long_figure then out[#out + 1] = '#show figure: set block(breakable: true)' end
+  -- For tables only if that is enough: a picture must not lose its caption to the next page.
+  if C.long_figure or C.long_table then
+    out[#out + 1] = '#show figure' .. (C.long_figure and '' or '.where(kind: table)') .. ': set block(breakable: true)'
+  end
   local result = pandoc.Blocks{}
   if #out > 0 then result:insert(rawblock(table.concat(out, '\n'))) end
   if #head > 0 then result:insert(rawblock('#align(center)[\n  ' .. table.concat(head, '\n\n  ') .. '\n]')) end
