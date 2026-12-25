@@ -645,7 +645,8 @@ def merge3(base: str, ours: str, theirs: str, work: textdiff.Work | None = None,
     # Rows that repeat can mislead the diff: into a clash that is none, a row at the wrong place, a doubled passage.
     # Item by item both texts of a clash stay, so nothing is lost by taking that merge when it changes much less.
     tight, clash_too, size_too = _merge(base, ours, theirs, mine or _linear_spans(base, ours), _linear_spans(base, theirs), both, False)
-    return tight if not exact or size_too * 2 < size or (clash and not clash_too) else merged
+    grown = len(ours) + len(theirs) - len(base) + 1000
+    return tight if not exact or size_too * 2 < size or (clash and not clash_too) or max(0, len(tight) - grown) * 2 < len(merged) - grown else merged
 
 
 def _linear_spans(old: str, new: str) -> list[tuple[int, int, str]]:
@@ -665,16 +666,21 @@ def _merge(base: str, ours: str, theirs: str, mine: list[tuple[int, int, str]], 
     starts, ends = [s for s, _, _ in mine], [e for _, e, _ in mine]  # both rise, so only the neighbours can clash
     moved = [0, *accumulate(len(n) - (e - s) for s, e, n in mine)]
     out, at, clash, size, grown, kept_to = [], 0, False, 0, 0, 0
-    kept: list[tuple[int, str]] = []
+    kept: list[tuple[int, str, bool]] = []  # (where, text, as lines of their own)
     for ts, te, new in others:
         first, last = bisect_left(ends, ts), bisect_right(starts, te)  # overlaps or touches
         if any(clashing(ts, te, new, *span) for span in mine[first:last]):
             if (ts, te, new) not in mine[first:last]:
                 clash = True
                 if both and new.strip() and all(new != n for _, _, n in mine[first:last]):
+                    place = size + max(0, ends[last - 1] + moved[last] - at)
                     top, low = max(kept_to, theirs.rfind("\n", 0, ts + grown) + 1), theirs.find("\n", ts + grown + len(new)) + 1 or len(theirs)
+                    if low - top > 5000:  # no table row: only what is new there, apart from the words around it
+                        kept.append((place, f" {new.strip()} ", False))
+                        grown += len(new) - (te - ts)
+                        continue
                     before = set(base[base.rfind("\n", 0, ts) + 1:base.find("\n", te) + 1 or len(base)].splitlines())
-                    kept.append((size + max(0, ends[last - 1] + moved[last] - at), "".join(x.rstrip("\r\n") + "\n" for x in theirs[top:low].splitlines() if x not in before)))
+                    kept.append((place, "".join(x.rstrip("\r\n") + "\n" for x in theirs[top:low].splitlines() if x not in before), True))
                     kept_to = low
         else:
             d = moved[bisect_right(ends, ts)]
@@ -684,9 +690,9 @@ def _merge(base: str, ours: str, theirs: str, mine: list[tuple[int, int, str]], 
         grown += len(new) - (te - ts)
     merged = "".join([*out, ours[at:]])
     parts, at = [], 0
-    for place, lines in kept:
-        end = place if merged[max(0, place - 1):place] in ("", "\n") else merged.find("\n", place) + 1 or len(merged)
-        parts += [merged[at:end], "\n" if lines and end and merged[end - 1] != "\n" else "", lines]
+    for place, lines, whole in kept:
+        end = max(at, place if not whole or merged[max(0, place - 1):place] in ("", "\n") else merged.find("\n", place) + 1 or len(merged))
+        parts += [merged[at:end], "\n" if whole and lines and end and merged[end - 1] != "\n" else "", lines]
         at = end
     return "".join([*parts, merged[at:]]), clash, sum(e - s + len(n) for s, e, n in [*mine, *others])
 

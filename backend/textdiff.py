@@ -254,7 +254,8 @@ def _rising(pairs: list[tuple[int, int]]) -> list[tuple[int, int]]:
 
 def _pairs(a: list[str], b: list[str]) -> list[tuple[int, int]]:
     """Equal items (i, j), rising on both sides, in linear time: first those found once on both sides, so that blank lines
-    cannot lead astray, and between them the n-th occurrences of the others."""
+    cannot lead astray. Between them it goes on at the nearest place where three items are equal again (rows that repeat would
+    look shifted otherwise), and where there is none with the n-th occurrences."""
     in_a, in_b = Counter(a), Counter(b)
     at = {item: j for j, item in enumerate(b) if in_b[item] == 1}
     out: list[tuple[int, int]] = []
@@ -263,11 +264,22 @@ def _pairs(a: list[str], b: list[str]) -> list[tuple[int, int]]:
         x, y = a[i1:i2], b[j1:j2]
         top, low = ends(x, y)
         out += [(i1 + n, j1 + n) for n in range(top)]
+        i, j, end_x, end_y = top, top, len(x) - low, len(y) - low
+        while i < end_x and j < end_y:
+            if x[i] == y[j]:
+                out.append((i1 + i, j1 + j))
+                i, j = i + 1, j + 1
+                continue
+            skip = next(((n, d - n) for d in range(1, 25) for n in range(d + 1) if i + n < end_x and j + d - n < end_y
+                         and x[i + n] == y[j + d - n] and x[i + n:i + n + 3] == y[j + d - n:j + d - n + 3]), None)
+            if not skip:
+                break
+            i, j = i + skip[0], j + skip[1]
         places: dict[str, list[int]] = {}
-        for j in range(len(y) - low - 1, top - 1, -1):
-            places.setdefault(y[j], []).append(j)
-        rest = [(i, places[x[i]].pop()) for i in range(top, len(x) - low) if places.get(x[i])]
-        out += [(i1 + i, j1 + j) for i, j in _rising(rest)]
+        for n in range(end_y - 1, j - 1, -1):
+            places.setdefault(y[n], []).append(n)
+        rest = [(n, places[x[n]].pop()) for n in range(i, end_x) if places.get(x[n])]
+        out += [(i1 + n, j1 + m) for n, m in _rising(rest)]
         out += [(i2 - n, j2 - n) for n in range(low, 0, -1)]
         if i2 < len(a) or j2 < len(b):
             out.append((i2, j2))

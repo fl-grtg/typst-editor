@@ -352,3 +352,23 @@ def test_no_live_text_lands_in_another_row_or_inside_a_word():
         worse += plain == right != merged
         better += merged == right != plain
     assert not worse and better > 5
+
+
+@pytest.mark.parametrize("budget", [None, 0])
+def test_a_repeating_table_does_not_grow_when_both_sides_change_many_rows(budget):
+    r = random.Random(9)
+    rows = [f"{i % 21};{i % 7};wert {i % 3}\n" for i in range(6000)]
+    write, live = rows[:], rows[:]
+    for side, mark, count in ((write, "S", 300), (live, "L", 10)):
+        for n, i in enumerate(sorted(r.sample(range(len(rows)), count), reverse=True)):
+            side[i:i + r.choice([0, 1, 1, 2])] = [f"{mark}{n}x\n"]
+    base, ours, theirs = "".join(rows), "".join(write), "".join(live)
+    merged = sync.merge3(base, ours, theirs, None if budget is None else textdiff.Work(budget))
+    assert abs(len(merged) - (len(ours) + len(theirs) - len(base))) < 500
+    assert not {x for x in write + live if x[0] in "SL"} - set(merged.splitlines(True))
+
+
+def test_a_clash_in_one_long_line_does_not_double_the_line():
+    line = "ja nein " * 2000
+    merged = sync.merge3(line, line.replace("nein", "S", 1), line.replace("nein", "L", 1), textdiff.Work(0))
+    assert merged.startswith("ja S L ") and len(merged) < len(line) + 5
