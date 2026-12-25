@@ -547,7 +547,7 @@ def _room_update(room: sync.Room, content: str) -> bytes:
     text = trial.get("typst", type=Text)
     before = str(text)
     with trial.transaction():
-        sync.apply_spans(text, before, sync.text_spans(before, content, textdiff.Work(sync.LOCKED_WORK)))  # inside a write transaction
+        sync.apply_spans(text, before, sync.text_spans(before, content, textdiff.Work(0)))  # inside a write transaction
     return trial.get_update()
 
 
@@ -641,7 +641,7 @@ def accept(
                                 raise HTTPException(409, "Change is no longer pending")
                             content = apply_changes(current or "", selected) if selected else current
                             if content != file["content"]:
-                                remaining.append(_pending_modify(file, content or "", [c for c in file.get("changes", []) if c not in selected]))
+                                remaining.append(_pending_modify(file, content or "", [c for c in file.get("changes", []) if c["id"] not in rename_ids]))
                             accepted += 1
                         elif structural_only and file["action"] == "add":
                             if current is not None:

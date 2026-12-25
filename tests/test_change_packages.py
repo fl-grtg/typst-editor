@@ -1,5 +1,6 @@
 import base64
 import json
+import random
 import sqlite3
 
 import pytest
@@ -8,7 +9,7 @@ from fastapi import HTTPException
 from pycrdt import Text
 
 from backend import db, sync
-from backend.services import quota
+from backend.services import change_packages, quota
 from backend.services.change_packages import csv_cell_content
 
 
@@ -662,3 +663,39 @@ def test_accepting_an_insertion_already_made_by_hand_never_doubles_it(c):
     assert c.post(f"/api/docs/{document}/save", json={"content": "intro more\nnew line\n"}).status_code == 200
     assert accept(c, project, package).status_code == 409
     assert c.get(f"/api/docs/{document}").json()["content"] == "intro more\nnew line\n"
+
+
+def test_many_changes_are_found_like_few(monkeypatch):
+    """One walk over the text finds the passages that count and find would, also those that overlap or repeat."""
+    r = random.Random(4)
+    for _ in range(300):
+        text = "".join(r.choice(["a", "ab", "b\n", "ß", "😀 ", "aaaaaaaaaaaaaaaaaaaa"]) for _ in range(r.randint(0, 200)))
+        passages = [text[i:i + r.randint(1, 60)] for i in (r.randrange(len(text) + 1) for _ in range(40))]
+        passages += ["", "a", "aa", "nicht da", "nicht da, und lang genug für jedes Fenster darin"]
+        assert change_packages.occurrences(text, passages) == [(text.count(p), text.find(p)) for p in passages]
+    lines = [f"Zeile {i} mit Text\n" for i in range(5000)]
+    base = "".join(lines)
+    changes = [{"old_string": line, "new_string": "neu " + line} for line in lines]
+    r.shuffle(changes)
+    assert change_packages.apply_changes(base, changes) == "".join("neu " + line for line in lines)
+    for stale in (base.replace("Zeile 77 ", "Zeile x "), base + lines[77]):  # gone, or there twice
+        with pytest.raises(HTTPException) as e:
+            change_packages.apply_changes(stale, changes)
+        assert e.value.status_code == 409
+    with pytest.raises(HTTPException) as e:
+        change_packages.apply_changes(base, [*changes, {"old_string": lines[7] + lines[8], "new_string": "x"}])
+    assert e.value.status_code == 400
+
+
+def test_a_large_stale_proposal_is_refused(c):
+    lines = [f"Zeile {i} mit Text\n" for i in range(400)]
+    project, document = setup(c, "".join(lines))
+    package = submit(c, project, [{"kind": "document", "doc_id": document, "path": "main.typ", "action": "modify", "base": "".join(lines),
+                                   "content": "".join("neu " + x for x in lines),
+                                   "changes": [{"old_string": x, "new_string": "neu " + x} for x in lines]}])
+    sync.edit_text(document, lambda t: t.replace("Zeile 77 ", "Zeile siebenundsiebzig "))
+    assert accept(c, project, package).status_code == 409
+    assert "neu" not in sync.room_text(document)
+    sync.edit_text(document, lambda t: t.replace("siebenundsiebzig", "77"))
+    assert accept(c, project, package).status_code == 200
+    assert sync.room_text(document) == "".join("neu " + x for x in lines)

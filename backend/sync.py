@@ -1053,7 +1053,6 @@ def room_text(doc_id: str) -> str | None:
 
 
 Place = tuple[int, int, str]  # (start, end, replacement) in the UTF-8 bytes of a text
-LOCKED_WORK = 1_000_000  # diff budget (textdiff.BUDGET) where others wait for the result: under doc_lock or in a write transaction
 
 
 def _same_start(a: str, b: str) -> int:

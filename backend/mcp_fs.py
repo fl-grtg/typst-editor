@@ -20,13 +20,14 @@ import difflib
 import hashlib
 import posixpath
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from fastapi import HTTPException, Request
 
 from backend import db, deps, search, sync
 from backend.constants import MAX_TXT, MAX_TXT_LABEL, TITLE_MAX
-from backend.services import agents, apikeys, project_files, projects, quota, resources, trash
+from backend.services import agents, apikeys, file_rooms, project_files, projects, quota, resources, trash
 from backend.services import change_packages as packages
 from backend.services import snapshots as snapsvc
 from backend.services.docfiles import file_type
@@ -610,11 +611,25 @@ def _save_template(ctx: Ctx, node: dict, text: str) -> None:
     rt.save_template(TplSave(name=node["name"], content=text), fake_request(ctx.user), ctx.user)
 
 
-async def _save_file(ctx: Ctx, node: dict, data: bytes, seen: bytes | None) -> str:
-    """Write a project file; seen = the bytes the caller checked (the write fails if they changed since)."""
-    r = await asyncio.to_thread(project_files.write, node["project_id"], node["name"], data, ctx.user,
-                                version_=None if seen is None else version(seen))
-    return r["version"]
+async def _rewrite_file(ctx: Ctx, node: dict, fn: Callable[[bytes], bytes]) -> tuple[str, bytes]:
+    """fn(current bytes) -> new bytes, written; (version, new bytes). In a thread: a long text takes a while.
+    An open editor saves first, and merges the write with what is typed after that. When it saves again in between, fn runs again."""
+    def once() -> tuple[str, bytes]:
+        sync.persist(file_rooms.key(node["project_id"], node["name"]))
+        try:
+            seen = project_files.store.get(node["project_id"], node["name"])
+        except FileNotFoundError:
+            raise HTTPException(404, "File not found") from None
+        data = fn(seen)
+        return project_files.write(node["project_id"], node["name"], data, ctx.user, version_=version(seen))["version"], data
+
+    for _ in range(3):
+        try:
+            return await asyncio.to_thread(once)
+        except HTTPException as e:
+            if e.status_code != 409 or not isinstance(e.detail, str):  # err(): refused by fn, not by the write
+                raise
+    return await asyncio.to_thread(once)
 
 
 def _proposing(ctx: Ctx, node: dict) -> bool:
@@ -711,11 +726,14 @@ async def write(ctx: Ctx, path: str, content: str | None = None, content_base64:
         check(old.encode())
         return text
 
-    if kind in ("file", "new_file"):
-        current = await asyncio.to_thread(read_bytes, node) if kind == "file" else None  # may merge a long text
-        if current is not None:
-            check(current)
-        return {"path": node["path"], "created": created, "version": await _save_file(ctx, node, data, current)}
+    def checked(current: bytes) -> bytes:
+        check(current)
+        return data
+
+    if kind == "file":
+        return {"path": node["path"], "created": False, "version": (await _rewrite_file(ctx, node, checked))[0]}
+    if kind == "new_file":
+        return {"path": node["path"], "created": True, "version": (await asyncio.to_thread(project_files.write, node["project_id"], node["name"], data, ctx.user))["version"]}
     if len(data) > MAX_TXT:
         raise err(413, "too_large", f"Text holds at most {MAX_TXT_LABEL}, files 10 MB; use upload for large files")
     text = data.decode("utf-8", errors="replace")
@@ -758,11 +776,9 @@ async def edit(ctx: Ctx, path: str, edits: list[dict], base_version: str = "", p
     if node["kind"] == "doc":
         _, new = await set_doc(ctx, node["doc_id"], run)
     elif node["kind"] == "file":
-        def edited() -> tuple[str, str]:
-            old = text_of(ctx, node)  # may merge a long text: not on the event loop
-            return old, run(old)
-        old, new = await asyncio.to_thread(edited)
-        await _save_file(ctx, node, new.encode(), old.encode())
+        if not is_text(node["name"]):
+            text_of(ctx, node)  # refuses
+        new = (await _rewrite_file(ctx, node, lambda seen: run(seen.decode("utf-8", errors="replace")).encode()))[1].decode()
     else:
         new = await asyncio.to_thread(lambda: run(text_of(ctx, node)))
         _save_template(ctx, node, new)

@@ -1,13 +1,15 @@
 """Room lifecycle: one ordered save path, pins against eviction, text authoritative on load, trash keeps live edits."""
 import asyncio
+import random
 import threading
 
 import pytest
-from conftest import make_doc, register_user
+from conftest import make_doc, put_file, register_user
 from fastapi import HTTPException
 from pycrdt import Doc, Text
 
 from backend import db, sync
+from backend.services import file_rooms
 
 
 def _type(r, s):
@@ -365,3 +367,84 @@ def test_many_spans_apply_exactly():
     with doc.transaction():
         sync.apply_spans(text, old, sync.text_spans(old, new))
     assert str(text) == new
+
+
+def test_places_follow_what_several_people_type(c):
+    """Against the slow way: each character knows where it came from, so equal text at the wrong place is noticed."""
+    r = random.Random(8)
+    typed: list = []
+    moved = refused = 0
+
+    def some(most: int) -> str:
+        return "".join(r.choice("ab\nc 😀ßé") for _ in range(r.randint(0, most)))
+
+    for _ in range(1500):
+        old = some(200) + "Ende"
+        cuts = sorted(r.sample(range(len(old) + 1), 4))
+        spans = [(s, e, some(4)) for s, e in zip(cuts[::2], cuts[1::2], strict=True)]
+        doc = Doc()
+        text = doc.get("typst", type=Text)
+        text.insert(0, old)
+        typed.clear()
+        watch = text.observe(lambda event: typed.append(event.delta))
+        now = [(x, i) for i, x in enumerate(old)]
+
+        def size(part: list) -> int:
+            return len("".join(x for x, _ in part).encode())
+
+        for _ in range(r.randint(1, 3)):
+            with doc.transaction():  # one update can hold edits at several places
+                for _ in range(r.randint(1, 2)):
+                    i, gone, new = r.randint(0, len(now)), r.choice([0, 0, 1, 4]), some(3)
+                    at, cut = size(now[:i]), size(now[i:i + gone])
+                    if cut:
+                        del text[at:at + cut]
+                    if new:
+                        text.insert(at, new)
+                    now[i:i + gone] = [(x, -1) for x in new]
+        text.unobserve(watch)
+        places = sync._places(old, spans)
+        for delta in typed:
+            places = sync._shift(places, delta) if places is not None else None
+        if places is None:
+            refused += 1
+            continue
+        moved += 1
+        for s, e, new in reversed(spans):
+            at = next(k for k, (_, i) in enumerate(now) if i == s)
+            assert [i for _, i in now[at:at + e - s]] == list(range(s, e)), "typing touched the edit, which had to refuse"
+            now[at:at + e - s] = [(x, -2) for x in new]
+        with doc.transaction():
+            sync._put(text, places)
+        assert str(text) == "".join(x for x, _ in now)
+    assert moved > 200 and refused > 200
+
+
+def test_a_merge_too_long_for_both_sides_keeps_a_copy_in_the_trash(c, monkeypatch):
+    register_user(c, "alice")
+    pid = c.post("/api/projects", json={"title": "P"}).json()["id"]
+    base = "eins\n\nzwei\n"
+    assert put_file(c, pid, "a.typ", base.encode()).status_code == 200
+    key = file_rooms.key(pid, "a.typ")
+    r = sync.room(key, pin=True)
+    try:
+        sync.edit_text(key, lambda t: t.replace("eins", "live " * 10))
+        live = sync.room_text(key)
+        write = base.replace("eins", "geschrieben " * 5)
+        monkeypatch.setattr(sync.textdiff, "BUDGET", 0)  # the diff is cut short: both texts would stay
+        with monkeypatch.context() as m:
+            m.setattr(file_rooms.project_files, "MAX_TXT", 1000)
+            assert put_file(c, pid, "a.typ", write.encode(), force=True).status_code == 200
+        r.max_len = len(write) + 5
+        asyncio.run(sync.sync_file_rooms(key))
+        assert sync.room_text(key) == write
+        rows = db.connect().execute("SELECT name,content FROM trash_entries WHERE project_id=?", (pid,)).fetchall()
+        assert [(x["name"], bytes(x["content"]).decode()) for x in rows] == [("a.typ", live)]
+        r.max_len = 1000  # with room for both, both stay and nothing goes to the trash
+        sync.edit_text(key, lambda t: t.replace("geschrieben", "LIVE", 1))
+        assert put_file(c, pid, "a.typ", write.replace("geschrieben", "WRITE", 1).encode(), force=True).status_code == 200
+        asyncio.run(sync.sync_file_rooms(key))
+        assert "LIVE" in sync.room_text(key) and "WRITE" in sync.room_text(key)
+        assert db.connect().execute("SELECT COUNT(*) FROM trash_entries").fetchone()[0] == 1
+    finally:
+        sync._unpin(r)
