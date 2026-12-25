@@ -1,17 +1,27 @@
-"""What the editor offers from Typst Universe: a compact list of all packages."""
+"""What the editor offers from Typst Universe: a compact list of all packages, and projects from templates."""
 from __future__ import annotations
 
 import asyncio
 import gzip
 import json
+import posixpath
 import re
+import tarfile
+import tempfile
 import threading
+import zipfile
 from pathlib import Path
-from typing import Any
+from typing import IO, Any, BinaryIO, cast
 
-from backend.services import packages
+from fastapi import HTTPException
+
+from backend import config
+from backend.constants import EXPORT_MAX, UPLOAD_MAX
+from backend.services import packages, projectzip
 
 TYPST_VERSION = (0, 15, 1)  # the compiler we ship (Dockerfile, vendor/)
+UNPACKED_MAX = 256 * 1024 * 1024  # a whole archive while reading it, its template may have EXPORT_MAX of that
+MEMBERS_MAX = 20_000
 
 _lock = threading.Lock()
 _list: tuple[tuple[str, int], bytes] | None = None  # (index path, mtime) -> gzipped compact list
@@ -24,6 +34,10 @@ def _version(raw: str) -> tuple[int, ...]:
 
 def _supported(entry: dict[str, Any]) -> bool:
     return _version(str(entry.get("compiler") or "0")) <= TYPST_VERSION
+
+
+def _person(raw: str) -> str:
+    return re.sub(r"\s*<[^>]*>", "", raw).strip()  # without e-mail or web address
 
 
 def compact(index: list[Any]) -> list[dict[str, Any]]:
@@ -41,6 +55,12 @@ def compact(index: list[Any]) -> list[dict[str, Any]]:
                                 "versions": [e["version"] for e in entries]}
         if newer := [e["version"] for e in entries if not _supported(e)]:
             item["unsupported"] = newer  # these need a newer Typst than ours
+        if isinstance(best.get("template"), dict) and _supported(best):
+            item["template"] = {
+                "version": best["version"], "license": str(best.get("license") or ""),
+                "authors": [_person(str(a)) for a in best.get("authors") or []],
+                "categories": best.get("categories") or [],
+                "keywords": [*(best.get("keywords") or []), *(best.get("disciplines") or [])]}
         out.append(item)
     out.sort(key=lambda p: (-len(p["versions"]), p["name"]))
     return out
@@ -59,3 +79,73 @@ def _build(path: Path) -> bytes:
             body = json.dumps(compact(json.loads(path.read_bytes())), ensure_ascii=False, separators=(",", ":"))
             _list = key, gzip.compress(body.encode(), 6, mtime=0)
         return _list[1]
+
+
+class _Capped:
+    """Reads a decompressed archive up to a limit, so a small download cannot unpack without end."""
+
+    def __init__(self, stream: gzip.GzipFile) -> None:
+        self.stream, self.left = stream, UNPACKED_MAX
+
+    def read(self, size: int = -1) -> bytes:
+        data = self.stream.read(size if 0 <= size <= self.left else self.left + 1)
+        self.left -= len(data)
+        if self.left < 0:
+            raise HTTPException(413, "Template too large")
+        return data
+
+
+def _hidden(path: str) -> bool:
+    return any(part.startswith(".") and part not in (".", "..") for part in path.split("/"))
+
+
+def _template_zip(archive: Path, folder: str, out: IO[bytes]) -> None:
+    """Copy the archive's template folder into a ZIP. Nothing is unpacked to disk, and the ZIP import checks
+    every path. Hidden files (.git, .gitignore) stay out: a project has no use for them."""
+    prefix = "" if folder == "." else folder + "/"
+    count = total = 0
+    try:
+        with gzip.GzipFile(archive) as raw, tarfile.open(fileobj=cast(IO[bytes], _Capped(raw)), mode="r|") as tar, \
+                zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+            for seen, member in enumerate(tar):
+                if seen >= MEMBERS_MAX:
+                    raise HTTPException(413, "Too many files in the package")
+                name = member.name.removeprefix("./")
+                if not name.startswith(prefix) or member.isdir() or _hidden(name):
+                    continue
+                if "\\" in name:  # a ZIP entry written on Windows would turn it into a folder
+                    raise HTTPException(400, "Unsafe path in the template")
+                if not member.isreg():
+                    raise HTTPException(400, "The template contains links or special files")
+                count, total = count + 1, total + member.size
+                if count > config.load().MAX_FILES_PER_DOC + 1:
+                    raise HTTPException(400, "Too many files in the template")
+                if member.size > UPLOAD_MAX or total > EXPORT_MAX:
+                    raise HTTPException(413, "Template too large")
+                source = tar.extractfile(member)
+                assert source is not None  # a regular file always has content
+                z.writestr(name[len(prefix):], source.read())
+    except (tarfile.TarError, EOFError, OSError, ValueError) as e:
+        raise HTTPException(502, "Could not read the package") from e
+
+
+async def create_project(user: str, name: str, version: str, title: str) -> dict[str, Any]:
+    """A new project from the package's template folder, its entrypoint opened as the document."""
+    index = await packages.get(packages.INDEX)
+    entry = await asyncio.to_thread(_find, index, name, version)
+    template = entry.get("template") if entry else None
+    if not isinstance(template, dict):
+        raise HTTPException(404, "Template not found")
+    archive = await packages.get(f"{name}-{version}.tar.gz")
+    return await asyncio.to_thread(_create, user, archive, template, title)
+
+
+def _find(index: Path, name: str, version: str) -> dict[str, Any] | None:
+    return next((e for e in json.loads(index.read_bytes()) if e.get("name") == name and e.get("version") == version), None)
+
+
+def _create(user: str, archive: Path, template: dict[str, Any], title: str) -> dict[str, Any]:
+    main = posixpath.normpath(str(template.get("entrypoint") or "main.typ"))
+    with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024) as z:
+        _template_zip(archive, posixpath.normpath(str(template.get("path") or "template")), z)
+        return projectzip.import_project_zip(user, cast(BinaryIO, z), [main], name=title, titles={main: title})

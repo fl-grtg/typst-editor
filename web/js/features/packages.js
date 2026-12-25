@@ -1,6 +1,6 @@
 // Typst Universe packages while typing #import "@preview/…": names first, then versions.
 let pkgList = null, pkgListLoad = null, pkgListRetry = 0
-function loadPackages() { // about 70 KB compressed, fetched on first use and kept until the page reloads
+function loadPackages() { // about 110 KB compressed, fetched on first use and kept until the page reloads
   return pkgListLoad ||= api('GET', '/api/packages').then(r => pkgList = r).finally(() => { pkgListLoad = null })
 }
 function packageComplete(query, pos, to, explicit) { // query: the text between the opening quote and the cursor

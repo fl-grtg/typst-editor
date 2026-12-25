@@ -16,7 +16,7 @@ Use Ctrl+Space for suggestions, including imported functions and their named arg
 
 ## Projects, documents and files
 
-Choose **New project** to start blank or from a template. To start from your own work, choose **Upload a file** or drop a `.typ` file or project ZIP anywhere on the dialog. For a ZIP, select which Typst files should open as documents. The rest stay in the project as files. **Remove** returns to the previous template without losing a project name you typed.
+Choose **New project** to start blank or from a template. **More templates** searches the templates of Typst Universe and shows author and license before you create the project. To start from your own work, choose **Upload a file** or drop a `.typ` file or project ZIP anywhere on the dialog. For a ZIP, select which Typst files should open as documents. The rest stay in the project as files. **Remove** returns to the previous template without losing a project name you typed.
 
 A project is one file tree of folders, documents and files.
 

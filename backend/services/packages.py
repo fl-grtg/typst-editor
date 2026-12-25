@@ -26,9 +26,11 @@ REGISTRY = "https://packages.typst.org/preview/"
 INDEX = "index.json"
 # <name>-<version>.tar.gz as the registry publishes them: kebab-case name, plain three-part version.
 ARCHIVE_RE = re.compile(r"(?=.{1,100}\Z)[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\.tar\.gz")
+THUMB_RE = re.compile(ARCHIVE_RE.pattern.replace(r"\.tar\.gz", r"-small\.webp"))  # preview picture of a template
 ARCHIVE_MAX = 64 * 1024 * 1024
 ARCHIVE_UNPACKED_MAX = 512 * 1024 * 1024
 INDEX_MAX = 32 * 1024 * 1024
+THUMB_MAX = 2 * 1024 * 1024
 CACHE_MAX = 1024 * 1024 * 1024  # all archives together, the least recently used ones go first
 INDEX_TTL = 600  # the registry's own max-age
 DEADLINE = 60  # seconds for one whole download (httpx only limits each read); the preview gives up after 90
@@ -54,7 +56,7 @@ def _client() -> httpx.AsyncClient:
 
 def cached(name: str) -> Path | None:
     """The stored file, or None if it is missing or an outdated index. 404 for a name the registry cannot have."""
-    if name != INDEX and not ARCHIVE_RE.fullmatch(name):
+    if name != INDEX and not ARCHIVE_RE.fullmatch(name) and not THUMB_RE.fullmatch(name):
         raise HTTPException(404, "Package not found")
     path = _folder() / name
     try:
@@ -118,8 +120,9 @@ async def _download(name: str, path: Path) -> None:
 
 
 async def _fetch(name: str, path: Path) -> None:
-    cap = INDEX_MAX if name == INDEX else ARCHIVE_MAX
-    async with _client() as client, client.stream("GET", REGISTRY + name) as res:
+    thumb = name.endswith(".webp")
+    cap = INDEX_MAX if name == INDEX else THUMB_MAX if thumb else ARCHIVE_MAX
+    async with _client() as client, client.stream("GET", REGISTRY + ("thumbnails/" if thumb else "") + name) as res:
         if res.status_code == 404:
             raise _fail(path, MISSING_FOR, 404, "Package not found")
         if res.status_code != 200 or res.headers.get("content-encoding", "identity") != "identity":
@@ -161,6 +164,9 @@ def _publish(tmp: Path, path: Path) -> None:
         if path.name == INDEX:
             if not isinstance(json.load(f), list):
                 raise ValueError("not a package index")
+        elif path.suffix == ".webp":
+            if (head := f.read(12))[:4] != b"RIFF" or head[8:] != b"WEBP":
+                raise ValueError("not a WebP picture")
         else:
             _check_gzip(f)
         os.fsync(f.fileno())

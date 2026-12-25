@@ -129,10 +129,12 @@ def read_project_zip(data: bytes | BinaryIO, git: dict[str, bytes] | None = None
         raise HTTPException(400, "Invalid or unsupported ZIP") from e
 
 
-def import_project_zip(user: str, data: bytes | BinaryIO, documents: list[str], *, folder: str = "", project_id: str | None = None, name: str = "") -> dict:
+def import_project_zip(user: str, data: bytes | BinaryIO, documents: list[str], *, folder: str = "", project_id: str | None = None, name: str = "",
+                       titles: dict[str, str] | None = None) -> dict:
     """Every ZIP entry keeps its path (below `folder` inside an existing project). Listed .typ entries become
     documents titled by their stem in their ZIP folder, the rest project files. Without project_id a new
-    project named `name` (the ZIP file name without .zip) is created."""
+    project named `name` (the ZIP file name without .zip) is created. `titles` names documents differently
+    (ZIP path -> title), unless a file next to one already has that name."""
     from backend.routers.project_folders import folder_path
 
     folder = folder_path(folder) if folder.strip("/") else ""
@@ -141,7 +143,14 @@ def import_project_zip(user: str, data: bytes | BinaryIO, documents: list[str], 
     names = {n for n, _ in files}
     if any(d not in names or not d.lower().endswith(".typ") for d in documents):
         raise HTTPException(400, "A chosen document is not a .typ file of the ZIP")
-    docs = [(posixpath.join(folder, posixpath.dirname(n)).strip("/"), PurePosixPath(n).stem, content.decode("utf-8")) for n, content in files if n in documents]
+    taken = {n.casefold() for n in names}
+
+    def title_of(n: str) -> str:
+        title = (titles or {}).get(n, "").strip()[:TITLE_MAX].strip()
+        free = title and posixpath.join(posixpath.dirname(n), f"{title}.typ").casefold() not in taken
+        return title if free else PurePosixPath(n).stem
+
+    docs = [(posixpath.join(folder, posixpath.dirname(n)).strip("/"), title_of(n), content.decode("utf-8")) for n, content in files if n in documents]
     if any(not title or len(title) > TITLE_MAX for _, title, _ in docs):
         raise HTTPException(400, f"Title: 1-{TITLE_MAX} chars")
     backups: project_files.Backups = {}

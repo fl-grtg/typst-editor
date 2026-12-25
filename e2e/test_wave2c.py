@@ -85,7 +85,7 @@ def test_invalid_replacement_blocks_import_and_cancel_resets_dialog(page):
     picker.set_input_files({"name": "Draft.typ", "mimeType": "text/plain", "buffer": b"Draft"})
     expect(page.locator("#mYes")).to_be_enabled()
     picker.set_input_files({"name": "Notes.txt", "mimeType": "text/plain", "buffer": b"Notes"})
-    expect(page.locator("#mCard [role=status]")).to_contain_text("Choose one ZIP")
+    expect(page.locator(".galUpload [role=status]")).to_contain_text("Choose one ZIP")
     expect(page.locator("#mYes")).to_be_disabled()
     page.press("#mInp", "Enter")
     expect(page.locator("#modal")).to_be_visible()
