@@ -14,7 +14,7 @@ from test_cite_lookup import recorded
 from ws_helpers import _parse, _step1
 
 from backend import db, sync
-from backend.services import cite_entry, cite_lookup, file_rooms, project_files
+from backend.services import bib_append, cite_entry, cite_lookup, file_rooms, project_files
 
 DOI = "10.1038/nature14539"
 
@@ -175,3 +175,89 @@ def test_typing_at_the_end_right_after_the_entry(c, pid):
     sync.persist(key)
     text = disk(pid).decode()
     assert text.startswith("@book{one, title={One}}\n% unsaved words\n\n@article{lecun2015,") and text.count("@") == 2
+
+
+def test_a_byte_order_mark_stays(c, pid):
+    before = b"\xef\xbb\xbf@book{one,\r\n title={One}}\r\n"
+    assert put_file(c, pid, "refs.bib", before).status_code == 200
+    assert cite(c, pid).json()["added"] is True
+    assert disk(pid).startswith(before + b"\n@article{lecun2015,")
+
+
+def during_the_check(monkeypatch, act, times=1):
+    """Run act() while the target .bib is being read: after pick(), before the write transaction."""
+    check, left = bib_append.valid_text, [times]
+
+    def checked(path, raw):
+        if left[0]:
+            left[0] -= 1
+            act()
+        return check(path, raw)
+
+    monkeypatch.setattr(bib_append, "valid_text", checked)
+
+
+def test_reading_a_big_file_blocks_no_other_writer(c, pid, monkeypatch):
+    assert put_file(c, pid, "refs.bib", b"@book{one, title={One}}\n").status_code == 200
+    done = []
+
+    def write():
+        with db.tx() as con:  # would wait for 5 s and fail inside another write transaction
+            con.execute("UPDATE projects SET title='Renamed' WHERE id=?", (pid,))
+        done.append(True)
+
+    during_the_check(monkeypatch, write)
+    assert cite(c, pid).json()["added"] is True and done == [True]
+
+
+def test_what_moved_during_the_check_is_looked_at_again(c, pid, monkeypatch):
+    assert put_file(c, pid, "refs.bib", b"@book{one, title={One}}\n").status_code == 200
+    assert put_file(c, pid, "other.bib", b"").status_code == 200
+    key, other = file_rooms.key(pid, "refs.bib"), file_rooms.key(pid, "other.bib")
+    # A co-author opens the file just before the lock is taken: the entry has to go into the room.
+    attempt = bib_append._try
+
+    def opened(*args):
+        sync.room(key)
+        return attempt(*args)
+
+    monkeypatch.setattr(bib_append, "_try", opened)
+    assert cite(c, pid, q="10.1/a").json()["key"] == "lecun2015" and "10.1/a" in sync.room_text(key)
+    # The key is taken in the meantime, in this file, then the work itself appears in another one.
+    during_the_check(monkeypatch, lambda: sync.edit_text(key, lambda s: s + "@book{lecun2015a, title={Two}}\n"))
+    assert cite(c, pid, q="10.1/b").json()["key"] == "lecun2015b"
+    sync.room(other)
+    during_the_check(monkeypatch, lambda: sync.edit_text(other, lambda s: "@article{mine, doi={10.1/c}}\n"))
+    assert cite(c, pid, q="10.1/c").json() | {"version": ""} == {"key": "mine", "bib_path": "other.bib", "added": False, "version": ""}
+
+
+def test_access_and_links_are_checked_again(c, pid, monkeypatch):
+    before = b"@book{one, title={One}}\n"
+    assert put_file(c, pid, "refs.bib", before).status_code == 200
+
+    def execute(sql, *args):
+        with db.tx() as con:
+            con.execute(sql, args)
+
+    during_the_check(monkeypatch, lambda: execute("INSERT INTO zotero_links(project_id,path,linked_by,library_type,library_id) VALUES (?,?,?,?,?)", pid, "refs.bib", "alice", "user", "1"))
+    assert cite(c, pid).status_code == 409
+    execute("DELETE FROM zotero_links")
+    during_the_check(monkeypatch, lambda: execute("UPDATE projects SET archived=1 WHERE id=?", pid))
+    assert cite(c, pid).status_code == 404
+    assert disk(pid) == before
+
+
+def test_steady_typing_in_a_slow_file_does_not_refuse_the_entry(c, pid, monkeypatch):
+    assert put_file(c, pid, "refs.bib", b"@book{one, title={One}}\n").status_code == 200
+    key = file_rooms.key(pid, "refs.bib")
+    sync.room(key)
+    during_the_check(monkeypatch, lambda: sync.edit_text(key, lambda s: s.replace("One", "One more")), times=99)
+    assert cite(c, pid).json()["added"] is True
+    assert sync.room_text(key).startswith("@book{one, title={One more more") and "@article{lecun2015," in sync.room_text(key)
+
+
+def test_stray_text_between_entries_is_skipped():
+    from backend.services import zotero_bib
+
+    found = zotero_bib.parse("@ " * 200_000 + "note @book{a, title={A}} rest\n@book{b, title={B}}\r\nx@y @book{c, title={C}}")
+    assert [e["key"] for e in found] == ["a", "b", "c"]

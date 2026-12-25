@@ -23,6 +23,8 @@ _SKIP = ("comment", "string", "preamble")
 _MONTH = re.compile(r"jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec", re.IGNORECASE)
 _FIELD_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 _BAD_KEY = re.compile(r"[\s={}\",#]")
+_FILLED = re.compile(r"\S")
+_NEXT_START = re.compile(r"[@\n]")
 _YEAR4 = re.compile(r"\d{4}")
 _SYNC_HEADER = re.compile(r"% Synced from Zotero(?: \(.+\))? on \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 _ACCENT = {'"': "\u0308", "'": "\u0301", "`": "\u0300", "^": "\u0302", "~": "\u0303", "=": "\u0304", ".": "\u0307",
@@ -97,7 +99,8 @@ def parse(text: str, strict: bool = False, *, allow_macros: bool = False,
     i, n, saw_header = 0, len(text), False
 
     def _read_value(src: str, pos: int, name: str) -> tuple[str, int, bool]:
-        if strict and not src[pos:].lstrip()[:1].strip(",}"):  # "title =" with no value: a slip, not a deliberate clear
+        first = _FILLED.search(src, pos)
+        if strict and (not first or first.group() in ",}"):  # "title =" with no value: a slip, not a deliberate clear
             raise ValueError(f"{name} =")
         parts: list[str] = []
         used_macro = False
@@ -125,7 +128,7 @@ def parse(text: str, strict: bool = False, *, allow_macros: bool = False,
                 pos += 1
             if pos < len(src) and src[pos] == "#":
                 pos += 1
-                if strict and not src[pos:].strip():  # "title = {x} #" at the end: a value is missing
+                if strict and not _FILLED.search(src, pos):  # "title = {x} #" at the end: a value is missing
                     raise ValueError(f"{name} = … #")
                 continue
             break
@@ -149,10 +152,8 @@ def parse(text: str, strict: bool = False, *, allow_macros: bool = False,
         if not m:
             if strict:
                 raise ValueError(text[i:i + 40].strip())
-            nxt = text.find("@", i + 1)
-            nl = text.find("\n", i + 1)
-            candidates = [p for p in (nxt, nl + 1 if nl >= 0 else -1) if p > i]
-            i = min(candidates) if candidates else n
+            start = _NEXT_START.search(text, i + 1)
+            i = n if not start else start.end() if start.group() == "\n" else start.start()
             continue
         kind, end = m.group(1).lower(), close(text, m.end() - 1, m.group(2))
         body = text[m.end():end - 1]
@@ -186,7 +187,7 @@ def parse(text: str, strict: bool = False, *, allow_macros: bool = False,
                 if strict and name in fields:  # which of two values is meant is unclear
                     raise ValueError(f"{name} twice")
                 fields[name] = val
-            if strict and rest[j:].strip() and rest[j] != ",":  # a missing comma would swallow the next field
+            if strict and _FILLED.search(rest, j) and rest[j] != ",":  # a missing comma would swallow the next field
                 raise ValueError(f"{name} = … {rest[j:j + 30].strip()}")
             nxt = rest.find(",", j)
             if nxt < 0:

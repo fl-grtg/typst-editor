@@ -6,8 +6,6 @@ from itertools import count
 from string import ascii_lowercase
 from typing import Any
 
-import yaml
-
 from backend.services import bib_append, cite_lookup, zotero, zotero_bib
 
 _BOOK = re.compile(r"(?:mv)?(?:book|collection|proceedings|reference|manual)")
@@ -40,12 +38,9 @@ def same_work(entry: dict[str, Any], found: dict[str, Any]) -> bool:
     return bool(_isbns(mine.get("isbn", "")) & _isbns(theirs.get("isbn", "")))
 
 
-def _yaml_keys(text: str) -> set[str]:
-    try:
-        data = yaml.load(text, Loader=yaml.BaseLoader)
-        return {str(k).lower() for k in data} if isinstance(data, dict) else set()
-    except (yaml.YAMLError, RecursionError, ValueError, TypeError):
-        return {m[2].lower() for m in re.finditer(r"""^(['"]?)([^\s:#'"]+)\1\s*:""", text, re.MULTILINE)}
+def _yaml_names(text: str) -> set[str]:
+    """Every name before a colon. More than the citation keys, but an unused key is free to skip and no parser is needed."""
+    return {m[1].lower() for m in re.finditer(r"""(?:^|[{,])[ \t]*['"]?([^\s:#'"{},]+)['"]?[ \t]*:""", text, re.MULTILINE)}
 
 
 def free_key(base: str, taken: set[str]) -> str:
@@ -64,7 +59,7 @@ async def cite(project_id: str, user: str, q: str, path: str) -> dict[str, Any]:
         for name, raw in sorted(files.items(), key=lambda f: f[0] != target):  # an entry in the chosen file wins
             text = raw.decode("utf-8", errors="replace")
             if not name.lower().endswith(".bib"):
-                taken |= _yaml_keys(text)
+                taken |= _yaml_names(text)
                 continue
             for entry in zotero_bib.parse(text):
                 if entry["key"]:
