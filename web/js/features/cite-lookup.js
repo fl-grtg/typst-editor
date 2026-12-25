@@ -3,7 +3,7 @@ const CITE_LOOKUP_ICON = '<path d="M2 3.5h12M2 7.5h4.5M2 11.5h3.5"/><circle cx="
 const citeArxiv = e => { // arXiv ID without version, from the eprint field or the DOI arXiv registers for every paper
   const own = /arxiv/i.test(e.eprinttype || e.archiveprefix || '') || !(e.eprinttype || e.archiveprefix) ? e.eprint : ''
   const id = (/^10\.48550\/arxiv\.(.+)$/i.exec(zoteroNormDoi(e.doi)) || [])[1] || String(own || '').replace(/^arxiv:/i, '')
-  return id.trim().replace(/v\d+$/i, '').toLowerCase()
+  return id.trim().toLowerCase().replace(/v\d+$/, '').replace(/\.[a-z]{2}(?=\/)/, '') // old IDs also come with a subject class: math.GT/0309136
 }
 const citeIsbns = s => String(s || '').split(/[,;\s]+/).map(x => x.replace(/-/g, '').toUpperCase()).filter(x => /^(97[89]\d{10}|\d{9}[\dX])$/.test(x)).map(x => x.length === 10 ? '978' + x.slice(0, 9) : x.slice(0, 12)) // without the check digit: ISBN-10 and ISBN-13 of one book match
 function citeEntriesOf(text, path) { // entries of one .bib text with what tells whether two are the same work
@@ -119,7 +119,7 @@ function mountCiteLookup(pane, { state, controls, addLabel, useLabel, ready, dup
       const busy = on => { state.picking = on; state.setPicking?.(on); act.disabled = go.disabled = inp.disabled = on }
       busy(true)
       row.querySelector('.zoteroErr')?.remove()
-      try { await (dup?.block ? use(dup) : add(found)) } catch (e) { row.prepend(el('span', 'zoteroErr', e.status ? e.message : e.shown || t('cite.offline'))) } finally { busy(false) }
+      try { await (dup?.block ? use(dup) : add(found)) } catch (e) { row.prepend(el('span', 'zoteroErr', e.shown || citeLookupError(e))) } finally { busy(false) }
     }
     row.append(act); out.append(row)
     act.focus()
@@ -169,24 +169,6 @@ function openCiteLookup() { // the open .bib tab or global .bib module: the entr
 }
 window.openCiteLookup = openCiteLookup
 
-async function citeIntoFile(path, found, taken = []) { // cite picker: the .bib is not the open tab, so it is written by version like any other file
-  const project = docProject
-  for (let attempt = 0; ; attempt++) {
-    let text = '', version = ''
-    if (lastFiles.some(f => f.path === path)) ({ text, version } = await fileRead(path))
-    const same = citeEntriesOf(text, path).find(e => citeSameEntry(e, found))
-    if (same) return { key: same.key, added: false }
-    if (parseBib(text).some(e => e.invalid)) throw citeStop(t('editor.bibInvalid'))
-    const key = citeFreeKey(found.key, [...parseBib(text).map(e => e.key).filter(Boolean), ...taken])
-    try {
-      await putFile(fileUrl(path, project) + (version ? '?version=' + encodeURIComponent(version) : ''), citeAppended(text, citeText(found, key)))
-      return { key, added: true }
-    } catch (e) {
-      if (e.status !== 409 || attempt) throw e
-      filesDirty = true; await loadProjectFiles(true) // somebody saved the file in between: read it again, once
-    }
-  }
-}
 function mountCitePickerLookup(pane, { state, isCurrent, isDismissed, close, insertKey }) {
   const controls = el('div', 'citeControls single'), bibSel = el('select')
   bibSel.setAttribute('aria-label', t('zotero.targetBib'))
@@ -208,11 +190,12 @@ function mountCitePickerLookup(pane, { state, isCurrent, isDismissed, close, ins
     use: dup => { close(); insertKey(dup.key, dup.path) },
     add: async found => {
       if (!isCurrent()) { close(); return }
-      const path = state.bibPath, res = await citeIntoFile(path, found, citeKeys(texts, path))
+      // The server appends it under the project lock and as a live edit when a co-author has the file open; it checks duplicates and keys once more.
+      const res = await api('POST', `/api/projects/${docProject}/cite`, { q: found.id, bib_path: state.bibPath })
       if (res.added) { filesDirty = true; await loadProjectFiles(true); sidebarFresh().catch(() => {}) }
       if (isDismissed()) return // closed while it was saved: the entry stays, the text is left alone
       close()
-      insertKey(res.key, path, t(res.added ? 'zotero.citedAdded' : 'zotero.citedExisting', { key: res.key, path }))
+      insertKey(res.key, res.bib_path, t(res.added ? 'zotero.citedAdded' : 'zotero.citedExisting', { key: res.key, path: res.bib_path }))
     },
   })
 }

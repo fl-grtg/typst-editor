@@ -7,15 +7,13 @@ const read = name => fs.readFileSync(path.join(__dirname, '../../web/js/features
 const slice = (src, from, to) => src.slice(src.indexOf(from), src.indexOf(to))
 const lookup = read('cite-lookup.js')
 
-function setup({ files = {}, versions = {}, onPut } = {}) {
-  const puts = []
+function setup({ files = {} } = {}) {
   const c = vm.createContext({ TextEncoder, window: {}, cachedText: () => 'stale', CMV: { parseYaml: JSON.parse }, navigator: { onLine: true }, t: key => key, filesDirty: false, docProject: 'p1', encodeURIComponent,
     lastFiles: Object.keys(files).map(p => ({ path: p })), collectLocalCiteEntries: () => [],
-    fileUrl: (p, project) => `/${project}/${p}`, fileRead: async p => ({ text: files[p], version: versions[p] || 'v1' }),
-    loadProjectFiles: async () => { c.lastFiles = Object.keys(files).map(p => ({ path: p })); return true },
-    putFile: async (url, body) => { puts.push([url, body]); return onPut?.(files, puts.length) } })
-  vm.runInContext(slice(read('file-editors.js'), 'function parseBib', 'function replaceBib') + slice(read('zotero.js'), 'const zoteroNormDoi', 'function collectLocalCiteEntries') + lookup.slice(0, lookup.indexOf('function mountCiteLookup')) + slice(lookup, 'const citeStop', 'function openCiteLookup') + slice(lookup, 'async function citeIntoFile', 'function mountCitePickerLookup'), c)
-  return { c, puts, files }
+    fileRead: async p => ({ text: files[p], version: 'v1' }),
+    loadProjectFiles: async () => { c.lastFiles = Object.keys(files).map(p => ({ path: p })); return true } })
+  vm.runInContext(slice(read('file-editors.js'), 'function parseBib', 'function replaceBib') + slice(read('zotero.js'), 'const zoteroNormDoi', 'function collectLocalCiteEntries') + lookup.slice(0, lookup.indexOf('function mountCiteLookup')) + slice(lookup, 'const citeStop', 'function openCiteLookup'), c)
+  return { c }
 }
 const found = { key: 'lecun2015', type: 'article', title: 'Deep learning', year: '2015', doi: '10.1038/nature14539', eprint: '', isbn: '', biblatex: '@article{lecun2015,\n  title = {Deep learning},\n}',
   creators: [{ role: 'author', literal: false, last: 'LeCun', first: 'Yann', name: 'Yann LeCun' }] }
@@ -34,6 +32,7 @@ test('one arXiv paper matches by eprint, DOI or version, but not its journal ver
   assert.equal(same('@misc{x, eprint={arXiv:1706.03762}, archivePrefix={arXiv}}', paper), true)
   assert.equal(same('@misc{x, doi={10.48550/ARXIV.1706.03762}}', { ...paper, eprint: '1706.03762v2' }), true)
   assert.equal(same('@misc{x, eprint={1706.03762}, eprinttype={pubmed}}', paper), false)
+  assert.equal(same('@misc{x, eprint={math.GT/0309136}, eprinttype={arxiv}}', { ...paper, doi: '', eprint: 'math/0309136' }), true)
   assert.equal(same('@article{x, title={Attention}, author={LeCun, Yann}, year=2015, doi={10.5555/3295222}}', paper), false)
 })
 
@@ -58,26 +57,16 @@ test('entries are appended with one empty line between them', () => {
   for (const [before, want] of [['', 'E\n'], ['@a{b,}', '@a{b,}\n\nE\n'], ['@a{b,}\n', '@a{b,}\n\nE\n'], ['@a{b,}\n\n', '@a{b,}\n\nE\n'], ['\n', 'E\n']]) assert.equal(c.citeAppended(before, 'E'), want)
 })
 
-test('the picker writes against the version it read and tries once more after a conflict', async () => {
-  const theirs = '@article{lecun2015, title={Another}}\n'
-  const { c, puts } = setup({ files: { 'a b.bib': '' }, onPut: (files, n) => { if (n === 1) { files['a b.bib'] = theirs; throw Object.assign(new Error('x'), { status: 409 }) } } })
-  assert.deepEqual({ ...await c.citeIntoFile('a b.bib', found) }, { key: 'lecun2015a', added: true })
-  assert.equal(puts.length, 2)
-  assert.ok(puts[1][0].endsWith('?version=v1') && puts[1][1].startsWith(theirs))
-  const always = setup({ files: { 'a.bib': '' }, onPut: () => { throw Object.assign(new Error('x'), { status: 409 }) } })
-  await assert.rejects(always.c.citeIntoFile('a.bib', found))
-  assert.equal(always.puts.length, 2)
-})
-
-test('the picker creates a missing file, keeps a broken one and reuses an entry already there', async () => {
-  const fresh = setup()
-  assert.equal((await fresh.c.citeIntoFile('references.bib', found)).added, true)
-  assert.equal(fresh.puts[0][0], '/p1/references.bib')
-  const broken = setup({ files: { 'a.bib': '@book{x, title={' } })
-  await assert.rejects(broken.c.citeIntoFile('a.bib', found), e => e.shown === 'editor.bibInvalid')
-  const there = setup({ files: { 'a.bib': '@article{mine, doi={10.1038/nature14539}}' } })
-  assert.deepEqual({ ...await there.c.citeIntoFile('a.bib', found) }, { key: 'mine', added: false })
-  assert.equal(broken.puts.length + there.puts.length, 0)
+test('the picker lets the server add the entry and cites what the server answers', async () => {
+  const { c } = setup()
+  const posts = [], cited = []
+  Object.assign(c, { el: () => ({ setAttribute() {}, append() {}, replaceChildren() {} }), zoteroCiteTarget: () => true, defaultCiteBibPath: () => 'a.bib', sidebarFresh: async () => {},
+    api: async (...args) => { posts.push(args); return { key: 'lecun2015a', bib_path: 'other.bib', added: false } }, mountCiteLookup: (pane, opts) => { c.opts = opts } })
+  vm.runInContext(lookup.slice(lookup.indexOf('function mountCitePickerLookup')), c)
+  c.mountCitePickerLookup({}, { state: { bibPath: 'a.bib' }, isCurrent: () => true, isDismissed: () => false, close() {}, insertKey: (...args) => cited.push(args) })
+  await c.opts.add({ ...found, id: '10.1038/nature14539' })
+  assert.deepEqual(JSON.parse(JSON.stringify(posts)), [['POST', '/api/projects/p1/cite', { q: '10.1038/nature14539', bib_path: 'a.bib' }]])
+  assert.deepEqual(cited, [['lecun2015a', 'other.bib', 'zotero.citedExisting']])
 })
 
 test('duplicates and keys are checked against the files on the server, not the cached list', async () => {

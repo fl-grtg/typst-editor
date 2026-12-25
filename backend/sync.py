@@ -19,7 +19,7 @@ import re
 import sqlite3
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -1018,16 +1018,48 @@ async def edit_doc(doc_id: str, fn: Any) -> tuple[str, str]:
         if old == new and not r.dirty:  # a repeated write after a failed save retries that save instead of claiming success
             return old, new
         saved = await asyncio.to_thread(_persist, doc_id, r)
-        with r.doc_lock:
-            update = r.doc.get_update()
-        await bcast(r.conns, None, blob(write_var(MSG_SYNC), write_var(UPDATE), write_var(len(update)), update))
+        await send_state(doc_id)
     finally:
         _unpin(r)
+    saved_or_raise(r, saved)
+    return old, new
+
+
+def saved_or_raise(r: Room, saved: bool) -> None:
     if not saved and r.dirty:
         if r.quota_blocked:
             raise HTTPException(413, "Quota exceeded: the edit is live but not saved")
         raise HTTPException(503, "The edit is live but not saved yet; it is retried")
-    return old, new
+
+
+async def send_state(doc_id: str) -> None:
+    """Send the open room's state to its editors after an edit made here."""
+    r = rooms.get(doc_id)
+    if r and r.conns:
+        with r.doc_lock:
+            update = r.doc.get_update()
+        await bcast(r.conns, None, blob(write_var(MSG_SYNC), write_var(UPDATE), write_var(len(update)), update))
+
+
+def append_text(doc_id: str, r: Room, user: str, tail: Callable[[str], str]) -> None:
+    """Add tail(live text) at the end of an open room. No diff: a long file must not hold the room lock."""
+    with r.doc_lock:
+        if r.trashing or r.trashed:
+            raise HTTPException(410, "In trash - restore first")
+        text = r.doc.get("typst", type=Text)
+        old = str(text)
+        size, new = len(old.encode("utf-8")), tail(old)
+        if size + len(new.encode("utf-8")) > r.max_len:
+            raise HTTPException(413, "File too large (text 200 KB, .bib 2 MB, other files 10 MB)")
+        text.insert(size, new)
+        r.text_len = size + len(new.encode("utf-8"))
+        r.writers.add(user)
+        _mark_dirty(doc_id, r)
+
+
+def catch_up(key: str, r: Room) -> bool:
+    """Merge a write from elsewhere into an open file room now; False when the file is gone. The caller sends the state."""
+    return _catch_up(key, r, False) is not False
 
 
 def set_text(doc_id: str, r: Room, content: str) -> None:
@@ -1079,10 +1111,7 @@ async def publish(doc_id: str) -> None:
     if not r:
         return
     await asyncio.to_thread(_persist, doc_id, r)
-    with r.doc_lock:
-        update = r.doc.get_update()
-    await bcast(r.conns, None, blob(write_var(MSG_SYNC), write_var(UPDATE),
-                                       write_var(len(update)), update))
+    await send_state(doc_id)
 
 
 async def _close(ws: WebSocket, doc_id: str, code: int, why: str) -> None:
