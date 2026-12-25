@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 import base64
-import difflib
 import posixpath
 from contextlib import closing
 
 from fastapi import HTTPException
 
-from backend import db
+from backend import db, textdiff
 from backend import mcp_fs as fs
 from backend.services import change_packages as cp
 from backend.services import project_files, project_history, projects
@@ -240,8 +239,8 @@ def diff(ctx, path, before, after, context):
         change = {"path": a.top + p, "status": "added" if left is None else "deleted" if right is None else "modified"}
         if p in targets:
             try:
-                change["diff"] = "".join(difflib.unified_diff((left or b"").decode().splitlines(True),
-                                         (right or b"").decode().splitlines(True), before, after, n=context))
+                change["diff"] = "".join(textdiff.unified((left or b"").decode().splitlines(True),
+                                                          (right or b"").decode().splitlines(True), before, after, context))
             except UnicodeDecodeError:
                 change["binary"] = True
         changes.append(change)

@@ -16,7 +16,7 @@ from contextlib import ExitStack
 from fastapi import HTTPException
 from pycrdt import Doc, Text
 
-from backend import config, db, deps, sync
+from backend import config, db, deps, sync, textdiff
 from backend.constants import MAX_BIB_TXT, MAX_TXT, TITLE_MAX
 from backend.services import file_rooms, project_files, projects, quota, resources, trash
 from backend.services.docfiles import file_type
@@ -81,12 +81,15 @@ def apply_changes(text: str, changes: list[dict]) -> str:
             # passage was already applied or removed meanwhile.
             raise HTTPException(409, f"Original passage changed or is ambiguous ({count} occurrences found)")
         at = text.index(old)
-        if any(at < end and at + len(old) > start or at == start for start, end, _ in spans):
-            raise HTTPException(400, "Overlapping proposal changes")
         spans.append((at, at + len(old), new))
-    for start, end, new in sorted(spans, reverse=True):
-        text = text[:start] + new + text[end:]
-    return text
+    spans.sort()
+    if any(b[0] < a[1] or b[0] == a[0] for a, b in zip(spans, spans[1:], strict=False)):
+        raise HTTPException(400, "Overlapping proposal changes")
+    out, at = [], 0
+    for start, end, new in spans:
+        out += [text[at:start], new]
+        at = end
+    return "".join([*out, text[at:]])
 
 
 def _text_max(file: dict) -> int:
@@ -515,7 +518,7 @@ def _room_update(room: sync.Room, content: str) -> bytes:
     text = trial.get("typst", type=Text)
     before = str(text)
     with trial.transaction():
-        sync.apply_spans(text, before, sync.text_spans(before, content))
+        sync.apply_spans(text, before, sync.text_spans(before, content, textdiff.Work(sync.LOCKED_WORK)))  # inside a write transaction
     return trial.get_update()
 
 

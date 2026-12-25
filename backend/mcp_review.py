@@ -8,15 +8,15 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import difflib
 import json
 import posixpath
 import time
-from collections import OrderedDict
+from bisect import bisect_right
+from collections import Counter, OrderedDict
 
 from fastapi import HTTPException
 
-from backend import db
+from backend import db, textdiff
 from backend import mcp_fs as fs
 from backend.mcp_fs import (
     Ctx,
@@ -41,13 +41,22 @@ WAIT_MAX = 25.0
 def hunks(base: str, new: str) -> list[dict]:
     """Changes turning base into new: line diff, each old text widened until it occurs exactly once."""
     a, b = base.splitlines(True), new.splitlines(True)
-    ops = [o for o in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if o[0] != "equal"]
     spans = []
-    for _, i1, i2, j1, j2 in ops:
+    lines = Counter(a)
+    alone = [i for i, line in enumerate(a) if i and lines[line] == 1 and line.endswith("\n")]  # found nowhere else in the text
+    left = 3_000_000_000  # characters to search for the smallest unique passage, a few seconds
+    for i1, i2, j1, j2 in textdiff.changes(a, b):
         lo, hi = i1, i2
-        while True:
+        while lo > 0 or hi < len(a):
+            k = bisect_right(alone, lo)
+            if k < len(alone) and alone[k] < hi:  # with the line before it, so not the end of a longer line
+                break
+            if left < 0:  # go straight to the next such line, or take the whole text
+                lo, hi = (lo, alone[k] + 1) if k < len(alone) else (alone[k - 1] - 1, hi) if k else (0, len(a))
+                break
             old = "".join(a[lo:hi])
-            if (old and base.count(old) == 1) or (lo == 0 and hi == len(a)):
+            left -= len(base) + len(old)
+            if old and base.count(old) == 1:
                 break
             lo, hi = max(0, lo - 1), min(len(a), hi + 1)
         spans.append([lo, hi, [(i1, i2, j1, j2)]])
@@ -67,7 +76,9 @@ def hunks(base: str, new: str) -> list[dict]:
             new_text += "".join(a[at:i1]) + "".join(b[j1:j2])
             at = i2
         new_text += "".join(a[at:hi])
-        out.append({"old_string": "".join(a[lo:hi]), "new_string": new_text})
+        old = "".join(a[lo:hi])
+        if old != new_text:  # not a row that went and came back among equal ones
+            out.append({"old_string": old, "new_string": new_text})
     return out
 
 

@@ -10,6 +10,7 @@ import pytest
 from conftest import register_user
 from test_packages import registry as registry  # the shared fixture
 
+from backend.constants import MAX_TXT
 from backend.services import package_index, packages, quota
 
 WEBP = b"RIFF\x04\x00\x00\x00WEBPxx"
@@ -88,7 +89,7 @@ def link(name: str, kind: bytes) -> tarfile.TarInfo:
     (tar({"template/main.typ": b""}, link("template/dev", tarfile.CHRTYPE)), 400),
     (tar({"template/main.typ": b"", "template/MAIN.typ": b""}), 400),
     (tar({"template/other.typ": b""}), 400),  # no entrypoint
-    (tar({"template/main.typ": b"x" * 200_001}), 413),
+    (tar({"template/main.typ": b"x" * (MAX_TXT + 1)}), 413),
     (tar({"template/main.typ": b"", "template/big.bin": b"x" * (10 * 1024 * 1024 + 1)}), 413),
     (b"\x1f\x8bnot really", 502),
     (tar({"template/main.typ": b"x" * 5000})[:-40], 502),

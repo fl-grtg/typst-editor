@@ -555,9 +555,11 @@ def apply_edits(text: str, edits: list[dict]) -> tuple[str, int]:
     spans.sort()
     if any(a[1] > b[0] for a, b in zip(spans, spans[1:], strict=False)):
         raise err(400, "bad_request", "Edits overlap")
-    for start, end, new in reversed(spans):
-        text = text[:start] + new + text[end:]
-    return text, len(spans)
+    out, at = [], 0
+    for start, end, new in spans:
+        out += [text[at:start], new]
+        at = end
+    return "".join([*out, text[at:]]), len(spans)
 
 
 def _fresh(base_version: str, text: str, strict: bool) -> bool:
@@ -724,7 +726,7 @@ async def write(ctx: Ctx, path: str, content: str | None = None, content_base64:
         r = create_document(node["project_id"], ProjectDoc(title=node["title"], folder=node["folder"], content=text), req, ctx.user)
         return {"path": node["path"], "id": r["id"], "created": True, "version": version(text)}
     if kind == "doc":
-        await set_doc(ctx, node["doc_id"], replaced)
+        _, text = await set_doc(ctx, node["doc_id"], replaced)
     else:
         if kind == "template":
             check(read_bytes(node, ctx.user))

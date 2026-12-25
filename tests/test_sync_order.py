@@ -287,3 +287,81 @@ def test_the_locked_fallback_of_set_text_replaces_only_the_changed_middle(c, mon
     sync.set_text(did, r, "one 2 three")
     assert len(calls) == 3  # three unlocked tries, then the linear fallback under the lock
     assert sync.room_text(did) == "one 2 three"
+
+
+def _applied(old: str, spans: list[tuple[int, int, str]]) -> str:
+    for start, end, new in sorted(spans, reverse=True):
+        old = old[:start] + new + old[end:]
+    return old
+
+
+def test_line_diff_of_a_long_text_stays_small_and_bounded():
+    paragraphs = [f"Paragraph {i} of a long thesis, größer als sonst." for i in range(20_000)]
+    old = "\n\n".join(paragraphs)
+    edited = [p.replace("long", "short") if i % 50 == 0 else p for i, p in enumerate(paragraphs)]
+    new = "\n\n".join(edited)
+    spans = sync.text_spans(old, new)
+    assert len(spans) == 400 and all(end - start <= 5 for start, end, _ in spans)
+    assert _applied(old, spans) == new
+    doc = Doc()
+    text = doc.get("typst", type=Text)
+    text.insert(0, old)
+    sync.apply_spans(text, old, spans)
+    assert str(text) == new
+    # Equal lines everywhere compare with each other: difflib alone would run for hours.
+    same = "a\n" * 200_000
+    assert _applied("x\n" + same, sync.text_spans("x\n" + same, same + "y\n")) == same + "y\n"
+    assert _applied(old, sync.text_spans(old, new, sync.textdiff.Work(0))) == new
+
+
+def test_merge_of_many_edits_on_both_sides_keeps_all_of_them():
+    base = [f"line {i}\n" for i in range(20_000)]  # comparing every edit with every other one would take minutes
+    ours = [("our " + x if i % 4 == 0 else x) for i, x in enumerate(base)]
+    theirs = [("their " + x if i % 4 == 2 else x) for i, x in enumerate(base)]
+    both = [("our " + x if i % 4 == 0 else "their " + x if i % 4 == 2 else x) for i, x in enumerate(base)]
+    assert sync.merge3("".join(base), "".join(ours), "".join(theirs)) == "".join(both)
+
+
+def test_an_edit_lets_others_type_meanwhile_and_keeps_what_they_typed(c):
+    register_user(c, "alice")
+    did = make_doc(c, "Edit", "one\n\ntwo\n\nthree\n")
+    r = sync.room(did)
+    seen = []
+
+    def typed(at: str, new: str) -> None:
+        with r.doc_lock:
+            text = r.doc.get("typst", type=Text)
+            text.insert(len(str(text)[:str(text).index(at)].encode()), new)
+
+    def fn(old: str) -> str:
+        seen.append(old)
+        if len(seen) == 1:  # from another thread: the room must not be locked while an edit is computed
+            t = threading.Thread(target=typed, args=("one", "größer "), daemon=True)
+            t.start()
+            t.join(5)
+            assert not t.is_alive()
+        return old.replace("three", "3")
+
+    assert sync.edit_text(did, fn) == ("größer one\n\ntwo\n\nthree\n", "größer one\n\ntwo\n\n3\n")
+    assert len(seen) == 1 and sync.room_text(did) == "größer one\n\ntwo\n\n3\n"
+
+    def busy(old: str) -> str:  # typed into the edited line each time: the edit runs again on the new text, at last under the lock
+        seen.append(old)
+        if len(seen) < 4:
+            typed("two", "x")
+        return old.replace("two", "2")
+
+    seen.clear()
+    assert sync.edit_text(did, busy)[1] == sync.room_text(did) == "größer one\n\nxxx2\n\n3\n"
+    assert len(seen) == 4
+
+
+def test_many_spans_apply_exactly():
+    old = "".join(f"Zeile {i} mit größerem Text 😀 und so weiter.\n" for i in range(20_000))
+    new = old.replace("größerem", "längerem ß").replace("Zeile 5", "")
+    doc = Doc()
+    text = doc.get("typst", type=Text)
+    text.insert(0, old)
+    with doc.transaction():
+        sync.apply_spans(text, old, sync.text_spans(old, new))
+    assert str(text) == new
