@@ -33,6 +33,7 @@
       it(t('menu.dlPdf'), function () { click('dlPdf') }, { kbd: scKey('exportPdf'), on: shown('dlPdf') }),
       it(t('menu.dlPng'), function () { click('dlPng') }, { on: shown('dlPng') }),
       it(t('menu.dlSvg'), function () { click('dlSvg') }, { on: shown('dlSvg') }),
+      ...(window.canConvert?.() ? [it(t('menu.dlDocx'), function () { window.openExport('docx') }, { on: shown('dlPng') }), it(t('menu.dlTex'), function () { window.openExport('tex') }, { on: shown('dlPng') })] : []),
       it(t('menu.dlZip'), function () { click('dlZip') }, { on: shown('dlZip') })
     ]
   }

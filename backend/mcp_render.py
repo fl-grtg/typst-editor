@@ -11,7 +11,7 @@ from backend import render
 from backend.mcp_fs import Ctx, err, fake_request, need_write, read_bytes, resolve, version
 from backend.mcp_view import View
 from backend.routers import projects, transfer
-from backend.services import project_files
+from backend.services import doc_export, project_files
 
 INLINE_MAX = 128 * 1024
 
@@ -99,18 +99,22 @@ def _link(req_base: str, token: str) -> str:
 
 async def export(ctx: Ctx, path: str, base: str, format: str = "pdf", pdf_standard: str = "none", pages: str = "", ppi: int = 0, view=None) -> dict:
     node = view.resolve(path) if view else resolve(ctx, path)
+    issues: list[dict] = []
     if node["kind"] == "doc":
         fmt = render._check_export_format(format)
         std, pg = render._check_pdf_standard(pdf_standard), render._check_export_pages(pages)
         pp = render._check_export_ppi(ppi) if ppi else 0
         try:
-            if view:
+            if fmt in doc_export.MIMES:
+                text, files, _ = await asyncio.to_thread(view.source, node, render.EXPORT_MAX) if view else await asyncio.to_thread(render._collect_export_source, node["doc_id"], ctx.user)
+                data, mime, name, issues = await asyncio.to_thread(doc_export.convert_doc, ctx.user, node["title"], text, files, fmt, bool(std or pg or pp))
+            elif view:
                 text, files, skipped = await asyncio.to_thread(view.source, node, render.EXPORT_MAX)
                 data, mime, name = await asyncio.to_thread(render.build_export_payload, node["title"], text, files, fmt, skipped, std, pg, pp)
             else:
                 data, mime, name = await asyncio.to_thread(render._export_doc_sync, node["doc_id"], ctx.user, node["title"], fmt, std, pg, pp)
         except HTTPException as e:
-            if e.status_code == 422:
+            if e.status_code == 422 and not (isinstance(e.detail, dict) and "code" in e.detail):
                 raise _compile_error(e, node) from None
             raise
     elif node["kind"] == "project" and format == "zip" and not view:
@@ -125,6 +129,8 @@ async def export(ctx: Ctx, path: str, base: str, format: str = "pdf", pdf_standa
     out = {"path": node["path"], **(view.meta if view else {}), "filename": name, "mime": mime, "size_bytes": len(data),
            "url": _link(base, transfer.offer_download(ctx, name, mime, data)),
            "expires_in": int(transfer.TTL), "hint": f"curl -sS -o '{name}' '<url>'"}
+    if issues:
+        out["issues"] = issues
     if len(data) <= INLINE_MAX:
         out["content_base64"] = base64.b64encode(data).decode()
     return out

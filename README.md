@@ -38,7 +38,7 @@ The report above shares a project with a style module, a chapter, an illustratio
 - **Cite.** Keep references in a `.bib` file or sync a collection from Zotero.
 - **Review.** Follow comments across files in one sidebar. Jump to the line under discussion, mention a teammate or propose an edit. Accept individual changes or the whole proposal.
 - **Compare.** Select any two saved versions to compare the source or rendered pages. Restore a previous version or record versions as Git commits.
-- **Publish.** Export a document as PDF, SVG, PNG or `.typ`. Download the whole project as a ZIP.
+- **Publish.** Export a document as PDF, SVG, PNG, Word, LaTeX or `.typ`. Download the whole project as a ZIP.
 
 ## Installation
 

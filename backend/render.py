@@ -445,7 +445,7 @@ def _remote_compile(operation: str, *args) -> Any:
             if operation != "version":
                 _sync_compiler_assets()
             with (
-                httpx.Client(transport=transport, timeout=EXPORT_TIMEOUT + 5, trust_env=False) as client,
+                httpx.Client(transport=transport, timeout=CONVERT_TIMEOUT if operation == "convert" else EXPORT_TIMEOUT + 5, trust_env=False) as client,
                 client.stream("POST", f"http://compiler/{operation}", content=msgpack.packb(args),
                               headers={"Content-Type": "application/octet-stream"}) as response,
             ):
@@ -741,6 +741,7 @@ def _check_scale(scale: float) -> int:
 # --- export (W2-A): per-doc export via typst CLI, REST + MCP parity ---
 
 EXPORT_TIMEOUT = 30.0
+CONVERT_TIMEOUT = 90.0  # Word and LaTeX: several steps, 60 s together (convert_export.BUDGET_S), and their waits for a slot
 EXPORT_PPI = VIEW_BASE_PPI
 EXPORT_MIMES = {"pdf": "application/pdf", "svg": "image/svg+xml",
                 "png": "image/png", "zip": "application/zip"}
@@ -793,7 +794,7 @@ def _parse_export_ppi(s: str) -> int:
 def _check_export_format(fmt: str) -> str:
     f = (fmt or "").strip().lower()
     if f not in EXPORT_FORMATS:
-        raise _bad("format must be pdf, svg, png or zip")
+        raise _bad("format must be pdf, svg, png, zip, docx or tex")
     return f
 
 
@@ -873,7 +874,7 @@ def _collect_export_source(doc_id: str, user: str, max_bytes: int | None = None,
     return main_text, files, skipped
 
 
-def _typst_compile(args: list[str], tmp: str) -> str:
+def _typst_compile(args: list[str], tmp: str, timeout: float | None = None) -> str:
     """Run `typst <args>` in tmp and return its stderr (warnings). Compile errors -> 422 with diagnostics."""
     with _compile_slot():
         typst = shutil.which("typst")
@@ -881,7 +882,7 @@ def _typst_compile(args: list[str], tmp: str) -> str:
             raise _bad("typst CLI missing (Dockerfile installs it)", 500)
         try:
             proc = subprocess.run([typst, *args], cwd=tmp, capture_output=True,
-                                  timeout=EXPORT_TIMEOUT, env=_typst_env(Path(tmp)),
+                                  timeout=timeout or EXPORT_TIMEOUT, env=_typst_env(Path(tmp)),
                                   preexec_fn=_subprocess_preexec())
         except subprocess.TimeoutExpired as e:
             raise _bad("compile timed out (30s)", 500) from e

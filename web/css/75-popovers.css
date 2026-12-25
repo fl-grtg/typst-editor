@@ -12,6 +12,8 @@
 #exportPop label { display: block; margin-top: 8px; font-size: 11.5px; font-weight: 600; color: var(--sub); }
 #exportPop select, #exportPop input[type=text] { width: 100%; margin-top: 3px; min-height: 30px; padding: 4px 8px; font-size: 12.5px; color: var(--text); background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r-xs); }
 #exportPop .sub { margin: 8px 0 0; font-size: 11px; color: var(--faint); line-height: 1.35; }
+#exportPop .impNotes ul { margin: 8px 0 0; }
+#exportPop .impNotes li { padding: 6px 10px; }
 #exportPop .expAct { margin-top: 10px; }
 #exportPop .expAct button { width: 100%; min-height: 30px; padding: 5px 12px; font-size: 12.5px; font-weight: 600; border: 0; border-radius: var(--r-sm); background: var(--ink); color: var(--on-ink); box-shadow: none; }
 #exportPop .expAct button:hover:not(:disabled) { filter: opacity(.86); }

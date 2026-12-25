@@ -117,6 +117,10 @@ jobs:
           assert render._compile_export_doc("Hello", [], "pdf")[0].startswith(b"%PDF")
           info = {"folder": "", "files": {}, "keys": {}, "bibliography": "", "bib_name": "references.bib"}
           assert "$x^2$" in render._remote_compile("import", "markdown", b"# Hi\n\n$x^2$", info)["text"]
+          text = '#set page(width: 9cm)\n= Hi\n$x^2$ #circle(radius: 1cm)'
+          word = render._remote_compile("convert", "docx", text, [("__doc__.typ", text.encode())])
+          assert word["data"].startswith(b"PK") and word["issues"] == {}
+          assert render._remote_compile("convert", "tex", text, [("__doc__.typ", text.encode())])["suffix"] == "zip"
           PY
           docker compose exec -T compiler sh -ec 'test ! -e /app/data/app.db && test "$(id -u)" != 0'
       - uses: actions/upload-artifact@v7

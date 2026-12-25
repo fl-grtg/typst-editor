@@ -66,7 +66,7 @@ Rate limits are counted per client and endpoint group. All values are requests p
 | `RATE_SAVE_PER_MIN` | `30` | Document saves |
 | `RATE_COMMENTS_PER_MIN` | `30` | Comment writes |
 | `RATE_EXPORT_PER_MIN` | `5` | ZIP exports |
-| `RATE_EXPORT_DOC_PER_MIN` | `10` | Per-document exports (PDF, SVG, PNG, ZIP) |
+| `RATE_EXPORT_DOC_PER_MIN` | `10` | Per-document exports (PDF, SVG, PNG, ZIP, Word, LaTeX) |
 | `RATE_PW_PER_MIN` | `10` | Password changes |
 | `RATE_INVITE_PER_MIN` | `10` | Invite creations |
 | `RATE_SHARE_PER_MIN` | `10` | Share changes |

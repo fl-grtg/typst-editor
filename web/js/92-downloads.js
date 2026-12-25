@@ -3,6 +3,7 @@ const dlName = ext => (($('title').textContent || t('downloads.untitled')).repla
 const dlBlob = (blob, name) => {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob); a.download = name; a.style.display = 'none'
+  a.onclick = e => e.stopPropagation() // no click outside of an open panel
   document.body.appendChild(a); a.click(); a.remove()
   setTimeout(() => URL.revokeObjectURL(a.href), 60000)
 }
@@ -19,11 +20,14 @@ async function expServer(fmt, o) { // CLI sandbox: standards/pages/ppi (WASM can
   if (o.ppi) q.set('ppi', String(o.ppi))
   const r = await fetch('/api/docs/' + doc + '/export?' + q, { method: 'POST' })
   if (!r.ok) throw new Error(expMsg(await r.text()))
+  const issues = exportIssues(r.headers.get('x-export-issues'))
   dlBlob(new Blob([await r.blob()], { type: r.headers.get('content-type') || 'application/octet-stream' }), expName(r.headers.get('content-disposition'), name))
+  return issues
 }
 function expMsg(raw) { // {"detail": "..."} or {"detail": {"message": ...}} -> readable line
   try {
     const d = JSON.parse(raw).detail
+    if (d && Object.hasOwn(EXPORT_ERRORS, d.code)) return t(EXPORT_ERRORS[d.code])
     return String((d && d.message) || d || raw).slice(0, 160)
   } catch (e) { return raw.slice(0, 160) }
 }
@@ -89,12 +93,13 @@ function openExportDlg(fmt) { // compact popover under Export: server compile, c
   hidePops(); closePop(true)
   p.replaceChildren()
   const top = el('div', 'sTop')
-  top.appendChild(el('b', null, t('downloads.expTitle') + ' · ' + fmt.toUpperCase()))
+  top.appendChild(el('b', null, t('downloads.expTitle') + ' · ' + (EXPORT_NAMES[fmt] || fmt.toUpperCase())))
   const close = icoBtn(null, ICO_X); close.type = 'button'; close.title = t('common.close'); close.setAttribute('aria-label', t('common.close'))
   const done = () => { p.style.display = 'none'; popTriggers('exportPop').forEach(x => x.setAttribute('aria-expanded', 'false')) }
   close.onclick = done
   top.appendChild(close)
   p.appendChild(top)
+  const converted = EXPORT_NAMES[fmt] // Word and LaTeX have no pages and no standard
   let std = 'none', ppi = 0, pages = ''
   const lbFor = (key, id) => { const lb = el('label', null, t(key)); lb.htmlFor = id; p.appendChild(lb) }
   if (fmt === 'pdf') {
@@ -123,26 +128,28 @@ function openExportDlg(fmt) { // compact popover under Export: server compile, c
     sel.onchange = () => { ppi = +sel.value || 0 }
     p.appendChild(sel)
   }
-  lbFor('downloads.expPages', 'expPages')
+  if (converted) p.appendChild(el('p', 'sub', t('downloads.convNote')))
+  else lbFor('downloads.expPages', 'expPages')
   const pg = document.createElement('input')
   pg.id = 'expPages'
   pg.type = 'text'; pg.placeholder = t('downloads.expPagesPh'); pg.setAttribute('aria-label', t('downloads.expPages')); pg.maxLength = 40
   pg.oninput = () => { pages = pg.value.trim() }
-  p.appendChild(pg)
+  if (!converted) p.appendChild(pg)
   const act = el('div', 'expAct')
   const yes = el('button', 'primary', t('downloads.expGo')); yes.type = 'button'
   const fallback = { pdf: dlPdfClient, png: dlPngClient, svg: dlSvgClient }[fmt]
   yes.onclick = async () => {
-    if ((fmt !== 'pdf' || std === 'none') && !ppi && !pages) { done(); fallback(); return } // plain: instant client path, no server round-trip
+    if (!converted && (fmt !== 'pdf' || std === 'none') && !ppi && !pages) { done(); fallback(); return } // plain: instant client path, no server round-trip
     yes.disabled = true
+    if (converted) yes.textContent = t('downloads.convWait')
     try {
-      await expServer(fmt, { std, pages, ppi })
-      done()
+      const issues = await expServer(fmt, { std, pages, ppi })
+      if (issues.length && yes.isConnected) { act.remove(); p.querySelector('.sub').replaceWith(exportNotes(issues)) } else if (yes.isConnected) done()
     } catch (e) {
       const raw = e.message || ''
       const noCli = /typst CLI missing/i.test(raw) // dev without Docker: options need the server CLI
       toast(noCli ? t('downloads.expServerNoCli') : t('downloads.expServerFail', { msg: raw }), () => yes.onclick())
-      yes.disabled = false
+      yes.disabled = false; yes.textContent = t('downloads.expGo')
     }
   }
   pg.onkeydown = e => { if (e.key === 'Enter') yes.onclick() }

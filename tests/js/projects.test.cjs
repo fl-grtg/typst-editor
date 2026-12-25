@@ -277,8 +277,9 @@ test('file download menu follows the active extension and omits document exports
   const ui = readFileSync('web/js/ui-layer.js', 'utf8')
   const fn = ui.slice(ui.indexOf('  function exportItems()'), ui.indexOf('  var DEF ='))
   const button = { dataset: { extension: 'png', kind: 'file' } }
+  let converts = false
   const c = vm.createContext({ $: () => button, t: (key, params) => key + (params?.ext || ''),
-    it: (label, run, options) => ({ label, run, options }), shown: () => true, click: () => {}, scKey: () => '' })
+    it: (label, run, options) => ({ label, run, options }), shown: () => true, click: () => {}, scKey: () => '', window: { canConvert: () => converts } })
   vm.runInContext(fn, c)
   assert.equal(c.exportItems().length, 2)
   assert.equal(c.exportItems()[0].label, 'menu.dlFile.png')
@@ -286,6 +287,8 @@ test('file download menu follows the active extension and omits document exports
   assert.equal(c.exportItems()[0].label, 'menu.dlFile.csv')
   button.dataset.kind = 'document'; button.dataset.extension = 'typ'
   assert.equal(c.exportItems().length, 5)
+  converts = true // Pandoc on the server: also Word and LaTeX
+  assert.equal(c.exportItems().length, 7)
 })
 
 test('rail shortcuts open a collapsed section and never close an open one', () => {
@@ -616,7 +619,7 @@ test('export menu shows the bare name when a project file tab or module has no e
   const fn = ui.slice(ui.indexOf('  function exportItems()'), ui.indexOf('  var DEF ='))
   const button = { dataset: { extension: '', kind: 'document' }, textContent: 'README' }
   const c = vm.createContext({ $: () => button, t: (key, params) => key + ':' + (params?.ext || ''),
-    it: (label, run, options) => ({ label, run, options }), shown: () => true, click: () => {}, scKey: () => '' })
+    it: (label, run, options) => ({ label, run, options }), shown: () => true, click: () => {}, scKey: () => '', window: {} })
   vm.runInContext(fn, c)
   assert.equal(c.exportItems().length, 5)
   assert.equal(c.exportItems()[0].label, 'menu.dlFile:README')

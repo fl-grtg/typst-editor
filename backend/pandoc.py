@@ -57,7 +57,7 @@ def command() -> list[str]:
     """The program to run. 501 with a clear message when this installation has no usable Pandoc."""
     exe = shutil.which("pandoc")
     if not exe or _version(exe, os.stat(exe).st_mtime_ns) < VERSION:
-        raise problem(501, "pandoc_missing", "File import needs Pandoc %d.%d or newer on the server" % VERSION)
+        raise problem(501, "pandoc_missing", "This server needs Pandoc %d.%d or newer for that" % VERSION)
     return [exe]
 
 
