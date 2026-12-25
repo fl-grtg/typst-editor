@@ -32,6 +32,7 @@ from backend.routers import (
     library_copy,
     notifications,
     oidc,
+    package_index,
     packages,
     project_files,
     project_folders,
@@ -272,6 +273,7 @@ app.include_router(transfer.router)
 app.include_router(events.router)
 app.include_router(readmode.router)
 app.include_router(packages.router)
+app.include_router(package_index.router)
 app.include_router(zotero.router)
 app.include_router(system.router)
 app.include_router(frontend.router)

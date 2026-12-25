@@ -17,6 +17,7 @@
   "importAll": "Importer tous les symboles exportés",
   "param": "paramètre",
   "paramWith": "paramètre · {accepts}",
+  "pkgNewerTypst": "Nécessite un Typst plus récent",
   "settableParam": "Réglable avec #set",
   "showSelector": "Sélecteur de règle show",
   "spell": "Vérification orthographique",

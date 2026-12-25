@@ -256,3 +256,23 @@ def test_bibliography_keys_complete_refs_and_cites(page):
         expect(page.locator('#cm .cm-content')).to_contain_text(inserted)
     page.keyboard.type(')')
     expect(page.locator('#preview .pvPage[data-done]').first).to_be_visible(timeout=60_000)
+
+
+def test_package_import_offers_names_then_versions(page):
+    page.route("**/api/packages", lambda route: route.fulfill(json=[
+        {"name": "cetz", "description": "Drawing", "versions": ["0.6.0", "0.5.2", "0.4.0"], "unsupported": ["0.6.0"]},
+        {"name": "tidy", "description": "Documentation", "versions": ["0.4.3"]}]))
+    register(page, "complete_packages")
+    create_doc(page, "Packages")
+    type_source(page, '#import "@')
+    options = page.locator(".cm-tooltip-autocomplete li")
+    expect(options).to_have_text([re.compile("^@preview/")])
+    page.keyboard.press("Tab")
+    expect(options).to_have_count(2)
+    page.keyboard.type("c")
+    expect(options).to_have_text([re.compile("^cetz")])
+    page.keyboard.press("Tab")
+    expect(options).to_have_text(["0.5.2", "0.4.0", re.compile(r"^0\.6\.0")])
+    page.keyboard.press("Tab")
+    page.keyboard.type(": canvas")
+    expect(page.locator("#cm .cm-content")).to_have_text('#import "@preview/cetz:0.5.2": canvas')

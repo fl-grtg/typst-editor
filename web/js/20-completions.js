@@ -100,6 +100,7 @@ function typstComplete(ctx) {
     const borrowedQuote = /\/\/|\/\*/.test(suffix) || (recovery?.name === 'Error' && recovery.from === token.to &&
       (/#[\p{ID_Start}_][\p{ID_Continue}.-]*(?:\s|\(|\[)/u.test(suffix) || /(?:,\s*(?:[\w-]+\s*:\s*)?|[)\]}]\s*\+\s*)"$/.test(suffix)))
     const to = suffix && !borrowedQuote ? token.to : pos + after.match(/^"?(?:[\p{ID_Continue}.-]|\/(?![/*]))*/u)[0].length
+    if (quoted && imp[1] === 'import' && imp[2].startsWith('@')) return packageComplete(imp[2], pos, to, ctx.explicit)
     const options = files.map(label => {
       const path = typstStr(label)
       return { label, type: 'file', apply: quoted ? path.slice(1) : path }
