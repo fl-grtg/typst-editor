@@ -90,7 +90,7 @@ end
 -- Raw TeX: a formula environment is a formula, everything else stays visible as code.
 local MATH_ENV = {equation = 1, align = 1, gather = 1, multline = 1, eqnarray = 1, alignat = 1, flalign = 1, displaymath = 1, math = 1}
 local function raw_other(x)
-  if x.format == 'typst' then return end
+  if x.format == 'typst' and C.input.kind == 'docx' then return end  -- ours, from word.lua
   local env = x.format:match('tex') and x.text:match('^%s*\\begin{(%a+)%*?}')
   local block = x.t == 'RawBlock'
   if env and MATH_ENV[env] then

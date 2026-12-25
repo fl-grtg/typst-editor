@@ -1,6 +1,5 @@
 -- TeX formulas as Typst.
 local C = ...
-local inline = C.inline
 
 -- Pandoc escapes every bracket that is part of the text of a formula: f\(x\,y\). Typst reads f(x,y) the same way
 -- unless the bracket follows a name of several letters, a script or a fraction bar.
@@ -46,11 +45,22 @@ local function tidy(s)
   return table.concat(out)
 end
 
--- The formula between its dollar signs, nil when Pandoc cannot read the TeX.
-local function formula(text)
-  local s = inline{pandoc.Math('InlineMath', text)}
-  local body = s:match('^%$(.*)%$$')
-  return body and tidy(body)
+local known = {}
+local function learn(texts)
+  local new = {}
+  for _, text in ipairs(texts) do if known[text] == nil then known[text] = false; new[#new + 1] = text end end
+  local lists = {}
+  for k, text in ipairs(new) do lists[k] = {pandoc.Math('InlineMath', text)} end
+  for k, s in ipairs(C.write_all(lists)) do
+    local body = s:match('^%$(.*)%$$')
+    known[new[k]] = body and tidy(body) or false
+  end
 end
 
-return formula
+-- The formula between its dollar signs, nil when Pandoc cannot read the TeX.
+local function formula(text)
+  if known[text] == nil then learn{text} end
+  return known[text] or nil
+end
+
+return {formula = formula, learn = learn}

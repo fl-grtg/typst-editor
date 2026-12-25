@@ -32,7 +32,7 @@ def test_fixed_limits_and_no_secrets_reach_the_program(fake, tmp_path, monkeypat
     fake("import json,os,sys; json.dump([sys.argv[1:], dict(os.environ)], open('seen.json','w'))")
     pandoc.run(["-f", "docx"], tmp_path)
     seen = (tmp_path / "seen.json").read_text()
-    assert '["+RTS", "-M512M", "-RTS", "--sandbox", "-f", "docx"]' in seen
+    assert '["+RTS", "-M512M", "-A64M", "-RTS", "--sandbox", "-f", "docx"]' in seen
     assert "secret-token" not in seen and "GHCRTS" not in seen
 
 

@@ -18,6 +18,7 @@ log = logging.getLogger("typst.pandoc")
 VERSION = (3, 15)  # the version the Dockerfile ships; older ones read fewer files and write other Typst
 TIMEOUT_S = 20.0
 HEAP = "512M"
+NURSERY = "64M"  # more memory before each garbage collection: halves the time of long documents
 MEM_BYTES = 1_000_000_000
 CPU_S = 30
 FSIZE_BYTES = 100 * 1024 * 1024
@@ -76,7 +77,7 @@ def _kill_tree(proc: subprocess.Popen) -> None:
 def run(args: list[str], cwd: Path, timeout: float | None = None) -> None:
     """Pandoc with our fixed `args` in the folder `cwd`, which holds everything it may read. Never pass text from
     a request or a document in `args`."""
-    cmd = [*command(), "+RTS", f"-M{HEAP}", "-RTS", "--sandbox", *args]
+    cmd = [*command(), "+RTS", f"-M{HEAP}", f"-A{NURSERY}", "-RTS", "--sandbox", *args]
     # HOME is the working folder: no user data directory with templates or defaults files.
     env = {k: os.environ[k] for k in ENV_ALLOW if os.environ.get(k)}
     env |= dict.fromkeys(("HOME", "XDG_DATA_HOME", "APPDATA", "USERPROFILE", "TMPDIR", "TEMP", "TMP"), str(cwd))

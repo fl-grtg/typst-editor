@@ -3,6 +3,7 @@
 Each test converts one file that covers many features, because starting the programs takes most of the time."""
 import base64
 import json
+import re
 import shutil
 import subprocess
 import threading
@@ -14,6 +15,7 @@ import pytest
 from conftest import register_user
 from docx_samples import NS, bookmark, docx, field, math, mr, p, picture, png, t, table
 from fastapi import HTTPException
+from pypdf import PdfReader
 
 from backend import convert, pandoc, render
 
@@ -39,6 +41,11 @@ def run(kind, data, tmp_path, files=(), compiles=True, **info) -> tuple[str, dic
         done = subprocess.run(["typst", "compile", "--root", ".", "main.typ"], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8")
         assert done.returncode == 0, done.stderr + out["text"]
     return out["text"], out
+
+
+def pdf_words(tmp_path) -> str:
+    """The text of the PDF without spaces. A document that compiles can still have lost half of it in a comment."""
+    return re.sub(r"\s", "", "".join(page.extract_text() for page in PdfReader(tmp_path / "main.pdf").pages))
 
 
 def failure(kind, data, tmp_path) -> str:
@@ -127,6 +134,40 @@ $ a = b $
 """
     assert out["bibliography"].startswith("@book{weber2020,")
     assert [name for name, _ in out["images"]] == ["images/image1.png"]
+
+
+def test_markup_next_to_a_slash_hides_no_text(tmp_path):
+    lines = ["und/**oder**", "**Name**/Vorname", "**/usr/bin**", "**a/**", "*a*/*b*", "a/[/b]{.x}", "a/<b>b</b>/<i>c</i>", "a/[**b**]{.x}/c", "[a/]{.x}\\*b", "a/[**b**](#gone)/c", "a[**b**](#gone)c", "$a/*b$", "$a//b$ c", "// d", "/* e"]
+    run("markdown", "\n\n".join(f"Q{line}E{i}" if line[0] != "/" else f"{line} E{i}" for i, line in enumerate(lines)).encode(), tmp_path)
+    words = pdf_words(tmp_path)
+    for i, wanted in enumerate(["Qund/oder", "QName/Vorname", "Q/usr/bin", "Qa/", "Qa/b", "Qa//b", "Qa/b/c", "Qa/b/c", "Qa/*b", "Qa/b/c", "Qabc"]):
+        assert f"{wanted}E{i}" in words
+    assert all(f"E{i}" in words for i in range(len(lines))) and "//dE13" in words and "/*eE14" in words
+    run("docx", docx(p("und/", t("oder", "<w:b/>"), " x") + p("a/", t("/b", "<w:i/>")) + p("w/", '<w:ins w:id="1" w:author="x">' + t("/z") + "</w:ins>") + p("END")), tmp_path)
+    assert pdf_words(tmp_path) == "und/oderxa//bw//zEND"
+
+
+def test_front_matter_goes_through_the_same_steps_as_the_text(tmp_path):
+    source = '---\ntitle: "On `x` and ![logo](l.svg) [here](#gone)"\nsubtitle: "a/**b**"\nauthor: "@octocat"\ndate: "@now <b>x</b>"\nabstract: "We show/**it**."\n---\nEND'
+    text, out = run("markdown", source.encode(), tmp_path)
+    assert out["issues"] == {"image_missing": 1, "link_target": 1} and 'author: "@octocat"' in text
+    words = pdf_words(tmp_path)
+    assert words.endswith("a/b@octocat@nowxAbstractWeshow/it.END"), words
+    run("markdown", b"---\nabstract: |\n  One.\n\n  Two.\n---\nEND", tmp_path)
+    assert pdf_words(tmp_path) == "AbstractOne.Two.END"
+
+
+def test_code_blocks_keep_their_lines(tmp_path):
+    source = '```js title="a.js" {1,3}\na\nb\n```\n\n````md\n```js title="keep"\n````\n\n1. x\n\n   ~~~py {2}\n   c\n   d\n   ~~~\n\n```{.python #id}\ne\n```\n'
+    text, _ = run("markdown", source.encode(), tmp_path)
+    assert "```js\na\nb\n```" in text and '```js title="keep"' in text and "```py\n  c\n  d\n  ```" in text and "```python\ne\n```" in text
+
+
+def test_many_cells_headings_and_formulas_keep_their_order(tmp_path):
+    source = "".join(f"## H{i} *x*\n\n| a {i} | $x_{{{i}}}$ | **b** {i} |\n|---|---|---|\n| c {i} | d/**e** | |\n\n" for i in range(300))
+    text, _ = run("markdown", source.encode(), tmp_path)
+    found = re.findall(r"== H(\d+) _x_\n#table\(.*?\[a (\d+)\], \[\$x_(\d+)\$\], \[\*b\* (\d+)\]\),\n  \[c (\d+)\], \[d/#strong\[e\]\], \[\],\n\)", text, re.S)
+    assert found == [(str(i),) * 5 for i in range(300)], text[:600]
 
 
 def test_word_reports_what_it_cannot_keep(tmp_path):
@@ -310,6 +351,41 @@ def test_nothing_from_the_document_becomes_code(tmp_path):
     source = '---\ntitle: \'a"] #panic("t")\'\nauthor: \'x", y: panic("a")\'\nlang: \'en", x: "\'\n---\n\n#panic("p") $x$ `#panic()`\n\n![#panic("c")](https://example.org/"x)\n\n[a](https://e.org/")#panic())\n\n$$"#panic(1)"$$\n'
     text, _ = run("markdown", source.encode(), tmp_path)  # compiling would run panic()
     assert "\\#panic" in text
+
+
+def test_raw_typst_and_our_own_attributes_are_ignored(tmp_path):
+    source = '''---
+title: "T `#panic(1)`{=typst}"
+abstract: "`#panic(2)`{=typst}"
+---
+
+`#panic(3)`{=typst}
+
+```{=typst}
+#panic(4)
+```
+
+# H {x-label="a> #panic(5) //" x-front=title .x-equation}
+
+[y]{.x-equation x-tex="a" x-number='") #panic(6)'} [z]{.x-equation} [s](#h)
+
+::: {x-front=abstract x-abstract=1}
+first
+:::
+
+::: {x-front=nothing}
+second
+:::
+
+<table data-x-label="a> #panic(7)" data-x-typed="9"><tr><td><p data-x-front="title">cell</p></td></tr></table>
+
+![c](a.svg){x-alt="#panic(8)" x-typed=7}
+
+END'''
+    text, out = run("markdown", source.encode(), tmp_path, {"a.svg": SVG})
+    words = pdf_words(tmp_path)
+    assert all(word in words for word in ["Hyzs", "first", "second", "cell", "Figure1:c", "END"]), words
+    assert "x-" not in text and "panic(8)" not in text and out["issues"] == {}
 
 
 def test_the_endpoint_makes_a_project_that_compiles(c, monkeypatch):

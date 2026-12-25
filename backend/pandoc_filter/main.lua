@@ -11,9 +11,10 @@ local str = utils.stringify
 local folder = pandoc.path.directory(PANDOC_SCRIPT_FILE)
 local C = dofile(pandoc.path.join{folder, 'common.lua'})
 local function part(name) return assert(loadfile(pandoc.path.join{folder, name}))(C) end
-local formula, image_call, html, word = part 'formulas.lua', part 'images.lua', part 'html.lua', part 'word.lua'
+local formulas, image_call, html, word = part 'formulas.lua', part 'images.lua', part 'html.lua', part 'word.lua'
 local input, issue, quoted, typst, inline, raw, rawblock, trim =
   C.input, C.issue, C.quoted, C.typst, C.inline, C.raw, C.rawblock, C.trim
+local formula = formulas.formula
 
 local labels, by_id = {}, {}       -- label -> kind; id in the source -> label
 local wanted = {}                  -- ids that a link or reference points at
@@ -25,10 +26,6 @@ local function indent(s) return (s:gsub('\n([^\n])', '\n  %1')) end
 local function content(blocks)
   if #blocks == 0 then return '[]' end
   if #blocks == 1 and (blocks[1].t == 'Plain' or blocks[1].t == 'Para') then
-    local c = blocks[1].content  -- plain words need no call to Pandoc, which matters in tables with thousands of cells
-    if #c == 1 and c[1].t == 'Str' and (c[1].text .. '0'):match('^[A-Za-z0-9]+[.,]?[A-Za-z0-9]+$') and not c[1].text:match('[.,]$') then
-      return '[' .. c[1].text .. ']'
-    end
     return '[' .. inline(blocks[1].content) .. ']'
   end
   return '[\n  ' .. indent(typst(blocks)) .. '\n]'
@@ -163,7 +160,7 @@ end
 
 local function render_table(t)
   if #t.caption.long == 0 and not wanted[t.identifier] then return rawblock('#' .. table_call(t)) end
-  return figure(table_call(t), t.caption.long, t.identifier, t.attributes.typed, 'tbl')
+  return figure(table_call(t), t.caption.long, t.identifier, t.attributes['x-typed'], 'tbl')
 end
 
 local function image_box(i)
@@ -183,10 +180,10 @@ local function render_figure(f)
   if #pictures == 1 and not other then
     local i = pictures[1]
     local call, text = image_call(i)
-    return figure(call or '[' .. inline{text} .. ']', f.caption.long, f.identifier, f.attributes.typed, 'fig')
+    return figure(call or '[' .. inline{text} .. ']', f.caption.long, f.identifier, f.attributes['x-typed'], 'fig')
   end
   local inner = pandoc.Div(f.content):walk{Image = image_box, Table = function(t) return rawblock('#' .. table_call(t)) end}
-  return figure(content(inner.content), f.caption.long, f.identifier, f.attributes.typed, 'fig')
+  return figure(content(inner.content), f.caption.long, f.identifier, f.attributes['x-typed'], 'fig')
 end
 
 -- Numbering --------------------------------------------------------------------------------------
@@ -280,26 +277,54 @@ local function cite(out, x, nxt)
   out:extend(x.content)
 end
 
--- _text_ and *text* instead of functions, where the marks stand at the edge of a word.
+-- _text_ and *text* instead of functions, where the marks stand at the edge of a word. Never next to a slash:
+-- /* would start a comment that hides the rest of the document.
 local MARKUP = {Emph = '_', Strong = '*'}
 local GAP = {Space = true, SoftBreak = true, LineBreak = true}
 local function marked(out, x, prev, nxt)
   local mark, c = MARKUP[x.t], x.content
   local ok = #c > 0 and not GAP[c[1].t] and not GAP[c[#c].t]
-    and (not prev or GAP[prev.t] or prev.t == 'Str' and prev.text:match('[%(,;:/]$'))
-    and (not nxt or GAP[nxt.t] or nxt.t == 'Str' and nxt.text:match('^[%),.;:!?/]'))
+    and (not prev or GAP[prev.t] or prev.t == 'Str' and prev.text:match('[%(,;:]$'))
+    and (not nxt or GAP[nxt.t] or nxt.t == 'Str' and nxt.text:match('^[%),.;:!?]'))
     and not (c[#c].t == 'RawInline' and c[#c].text:match('^@'))
+    and not (c[1].t == 'Str' and c[1].text:match('^/')) and not (c[#c].t == 'Str' and c[#c].text:match('/$'))
   if ok then for _, y in ipairs(c) do if y.t == x.t or y.t == 'RawInline' and y.text == mark then ok = false end end end
   if not ok then return out:insert(x) end
   out:insert(raw(mark)); out:extend(c); out:insert(raw(mark))
 end
 
--- Everything inside a paragraph, in one pass: each walk over a long document costs half a second.
+-- Links, citations and spans first: some leave only their content behind, and marked() has to see its real neighbours.
+local function unwrap(list)
+  local out = pandoc.Inlines{}
+  for k, x in ipairs(list) do
+    local kind = x.t
+    if kind == 'Link' and x.target:match('^#') then link(out, x, list[k + 1])
+    elseif kind == 'Cite' then cite(out, x, list[k + 1])
+    elseif kind == 'Span' and x.classes:includes('x-equation') then
+      out:insert(math_block(x.attributes['x-tex'], number_equations or x.attributes['x-number'], by_id[x.identifier]))
+    elseif kind == 'Span' and not x.classes:includes('mark') then out:extend(x.content)
+    else out:insert(x) end
+  end
+  return out
+end
+
+-- Everything else inside a paragraph, in one pass: each walk over a long document costs half a second.
+local PLAIN = {Str = true, Space = true, SoftBreak = true, LineBreak = true, Code = true, RawInline = true}
 local function inlines(list)
+  local work, before = false, nil
+  for _, x in ipairs(list) do
+    local kind = x.t
+    if not PLAIN[kind] or kind == 'Str' and (before == 'Str' or input.kind == 'docx' and x.text:find('["\']')) then work = true; break end
+    before = kind
+  end
+  if not work then return end
   local out = pandoc.Inlines{}
   for k, x in ipairs(list) do
     local kind = x.t
     if kind == 'Str' then
+      if input.kind == 'docx' and x.text:find("'", 1, true) then  -- inside a word it is an apostrophe
+        x.text = x.text:gsub("([%a\128-\255])'([%a\128-\255])", '%1\u{2019}%2')
+      end
       if input.kind == 'docx' and x.text:find('"', 1, true) then  -- a typed " becomes the quote of the language
         for text, quote in x.text:gmatch('([^"]*)("?)') do
           if text ~= '' then out:insert(pandoc.Str(text)) end
@@ -308,14 +333,15 @@ local function inlines(list)
       else out:insert(x) end
     elseif MARKUP[kind] then marked(out, x, list[k - 1], list[k + 1])
     elseif kind == 'Math' then out:insert(x.mathtype == 'DisplayMath' and math_block(x.text) or math_inline(x.text))
-    elseif kind == 'Link' and x.target:match('^#') then link(out, x, list[k + 1])
-    elseif kind == 'Cite' then cite(out, x, list[k + 1])
-    elseif kind == 'Span' and x.classes:includes('x-equation') then
-      out:insert(math_block(x.attributes.tex, number_equations or x.attributes.number, by_id[x.identifier]))
-    elseif kind == 'Span' and not x.classes:includes('mark') then out:extend(x.content)
     else out:insert(x) end
   end
-  return out
+  -- One word in two pieces, such as "/" and "/b", would be escaped separately and become a comment together.
+  local joined, last = pandoc.Inlines{}, nil
+  for _, x in ipairs(out) do
+    if x.t == 'Str' and last and last.t == 'Str' then last = pandoc.Str(last.text .. x.text); joined[#joined] = last
+    else joined:insert(x); last = x end
+  end
+  return joined
 end
 
 -- Title ------------------------------------------------------------------------------------------
@@ -340,24 +366,58 @@ local function meta_list(v)
   return out
 end
 
-local function title_block(meta, blocks)
-  local title, authors, keywords = meta_list(meta.title)[1], meta_list(meta.author), meta_list(meta.keywords)
+-- Title, author and abstract contain links, images and mentions like the text. They stand in front of it as Div
+-- blocks while the filters run, and title_block() takes them out again.
+local FRONT = {'title', 'subtitle', 'author', 'date', 'abstract'}
+local function front_matter(meta)
+  local names, divs = {}, pandoc.Blocks{}
+  for _, name in ipairs(FRONT) do
+    local list = meta_list(meta[name])
+    if name == 'abstract' and utils.type(meta.abstract) == 'Blocks' then list = {meta.abstract} end
+    for k, x in ipairs(list) do
+      if k == 1 or name ~= 'title' then
+        names[#names + 1] = name; divs:insert(pandoc.Div(name ~= 'abstract' and pandoc.Plain(x) or utils.type(x) == 'Blocks' and x or pandoc.Para(x)))
+      end
+    end
+  end
+  return names, divs
+end
+
+-- What the document contains. A walk that looks at every word takes half a second per megabyte, so each step
+-- below runs only if there is something for it.
+local has = {}
+local function see(x) has[x.t] = true end
+
+-- Attributes that start with x- are notes between our own steps. A file must not set them.
+local function no_notes(x)
+  has[x.t] = true
+  local changed = false
+  for k in pairs(x.attributes) do if k:match('^x%-') then x.attributes[k] = nil; changed = true end end
+  if x.classes:find_if(function(c) return c:match('^x%-') end) then
+    x.classes = x.classes:filter(function(c) return not c:match('^x%-') end); changed = true
+  end
+  if changed then return x end
+end
+
+local function title_block(meta, front, blocks)
+  local authors, keywords = meta_list(meta.author), meta_list(meta.keywords)
   local set, head = {}, {}
   local function strings(list)
     local out = {}
     for _, i in ipairs(list) do out[#out + 1] = quoted(str(i)) end
     return #out == 1 and out[1] or '(' .. table.concat(out, ', ') .. ')'
   end
-  if title then set[#set + 1] = 'title: [' .. inline(title) .. ']'; head[1] = '#title()' end
+  if front.title[1] then set[#set + 1] = 'title: [' .. inline(front.title[1][1].content) .. ']'; head[1] = '#title()' end
   if #authors > 0 then set[#set + 1] = 'author: ' .. strings(authors) end
   if #keywords > 0 then set[#set + 1] = 'keywords: ' .. strings(keywords) end
-  if meta.subtitle then for _, i in ipairs(meta_list(meta.subtitle)) do head[#head + 1] = inline(i) end end
-  if #authors > 0 then
-    local names = {}
-    for _, i in ipairs(authors) do names[#names + 1] = inline(i) end
-    head[#head + 1] = table.concat(names, ', ')
+  local function lines(name)
+    local all = {}
+    for _, b in ipairs(front[name]) do all[#all + 1] = inline(b[1].content) end
+    return all
   end
-  for _, i in ipairs(meta_list(meta.date)) do head[#head + 1] = inline(i) end
+  for _, line in ipairs(lines 'subtitle') do head[#head + 1] = line end
+  if #authors > 0 then head[#head + 1] = table.concat(lines 'author', ', ') end
+  for _, line in ipairs(lines 'date') do head[#head + 1] = line end
   local out = {}
   if #set > 0 then out[#out + 1] = '#set document(' .. table.concat(set, ', ') .. ')' end
   local lang, region = (input.lang or meta.lang and str(meta.lang) or ''):match('^([A-Za-z][A-Za-z][A-Za-z]?)%f[^A-Za-z][-_]?([A-Za-z]?[A-Za-z]?)')
@@ -370,9 +430,9 @@ local function title_block(meta, blocks)
   local result = pandoc.Blocks{}
   if #out > 0 then result:insert(rawblock(table.concat(out, '\n'))) end
   if #head > 0 then result:insert(rawblock('#align(center)[\n  ' .. table.concat(head, '\n\n  ') .. '\n]')) end
-  if meta.abstract then
-    local a = utils.type(meta.abstract) == 'Blocks' and meta.abstract or pandoc.Blocks{pandoc.Para(meta_inlines(meta.abstract))}
-    if #a > 0 then result:insert(pandoc.Para{pandoc.Strong{pandoc.Str('Abstract')}}); result:extend(a) end
+  for k, a in ipairs(front.abstract) do
+    if k == 1 then result:insert(pandoc.Para{pandoc.Strong{pandoc.Str('Abstract')}}) end
+    result:extend(a)
   end
   result:extend(blocks)
   for k in pairs(meta) do if not KNOWN[k] then issue('metadata') end end
@@ -404,8 +464,10 @@ function Pandoc(d)
     if path:sub(1, #input.folder + 1) == input.folder .. '/' then path = path:sub(#input.folder + 2) end
     C.taken[path:lower()] = true
   end
+  local names, divs = front_matter(meta)
+  divs:extend(blocks); blocks = divs
   if input.kind == 'docx' then blocks = word.styles(blocks) end
-  local bib, abstract
+  local bib
   if meta.references and #meta.references > 0 then
     blocks = word.readable_keys(meta.references, blocks)
     local ok, text = pcall(pandoc.write, pandoc.Pandoc({}, {references = meta.references}), 'biblatex')
@@ -414,24 +476,23 @@ function Pandoc(d)
       for _, r in ipairs(meta.references) do input.keys[str(r.id)] = true end
     end
   end
-  if meta.abstract and utils.type(meta.abstract) == 'Blocks' then
-    -- handled like the text: move it there while the filters run
-    blocks:insert(1, pandoc.Div(meta.abstract, {['x-abstract'] = '1'})); meta.abstract = nil
-  end
 
-  local has_html, has_display = false, false
-  local function look(x) if x.format:match('^html') then has_html = true end end
+  local has_html, has_raw, has_display = false, false, false
+  local function look(x) has_raw = true; if x.format:match('^html') then has_html = true else has_display = true end end
   if input.kind == 'markdown' then
     blocks:walk{RawInline = look, RawBlock = look, Math = function(m) if m.mathtype == 'DisplayMath' then has_display = true end end}
     if has_html then blocks = blocks:walk{Inlines = html.inlines}:walk{Blocks = html.blocks} end
   end
-  blocks = blocks:walk{RawInline = html.raw, RawBlock = html.raw}
+  if has_raw then blocks = blocks:walk{RawInline = html.raw, RawBlock = html.raw} end
+  blocks = blocks:walk{Header = no_notes, Div = no_notes, Span = no_notes, Code = no_notes, CodeBlock = no_notes, Link = no_notes, Image = no_notes,
+                       Table = no_notes, Figure = no_notes, Math = see, Cite = see}
+  for k, name in ipairs(names) do local b = blocks[k]; b.attributes['x-front'] = name; blocks[k] = b end
   -- Keep alternative texts as plain text, but not one that repeats the caption.
-  blocks = blocks:walk{Figure = function(g)
+  if has.Figure then blocks = blocks:walk{Figure = function(g)
     local caption = str(g.caption.long)
     return g:walk{Image = function(i) if str(i.caption) == caption then i.caption = {} end return i end}
-  end}
-  blocks = blocks:walk{Image = function(i) i.attributes['x-alt'] = str(i.caption); i.caption = {}; return i end}
+  end} end
+  if has.Image then blocks = blocks:walk{Image = function(i) i.attributes['x-alt'] = str(i.caption); i.caption = {}; return i end} end
 
   local heads = 0
   blocks:walk{Header = function() heads = heads + 1 end}
@@ -443,9 +504,6 @@ function Pandoc(d)
       end
       return b
     end))
-  end
-  if input.kind == 'docx' then  -- a typed ' inside a word is an apostrophe
-    blocks = blocks:walk{Str = function(s) s.text = s.text:gsub("([%a\128-\255])'([%a\128-\255])", '%1\u{2019}%2'); return s end}
   end
   blocks = blocks:walk{Div = function(v)
     if v.classes:includes('title') and #v.content == 1 and v.content[1].content then  -- of a > [!NOTE] box
@@ -462,9 +520,9 @@ function Pandoc(d)
   local function mark(m, number, id)
     equations = equations + 1
     if number and number ~= '(' .. equations .. ')' then sequence = false end
-    return pandoc.Span({}, pandoc.Attr(id or '', {'x-equation'}, {number = number or '', tex = m.text}))
+    return pandoc.Span({}, pandoc.Attr(id or '', {'x-equation'}, {['x-number'] = number or '', ['x-tex'] = m.text}))
   end
-  if input.kind == 'docx' then
+  if input.kind == 'docx' and has.Math then
     blocks = blocks:walk{traverse = 'topdown', Blocks = function(list)
       return list:map(function(b)
         local m, number = word.equation(b)
@@ -473,33 +531,42 @@ function Pandoc(d)
     end}
   elseif has_display then blocks = blocks:walk{traverse = 'topdown', Inlines = function(list)
     local out, k = pandoc.Inlines{}, 1
-    while k <= #list do  -- $$...$$ {#eq:name} as in pandoc-crossref
+    while k <= #list do  -- $$...$$ {#eq:name} as in pandoc-crossref, and \tag{1.2}
       local x, n = list[k], k + 1
       if x.t == 'Math' and x.mathtype == 'DisplayMath' then
         if list[n] and list[n].t == 'Space' then n = n + 1 end
         local id = list[n] and list[n].t == 'Str' and list[n].text:match('^{#(eq:[^%s{}]+)}$')
-        if id then x = mark(x, nil, id); k = n end
+        local text, tags = x.text:gsub('\\tag%*?%s*{[^{}]*}', '')
+        local tag = tags == 1 and '(' .. x.text:match('\\tag%*?%s*{([^{}]*)}') .. ')' or nil
+        if tag then x.text = text end
+        if id then k = n end
+        if id or tag then x = mark(x, tag, id) end
       end
       out:insert(x); k = k + 1
     end
     return out
   end} end
   number_equations = equations > 0 and sequence
+  if has.Math then
+    local tex = {}
+    blocks:walk{Math = function(m) tex[#tex + 1] = m.text end, Span = function(s) tex[#tex + 1] = s.attributes['x-tex'] end}
+    formulas.learn(tex)
+  end
 
   -- Captions, then everything a link can point at
   blocks = blocks:walk{Table = function(t)
     local c, id, typed = clean_caption(t.caption.long, 'tbl'); t.caption.long = c
     if id then t.identifier = id end
-    t.attributes.typed = typed
+    t.attributes['x-typed'] = typed
     return t
   end, Figure = function(g)
     local c, id, typed = clean_caption(g.caption.long, 'fig'); g.caption.long = c
     if id then g.identifier = id end
-    g.attributes.typed = typed
+    g.attributes['x-typed'] = typed
     return g
   end}
-  blocks:walk{Link = function(l) if l.target:match('^#') then wanted[l.target:sub(2)] = true end end,
-              Cite = function(c) for _, x in ipairs(c.citations) do if not input.keys[x.id] then wanted[x.id] = true end end end}
+  if has.Link or has.Cite then blocks:walk{Link = function(l) if l.target:match('^#') then wanted[l.target:sub(2)] = true end end,
+              Cite = function(c) for _, x in ipairs(c.citations) do if not input.keys[x.id] then wanted[x.id] = true end end end} end
   heading_numbers(blocks)
   local n = {tbl = 0, fig = 0}
   local function target(kind) return function(x)
@@ -512,32 +579,37 @@ function Pandoc(d)
     if kind == 'sec' then by_id['text:' .. id] = x.content end
     return x
   end end
-  blocks = blocks:walk{traverse = 'topdown', Header = target('sec'), Table = target('tbl'), Figure = target('fig'),
-    Span = function(s)
-      if not s.classes:includes('x-equation') or s.identifier == '' then return end
-      if by_id[s.identifier] then issue('duplicate_label'); s.identifier = '' else new_label(s.identifier, 'eq') end
-      return s
-    end}
+  local targets = {traverse = 'topdown', Header = target('sec'), Table = target('tbl'), Figure = target('fig')}
+  if equations > 0 then targets.Span = function(s)
+    if not s.classes:includes('x-equation') or s.identifier == '' then return end
+    if by_id[s.identifier] then issue('duplicate_label'); s.identifier = '' else new_label(s.identifier, 'eq') end
+    return s
+  end end
+  blocks = blocks:walk(targets)
 
+  if has.Link or has.Cite or has.Span or equations > 0 then blocks = blocks:walk{Inlines = unwrap} end
   blocks = blocks:walk{Inlines = inlines}
 
   -- Blocks, from the inside out
   list_numbers(blocks)
   if input.kind == 'docx' then blocks = blocks:walk{BulletList = word.tighten, OrderedList = word.tighten} end
-  blocks = blocks:walk{traverse = 'topdown',
+  local shapes = {traverse = 'topdown',
     Figure = function(g) return render_figure(g), false end,
     Table = function(t)
       t = t:walk{Image = function(i) local call, text = image_call(i); return call and raw('#' .. call) or text end,
                  OrderedList = render_enum, Table = function(n) return rawblock('#' .. table_call(n)) end}
       return render_table(t), false
-    end,
-    Para = function(p)
+    end}
+  if has.Image then
+    shapes.Image = image_box
+    shapes.Para = function(p)
       if #p.content == 1 and p.content[1].t == 'Image' then
         local call, text = image_call(p.content[1])
         return call and rawblock('#' .. call) or pandoc.Para{text}, false
       end
-    end,
-    Image = image_box}
+    end
+  end
+  blocks = blocks:walk(shapes)
   blocks = blocks:walk{
     OrderedList = render_enum,
     Header = function(h)
@@ -554,15 +626,17 @@ function Pandoc(d)
       end
       return keep(pandoc.RawBlock('typst', string.rep('=', h.level) .. ' ' .. inline(h.content) .. label))
     end}
+  local front = {}
+  for _, name in ipairs(FRONT) do front[name] = {} end
   blocks = blocks:walk{Div = function(v)
-    if v.attributes['x-abstract'] then abstract = v.content; return {} end
-    return v.content
+    local list = front[v.attributes['x-front']]
+    if not list then return v.content end
+    list[#list + 1] = v.content; return {}
   end}
-  meta.abstract = abstract
   local source = bib and quoted(input.bib_name) or input.bibliography ~= '' and input.bibliography
   if source and (cited or meta.nocite) then blocks = add_bibliography(blocks, source)
   elseif meta.bibliography and not source then issue('bibliography_missing') end
-  blocks = title_block(meta, blocks)
+  blocks = C.resolve(title_block(meta, front, blocks))
 
   local o = assert(io.open('output.json', 'wb'))
   o:write(pandoc.json.encode{issues = C.issues, images = pandoc.List(C.used), bibliography = bib or ''}); o:close()

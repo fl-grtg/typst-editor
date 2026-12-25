@@ -9,11 +9,13 @@ import io
 import json
 import posixpath
 import re
+import secrets
 import tempfile
 import zipfile
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import IO, Any
 
 from backend import config, pandoc, render
 from backend.constants import EXPORT_MAX, MAX_TXT, UPLOAD_MAX
@@ -26,17 +28,19 @@ READERS = {
     "docx": "docx+citations+styles",
     # Pandoc's Markdown, relaxed to what people write for GitHub and editors: no blank line needed before a list.
     "markdown": "markdown+lists_without_preceding_blankline-blank_before_header-blank_before_blockquote+autolink_bare_uris"
-                "+emoji+alerts+mark+tex_math_single_backslash",
+                "+emoji+alerts+mark+tex_math_single_backslash"
+                "-raw_attribute",  # `code`{=typst} would run as soon as the import is checked
 }
 SKIPPED_PARTS = ("word/embeddings/", "word/fonts/")  # never read, may be large
-LANG_RE = re.compile(r'<w:lang\b[^<>]{0,200}?\bw:val="([A-Za-z]{2,3}(?:-[A-Za-z]{2,8})?)"')
+XML_MAX = 20 * 1024 * 1024  # one XML part of a Word file. The text of a document is far smaller.
+LANG_RE = re.compile(rb'<w:lang\b[^<>]{0,200}?\bw:val="([A-Za-z]{2,3}(?:-[A-Za-z]{2,8})?)"')
 
 
 def convert(kind: str, data: bytes, info: dict[str, Any]) -> dict[str, Any]:
     """`info` goes to the filter: `folder` and `files` (path -> usable as image) of an uploaded ZIP, known
     citation `keys`, the `bibliography` argument and `bib_name`, the file name for a bibliography we write."""
     issues: Counter[str] = Counter()
-    info = {**info, "kind": kind, "image_max": UPLOAD_MAX, "images_max": config.load().MAX_FILES_PER_DOC - 1}
+    info = {**info, "kind": kind, "mark": f"x{secrets.token_hex(12)}x", "image_max": UPLOAD_MAX, "images_max": config.load().MAX_FILES_PER_DOC - 1}
     pandoc.command()  # a clear error before any work
     with render._compile_slot(), tempfile.TemporaryDirectory(prefix="import-") as tmp:
         root = Path(tmp)
@@ -45,7 +49,7 @@ def convert(kind: str, data: bytes, info: dict[str, Any]) -> dict[str, Any]:
             if lang:
                 info["lang"] = lang
         else:
-            (root / "input").write_bytes(data)
+            (root / "input").write_bytes(_plain_fences(data))
         (root / "images").mkdir()
         (root / "input.json").write_text(json.dumps(info), encoding="utf-8")
         pandoc.run(["-f", READERS[kind], "-t", "typst+smart", "--wrap=none", "--quiet", "--lua-filter", str(FILTER),
@@ -74,16 +78,18 @@ def _check_docx(data: bytes, target: Path, issues: Counter[str]) -> str:
                 if name.startswith("/") or "\\" in name or ".." in PurePosixPath(name).parts or name.casefold() in seen:
                     raise problem(400, "invalid_file", "The Word file is damaged")
                 seen.add(name.casefold())
-                with source.open(e) as stream:
-                    part = stream.read(EXPORT_MAX - total + 1)
-                total += len(part)
-                if total > EXPORT_MAX:
+                xml = name.casefold().endswith((".xml", ".rels"))
+                limit = min(XML_MAX if xml else EXPORT_MAX, EXPORT_MAX - total)
+                with source.open(e) as stream, out.open(name, "w") as copy:
+                    part = stream.read(limit + 1) if xml else b""
+                    copy.write(part)
+                    total += len(part) or _copy(stream, copy, limit)
+                if total > EXPORT_MAX or len(part) > XML_MAX:
                     raise problem(413, "too_large", "The Word file is too large when unpacked (max 100 MB)")
-                out.writestr(name, part)
-                if name.startswith("word/") and name.endswith((".xml", ".rels")):
-                    if name == "word/styles.xml":
-                        found = LANG_RE.search(part.decode("utf-8", "replace"))
-                        lang = found[1] if found else ""
+                if name.startswith("word/") and xml:
+                    if name == "word/styles.xml":  # the default language stands at the start
+                        found = LANG_RE.search(part[:65536])
+                        lang = found[1].decode() if found else ""
                     issues.update(_left_out(name, part))
                     if name == "word/_rels/document.xml.rels":
                         pictures = [m[1].decode("utf-8", "replace") for r in _pictures(part)
@@ -97,8 +103,72 @@ def _check_docx(data: bytes, target: Path, issues: Counter[str]) -> str:
     return lang
 
 
-def _pictures(rels: bytes) -> list[bytes]:
-    return [r for r in re.findall(rb"<Relationship\s[^<>]*", rels) if b'/image"' in r]
+def _copy(source: IO[bytes], target: IO[bytes], limit: int) -> int:
+    size = 0
+    while size <= limit and (chunk := source.read(1024 * 1024)):
+        target.write(chunk)
+        size += len(chunk)
+    return size
+
+
+def _pictures(rels: bytes) -> Iterator[bytes]:
+    return (m[0] for m in re.finditer(rb"<Relationship\s[^<>]*", rels) if b'/image"' in m[0])
+
+
+FENCE_RE = re.compile(r"((?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*)(`{3,}|~{3,})[ \t]*(.*)")
+LANGUAGE_RE = re.compile(r"\{?=?([A-Za-z][\w+#.-]*)?")
+
+
+def _plain_fences(data: bytes) -> bytes:
+    """Keep only the language of ```js title="a.js": with more words Pandoc reads no code block and joins the lines."""
+    if b"```" not in data and b"~~~" not in data:
+        return data
+    lines, fence = data.decode().split("\n"), ""
+    for i, line in enumerate(lines):
+        if not (m := FENCE_RE.fullmatch(line.rstrip("\r"))):
+            continue
+        start, marks, rest = m.groups()
+        rest = rest.strip()
+        if fence:
+            if not rest and marks[0] == fence[0] and len(marks) >= len(fence):
+                fence = ""
+        elif "`" not in rest or marks[0] == "~":
+            fence = marks
+            if not re.fullmatch(r"[\w+#.-]*|\{\s*[.#][^{}]*\}", rest):
+                found = LANGUAGE_RE.match(rest)
+                lines[i] = start + marks + (found[1] or "" if found else "")
+    return "\n".join(lines).encode()
+
+
+# Word writes modern shapes twice, the second time (Fallback) for old programs.
+TAG_RE = re.compile(rb'<(/?mc:Fallback|/?w:pPr|w:ins |w:del |w:moveFrom |c:chart |dgm:relIds |wps:wsp>|w:txbxContent>|w:object|v:imagedata|'
+                    rb'w:vanish(?! w:val="(?:0|false|off)"))')
+TAG_ISSUES = {b"w:ins ": "tracked_change", b"w:del ": "tracked_change", b"w:moveFrom ": "tracked_change", b"c:chart ": "drawing", b"dgm:relIds ": "drawing"}
+SHAPES = {b"wps:wsp>": b"w:txbxContent>", b"w:object": b"v:imagedata"}  # left out unless it has this inside
+
+
+def _count_tags(xml: bytes) -> Counter[str]:
+    found: Counter[str] = Counter()
+    skip, paragraph, empty = False, False, set()
+    for m in TAG_RE.finditer(xml):
+        tag = m[1]
+        if tag.endswith(b"mc:Fallback"):
+            skip = tag[0] != 47
+        elif skip:
+            pass
+        elif tag.endswith(b"w:pPr"):
+            paragraph = tag[0] != 47
+        elif tag in TAG_ISSUES:
+            found[TAG_ISSUES[tag]] += 1
+        elif tag == b"w:vanish":
+            found["hidden_text"] += not paragraph  # there it hides only the paragraph mark
+        elif tag in SHAPES:
+            found["drawing"] += tag in empty
+            empty.add(tag)
+        else:
+            empty -= {shape for shape, inside in SHAPES.items() if inside == tag}
+    found["drawing"] += len(empty)
+    return found
 
 
 def _left_out(name: str, xml: bytes) -> Counter[str]:
@@ -111,11 +181,5 @@ def _left_out(name: str, xml: bytes) -> Counter[str]:
     elif re.fullmatch(r"word/(header|footer)\d*\.xml", name):
         found["header_footer"] = int(b"<w:t>" in xml or b"<w:t " in xml)
     elif name == "word/document.xml":
-        # Word writes modern shapes twice, the second time for old programs.
-        parts = xml.split(b"<mc:Fallback")
-        body = parts[0] + b"".join(p.partition(b"</mc:Fallback>")[2] for p in parts[1:])
-        found["tracked_change"] = body.count(b"<w:ins ") + body.count(b"<w:del ")
-        found["drawing"] = body.count(b"<c:chart ") + body.count(b"<dgm:relIds ")
-        for tag, content in ((b"<wps:wsp>", b"<w:txbxContent>"), (b"<w:object", b"<v:imagedata")):
-            found["drawing"] += sum(content not in p for p in body.split(tag)[1:])
+        found = _count_tags(xml)
     return +found
