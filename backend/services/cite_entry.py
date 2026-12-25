@@ -20,6 +20,9 @@ _TAG = re.compile(r"<(/?)((?:jats|mml|xhtml):[\w-]+|i|b|u|em|strong|italic|bold|
                   r"(?:\s+[\w:.-]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s<>\"']+))*\s*(/?)>", re.IGNORECASE)
 _MATHML = re.compile(r"<(?:mml:)?math\b[^<>]*>.*?</(?:mml:)?math>", re.IGNORECASE | re.DOTALL)
 _ESCAPE = {"\\": r"\textbackslash{}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}", **{c: "\\" + c for c in "{}$%&#_"}}
+MAX_CREATORS = 6000  # the longest real lists have about 5,200 authors
+MAX_NAMES = 300_000  # characters of all names together, escaped
+MAX_ROWS = 200  # any other list
 _KEEP_CASE = re.compile(r"\w+")
 _FOLD = str.maketrans({"ß": "ss", "ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "đ": "d", "Đ": "D", "ð": "d", "þ": "th", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "ı": "i"})
 _STOPWORDS = {"a", "an", "the", "on", "of", "and", "for", "in", "to", "der", "die", "das", "ein", "eine", "le", "la", "les", "un", "une", "el", "los", "il"}
@@ -118,12 +121,12 @@ def _title(text: str) -> str:
 def _first(value: Any) -> str:
     """Crossref wraps most values in a list, CSL-JSON does not."""
     if isinstance(value, list):
-        return next((c for v in value if (c := clean(v))), "")
+        return next((c for v in value[:MAX_ROWS] if (c := clean(v))), "")
     return clean(value)
 
 
-def _dicts(value: Any) -> list[dict[str, Any]]:
-    return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+def _dicts(value: Any, limit: int = MAX_ROWS) -> list[dict[str, Any]]:
+    return [v for v in value[:limit] if isinstance(v, dict)] if isinstance(value, list) else []
 
 
 def _date(value: Any) -> str:
@@ -155,7 +158,7 @@ def _creator(role: str, last: str, first: str = "", suffix: str = "", *, literal
 def _people(rows: Any, role: str) -> list[dict[str, Any]]:
     """Crossref and CSL-JSON contributors."""
     out = []
-    for p in _dicts(rows):
+    for p in _dicts(rows, MAX_CREATORS + 1):
         group = p.get("name") or p.get("literal")
         if group and not p.get("family"):
             c = _creator(role, group, literal=True)
@@ -205,12 +208,20 @@ def cite_key(creators: list[dict[str, Any]], title: str, year: str) -> str:
 def _build(kind: str, title: str, creators: list[dict[str, Any]], fields: dict[str, str], *, published_doi: str = "") -> dict[str, Any]:
     """fields: plain values, escaped here. doi and url are verbatim fields in BibLaTeX."""
     title = title or ""
+    size, kept = 0, 0
+    for c in creators[:MAX_CREATORS]:
+        size += len(escape(c["last"] + c["first"] + c["suffix"]))
+        if size > MAX_NAMES:
+            break
+        kept += 1
+    cut = {c["role"] for c in creators[kept:]}
+    creators = creators[:kept]
     year = fields.get("date", "")[:4]
     key = cite_key(creators, title, year)
     values: dict[str, str] = {"title": _title(title)}
     for role in zotero_bib.CREATORS:
         if names := _names(c for c in creators if c["role"] == role):
-            values[role] = names
+            values[role] = names + (" and others" if role in cut else "")
     for name, value in fields.items():
         if value:
             values[name] = re.sub(r"[\s{}\\]", "", value) if name == "doi" else escape(value)
@@ -236,7 +247,7 @@ def _with_subtitle(title: str, subtitle: str) -> str:
 
 
 def _doi_text(value: Any) -> str:
-    s = clean(value) if not isinstance(value, str) else " ".join(value.split())
+    s = clean(value) if not isinstance(value, str) else " ".join(value[:1000].split())
     return re.sub(r"^https?://(?:dx\.)?doi\.org/", "", s, flags=re.IGNORECASE)
 
 
@@ -249,7 +260,7 @@ def from_crossref(work: dict[str, Any], isbn: str = "") -> dict[str, Any]:
     source = str(work.get("type") or "")
     preprint = source == "posted-content" or work.get("subtype") == "preprint"
     kind = "misc" if preprint else _CROSSREF_TYPES.get(source, "misc")
-    containers = [c for v in (work["container-title"] if isinstance(work.get("container-title"), list) else [work.get("container-title")]) if (c := clean(v))]
+    containers = [c for v in (work["container-title"][:MAX_ROWS] if isinstance(work.get("container-title"), list) else [work.get("container-title")]) if (c := clean(v))]
     printed = work.get("published-print") if kind == "article" else None  # volume and pages belong to the printed issue
     date = _date(printed) or _date(work.get("issued")) or _date(work.get("posted"))
     publisher, place = _first(work.get("publisher")), _first(work.get("publisher-location") or work.get("publisher-place"))
@@ -288,7 +299,7 @@ def from_crossref(work: dict[str, Any], isbn: str = "") -> dict[str, Any]:
 
 def _datacite_people(rows: Any, role: str) -> list[dict[str, Any]]:
     out = []
-    for p in _dicts(rows):
+    for p in _dicts(rows, MAX_CREATORS + 1):
         family, given, name = (clean(p.get(k)) for k in ("familyName", "givenName", "name"))
         if p.get("nameType") == "Organizational" or (not given and " " in (family or name) and "," not in name):
             c = _creator(role, name or family, literal=True)
@@ -323,7 +334,7 @@ def from_datacite(work: dict[str, Any], arxiv_id: str = "") -> dict[str, Any]:
     held = work.get("publisher")
     publisher = clean(held.get("name") if isinstance(held, dict) else held)
     creators = _datacite_people(work.get("creators"), "author")
-    creators += _datacite_people([c for c in _dicts(work.get("contributors")) if c.get("contributorType") == "Editor"], "editor")
+    creators += _datacite_people([c for c in _dicts(work.get("contributors"), MAX_CREATORS) if c.get("contributorType") == "Editor"], "editor")
     fields = {"date": date or _date(work.get("publicationYear"))}
     if kind == "article":
         fields["journaltitle"] = clean(container.get("title"))
@@ -351,7 +362,7 @@ def from_datacite(work: dict[str, Any], arxiv_id: str = "") -> dict[str, Any]:
 
 def from_open_library(book: dict[str, Any], isbn: str) -> dict[str, Any]:
     creators = []
-    for a in _dicts(book.get("authors")):
+    for a in _dicts(book.get("authors"), MAX_CREATORS + 1):
         if name := clean(a.get("name")):
             person = zotero_bib.names(escape(name), "author")  # "Ludwig van Beethoven": the same split as for typed entries
             if person and "lastName" in person[0]:

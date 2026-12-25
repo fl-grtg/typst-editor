@@ -43,7 +43,7 @@ def script(text: str, table: dict[int, int], mark: str) -> str:
         return text.translate(table)
     if mark == "^" and set(text) <= set("′†‡*∗∘°"):  # raised already
         return text.replace("∘", "°")
-    return mark + (text if not mark or re.fullmatch(r"\w+|[+-]?\w+|.", text) else f"({text})")
+    return mark + (text if not mark or re.fullmatch(r"[+-]?[^\W_]+|.", text) else f"({text})")
 
 
 def fraction(over: str, under: str) -> str:
@@ -139,7 +139,7 @@ class _Reader:
             if self.tokens and self.tokens[-1] == "[":
                 raise _Unknown
             text = self.argument(depth)
-            return "√" + (text if re.fullmatch(r"\w+", text) else f"({text})")
+            return "√" + (text if re.fullmatch(r"[^\W_]+", text) else f"({text})")
         letter = name[3:] if re.match(r"var[A-Z]", name) else name
         try:  # Unicode spells it lamda
             return unicodedata.lookup(f"GREEK {'CAPITAL' if letter[0].isupper() else 'SMALL'} LETTER {letter.upper().replace('LAMBDA', 'LAMDA')}") + end

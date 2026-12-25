@@ -245,6 +245,8 @@ def test_errors(web):
     assert fails("10.1000/offline") == (502, "unavailable")
     web.answers["api.crossref.org/works/10.1000%2Fhtml"] = (200, {}, b"<html>")
     assert fails("10.1000/html") == (502, "unavailable")
+    web.answers["api.crossref.org/works/10.1000%2Fdeep"] = (200, {}, b"[" * 200_000)
+    assert fails("10.1000/deep") == (502, "unavailable")
     web.answers["api.crossref.org/works/10.1000%2Fbadhop"] = (302, {"location": "https://[bad"}, b"")
     assert fails("10.1000/badhop") == (502, "unavailable")
     web.json("api.crossref.org/works/10.1000%2Funtitled", {"message": {"type": "book", "title": []}})
@@ -300,6 +302,7 @@ def test_request_is_pinned_generic_and_capped(monkeypatch):
     ("<mml:math><mml:msup><mml:mi>x</mml:mi><mml:mn>2</mml:mn></mml:msup></mml:math>-rays", "x²-rays"),
     ("High-energy resummation in $$\\Lambda _c$$ baryon production", "High-energy resummation in Λ_c baryon production"),  # 10.1140/epjc/s10052-021-09448-3
     ("a new baryon state in the $$ {\\Lambda}_{\\mathrm{b}}^0{\\pi}^{+}{\\pi}^{-} $$ mass spectrum", "a new baryon state in the Λ_b⁰π⁺π⁻ mass spectrum"),  # 10.1007/jhep06(2020)136
+    (r"$x^{a_{b}}$ at $\sqrt{s_{N}}$ and $x_{ab}$", "x^(a_b) at √(s_N) and x_ab"),
     (r"$\lambda$-Convergence and $\lambda$-Conullity", "λ-Convergence and λ-Conullity"),  # 10.4171/zaa/572
     (r"$\vartheta\varrho\varsigma\varpi\varGamma$ $K^*$ $90^\circ$ $f\circ g$", "ϑϱςϖΓ K* 90° f∘g"),
     (r"$\frac{1}{2}$ or $\frac{a+b}{c}$ of $5 \times 10^{-3}$", "1/2 or (a+b)/c of 5 × 10⁻³"),
@@ -333,6 +336,33 @@ def test_names_and_keys():
     assert entry([{"family": "王", "given": "伟"}]) == ("study2020", "王, 伟")
     assert entry([]) == ("study2020", "")
     assert entry([], "研究")[0] == "ref2020"
+
+
+def test_huge_author_lists():
+    def entry(n: int, name: str = "Doe", **more) -> dict[str, Any]:
+        return cite_entry.from_crossref({"type": "journal-article", "title": ["T"], "author": [{"family": name, "given": "J"}] * n, **more})
+
+    assert len(entry(5200)["creators"]) == 5200 and "others" not in entry(5200)["biblatex"]
+    many = entry(20_000, editor=[{"family": "Ed"}])
+    assert len(many["creators"]) == cite_entry.MAX_CREATORS and fields(many)["author"].endswith(" and Doe, J and others") and "editor" not in fields(many)
+    assert len(entry(1000, "x" * 1000)["biblatex"]) < 400_000
+
+
+def test_big_answers_do_not_stop_the_server(web):
+    """A crafted record keeps a worker thread busy, never the event loop."""
+    web.json("api.crossref.org", {"message": {"type": "book", "title": ["<b a=" * 900] * 5000, "container-title": ["$a\\" * 900] * 1000, "DOI": "1 " * 500_000,
+                                              "author": [{"family": "{\\'" * 1000, "given": "$x^" * 1000}] * 700}})
+
+    async def longest_pause() -> float:
+        task, worst = asyncio.create_task(cite_lookup.lookup("10.1000/big")), 0.0
+        while not task.done():
+            start = time.perf_counter()
+            await asyncio.sleep(0.005)
+            worst = max(worst, time.perf_counter() - start)
+        assert len(task.result()["biblatex"]) < 500_000
+        return worst
+
+    assert asyncio.run(longest_pause()) < 1
 
 
 def test_formula_symbols_keep_their_case():

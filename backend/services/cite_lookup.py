@@ -152,8 +152,8 @@ async def _get_json(url: str, accept: str = "application/json") -> Any:
             log.warning("citation lookup: HTTP %s from %s", status, httpx.URL(url).host)
             raise _unavailable()
         try:
-            return json.loads(body)
-        except ValueError as exc:
+            return await asyncio.to_thread(json.loads, body)
+        except (ValueError, RecursionError) as exc:
             raise _unavailable() from exc
 
 
@@ -173,18 +173,18 @@ async def _datacite(doi: str) -> dict[str, Any] | None:
 
 async def _doi(doi: str) -> dict[str, Any] | None:
     if work := await _crossref("/" + quote(doi, safe="")):
-        return cite_entry.from_crossref(work)
+        return await asyncio.to_thread(cite_entry.from_crossref, work)
     if work := await _datacite(doi):
-        return cite_entry.from_datacite(work)
+        return await asyncio.to_thread(cite_entry.from_datacite, work)
     # Neither of the two large registries: the resolver knows who else holds it.
     work = await _get_json("https://doi.org/" + quote(doi, safe="/"), CSL_JSON)
-    return cite_entry.from_crossref(work) if isinstance(work, dict) else None
+    return await asyncio.to_thread(cite_entry.from_crossref, work) if isinstance(work, dict) else None
 
 
 async def _arxiv(arxiv_id: str) -> dict[str, Any] | None:
     # arXiv registers a DOI for every paper, and DataCite has the names already split into given and family name.
     work = await _datacite("10.48550/arXiv." + re.sub(r"v\d+$", "", arxiv_id))
-    return cite_entry.from_datacite(work, arxiv_id=arxiv_id) if work else None
+    return await asyncio.to_thread(cite_entry.from_datacite, work, arxiv_id) if work else None
 
 
 async def _isbn_book(isbn: str) -> tuple[dict[str, Any] | None, bool]:
@@ -193,12 +193,14 @@ async def _isbn_book(isbn: str) -> tuple[dict[str, Any] | None, bool]:
         types = ",".join("type:" + t for t in _BOOK_TYPES)
         found = await _crossref(f"?filter=isbn:{isbn},{types}&rows=1", BOOK_SEARCH)
         items = found.get("items") if found else None
-        return cite_entry.from_crossref(items[0], isbn=isbn) if isinstance(items, list) and items and isinstance(items[0], dict) else None
+        if not isinstance(items, list) or not items or not isinstance(items[0], dict):
+            return None
+        return await asyncio.to_thread(cite_entry.from_crossref, items[0], isbn)
 
     async def open_library() -> dict[str, Any] | None:
         data = await _get_json(f"https://openlibrary.org/api/books?bibkeys=ISBN:{isbn}&format=json&jscmd=data")
         book = data.get("ISBN:" + isbn) if isinstance(data, dict) else None
-        return cite_entry.from_open_library(book, isbn) if isinstance(book, dict) else None
+        return await asyncio.to_thread(cite_entry.from_open_library, book, isbn) if isinstance(book, dict) else None
 
     # Crossref knows editors and DOIs but few trade books; Open Library knows most books but calls everybody an author.
     async def bounded(search: Coroutine[Any, Any, dict[str, Any] | None]) -> dict[str, Any] | None:
