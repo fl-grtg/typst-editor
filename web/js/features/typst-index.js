@@ -298,7 +298,8 @@ function typstIndex(sources, cursor = null, pos = 0, scopeOnly = false) {
           const isWith = callee?.name === 'FieldAccess' && word(callee.lastChild) === 'with'
           const origin = value && value.from !== id.from && (isWith ? callee.firstChild : value)
           let from = origin && lookup(origin, scope)
-          if (origin?.name === 'Ident' && !scope.has(word(origin))) from = typstBuiltinSymbol(word(origin))
+          const builtin = origin && word(origin).match(/^(std\.)?([\p{ID_Continue}-]+)$/u)
+          if (builtin && !scope.has(builtin[1] ? 'std' : builtin[2])) from = typstBuiltinSymbol(builtin[2])
           if (from && (isWith || from.params?.[0]?.builtin)) from = from.params?.length ? typstWithArgs(from, isWith && value.getChild('Args'), text) : null
           // Lilaq and others document a function without a body, then define it as the result of a call that cannot be read.
           const old = value && (!from || from.params?.[0]?.builtin) && scope.get(word(id))

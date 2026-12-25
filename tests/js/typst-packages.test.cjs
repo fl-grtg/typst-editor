@@ -289,6 +289,8 @@ test('built-in values and keys are not covered by imported names', async () => {
   assert.ok(own.some(p => p.name === 'font' && p.named) && own.some(p => p.name === 'fill'))
   assert.equal(signature('#let text = text.with(size: 9pt)\n#text(|)').params.find(p => p.name === 'size').typeStr, '9pt')
   assert.ok(find(complete('#let text = text.with(red)\n#text(wei|)'), 'weight').length)
+  assert.ok(signature('#let text = std.text.with(red)\n#text(|)').params.some(p => p.name === 'font'))
+  assert.ok(!signature('#let std = (text: 1)\n#let text = std.text.with(red)\n#text(|)')?.params?.length)
 })
 
 test('the scope index reads the same names as the full index and skips the rest of a long text', async () => {
