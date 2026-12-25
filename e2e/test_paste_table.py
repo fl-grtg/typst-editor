@@ -73,19 +73,21 @@ def test_excel_cells_paste_as_a_table_that_compiles(page):
 SHEETS = '<meta charset="utf-8"><google-sheets-html-origin><style>td {border: 1px}</style><table data-sheets-root="1"><tbody>%s</tbody></table>'
 CALC = '<html><head><meta name="generator" content="LibreOffice 25.2 (Linux)"/></head><body><table cellspacing="0" border="0">%s</table></body></html>'
 WEB = '<html><body><!--StartFragment--><table>%s</table><!--EndFragment--></body></html>'
-ROWS = "<tr><th>A</th><th>B</th></tr><tr><td>x</td><td>1</td></tr>"
+ROWS = "<tr><td><b>A</b></td><td><b>B</b></td></tr><tr><td>x</td><td>1</td></tr>"
 LINES = "#table(\n  columns: 2,\n  align: (auto, right),\n  table.header([*A*], [*B*]),\n  [x], [1],\n)"
 RESULT = re.sub(r"\n\s*", " ", LINES).replace(" )", ")")
+PAIR = "#table( columns: 2, align: (auto, right), [x], [1],)"
 CASES = [
     (SHEETS % '<tr><td style="font-weight:bold;">A</td><td style="font-weight:bold;">B</td></tr><tr><td>x</td><td>1</td></tr><tr><td></td><td></td></tr>', RESULT),
     (CALC % '<tr><td><b>A</b></td><td><b><font color="#000">B</font></b></td></tr><tr><td>x</td><td align="right" sdval="1">1</td></tr>', RESULT),
-    (SHEETS % "<tr><td>x</td><td>1</td></tr>", "#table( columns: 2, align: (auto, right), [x], [1],)"),
-    (WEB % ROWS, RESULT),
+    (SHEETS % "<tr><td>x</td><td>1</td></tr>", PAIR),
+    (SHEETS % ("<tr><td></td></tr>" + "<tr><td>x</td><td>1</td>" + "<td></td>" * 24 + "</tr>" + ("<tr>" + "<td></td>" * 26 + "</tr>") * 999), PAIR),  # a whole sheet with one filled row
     (SHEETS % "<tr><td>x</td></tr><tr><td>y</td></tr>", None),  # one column stays lines of text
-    (WEB % "<tr><td>x</td><td>1</td></tr>", None),
-    (WEB % ROWS + "<p>and prose</p>", None),
-    (WEB % ("<tr><td><table>%s</table></td><td>x</td></tr>" % ROWS + ROWS), None),
-    (WEB % '<tr><td></td><td>let a</td></tr><tr><td></td><td>let b</td></tr>', None),  # code listing with a line number column
+    (SHEETS % ROWS + "<p>and prose</p>", None),
+    ('<google-sheets-html-origin><!-- <table data-sheets-root="1"> -->', None),
+    (WEB % ROWS, None),
+    (CALC % "<tr><td><p>A</p></td><td><p>B</p></td></tr>", None),  # Writer
+    (EXCEL.replace("<html ", '<html xmlns:w="urn:schemas-microsoft-com:office:word" '), None),  # Outlook
     ('<div style="font-family: monospace; white-space: pre;"><div>a&#9;b</div><div>c&#9;d</div></div>', None),  # VS Code
 ]
 
@@ -99,7 +101,7 @@ def test_only_data_tables_are_converted_and_pictures_of_cells_never_win(page):
     for html, table in CASES:
         put_source(page, " ")
         page.keyboard.press("ControlOrMeta+A")
-        _paste(page, html, "a\tb\nc\td", image="google" in html or "LibreOffice" in html)
+        _paste(page, html, "a\tb\nc\td", image=table is not None)
         assert re.sub(r"\n\s*", " ", _text(page)).replace(" )", ")") == (table or "a\tb c\td"), html
     put_source(page, "$ x $")
     page.keyboard.press("ControlOrMeta+ArrowLeft")

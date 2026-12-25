@@ -49,7 +49,7 @@ The search box at the top of the sidebar matches names and file contents. A numb
 
 ### Tables from a spreadsheet
 
-Copy cells in Excel, LibreOffice Calc or Google Sheets and paste them into a Typst file: they become a `#table` with merged cells, line breaks and bold text. Columns of numbers are aligned right. Press Ctrl+Z once to get the plain text instead, or paste with Ctrl+Shift+V (Cmd+Shift+V on macOS). In formulas, comments, strings and raw text, and for more than 10,000 cells, the text is pasted as it is.
+Copy cells in Excel, LibreOffice Calc or Google Sheets and paste them into a Typst file: they become a `#table` with merged cells, line breaks and bold text. Columns of numbers are aligned right. Tables from Word, web pages and mails are pasted as text. Press Ctrl+Z once to get the plain text instead, or paste with Ctrl+Shift+V (Cmd+Shift+V on macOS). In formulas, comments, strings and raw text, and for more than 10,000 cells, the text is pasted as it is.
 
 ### Selecting several entries
 

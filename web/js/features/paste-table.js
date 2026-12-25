@@ -1,7 +1,10 @@
 // Cells copied from a spreadsheet become a Typst table. Anything that might be code or prose pastes as before.
 const PASTE_CELLS = 10000 // beyond this the preview needs many seconds for each compile
+const PASTE_RAW = 100000 // cells to look through: a whole selected sheet is mostly empty
 const SHEET_HTML = /urn:schemas-microsoft-com:office:excel|Excel\.Sheet|google-sheets-html-origin|data-sheets-root|name="?generator"? content="LibreOffice/i
-const isSheet = data => { const html = data.getData('text/html'); return SHEET_HTML.test(html) && /<table\b/i.test(html) && !!data.getData('text/plain') }
+const sheetHtml = html => SHEET_HTML.test(html) && /<table\b/i.test(html) &&
+  !/office:word|Word\.Document/i.test(html) && !(/content="LibreOffice/i.test(html) && /<p\b/i.test(html)) // Outlook names Excel's namespace too; Writer shares Calc's generator but puts paragraphs into cells
+const isSheet = data => sheetHtml(data.getData('text/html')) && !!data.getData('text/plain')
 
 function typstCellText(text) { // escaped so that Typst shows exactly these characters
   return text.split('\n').map(line => line
@@ -10,7 +13,10 @@ function typstCellText(text) { // escaped so that Typst shows exactly these char
 }
 const pasteClean = text => text.replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, '\n').replace(/[\0-\x08\x0e-\x1f\x7f]/g, '')
   .split('\n').map(line => line.replace(/[ \t\u00a0]{2,}|\t/g, ' ').trim()).join('\n').trim()
-function pasteNumber(text) { return /^[-+−]?[€$£¥]?\s?((0|[1-9]\d{0,2}([.,\x27\u2019 \u00a0\u202f]\d{3})+|[1-9]\d*)([.,]\d+)?)\s?[%€$£¥]?$/.test(text) }
+const PASTE_MONEY = '(?:[€$£¥]|CHF|EUR|USD|GBP|JPY|CNY|INR|CAD|AUD|SEK|NOK|DKK|PLN|CZK|HUF|zł|Kč|kr)'
+const PASTE_NUMBER = new RegExp(`^[-+−]?\\s?${PASTE_MONEY}?\\s?[-+−]?\\s?(0|[1-9]\\d{0,2}([.,'’ \u00a0\u202f]\\d{3})+|[1-9]\\d*)([.,]\\d+)?(E[-+]?\\d+)?\\s?(%|${PASTE_MONEY})?$`)
+const PASTE_BLANK = new RegExp(`^((${PASTE_MONEY}\\s*)?[-−–](\\s*${PASTE_MONEY})?|#(N/A|NV|[\\p{Lu}\\d/]+[!?])|Err:\\d+)$`, 'u') // an accounting zero or an error value
+function pasteNumber(text) { return PASTE_NUMBER.test(text.replace(/^\((.*)\)$/, '$1')) }
 
 function tsvCells(text) { // Excel quotes only cells with a line break, tab or quote; a lone quote inside a cell (5" pipe) is text
   const rows = [[]], field = /"((?:[^"]|"")*)"(?=[\t\r\n]|$)|[^\t\r\n]*/y
@@ -28,26 +34,29 @@ function tsvTable(text) { // plain text says nothing about its origin: only a fu
   if (!text.includes('\t') || /[;{},\\][ \t]*$|^(\/\/|#\w)/m.test(text)) return null
   const rows = tsvCells(text), width = rows[0].length
   if (rows.length < 2 || width < 2 || rows.some((row, r) => row.length !== width || r && !row[0].text)) return null
+  if (rows.every(([cell]) => /^([-+*•–]|\d+[.)]|\/ .*)$/.test(cell.text)) || rows.flat().some(cell => /^(=+ |# |<[^\s<>]+>$)/.test(cell.text))) return null // a list or Typst source
   return rows
 }
-function pasteGrid(rows) { // [row][column] -> cell; a merged cell fills all of its places
-  const grid = rows.map(() => [])
-  let places = 0
-  rows.forEach((row, r) => {
+function pasteGrid(rows) { // [row][column] -> cell; a merged cell fills all of its places, empty edges are cut off
+  const placed = [], busy = [] // busy: the row at which each column is free again
+  let top = Infinity, left = Infinity, bottom = 0, right = 0
+  for (const [r, row] of rows.entries()) {
     let c = 0
     for (const cell of row) {
-      while (grid[r][c]) c++
-      const bottom = Math.min(rows.length, r + (cell.rowspan || 1)), right = c + (cell.colspan || 1)
-      places += (bottom - r) * (right - c)
-      if (places > PASTE_CELLS) return
-      for (let x = c; x < right && !grid[r][x]; x++) for (let y = r; y < bottom; y++) grid[y][x] = cell
-      c = right
+      while (busy[c] > r) c++
+      const start = c, end = c + (cell.colspan || 1), below = Math.min(rows.length, r + (cell.rowspan || 1))
+      if (end > 20000) return 'large' // wider than any spreadsheet
+      for (; c < end && !(busy[c] > r); c++) busy[c] = below
+      placed.push({ cell, r, c: start, below, end: c })
+      if (cell.text) { top = Math.min(top, r); left = Math.min(left, start); bottom = Math.max(bottom, below); right = Math.max(right, c) }
     }
-  })
-  if (places > PASTE_CELLS) return 'large'
-  const height = grid.findLastIndex(row => row.some(cell => cell.text)) + 1
-  const width = Math.max(0, ...grid.map(row => row.findLastIndex(cell => cell?.text) + 1))
-  return grid.slice(0, height).map(row => Array.from({ length: width }, (_, c) => row[c] || { text: '' }))
+  }
+  if (!bottom) return []
+  if ((bottom - top) * (right - left) > PASTE_CELLS) return 'large'
+  const grid = Array.from({ length: bottom - top }, () => Array.from({ length: right - left }, () => ({ text: '' })))
+  for (const { cell, r, c, below, end } of placed)
+    for (let y = Math.max(r, top); y < Math.min(below, bottom); y++) for (let x = Math.max(c, left); x < Math.min(end, right); x++) grid[y - top][x - left] = cell
+  return grid
 }
 function typstTable(grid, unit = '  ') { // the call without its leading #
   const width = grid[0].length
@@ -60,12 +69,12 @@ function typstTable(grid, unit = '  ') { // the call without its leading #
     return [w, h]
   }
   const first = grid[0]
-  let head = grid.length > 1 && (first.every(cell => cell.bold || !cell.text) && first.some(cell => cell.text) || first.every((cell, c) => !pasteNumber(cell.text) && (cell.text || !c))) ? 1 : 0
+  let head = grid.length > 1 && (first.every(cell => cell.bold || !cell.text) && first.some(cell => cell.text) || first.every((cell, c) => !pasteNumber(cell.text) && !PASTE_BLANK.test(cell.text) && (cell.text || !c))) ? 1 : 0
   for (let r = 0; r < head; r++) first.forEach((_, c) => { if (starts(r, c)) head = Math.max(head, r + span(r, c)[1]) }) // a header cannot end inside a merged cell
   if (head >= grid.length) head = 0
   const align = first.map((_, c) => {
     const cells = grid.slice(head).filter(row => row[c] !== row[c - 1] && row[c] !== row[c + 1]).map(row => row[c].text).filter(Boolean)
-    return cells.length && cells.every(pasteNumber) ? 'right' : 'auto'
+    return cells.some(pasteNumber) && cells.every(text => pasteNumber(text) || PASTE_BLANK.test(text)) ? 'right' : 'auto'
   })
   const rows = grid.map((row, r) => row.map((cell, c) => {
     if (!starts(r, c)) return ''
@@ -79,49 +88,47 @@ function typstTable(grid, unit = '  ') { // the call without its leading #
   return [...lines, ...rows.slice(head).filter(Boolean).map(row => unit + row + ','), ')'].join('\n')
 }
 
-function htmlCellText(cell) {
-  let out = ''
-  const walk = node => {
-    if (node.nodeType === 3) out += node.data.replace(/[ \t\r\n]+/g, ' ')
-    else if (node.nodeName === 'BR') out += '\n'
-    else if (node.nodeType === 1 && node.nodeName !== 'STYLE') {
+function htmlCell(td) { // its text, and whether all of it is bold
+  let out = '', fresh = true, bold = true
+  const newline = () => { if (!fresh) out += '\n'; fresh = true }
+  const walk = (node, strong) => {
+    if (node.nodeType === 3) {
+      out += node.data.replace(/[ \t\r\n]+/g, ' ')
+      if (node.data.trim()) { fresh = false; bold &&= strong }
+    } else if (node.nodeName === 'BR') { out += '\n'; fresh = true }
+    else if (node.nodeType === 1 && !/^(STYLE|SCRIPT)$/.test(node.nodeName)) {
       const block = /^(P|DIV|TR)$/.test(node.nodeName)
-      if (block && out.trim() && !/\n\s*$/.test(out)) out += '\n'
-      node.childNodes.forEach(walk)
+      if (block) newline()
+      node.childNodes.forEach(n => walk(n, strong || /^(B|STRONG)$/.test(node.nodeName)))
+      if (block) newline()
     }
   }
-  cell.childNodes.forEach(walk)
-  return pasteClean(out)
+  td.childNodes.forEach(n => walk(n, false))
+  return { text: pasteClean(out), bold }
 }
-function htmlTable(html) { // rows of cells, 'large', or null when this is not plainly one table of data
-  if (!/<table\b/i.test(html)) return null
-  const sheet = SHEET_HTML.test(html)
-  if ((html.match(/<t[dh]\b/gi) || []).length > PASTE_CELLS) return sheet ? 'large' : null
+const boldClasses = css => new Set([...css.matchAll(/\.([\w-]+)\s*\{[^{}]*font-weight:\s*(?:bold|[6-9]00)/g)].map(m => m[1])) // Excel styles cells through classes
+function htmlTable(html) { // rows of cells, 'large', or null when there is more than one table of cells
+  if ((html.match(/<t[dh]\b/gi) || []).length > PASTE_RAW) return 'large'
   const { body, head } = new DOMParser().parseFromString(html, 'text/html')
-  const table = body.querySelector('table'), css = [...head.querySelectorAll('style')].map(s => s.textContent).join('\n')
-  if (!sheet && (table.querySelector('table, caption, img, svg, input, button, select, textarea, pre, code, ul, ol, h1, h2, h3, h4') || /monospace|white-space(-collapse)?:\s*(pre|break-spaces)/i.test(html))) return null // page layout or a code listing
-  const bold = new Set([...css.matchAll(/\.([\w-]+)\s*\{[^}]*font-weight:\s*(?:bold|[6-9]00)/g)].map(m => m[1])) // Excel styles cells through classes
+  const table = body.querySelector('table')
+  if (!table) return null
+  const classes = boldClasses([...head.querySelectorAll('style')].map(s => s.textContent).join('\n'))
   const rows = [...table.rows].filter(tr => tr.style.display !== 'none').map(tr => [...tr.cells].filter(td => td.style.display !== 'none').flatMap(td => {
-    const text = htmlCellText(td), texts = [...td.querySelectorAll('*')].filter(n => [...n.childNodes].some(c => c.nodeType === 3 && c.data.trim()))
-    const cell = { text, rowspan: td.rowSpan || 1, colspan: td.colSpan, bold: td.nodeName === 'TH' || /^(bold|[6-9]00)$/.test(td.style.fontWeight) || [...td.classList].some(c => bold.has(c)) ||
-      !!texts.length && ![...td.childNodes].some(c => c.nodeType === 3 && c.data.trim()) && texts.every(n => n.closest('b, strong')) }
+    const { text, bold } = htmlCell(td)
+    const cell = { text, rowspan: td.rowSpan, colspan: td.colSpan, bold: bold || /^(bold|[6-9]00)$/.test(td.style.fontWeight) || [...td.classList].some(c => classes.has(c)) }
     if (!/mso-ignore:\s*colspan/i.test(td.getAttribute('style') || '')) return cell
     return [{ ...cell, colspan: 1 }, ...Array.from({ length: td.colSpan - 1 }, () => ({ text: '' }))] // text running over empty neighbours, not a merged cell
   }))
   table.remove()
   body.querySelectorAll('style, script').forEach(n => n.remove())
-  if (body.textContent.trim() || body.querySelector('table, img')) return null
-  return rows
+  return body.textContent.trim() || body.querySelector('table, img') ? null : rows
 }
 function clipboardTable(data) { // the grid to insert, 'large', or null for a normal paste
   const html = data.getData('text/html'), text = data.getData('text/plain')
-  const rows = html ? htmlTable(html) : tsvTable(text)
+  const rows = !html ? tsvTable(text) : sheetHtml(html) ? htmlTable(html) : null
   if (!rows || rows === 'large') return rows
   const grid = pasteGrid(rows)
-  if (grid === 'large') return grid
-  if (!grid.length || grid[0].length < 2) return null
-  if (html && !SHEET_HTML.test(html) && (grid.length < 2 || grid[0].some((_, c) => grid.every(row => !row[c].text)))) return null
-  return grid
+  return grid === 'large' || grid[0]?.length > 1 ? grid : null
 }
 
 function pasteContext(state, { from, to }) { // '#' in markup, '' where code takes an expression, null where neither fits
@@ -143,11 +150,13 @@ function pasteContext(state, { from, to }) { // '#' in markup, '' where code tak
   if (!node || !end || node.from !== end.from || node.name !== end.name) return null
   const before = state.sliceDoc(Math.max(0, from - 1000), from), after = state.sliceDoc(to, to + 1000)
   if (/^(Typst|ContentBlock)$/.test(node.name)) {
-    if (!/#((let|show)\b[^[\]{}\n]*(=>?|:|\bcontext)|context)[ \t]*$/.test(before)) return '#'
-    return /^[ \t]*(\n|$)/.test(after) ? '' : null // the missing value of a rule
+    const rule = before.match(/#(?:(?:let|show)\b[^[\]{}\n]*(?:=>?|:|\bcontext)|context)(\s*)$/)
+    if (!rule) return '#'
+    return !rule[1].includes('\n') && /^[ \t]*(\n|$)/.test(after) ? '' : null // the missing value of a rule, which has to start on its line
   }
-  const block = node.name === 'CodeBlock'
-  return (/([({,:=]|=>)\s*$/.test(before) || block && /[\n;][ \t]*$/.test(before)) && (block ? /^[ \t]*(\n|\}|;|$)/ : /^\s*[,)]/).test(after) ? '' : null
+  if (node.name === 'CodeBlock')
+    return (/[{;:=][ \t]*$|=>[ \t]*$/.test(before) || /\n[ \t]*$/.test(before) && !/(=>|[=:,+*/-])\s*$/.test(before)) && /^[ \t]*(\n|\}|;|$)/.test(after) ? '' : null
+  return (node.name === 'Dict' ? /:\s*$/ : /([(,:=]|=>)\s*$/).test(before) && /^\s*[,)]/.test(after) ? '' : null
 }
 function pasteTable(state, grid) { // one insert per cursor, or null as soon as one of them cannot take a table
   const table = typstTable(grid, state.facet(indentUnit)), inserts = []
@@ -159,6 +168,12 @@ function pasteTable(state, grid) { // one insert per cursor, or null as soon as 
     inserts.push((own ? nl : '') + mark + table.replaceAll('\n', nl) + (mark && state.sliceDoc(range.to, last.to).trim() ? nl : ''))
   }
   return inserts
+}
+function pasteInserts(view, text, inserts) { // two steps in the history: the first undo leaves the plain text
+  view.dispatch(view.state.replaceSelection(text), { userEvent: 'input.paste' })
+  const length = view.state.toText(text).length
+  view.dispatch({ changes: view.state.selection.ranges.map((r, i) => ({ from: r.head - length, to: r.head, insert: inserts[i] })), userEvent: 'input.paste', scrollIntoView: true })
+  view.dispatch({ selection: view.state.selection }) // a selection step ends the undo group: typing right away stays separate
 }
 let pastePlain = false, pasteOwn = null
 cm.contentDOM.addEventListener('keydown', e => { pastePlain = e.shiftKey && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' }, true)
@@ -174,8 +189,5 @@ $('cm').addEventListener('paste', e => { // capture phase: before CodeMirror and
   const inserts = Array.isArray(grid) && pasteTable(state, grid)
   if (!inserts) return
   e.preventDefault(); e.stopPropagation()
-  // Two steps in the history: the first undo leaves the plain text.
-  cm.dispatch(state.replaceSelection(text), { userEvent: 'input.paste' })
-  const length = state.toText(text).length
-  cm.dispatch({ changes: cm.state.selection.ranges.map((r, i) => ({ from: r.head - length, to: r.head, insert: inserts[i] })), userEvent: 'input.paste', scrollIntoView: true })
+  pasteInserts(cm, text, inserts)
 }, true)
