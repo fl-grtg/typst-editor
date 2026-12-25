@@ -3,8 +3,8 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 
 const source = fs.readFileSync('web/js/features/doc-import.js', 'utf8')
-const names = 'IMPORT_GROUPS, IMPORT_ONCE, IMPORT_ERRORS, IMPORT_MB, importable, importZipText, importNote, importError, importGroups'
-const load = ready => new Function('window', 't', 'expMsg', `${source}\nimportReady = ${ready}\nreturn { ${names} }`)({}, key => key, raw => 'plain ' + raw)
+const names = 'IMPORT_GROUPS, IMPORT_ONCE, IMPORT_ERRORS, IMPORT_MB, importable, importZipText, importNote, importError, importGroups, importStored, keepImport'
+const load = (ready, storage) => new Function('window', 't', 'expMsg', 'localStorage', `${source}\nimportReady = ${ready}\nreturn { ${names} }`)({}, key => key, raw => 'plain ' + raw, storage)
 const app = load(true)
 const read = path => fs.readFileSync('backend/' + path, 'utf8')
 
@@ -44,6 +44,24 @@ test('a ZIP is converted when it has one Markdown file and no Typst file', () =>
   assert.equal(app.importZipText([], ['a.docx', 'b.png'], 1), '') // the server takes a Word file only on its own
   assert.equal(app.importZipText([], ['a.md'], app.IMPORT_MB * 1024 * 1024 + 1), '') // still a plain project ZIP
   assert.equal(load(false).importZipText([], ['a.md'], 1), '')
+})
+
+test('the last summaries survive a damaged value and a full storage', () => {
+  const store = { value: null, full: false, getItem() { return this.value }, setItem(key, value) { if (this.full) throw new Error('full'); this.value = value } }
+  const list = load(true, store)
+  for (const damaged of [null, 'x', 'null', '{"a":1}', '5', '"text"', '[null,1,["a"],["b",{}]]']) {
+    store.value = damaged
+    assert.deepEqual(list.importStored(), [])
+  }
+  const issues = [{ code: 'comment', count: 1 }]
+  list.keepImport('a', issues)
+  store.full = true
+  list.keepImport('b', issues)
+  assert.deepEqual(list.importStored(), [['b', issues], ['a', issues]])
+  store.full = false
+  for (let i = 0; i < 30; i++) list.keepImport('c' + i, issues)
+  assert.equal(JSON.parse(store.value).length, 20)
+  assert.deepEqual(list.importStored()[0], ['c29', issues])
 })
 
 test('errors: a text for each code, a safe one for everything unexpected', () => {

@@ -168,6 +168,7 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
   }
   function busy(on) {
     const rail = document.querySelector('.galRail')
+    if (on && document.activeElement !== inp) $('mNo').focus() // a disabled button would lose the focus to the page
     yes.disabled = row.inert = inp.readOnly = on
     if (rail) rail.inert = on
     $('mNo').textContent = t(on ? 'common.close' : 'common.cancel') // closing does not stop the conversion
@@ -186,7 +187,7 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
       if (!pane.isConnected) { if (user === who) toast({ title: t('import.notImported', { name: title }), description: e.message, type: 'error', duration: 15000 }); return }
       busy(false)
       status.classList.add('error'); status.textContent = e.message
-      if (document.activeElement === document.body) yes.focus()
+      if (document.activeElement !== inp) yes.focus()
       return
     }
     if (user !== who) return

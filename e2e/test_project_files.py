@@ -183,6 +183,11 @@ def test_word_file_is_converted_in_the_dialog(page):
     """A failed conversion keeps the file, the summary comes once and stays in the menu, closing the dialog loses nothing."""
     register(page, "import_word")
     held = []
+    page.evaluate("""() => {  // a damaged list of summaries, and no space for a new one
+        localStorage.setItem('typst_imports', '{"a": 1}')
+        const set = Storage.prototype.setItem
+        Storage.prototype.setItem = function (key, value) { if (key === 'typst_imports') throw new DOMException('full', 'QuotaExceededError'); set.call(this, key, value) }
+    }""")
     page.route("**/api/docs/import-file", lambda route: route.fulfill(status=422, json={"detail": {"code": "conversion_failed", "message": "x"}}))
     page.set_input_files("#docPick", {"name": "Thesis.docx", "mimeType": "application/octet-stream", "buffer": b"PK"})
     status = page.locator(".galUpload [role=status]")
@@ -198,11 +203,13 @@ def test_word_file_is_converted_in_the_dialog(page):
     page.click("#mYes")
     expect(status).to_contain_text("Converting your file")
     expect(page.locator("#mYes")).to_be_disabled()
+    expect(page.locator("#mNo")).to_be_focused()  # Tab and Escape still work after a click with the mouse
     page.press("#mInp", "Enter")  # no second start
     wait_until(page, lambda: held, "the upload")
     held.pop().continue_()
     summary = page.get_by_role("dialog", name="Import summary")
     expect(summary.get_by_role("list", name="Left out").get_by_role("listitem")).to_have_text(["Comments 2", "Text in headers and footers"])
+    expect(page.locator(".toast", has_text="draft")).to_have_count(0)
     expect(summary.get_by_role("list", name="Please check")).to_have_text("Equations kept as plain text 3")
     page.keyboard.press("Enter")
     expect(summary).to_be_hidden()
@@ -223,6 +230,14 @@ def test_word_file_is_converted_in_the_dialog(page):
     expect(page.locator("#wsHead .fhd.project")).to_contain_text("Notes")
     expect(page.locator("#modal")).to_be_hidden()  # nothing was lost: no summary
     assert not held
+
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("notes.md", "# Hi")
+        z.writestr(".git/HEAD", "ref: refs/heads/main\n")
+    page.set_input_files("#docPick", {"name": "Repo.zip", "mimeType": "application/zip", "buffer": archive.getvalue()})
+    expect(page.locator("#modal")).to_contain_text("Git history")  # a conversion would drop it
+    expect(page.locator(".galUpload")).to_have_count(0)
 
 
 def test_universe_template_becomes_a_project(page):

@@ -16,7 +16,7 @@ const IMPORT_GROUPS = [ // issue codes of the server in the order of the summary
 ]
 const IMPORT_ONCE = ['header_footer', 'bibliography_missing', 'references_twice', 'not_checked'] // yes or no: a number says nothing
 const IMPORT_ERRORS = {
-  invalid_file: 'import.invalidFile', not_utf8: 'import.notUtf8', too_large: 'import.tooLarge', document_too_long: 'import.tooLong', unsupported_file: 'import.invalid',
+  invalid_file: 'import.invalidFile', not_utf8: 'import.notUtf8', too_large: 'import.tooLarge', too_large_unpacked: 'import.tooLargeUnpacked', document_too_long: 'import.tooLong', unsupported_file: 'import.invalid',
   no_document: 'import.noDocument', several_documents: 'import.severalDocuments', conversion_failed: 'import.failed', conversion_timeout: 'import.tooComplex', too_complex: 'import.tooComplex',
   pandoc_missing: 'import.unavailable', busy: 'import.busy', quota: 'import.quota',
   rate_limited: 'import.rateLimited', import_failed: 'import.failed',
@@ -52,7 +52,16 @@ function importGroups(issues) { // [{code, count}] -> the groups that have somet
 }
 
 const IMPORT_STORE = 'typst_imports' // summaries of the last imports in this browser: [[document, issues], ...]
-function importStored() { try { return JSON.parse(localStorage.getItem(IMPORT_STORE)) || [] } catch (e) { return [] } }
+let importKept = null // the same list while the browser's storage is full
+function importStored() {
+  let list = importKept
+  try { list ||= JSON.parse(localStorage.getItem(IMPORT_STORE)) } catch (e) {}
+  return Array.isArray(list) ? list.filter(x => Array.isArray(x) && Array.isArray(x[1])) : []
+}
+function keepImport(id, issues) {
+  const list = [[id, issues], ...importStored()].slice(0, 20)
+  try { localStorage.setItem(IMPORT_STORE, JSON.stringify(list)); importKept = null } catch (e) { importKept = list }
+}
 window.importNotes = () => docId ? importStored().find(([id]) => id === docId)?.[1] : null
 window.showImportNotes = () => {
   const groups = importGroups(window.importNotes() || [])
@@ -73,7 +82,7 @@ window.showImportNotes = () => {
   ask(t('import.summary'), { body, noInput: true, noCancel: true, ok: t('common.close') })
 }
 async function openImportedFile(result) {
-  if (result.issues.length) lsSet(IMPORT_STORE, JSON.stringify([[result.id, result.issues], ...importStored()].slice(0, 20)))
+  if (result.issues.length) keepImport(result.id, result.issues)
   await openImportedProject(result)
   if (docId === result.id) window.showImportNotes()
 }

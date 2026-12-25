@@ -222,7 +222,7 @@ async function zipPreview(f, project = '') {
   }
   if (!project && git.remote) box.append(el('p', 'mNote', t('docs.zipGitRemote', { remote: git.remote, branch: git.branch }))) // a new project keeps the ZIP's Git history and remote
   else if (!project && git.history) box.append(el('p', 'mNote', t('docs.zipGitHistory')))
-  return { box, text: importZipText(entries, others, f.size), count: entries.length + others.length, selected: () => checks.filter(c => c.checked).map(c => c.value) }
+  return { box, text: git.history ? '' : importZipText(entries, others, f.size), count: entries.length + others.length, selected: () => checks.filter(c => c.checked).map(c => c.value) }
 }
 async function zipDocuments(f, project = '', preview = null) { // ticked files become documents, the rest project files (null = cancelled)
   preview ||= await zipPreview(f, project)
