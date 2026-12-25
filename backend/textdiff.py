@@ -8,6 +8,7 @@ looks its runs up by hash, and difflib only does the short ranges.
 from __future__ import annotations
 
 import difflib
+import math
 import random
 from bisect import bisect_left
 from collections import Counter
@@ -200,6 +201,28 @@ def unified(a: list[str], b: list[str], before: str, after: str, context: int) -
             else:
                 yield from ("-" + line for line in a[i1:i2])
                 yield from ("+" + line for line in b[j1:j2])
+
+
+def solid(a: list[str], b: list[str], ranges: list[Range]) -> list[Range]:
+    """The changes, joined where only a chance match separates them. In a table with few different values the cells of one row
+    also match another one, and what is put next to them lands in the wrong row. So equal items count when they hold more
+    information than such a match among all places has (log2 of a times b), or an item found once on both sides."""
+    if len(ranges) < 2:
+        return ranges
+    in_a, in_b = Counter(a), Counter(b)
+    enough = math.log2(len(a) * len(b))
+    worth = {item: enough if n == in_b[item] == 1 else math.log2(len(a) / n) for item, n in in_a.items()}
+    out = ranges[:1]
+    for i1, i2, j1, j2 in ranges[1:]:
+        weight = 0.0
+        for item in a[out[-1][1]:i1]:
+            weight += worth[item]
+            if weight >= enough:
+                out.append((i1, i2, j1, j2))
+                break
+        else:
+            out[-1] = (out[-1][0], i2, out[-1][2], j2)
+    return out
 
 
 def ends(a: list[str], b: list[str]) -> tuple[int, int]:

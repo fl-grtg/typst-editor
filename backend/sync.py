@@ -19,6 +19,7 @@ import sqlite3
 import threading
 import time
 from bisect import bisect_left, bisect_right
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
@@ -551,9 +552,9 @@ async def _flusher_loop() -> None:
         log.warning("flusher loop died: %s", e)
 
 
-PAIRED = 10_000_000  # words compared with words, from where a changed block of as many rows as before is taken row by row
+PAIRED = 10_000_000  # words compared with words, from where a chance match no longer counts (textdiff.solid)
 _TOKEN = re.compile(r"\w+|\s+|.", re.S)
-_WORD_START, _WORD_END = re.compile(r"\w*"), re.compile(r"\w+\Z")
+_WORD, _WORD_START, _WORD_END = re.compile(r"\w"), re.compile(r"\w*"), re.compile(r"\w+\Z")
 
 
 def _fine_spans(old: str, new: str, work: textdiff.Work) -> list[tuple[int, int, str]]:
@@ -562,20 +563,48 @@ def _fine_spans(old: str, new: str, work: textdiff.Work) -> list[tuple[int, int,
     out = []
     for s, e, n in text_spans(old, new, work, exact=True):
         a, b = _TOKEN.findall(old[s:e]), _TOKEN.findall(n)
-        rows = old[s:e].splitlines(True), n.splitlines(True)
-        if len(a) * len(b) > PAIRED and 1 < len(rows[0]) == len(rows[1]):  # each row changed, like a new column: row by row
-            at = s
-            for row, new_row in zip(*rows, strict=True):
-                if row != new_row:
-                    pre, suf = _changed_middle(row, new_row)
-                    out += [(at + pre + i, at + pre + j, m) for i, j, m in _fine_spans(row[pre:len(row) - suf], new_row[pre:len(new_row) - suf], work)]
-                at += len(row)
+        size = len(a) * len(b)
+        if size > PAIRED and (column := _new_column(old, s, e, n, work)):
+            out += column
             continue
         pos = [0]
         for t in a:
             pos.append(pos[-1] + len(t))
-        out += [(s + pos[i1], s + pos[i2], "".join(b[j1:j2])) for i1, i2, j1, j2 in textdiff.changes(a, b, work)]
+        little = size <= 10_000  # cheap enough to do exactly in any case
+        ranges = textdiff.changes(a, b, textdiff.Work() if little else work)
+        if size > PAIRED or (work.left <= 0 and not little):
+            ranges = textdiff.solid(a, b, ranges)
+        out += [(s + pos[i1], s + pos[i2], "".join(b[j1:j2])) for i1, i2, j1, j2 in ranges]
     return out
+
+
+def _new_column(old: str, s: int, e: int, new: str, work: textdiff.Work) -> list[tuple[int, int, str]]:
+    """The spans of a table that got a column: without it most rows are equal, and only equal rows are taken for the same."""
+    start, end = old.rfind("\n", 0, s) + 1, old.find("\n", e) + 1 or len(old)
+    a, b = old[start:end].splitlines(True), (old[start:s] + new + old[e:end]).splitlines(True)
+    for mark in ";,\t":
+        width = a[len(a) // 2].count(mark) + 1
+        if not 1 < width < 50 or b[len(b) // 2].count(mark) != width:
+            continue
+        rows, known = [row.split(mark) for row in b], Counter(a)
+
+        def without(n: int, rows: list[list[str]] = rows, mark: str = mark) -> list[str]:
+            return [mark.join(r[:n] + r[n + 1:]) + "".join(r[n:n + 1])[len("".join(r[n:n + 1]).rstrip("\r\n")):] for r in rows]
+        n = max(range(width + 1), key=lambda n: (known & Counter(without(n))).total())
+        same = without(n)
+        if (known & Counter(same)).total() * 2 < len(a):
+            continue
+        pos, out, i, j = [start, *(start + at for at in accumulate(map(len, a)))], [], 0, 0
+        for i1, i2, j1, j2 in [*textdiff.solid(a, same, textdiff.changes(a, same, work)), (len(a), len(a), len(b), len(b))]:
+            for row, cells in zip(range(i, i1), rows[j:j1], strict=True):
+                at = pos[row] + len(mark.join(cells[:n]))
+                if n < len(cells):
+                    out.append((at, at, mark + cells[n].rstrip("\r\n") if n else cells[0] + mark))
+            if i1 < i2 or j1 < j2:
+                out.append((pos[i1], pos[i2], "".join(b[j1:j2])))
+            i, j = i2, j2
+        return out
+    return []
 
 
 def _whole_words(old: str, spans: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
@@ -583,7 +612,9 @@ def _whole_words(old: str, spans: list[tuple[int, int, str]]) -> list[tuple[int,
     out: list[tuple[int, int, str]] = []
     last = 0  # where the span before ended by itself
     for s, e, new in spans:
-        head, tail = _WORD_END.search(old, max(last, s - 200), s), _WORD_START.match(old, e, e + 200)
+        # Only a word that is cut, or that the new text would join: a cut between two words changes neither.
+        head = _WORD_END.search(old, max(last, s - 200), s) if _WORD.search(old[s:s + 1] + new[:1]) else None
+        tail = _WORD_START.match(old, e, e + 200) if _WORD.search(old[max(e - 1, 0):e] + new[-1:]) else None
         start, stop = head.start() if head else s, tail.end() if tail else e
         new = old[start:s] + new + old[e:stop]
         if out and start < out[-1][1]:  # both in one word
@@ -608,12 +639,12 @@ def merge3(base: str, ours: str, theirs: str, work: textdiff.Work | None = None,
         spans = _fine_spans(base, ours, work), _fine_spans(base, theirs, work)
         if work.out:
             spans = _whole_words(base, spans[0]), _whole_words(base, spans[1])
-        merged, clash, size = _merge(ours, *spans, both and work.out)
+        merged, clash, size = _merge(ours, *spans, both and work.out, not work.out)
         if not clash and size <= 1000:
             return merged
     # Rows that repeat can mislead the diff: into a clash that is none, a row at the wrong place, a doubled passage.
     # Item by item both texts of a clash stay, so nothing is lost by taking that merge when it changes much less.
-    tight, clash_too, size_too = _merge(ours, mine or _linear_spans(base, ours), _linear_spans(base, theirs), both)
+    tight, clash_too, size_too = _merge(ours, mine or _linear_spans(base, ours), _linear_spans(base, theirs), both, False)
     return tight if not exact or size_too * 2 < size or (clash and not clash_too) else merged
 
 
@@ -621,14 +652,15 @@ def _linear_spans(old: str, new: str) -> list[tuple[int, int, str]]:
     return _whole_words(old, _fine_spans(old, new, textdiff.Work(0)))
 
 
-def _merge(ours: str, mine: list[tuple[int, int, str]], others: list[tuple[int, int, str]], both: bool) -> tuple[str, bool, int]:
-    """(merged text, whether both sides changed one place, how much text the two diffs change)."""
+def _merge(ours: str, mine: list[tuple[int, int, str]], others: list[tuple[int, int, str]], both: bool, touching: bool) -> tuple[str, bool, int]:
+    """(merged text, whether both sides changed one place, how much text the two diffs change).
+    touching: an insertion right at a change is a clash too. Spans of whole words can stand side by side instead."""
     starts, ends = [s for s, _, _ in mine], [e for _, e, _ in mine]  # both rise, so only the neighbours can clash
     moved = [0, *accumulate(len(n) - (e - s) for s, e, n in mine)]
     out, at, clash = [], 0, False
     for ts, te, new in others:
         first, last = bisect_left(ends, ts), bisect_right(starts, te)  # overlaps or touches
-        if any(max(ts, ms) < min(te, me) or ts == te or ms == me for ms, me, _ in mine[first:last]):
+        if any(max(ts, ms) < min(te, me) or ((ts == te or ms == me) and (touching or ts < ms < te or ms < ts < me or (ts, te) == (ms, me))) for ms, me, _ in mine[first:last]):
             if (ts, te, new) not in mine[first:last]:
                 clash = True
                 if both and new.strip() and all(new != n for _, _, n in mine[first:last]):
@@ -1084,9 +1116,13 @@ def text_spans(old: str, new: str, work: textdiff.Work | None = None, exact: boo
         pos.append(pos[-1] + len(line))
     spans = []
     top, low = (0, 0) if exact else textdiff.ends(a, b)
-    for changed in textdiff.changes(a[top:len(a) - low], b[top:len(b) - low], work):
+    a, b = a[top:len(a) - low], b[top:len(b) - low]
+    ranges = textdiff.changes(a, b, work)
+    if exact and work and work.left <= 0:
+        ranges = textdiff.solid(a, b, ranges)
+    for changed in ranges:
         i1, i2, j1, j2 = (n + top for n in changed)
-        o, n = old[pos[i1]:pos[i2]], "".join(b[j1:j2])
+        o, n = old[pos[i1]:pos[i2]], "".join(b[j1 - top:j2 - top])
         pre, suf = _changed_middle(o, n)
         spans.append((pos[i1] + pre, pos[i2] - suf, n[pre:len(n) - suf]))
     return spans
