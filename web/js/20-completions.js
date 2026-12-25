@@ -99,8 +99,11 @@ function typstComplete(ctx) {
     const recovery = token?.nextSibling || token?.parent?.nextSibling
     const borrowedQuote = /\/\/|\/\*/.test(suffix) || (recovery?.name === 'Error' && recovery.from === token.to &&
       (/#[\p{ID_Start}_][\p{ID_Continue}.-]*(?:\s|\(|\[)/u.test(suffix) || /(?:,\s*(?:[\w-]+\s*:\s*)?|[)\]}]\s*\+\s*)"$/.test(suffix)))
-    const to = suffix && !borrowedQuote ? token.to : pos + after.match(/^"?(?:[\p{ID_Continue}.-]|\/(?![/*]))*/u)[0].length
-    if (quoted && imp[1] === 'import' && imp[2].startsWith('@')) return packageComplete(imp[2], pos, to, ctx.explicit)
+    const pkg = quoted && imp[1] === 'import' && imp[2].startsWith('@')
+    // Without a closing quote on this line the string runs on to a later one: replace only the word at the cursor.
+    const closed = (pkg ? /^[^\s"]*"$/ : /^[^\n]*"$/).test(suffix)
+    const to = closed && !borrowedQuote ? token.to : pos + after.match(/^"?(?:[\p{ID_Continue}.-]|\/(?![/*])|:(?=\d))*/u)[0].length
+    if (pkg) return packageComplete(imp[2], pos, to, ctx.explicit)
     const options = files.map(label => {
       const path = typstStr(label)
       return { label, type: 'file', apply: quoted ? path.slice(1) : path }

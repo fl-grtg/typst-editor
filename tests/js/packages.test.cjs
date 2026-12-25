@@ -74,6 +74,23 @@ test('accepting a name asks for the version, accepting that ends behind the quot
   assert.equal(await pick('#import "@preview/cetz:0.9.0|": canvas', '0.9.1', true), '#import "@preview/cetz:0.9.1"|: canvas')
 })
 
+test('an unclosed import keeps the text up to the next quote', async () => {
+  const { pick } = setup()
+  const rest = '\n\nImportant paragraph.\n\nShe said "hi" there'
+  for (const [typed, label, expected] of [
+    ['#import "@preview/ce|', 'cetz', '#import "@preview/cetz:|"'],
+    ['#import "@preview/ce|tz:0.9.0', 'cetz', '#import "@preview/cetz:|"'],
+    ['#import "@preview/ce| and more', 'cetz', '#import "@preview/cetz:|" and more'],
+    ['#import "@preview/ce|: canvas', 'cetz', '#import "@preview/cetz:|": canvas'],
+    ['#import "@preview/ce| with "quotes"', 'cetz', '#import "@preview/cetz:|" with "quotes"'],
+    ['#import "@preview/cetz:0.9|', '0.9.1', '#import "@preview/cetz:0.9.1"|'],
+    ['#import "@preview/cetz:0.|9.0 and more', '0.9.1', '#import "@preview/cetz:0.9.1"| and more'],
+  ]) {
+    assert.equal(await pick(typed + rest, label), expected + rest)
+    if (!typed.includes('quotes')) assert.equal(await pick(typed, label), expected) // nor text at the end of the document
+  }
+})
+
 test('without the list completion stays quiet and does not ask again for every key', async () => {
   const { labels, calls } = setup(() => Promise.reject(new Error('offline')))
   assert.equal(await labels('#import "@preview/c|"'), null)
