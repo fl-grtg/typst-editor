@@ -767,7 +767,8 @@ function syncFileToolbar(ext) {
     const formatting = group.querySelector('[data-fmt]')
     group.classList.toggle('type-hidden', !!formatting && !typst)
   }
-  for (const id of ['cNew', 'insertMore', 'imgBtn', 'mediaBtn', 'tplBtn', 'symBtn', 'colWrap', 'citeLibrary']) $(id)?.classList.toggle('type-hidden', !typst)
+  for (const id of ['insertMore', 'imgBtn', 'mediaBtn', 'tplBtn', 'symBtn', 'colWrap', 'citeLibrary']) $(id)?.classList.toggle('type-hidden', !typst)
+  $('cNew').classList.toggle('type-hidden', !typst && (mainThreads === null || (bib && !bibRaw) || (grid && !csvRaw))) // any live text file takes comments, but they anchor to source lines: not from the table or entry view
   $('histBtn').classList.toggle('type-hidden', !docId || !!tplName)
   if (docId && !openedTrashed) $('histBtn').style.display = ''
   updateFileView()

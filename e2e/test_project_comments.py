@@ -76,6 +76,33 @@ def test_review_structured_files(page):
         expect(page.locator("#commentPopTitle")).to_contain_text("Line 2")
 
 
+def test_comment_on_text_files(page):
+    register_api(page, "review_text")
+    api = page.request
+    doc = api.post("/api/docs/create", data={"title": "Plain", "content": "Hello"}).json()["id"]
+    pid = api.get(f"/api/docs/{doc}").json()["project_id"]
+    files = {"notes.txt": "One\nTwo", "data.csv": "a,b\n1,2", "refs.bib": "@book{key,\ntitle={Book}\n}"}
+    for path, content in files.items():
+        assert put_file(api, pid, path, content).ok
+    page.goto("/")
+    open_project(page, "Plain")
+    for path in files:
+        page.locator(f'#wsFiles [data-package-key="file::{path}"]').click()
+        expect(page.locator("#tabs button.tab[aria-selected=true]")).to_have_attribute("title", f"/{path}")
+        if path != "notes.txt":  # comments anchor to source lines, not to the table or entry view
+            expect(page.locator("#cNew")).to_be_hidden()
+            page.locator("#tools .fileTools:visible button:visible").first.click()
+        page.click("#cm .cm-content")
+        page.keyboard.press("ControlOrMeta+Home")
+        page.keyboard.press("Shift+End")
+        page.click("#cNew")
+        page.fill("#popNew", f"About {path}")
+        page.keyboard.press("Enter")
+        expect(page.locator("#cBadge")).to_be_visible()
+        saved = api.get(f"/api/docs/{doc}/comments", params={"path": path}).json()["comments"]
+        assert [(c["text"], c["anchor"], c["quote"]) for c in saved] == [(f"About {path}", 1, files[path].split("\n")[0])]
+
+
 def test_module_comment_from_personal_template(page):
     register_api(page, "review_template")
     api = page.request
