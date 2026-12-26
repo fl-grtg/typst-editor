@@ -76,6 +76,13 @@ def test_presenter_view_and_audience_stay_in_step(page):
     expect(page.locator("#presentNotes")).to_have_text("Second note")
     expect(page.locator("#presentNow canvas")).to_have_attribute("data-page", "3")
 
+    popup.mouse.move(500, 300)
+    popup.click("#presentHint")
+    popup.wait_for_function("() => !!document.fullscreenElement")
+    expect(page.locator("#presentAudience")).to_be_hidden()  # nothing left to do
+    popup.evaluate("() => document.exitFullscreen()")
+    expect(page.locator("#presentAudience")).to_be_visible()
+
     page.set_viewport_size({"width": 1000, "height": 620})  # a smaller window: the slide shrinks with it
     page.wait_for_function("() => { const f = document.querySelector('#presentNow .pnFrame').getBoundingClientRect(), p = document.querySelector('#presentNow').getBoundingClientRect(); return f.left >= p.left && f.right <= p.right && f.top >= p.top && f.bottom <= p.bottom }")
     page.keyboard.press("b")

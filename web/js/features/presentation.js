@@ -252,9 +252,12 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
     fullscreenOwned = false // browsers leave full screen for a new window: that is not the end of the talk
     if (!pvWinOpen(place)) { toast({ message: t('presentation.blocked'), type: 'warning', duration: 15000, action: { label: t('common.retry'), onClick: audience } }); return }
     const { win } = pvWin
+    win.document.addEventListener('fullscreenchange', repaint)
     win.addEventListener('message', () => full(win.document, () => toast(t('presentation.audienceHow'))))
     fit(); repaint()
   }
+  let canFull = false // may a click in this window put the audience's one in full screen? Only browsers that know the option read it
+  window.postMessage('', { targetOrigin: location.origin, get delegate() { canFull = true } })
   function full(doc, failed) {
     const root = doc.documentElement, ask = root.requestFullscreen || root.webkitRequestFullscreen
     return Promise.resolve(ask ? ask.call(root) : Promise.reject(new Error())).catch(() => failed?.())
@@ -276,7 +279,8 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
     document.body.classList.add('present-switch', 'present')
     stage = inkStage(); stage.box.id = 'presentStage'
     cover = document.createElement('div'); cover.id = 'presentCover'
-    const hint = document.createElement('p'); hint.id = 'presentHint'; hint.textContent = t('presentation.audienceHint')
+    const hint = document.createElement('button'); hint.id = 'presentHint'; hint.type = 'button'; hint.textContent = t('presentation.audienceHint')
+    hint.onclick = () => full(hint.ownerDocument)
     $('rightCol').append(stage.box, cover, hint)
     buildBar(); show(idx); readDeck(); stayAwake(true)
     const fsEl = document.fullscreenElement || document.webkitFullscreenElement
@@ -400,7 +404,7 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
   window.Present = {
     enter, exit, toggle: () => (on ? exit() : enter()), isOn: () => on, page: () => idx + 1, pages: () => pages().length, go: i => show(i), relabel,
     slide: slideAt, slides: () => deck.slides, where, ratio: (k = idx) => ratioOf(k), notes: () => deck.notes[idx] || '', scale, canvas, repaint, audience, closeLayer,
-    layer: () => layer?.box, blank: color => { if (color) setBlank(color); return blank }, clock: setClock, running: () => !!clock.since, presenter: setPresenter,
+    layer: () => layer?.box, canFull, blank: color => { if (color) setBlank(color); return blank }, clock: setClock, running: () => !!clock.since, presenter: setPresenter,
     fit: () => { fit(); repaint() },
   }
   armObserver()

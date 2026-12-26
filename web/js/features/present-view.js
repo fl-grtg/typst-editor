@@ -16,8 +16,9 @@ function viewOpen() {
   const show = el('button', 'pnShow')
   show.id = 'presentAudience'; show.type = 'button'
   show.onclick = () => window.Present.audience()
-  const times = el('div', 'pnTimes')
-  times.append(day, run, pause, reset, show)
+  const times = el('div', 'pnTimes'), timer = el('div', 'pnTimer')
+  timer.append(run, pause, reset)
+  times.append(day, timer, show)
   top.append(place, el('span', 'pnTitle', docTitle), times)
   const now = viewPane('presentNow'), next = viewPane('presentNextSlide', 'presentation.nextSlide')
   now.pane.setAttribute('role', 'group'); now.pane.setAttribute('aria-label', t('presentation.now'))
@@ -74,6 +75,7 @@ function viewPaint() {
   place.textContent = t('presentation.slide', { n: at.slide, all: at.slides }) + (at.steps > 1 ? ' · ' + t('presentation.step', { n: at.step, all: at.steps }) : '')
   const run = P.running(), label = t(run ? 'presentation.pause' : 'presentation.resume')
   pause.innerHTML = TALK_ICONS[run ? 'pause' : 'play']; pause.title = label; pause.setAttribute('aria-label', label)
+  show.hidden = !!window.pvWinDoc && (!P.canFull || !!window.pvWinDoc.fullscreenElement) // only where a click here does something
   show.textContent = t(window.pvWinDoc ? 'presentation.audienceFull' : 'presentation.audience')
   now.frame.dataset.blank = P.blank()
   now.frame.lastChild.textContent = P.blank() ? t(P.blank() === 'black' ? 'presentation.isBlack' : 'presentation.isWhite') : ''
