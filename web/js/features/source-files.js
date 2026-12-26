@@ -137,10 +137,10 @@ addEventListener('keydown', e => { // before the editor's own undo, but never in
   e.preventDefault(); e.stopImmediatePropagation()
   undoSourceRemoval(srcGone.at(-1))
 }, true)
-function pickSourcePdf(facts = null) { // null: ask which source each file belongs to
+function pickSourcePdf(facts = null, picked = () => {}) { // null: ask which source each file belongs to
   const inp = el('input')
   inp.type = 'file'; inp.accept = 'application/pdf,.pdf'; inp.multiple = !facts
-  inp.onchange = async () => { if (facts) { if (inp.files[0]) uploadSourcePdf(inp.files[0], facts) } else for (const file of inp.files) await placeSourcePdf(file) }
+  inp.onchange = async () => { picked(); if (facts) { if (inp.files[0]) uploadSourcePdf(inp.files[0], facts) } else for (const file of inp.files) await placeSourcePdf(file) }
   inp.click()
 }
 async function openSourceTab(id, jump = null) {

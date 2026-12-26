@@ -302,7 +302,7 @@ function openPaperSearch(q = '') {
   files.hidden = true
   const dlg = openZoteroModal(t('sources.addSource'), body), project = docProject
   dlg.overlay.classList.add('paperFind')
-  const pane = mountPaperFind(body, { state, controls: files, entries, canAdd: srcMayAdd, close: dlg.close, upload: srcMayAttach() ? () => { dlg.close(); pickSourcePdf() } : null, coming: paper => srcComing.has(paper.id), add: paper => {
+  const pane = mountPaperFind(body, { state, controls: files, entries, canAdd: srcMayAdd, close: dlg.close, upload: srcMayAttach() ? () => pickSourcePdf(null, dlg.close) : null, coming: paper => srcComing.has(paper.id), add: paper => {
     if (docProject !== project) { dlg.close(); return Promise.resolve() }
     if (state.papers.length === 1) dlg.close() // asked for this one, by its DOI
     return addFoundSource(paper, state.bibPath)

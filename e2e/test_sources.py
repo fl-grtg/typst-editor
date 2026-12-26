@@ -578,3 +578,26 @@ def test_the_paper_search_narrows_by_filters(page):
     page.keyboard.press("ArrowDown")
     page.keyboard.press("Enter")  # adds the chosen one
     expect(papers.nth(1).locator(".paperHas")).to_be_visible()
+
+
+def test_the_paper_search_says_what_went_wrong_and_takes_the_newest_words(page):
+    _open(page, "src_newest")
+    page.locator('.sbRail [data-rail="sources"]').click()
+    page.locator("#srcAdd").click()
+    dialog, papers, held = page.get_by_role("dialog", name="Add a source"), page.locator(".paperFind .paperCard"), []
+    field = dialog.get_by_role("searchbox")
+    page.route("**/api/papers/search?q=slow*", lambda route: held.append(route))
+    field.fill("slow")
+    with page.expect_request("**/api/papers/search?q=slow*"):
+        field.press("Enter")
+    field.fill("city")
+    field.press("Enter")  # does not wait for the first answer
+    expect(papers).to_have_count(3)
+    wait_until(page, lambda: held)
+    held.pop().fulfill(json={"papers": [], "more": False, "total": 0})
+    page.route("**/cite", lambda route: route.fulfill(status=502, json={"detail": "Registry is down"}))
+    papers.first.locator(".paperText").press("Enter")  # opens it
+    expect(papers.first.locator(".paperDetail")).to_be_visible()
+    papers.first.locator(".paperText").press("Enter")  # and takes it
+    expect(dialog.get_by_role("alert")).to_contain_text("Registry is down")
+    expect(papers).to_have_count(3)

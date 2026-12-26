@@ -71,7 +71,7 @@ function mountPaperFilters(state, changed) {
 function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () => false, add, cite, close, upload }) {
   pane.replaceChildren()
   pane.classList.add('paperPane')
-  const form = el('form', 'paperHead'), inp = el('input'), go = el('button', 'btn', t('sources.search')), bar = el('div', 'paperBar'), total = el('span'), tune = el('button', 'btn', t('comments.filters')), out = el('div', 'paperList'), foot = el('div', 'paperFoot'), pick = el('button', 'btn')
+  const form = el('form', 'paperHead'), inp = el('input'), go = el('button', 'btn', t('sources.search')), bar = el('div', 'paperBar'), total = el('span'), tune = el('button', 'btn', t('comments.filters')), out = el('div', 'paperList'), foot = el('div', 'paperFoot'), wrong = el('span', 'zoteroErr'), pick = el('button', 'btn')
   inp.type = 'search'; inp.value = state.q || ''; inp.placeholder = t('sources.findPh'); inp.maxLength = 300; inp.autocomplete = 'off'; inp.enterKeyHint = 'search'
   inp.setAttribute('aria-label', inp.placeholder)
   go.type = 'submit'; form.append(inp, go)
@@ -82,16 +82,17 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () =>
   out.setAttribute('aria-live', 'polite'); total.setAttribute('role', 'status')
   bar.append(tune, total, filters.sort)
   if (upload) {
-    const b = icoBtn('galRow', welcomeIcon(wIco('upload'), 16)), box = el('div', 'galFoot')
-    b.type = 'button'; b.append(t('sources.uploadPdf')); b.onclick = upload; box.append(b); filters.rail.append(box)
+    const b = el('button', 'btn', t('sources.uploadPdf'))
+    b.type = 'button'; b.onclick = upload; b.classList.add('paperUp'); foot.append(b)
   }
   pick.type = 'button'; pick.classList.add('primary')
   if (controls) foot.append(controls)
-  if (close) { const b = el('button', 'btn', t('common.close')); b.type = 'button'; b.onclick = close; foot.append(b) }
+  wrong.setAttribute('role', 'alert'); foot.append(wrong)
+  if (close) { const b = el('button', 'btn', t('common.close')); b.type = 'button'; b.onclick = close; b.classList.add('paperShut'); foot.append(b) }
   foot.append(pick)
   pane.append(filters.rail, form, bar, out, foot)
 
-  let known = [], seq = 0, failed = null, moved = false
+  let known = [], seq = 0, asking = '', failed = null, moved = false
   const paperOf = id => state.papers?.find(p => p.id === id), cardOf = id => [...out.querySelectorAll('.paperCard')].find(card => card.dataset.id === id)
   const act = paper => { // what the button does with it now: { label, run }
     const entry = paperEntry(known, paper)
@@ -103,6 +104,7 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () =>
     const paper = paperOf(state.open), action = paper && act(paper)
     pick.textContent = action?.label || t(cite ? 'sources.addCite' : 'sources.addSource')
     pick.disabled = !action?.run || !!state.picking
+    wrong.textContent = failed && failed.id === state.open ? failed.text : ''
   }
   const run = async paper => {
     const action = act(paper)
@@ -123,7 +125,12 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () =>
       link.href = 'https://doi.org/' + encodeURI(paper.doi); link.target = '_blank'; link.rel = 'noopener noreferrer'
       box.append(link)
     }
-    box.append(el('p', 'paperAbstract', paper.abstract || t('sources.noAbstract')))
+    if (paper.abstract) {
+      const text = el('p', 'paperAbstract', paper.abstract), more = el('button', 'paperClear', t('sources.more'))
+      more.type = 'button'; more.onclick = () => { text.classList.add('all'); more.remove() }
+      box.append(text, more)
+      requestAnimationFrame(() => { if (text.scrollHeight <= text.clientHeight + 1) more.remove() })
+    }
     return box
   }
   const select = (id, scroll = false) => { // the one that was clicked stays under the pointer
@@ -146,10 +153,12 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () =>
     if (action && !action.run || cite && paperEntry(known, paper)) { const has = el('span', 'paperHas'); has.innerHTML = ICO_CHECK; has.title = t('sources.inProject'); has.append(has.title); title.append(has) }
     text.append(title, el('div', 'paperMeta', [paperBy(paper), paper.cited > 1 && t('sources.citedBy', { n: paperNumber(paper.cited) }), paper.free_pdf && t('sources.freePdf'), paper.container].filter(Boolean).join(' · ')))
     const open = () => { if (!getSelection().isCollapsed) return; moved = true; select(state.open === paper.id ? '' : paper.id) }
-    text.onclick = e => { if (e.detail < 2) open() }; kb(text, open)
-    text.ondblclick = () => { getSelection().removeAllRanges(); run(paper) }
+    text.addEventListener('keydown', e => { // Enter opens it and then takes it; the space bar folds it again
+      if (e.key !== 'Enter' || state.open !== paper.id) return
+      e.preventDefault(); e.stopImmediatePropagation(); run(paper)
+    }, true)
+    text.onclick = open; kb(text, open)
     box.append(text)
-    if (failed?.id === paper.id) box.append(el('span', 'zoteroErr', failed.text))
     return box
   }
   const idle = (...lines) => { const box = el('div', 'paperIdle'); box.append(navGlyph(navIcons.search), ...lines); return box }
@@ -171,12 +180,14 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () =>
     if (held) cardOf(held)?.firstChild.focus({ preventScroll: true })
   }
   const refresh = async () => { known = await entries(); if (pane.contains(out)) paint() }
-  const search = async (page, button = go) => {
-    const my = ++seq
-    button.disabled = true; out.classList.add('busy')
-    if (page === 1 && !state.papers?.length) out.replaceChildren(idle(el('span', null, t('sources.searching'))))
+  const search = async (page, button = null) => {
     const ask = paperAsk(state)
     ask.set('page', page)
+    if (asking === String(ask)) return
+    const my = ++seq
+    asking = String(ask); out.classList.add('busy'); out.querySelector('.citeNote')?.remove()
+    if (button) button.disabled = true
+    if (page === 1 && !state.papers?.length) out.replaceChildren(idle(el('span', null, t('sources.searching'))))
     try {
       const [found, now] = await Promise.all([api('GET', '/api/papers/search?' + ask), entries()])
       if (my !== seq) return
@@ -191,22 +202,24 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () =>
       again.type = 'button'; again.onclick = () => { note.remove(); search(page) }
       note.append(el('span', 'zoteroErr', e.detail?.code === 'invalid' ? t('sources.findPh') : citeLookupError(e)), again)
       out.classList.remove('busy')
-      if (page === 1) { state.papers = null; paint(); out.replaceChildren(note) } else out.append(note)
-    } finally { if (my === seq || button !== go) button.disabled = false; if (my === seq) go.disabled = false }
+      if (page > 1) out.append(note)
+      else if (state.papers?.length) { out.prepend(note); out.scrollTop = 0 } else { state.papers = null; paint(); out.replaceChildren(note) }
+    } finally { if (button) button.disabled = false; if (my === seq) asking = '' }
   }
   const start = () => {
+    failed = null
     state.q = inp.value.trim()
     if (state.q || state.author) return search(1)
-    ++seq; go.disabled = false; state.papers = null; paint(); inp.focus()
+    ++seq; asking = ''; state.papers = null; paint(); inp.focus()
   }
   form.onsubmit = e => { // a paper chosen with the arrow keys is taken, else it searches
     e.preventDefault()
     const chosen = e.submitter !== go && moved && state.asked === inp.value.trim() && paperOf(state.open)
-    if (chosen) run(chosen); else start()
+    if (chosen) run(chosen); else if (pane.classList.contains('tuning')) { tune.onclick(); start() } else start()
   }
   inp.oninput = () => { state.q = inp.value; moved = false }
   pane.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && e.target === inp && !e.isComposing && moved && !go.disabled) { e.preventDefault(); return form.requestSubmit() } // without a submitter: see above
+    if (e.key === 'Enter' && e.target === inp && !e.isComposing && moved && !asking) { e.preventDefault(); return form.requestSubmit() } // without a submitter: see above
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], papers = state.papers
     if (!step || !papers?.length || e.target !== inp && !out.contains(e.target)) return
     e.preventDefault()

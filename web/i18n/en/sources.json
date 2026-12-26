@@ -122,7 +122,6 @@
   "sortNew": "Newest",
   "hits": "{n} results",
   "oneHit": "1 result",
-  "noAbstract": "No abstract available.",
   "remove": "Remove source",
   "removed": "Removed “{name}”",
   "pdfRemoved": "Removed the PDF of “{name}”",

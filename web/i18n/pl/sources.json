@@ -122,7 +122,6 @@
   "sortNew": "Najnowsze",
   "hits": "Wyniki: {n}",
   "oneHit": "1 wynik",
-  "noAbstract": "Brak streszczenia.",
   "remove": "Usuń źródło",
   "removed": "Usunięto „{name}”",
   "pdfRemoved": "Usunięto PDF „{name}”",

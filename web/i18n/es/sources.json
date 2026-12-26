@@ -122,7 +122,6 @@
   "sortNew": "Más recientes",
   "hits": "{n} resultados",
   "oneHit": "1 resultado",
-  "noAbstract": "No hay resumen disponible.",
   "remove": "Quitar fuente",
   "removed": "Se quitó «{name}»",
   "pdfRemoved": "Se quitó el PDF de «{name}»",

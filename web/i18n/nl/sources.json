@@ -122,7 +122,6 @@
   "sortNew": "Nieuwste",
   "hits": "{n} resultaten",
   "oneHit": "1 resultaat",
-  "noAbstract": "Geen samenvatting beschikbaar.",
   "remove": "Bron verwijderen",
   "removed": "‘{name}’ verwijderd",
   "pdfRemoved": "PDF van ‘{name}’ verwijderd",
