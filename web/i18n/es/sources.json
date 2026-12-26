@@ -77,7 +77,6 @@
   "fromWeb": "De catálogos",
   "addedPdf": "Añadida con su PDF gratuito.",
   "addedNoPdf": "Añadida. No hay PDF gratuito.",
-  "all": "Todas",
   "content": "Contenido",
   "people": "Personas",
   "withNotes": "Con notas",
@@ -88,7 +87,6 @@
   "findOptions": "Buscar personas o contenido",
   "noOptions": "No hay filtros coincidentes.",
   "looseOne": "PDF sin entrada",
-  "marks": "Resaltados y notas",
   "markOne": "Resaltado",
   "quoteOne": "Cita",
   "mark": "Resaltar",
@@ -101,5 +99,6 @@
   "deleteNoteAsk": "¿Eliminar este resaltado y su nota?",
   "markGone": "Este pasaje ya no está en el PDF.",
   "pageShort": "p. {n}",
-  "removeMarksAsk": "¿Eliminar {name} con todos sus resaltados y notas definitivamente? La entrada se conserva."
+  "removeMarksAsk": "¿Eliminar {name} con todos sus resaltados y notas definitivamente? La entrada se conserva.",
+  "used": "Uso"
 }

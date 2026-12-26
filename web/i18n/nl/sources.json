@@ -77,7 +77,6 @@
   "fromWeb": "Uit catalogi",
   "addedPdf": "Toegevoegd met gratis pdf.",
   "addedNoPdf": "Toegevoegd. Er is geen gratis pdf.",
-  "all": "Alle",
   "content": "Inhoud",
   "people": "Personen",
   "withNotes": "Met notities",
@@ -88,7 +87,6 @@
   "findOptions": "Personen of inhoud zoeken",
   "noOptions": "Geen passende filters.",
   "looseOne": "Pdf zonder vermelding",
-  "marks": "Markeringen en notities",
   "markOne": "Markering",
   "quoteOne": "Citaat",
   "mark": "Markeren",
@@ -101,5 +99,6 @@
   "deleteNoteAsk": "Deze markering en de notitie verwijderen?",
   "markGone": "Deze passage staat niet meer in de pdf.",
   "pageShort": "p. {n}",
-  "removeMarksAsk": "{name} met alle markeringen en notities definitief verwijderen? De vermelding blijft."
+  "removeMarksAsk": "{name} met alle markeringen en notities definitief verwijderen? De vermelding blijft.",
+  "used": "Gebruik"
 }

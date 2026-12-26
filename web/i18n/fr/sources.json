@@ -77,7 +77,6 @@
   "fromWeb": "Dans les catalogues",
   "addedPdf": "Ajoutée avec son PDF gratuit.",
   "addedNoPdf": "Ajoutée. Aucun PDF gratuit.",
-  "all": "Toutes",
   "content": "Contenu",
   "people": "Personnes",
   "withNotes": "Avec notes",
@@ -88,7 +87,6 @@
   "findOptions": "Rechercher personnes ou contenu",
   "noOptions": "Aucun filtre correspondant.",
   "looseOne": "PDF sans entrée",
-  "marks": "Surlignages et notes",
   "markOne": "Surlignage",
   "quoteOne": "Citation",
   "mark": "Surligner",
@@ -101,5 +99,6 @@
   "deleteNoteAsk": "Supprimer ce surlignage et sa note ?",
   "markGone": "Ce passage ne figure plus dans le PDF.",
   "pageShort": "p. {n}",
-  "removeMarksAsk": "Supprimer définitivement {name} avec tous ses surlignages et notes ? L’entrée est conservée."
+  "removeMarksAsk": "Supprimer définitivement {name} avec tous ses surlignages et notes ? L’entrée est conservée.",
+  "used": "Utilisation"
 }

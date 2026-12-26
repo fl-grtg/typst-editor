@@ -82,8 +82,8 @@ function panelFilter(name, { find, none, labels, options, selected, counts, face
   const open = () => menu.matches(':popover-open')
   const update = () => {
     const size = Object.values(selected).reduce((n, set) => n + set.size, 0)
-    reset.disabled = badge.hidden = !size
-    badge.textContent = size
+    reset.disabled = !size
+    if (badge) { badge.hidden = !size; badge.textContent = size } else button.classList.toggle('has-filters', !!size)
     if (open()) for (const b of box.querySelectorAll('.reviewOption')) {
       const { group, key } = b.dataset
       b.setAttribute('aria-pressed', String(selected[group].has(key)))
@@ -120,7 +120,7 @@ function panelFilter(name, { find, none, labels, options, selected, counts, face
   search.oninput = render
   clear.onclick = () => { search.value = ''; render(); search.focus() }
   reset.onclick = () => { for (const set of Object.values(selected)) set.clear(); changed(); search.focus() }
-  button.insertAdjacentHTML('afterbegin', ICO_SLIDERS)
+  if (badge) button.insertAdjacentHTML('afterbegin', ICO_SLIDERS)
   menu.onbeforetoggle = e => { if (e.newState === 'open') search.value = '' } // the toggle event comes late: somebody may have typed by then
   menu.ontoggle = e => {
     const on = e.newState === 'open'

@@ -1,4 +1,5 @@
 """Sources: the project's entries and the paper search in the sidebar, papers as tabs, and quotes."""
+import re
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ from playwright.sync_api import expect
 TEXT = '= City water\n\nRain gardens help.\n\n#bibliography("refs.bib")\n'
 BIB = "@article{hill2019,\n  title = {Green {Roofs} at Work},\n  author = {Hill, Ann and Moor, Bo},\n  date = {2019},\n}\n"
 PDF = (Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "sources" / "paper.pdf").read_bytes()
+PDF_ROW = ".srcRow:has(.srcPdf)"
 SELECT = """([page, from, to]) => {
   const walk = document.createTreeWalker(document.querySelector(`.srcPage[data-page="${page}"] .textLayer`), NodeFilter.SHOW_TEXT), nodes = []
   let node, text = ''
@@ -54,8 +56,6 @@ def test_find_a_paper_add_and_cite_it(page):
     expect(row).to_have_count(1)
     expect(row).to_contain_text("Green Roofs at Work")
     expect(row).to_contain_text("Hill & Moor 2019")
-    status = page.locator("#srcStatus")
-    expect(status).to_have_text("All1")
     search = page.get_by_role("searchbox", name="Search sources")
     search.fill("rain city")
     page.get_by_role("button", name="Search catalogues").click()
@@ -67,7 +67,7 @@ def test_find_a_paper_add_and_cite_it(page):
     papers.filter(has_text="Rain gardens").get_by_role("button", name="Add", exact=True).click()
     expect(papers).to_have_count(2)
     added = page.locator(".srcRow[data-key]", has_text="Rain gardens")
-    expect(added).to_contain_text("PDF")  # the free one came with it
+    expect(added.locator(".srcPdf")).to_be_visible()  # the free one came with it
     added.hover()
     added.get_by_role("button", name="Cite", exact=True).click()
     expect(page.locator("#cm .cm-content")).to_contain_text("Rain gardens help @example2021.")
@@ -79,11 +79,11 @@ def test_find_a_paper_add_and_cite_it(page):
 
     search.fill("")
     expect(row).to_have_count(2)
-    status.click()
-    page.locator("#menu button", has_text="Not cited yet").click()
+    page.get_by_role("button", name="Filter sources").click()
+    page.get_by_role("dialog", name="Filter sources").get_by_role("button", name="Not cited yet").click()
+    page.keyboard.press("Escape")
     expect(row).to_have_count(1)
     expect(row).to_contain_text("Green Roofs")
-    expect(status).to_have_text("Not cited yet1")
     search.fill("rain")
     expect(row).to_have_count(0)
 
@@ -109,7 +109,7 @@ def test_quote_from_the_paper(page):
     line.click()
     page.keyboard.press("End")
     page.locator('.sbRail [data-rail="sources"]').click()
-    page.locator(".srcRow", has_text="PDF").click()
+    page.locator(PDF_ROW).click()
     expect(page.locator("#tabs .tabw.on")).to_contain_text("hill2019.pdf")
     expect(page.locator("#preview")).to_be_visible()
 
@@ -127,8 +127,9 @@ def test_quote_from_the_paper(page):
     page.get_by_role("button", name="Highlight", exact=True).click()
     marks = page.locator(".srcMarkRow")
     expect(marks).to_have_count(2)  # the quote left one too
-    expect(marks.filter(has_text="Cited")).to_have_count(1)
-    marks.filter(has_not_text="Cited").get_by_role("button", name="Highlight actions").click()
+    quoted = page.locator(".srcMarkRow.is-quoted")
+    expect(quoted).to_have_count(1)
+    page.locator(".srcMarkRow.is-mark").get_by_role("button", name="Highlight actions").click()
     page.get_by_role("menuitem", name="Cite page").click()  # in the writer's own words
     expect(page.get_by_text("Cited @hill2019 in the text.").first).to_be_visible()  # said once the paper is on screen again
     page.locator("#tabs .tab", has_text="Paper").click()
@@ -141,7 +142,7 @@ def test_quote_from_the_paper(page):
 
 def _open_paper(page):
     page.locator('.sbRail [data-rail="sources"]').click()
-    page.locator(".srcRow", has_text="PDF").click()
+    page.locator(PDF_ROW).click()
     expect(page.locator('.srcPage[data-page="1"][data-ready]')).to_be_visible()
 
 
@@ -214,13 +215,13 @@ def test_replace_follows_a_renamed_entry(page):
     _write(page, project, "refs.bib", _bib("new1"))
     source = page.request.put(f"/api/projects/{project}/source-pdfs?key=old1&doi=10.1/rain", data=PDF).json()["id"]
     page.locator('.sbRail [data-rail="sources"]').click()
-    page.locator(".srcRow", has_text="PDF").get_by_role("button", name="Source actions").click()
+    page.locator(PDF_ROW).get_by_role("button", name="Source actions").click()
     with page.expect_file_chooser() as chooser:
         page.get_by_role("menuitem", name="Replace PDF").click()
     with page.expect_response(lambda r: r.request.method == "PUT" and "source-pdfs" in r.url) as stored:
         chooser.value.set_files({"name": "new.pdf", "mimeType": "application/pdf", "buffer": PDF})
     assert (stored.value.json()["id"], stored.value.json()["key"]) == (source, "new1")
-    expect(page.locator(".srcRow", has_text="PDF")).to_have_count(1)
+    expect(page.locator(PDF_ROW)).to_have_count(1)
     expect(page.locator("#tabs .tabw.on")).to_contain_text("new1.pdf")
 
 
@@ -248,9 +249,9 @@ def test_a_reviewer_reads_but_does_not_quote(page, browser, base_url):
         expect(guest.locator("#srcCard")).to_be_hidden()
 
         page.locator('.sbRail [data-rail="sources"]').click()  # everyone in the project sees it, with the name
-        page.locator(".srcRow", has_text="PDF").click()
+        page.locator(PDF_ROW).click()
         note = page.locator(".srcMarkRow", has_text="Which roof?")
-        expect(note).to_contain_text("src_reviewer")
+        expect(note).to_have_attribute("title", re.compile("src_reviewer"))
         note.click()
         card = page.get_by_role("dialog", name="Note")
         expect(card).to_contain_text("We compared the outflow")
@@ -286,7 +287,7 @@ def test_notes_are_found_filtered_and_edited(page, browser, base_url):
     page.get_by_role("dialog", name="Note").get_by_role("button", name="Save").click()
     expect(rows.first).to_contain_text("Chapter two or three")
 
-    page.get_by_role("button", name="Filters").click()
+    page.get_by_role("button", name="Filter sources").click()
     menu = page.get_by_role("dialog", name="Filter sources")
     menu.get_by_role("searchbox").fill("mate")
     expect(menu.locator(".reviewOption")).to_have_count(1)
@@ -295,7 +296,7 @@ def test_notes_are_found_filtered_and_edited(page, browser, base_url):
     expect(menu).to_be_hidden()
     expect(rows).to_have_count(1)
     expect(rows).to_contain_text("Too short")
-    page.get_by_role("button", name="Filters").click()
+    page.get_by_role("button", name="Filter sources").click()
     menu.get_by_role("button", name="Clear filters").click()
     page.keyboard.press("Escape")
     page.get_by_role("searchbox", name="Search sources").fill("three")
@@ -325,7 +326,7 @@ def test_find_in_the_cite_dialog_and_get_the_free_pdf(page):
     assert "@article{example2021," in file_text(page.request, project, "refs.bib")
     page.locator('.sbRail [data-rail="sources"]').click()
     row = page.locator(".srcRow", has_text="Rain gardens")
-    expect(row).to_contain_text("PDF")  # it came along
+    expect(row.locator(".srcPdf")).to_be_visible()  # it came along
     row.click()
     expect(page.locator("#tabs .tabw.on")).to_contain_text("example2021.pdf")
     expect(page.locator('.srcPage[data-page="1"][data-ready]')).to_be_visible()
@@ -346,7 +347,7 @@ def test_a_dropped_pdf_finds_its_entry(page):
     expect(page.locator("#tabs .tabw.on")).to_contain_text("roofs.pdf")
     page.locator(".srcRow", has_text="Hill & Moor").evaluate(drop, list(PDF))
     expect(page.locator("#tabs .tabw.on")).to_contain_text("hill2019.pdf")
-    expect(page.locator(".srcRow", has_text="PDF")).to_have_count(2)
+    expect(page.locator(PDF_ROW)).to_have_count(2)
 
 
 def test_phone_quotes_and_returns_to_the_text(page, browser, base_url):
@@ -356,7 +357,7 @@ def test_phone_quotes_and_returns_to_the_text(page, browser, base_url):
         _attach(phone, project)
         phone.tap("#menuMore")
         phone.get_by_role("menuitem", name="Sources").tap()
-        phone.locator(".srcRow", has_text="PDF").tap()
+        phone.locator(PDF_ROW).tap()
         expect(phone.locator("#sourceFile")).to_be_visible()
         box = phone.locator("#sourceFile").bounding_box()
         assert box["width"] == 390
@@ -428,9 +429,9 @@ def test_one_key_in_two_files_keeps_the_pdf_of_its_own_entry(page):
     assert put_file(page.request, project, "more.bib", _bib("same", "snow").replace("Green Roofs", "Snow Loads")).ok
     assert page.request.put(f"/api/projects/{project}/source-pdfs?key=same&doi=10.1/rain", data=PDF).ok
     page.locator('.sbRail [data-rail="sources"]').click()
-    expect(page.locator(".srcRow", has_text="Green Roofs")).to_contain_text("PDF")
+    expect(page.locator(PDF_ROW)).to_contain_text("Green Roofs")
     other = page.locator(".srcRow", has_text="Snow Loads")
-    expect(other).not_to_contain_text("PDF")
+    expect(page.locator(PDF_ROW)).to_have_count(1)
     other.get_by_role("button", name="Source actions").click()
     expect(page.get_by_role("menuitem", name="Get free PDF")).to_be_disabled()
     expect(page.get_by_role("menuitem", name="Upload PDF")).to_be_disabled()
@@ -447,13 +448,23 @@ def test_the_paper_fits_at_a_large_interface_size(page):
     assert page.locator(".srcPages").evaluate("e => e.scrollWidth <= e.clientWidth")
 
 
-def test_a_source_without_a_pdf_opens_its_menu(page):
+def test_a_source_folds_and_offers_a_pdf_when_it_has_none(page):
     _, project = _open(page, "src_menu")
     bib = "@article{hill2019, title={Green Roofs}, year={2019}}\n@book{lake2016, title={Sponge City}, year={2016}}\n"
     assert page.request.put(f"/api/projects/{project}/files/refs.bib?force=true", data=bib).ok
     _attach(page, project)
     _open_paper(page)
     _select(page, 1, "A planted roof", "water down")
-    page.locator(".srcRow", has_text="Sponge City").click()
-    expect(page.get_by_role("menuitem", name="Upload PDF")).to_be_visible()
+    bare = page.locator(".srcRow", has_text="Sponge City")
+    bare.click()
+    upload = page.get_by_role("button", name="Upload PDF")
+    expect(upload).to_be_visible()
+    expect(page.locator("#menu")).to_be_hidden()
     expect(page.locator(".srcQuoteBar")).to_be_hidden()
+    bare.click()
+    expect(upload).to_have_count(0)
+    _select(page, 1, "A planted roof", "water down")
+    page.get_by_role("button", name="Highlight", exact=True).click()
+    expect(page.locator(".srcMarkRow")).to_have_count(1)
+    page.locator(PDF_ROW).click()  # the whole row folds
+    expect(page.locator(".srcMarkRow")).to_have_count(0)

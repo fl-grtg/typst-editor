@@ -1,34 +1,37 @@
 /* Sources panel and paper search */
 .is-note { --mark: #ffc400; } .is-mark { --mark: #4c8dff; } .is-quoted { --mark: #2fae6b; }
-.srcRow { position: relative; padding: 8px 8px 8px 26px; border-radius: var(--r-sm); cursor: pointer; }
-.srcMarkRow { position: relative; margin-left: 18px; padding: 7px 8px; border-radius: var(--r-sm); cursor: pointer; }
-.srcMarkRow::before { content: ''; position: absolute; left: -6px; top: 0; bottom: 0; width: 1px; background: var(--line); } /* the line of an open group, as in the comments panel */
-:is(.srcRow, .srcMarkRow):is(:hover, :focus-visible, :focus-within, .drop) { background: var(--hover); }
-:is(.srcRow, .srcMarkRow).on { background: var(--sel); }
-:is(.srcRow, .srcMarkRow):focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+.srcRow { position: relative; padding: 7px 8px 7px 32px; border-radius: var(--r-sm); cursor: pointer; }
+.srcRow.folds { padding-right: 28px; }
+.srcSubRow { position: relative; display: flex; align-items: center; gap: 7px; height: 30px; min-height: 0; margin-left: 24px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; color: var(--text); font-size: 12.5px; font-weight: 400; text-align: left; cursor: pointer; }
+.srcSubRow::before { content: ''; position: absolute; left: -9px; top: 0; bottom: 0; width: 1px; background: var(--line); } /* the line of an open group, as in the comments panel */
+.srcSubRow > svg { flex: none; width: 13px; height: 13px; color: var(--sub); }
+.srcGet { width: calc(100% - 24px); }
+:is(.srcRow, .srcSubRow):is(:hover, :focus-visible, .drop) { background: var(--hover); }
+:is(.srcRow, .srcSubRow).on { background: var(--sel); }
+:is(.srcRow, .srcSubRow):focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
 .srcRow.drop { box-shadow: inset 0 0 0 1.5px var(--acc); }
-:is(.srcTop, .srcSub) { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-:is(.srcTop b, .srcSub span) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.srcTop { font-size: 13px; line-height: 18px; color: var(--text); }
+.srcTop { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 13px; line-height: 18px; color: var(--text); }
+:is(.srcTop b, .srcSub, .srcMarkText) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .srcTop b { font-weight: 600; }
 .srcSub { margin-top: 1px; font-size: 12px; line-height: 17px; color: var(--sub); }
-:is(.srcTop, .srcSub, .srcMarkRow) small { flex: none; font-size: 11px; font-weight: 500; color: var(--faint); font-variant-numeric: tabular-nums; }
-.srcFold { position: absolute; left: 3px; top: 7px; width: 20px; height: 20px; min-height: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--r-xs); background: none; box-shadow: none; color: var(--faint); }
-.srcFold:hover { background: var(--press); color: var(--text); }
+:is(.srcTop, .srcMarkRow) small { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 500; color: var(--faint); font-variant-numeric: tabular-nums; }
+.srcMarkRow .reviewAv { width: 16px; height: 16px; font-size: 7px; }
+.srcIcon { position: absolute; left: 5px; top: 5px; width: 22px; height: 22px; display: grid; place-items: center; color: var(--faint); }
+.srcIcon svg { width: 14px; height: 14px; }
+.srcFold { position: absolute; right: 7px; top: 8px; width: 16px; height: 16px; display: grid; place-items: center; color: var(--faint); }
 .srcFold svg { width: 13px; height: 13px; transition: transform .15s ease; }
-.srcFold[aria-expanded="true"] svg { transform: rotate(90deg); }
-.srcActs { position: absolute; top: 4px; right: 4px; display: flex; gap: 1px; opacity: 0; }
-:is(.srcRow, .srcMarkRow):is(:hover, :focus-within) .srcActs, .srcActs:has([aria-expanded="true"]) { opacity: 1; }
-.srcRow:is(:hover, :focus-within) .srcTop b { margin-right: 46px; }
-.srcRow:is(:hover, :focus-within) .srcTop small { display: none; }
-.srcMarkRow:is(:hover, :focus-within) .srcMarkText { padding-right: 46px; }
+.srcRow[aria-expanded="true"] .srcFold svg { transform: rotate(90deg); }
+.srcActs { position: absolute; top: 3px; right: 4px; display: flex; gap: 1px; opacity: 0; }
+.srcRow.folds .srcActs { right: 26px; }
+:is(.srcRow, .srcSubRow):is(:hover, :focus-visible, :has(:focus-visible), :has([aria-expanded="true"])) .srcActs { opacity: 1; }
+:is(.srcRow, .srcSubRow):is(:hover, :focus-visible, :has(:focus-visible), :has([aria-expanded="true"])) small { visibility: hidden; }
+.srcRow:not(.srcPaper):is(:hover, :focus-visible, :has(:focus-visible), :has([aria-expanded="true"])) .srcTop { padding-right: 34px; }
+.srcMarkRow:is(:hover, :focus-visible, :has(:focus-visible), :has([aria-expanded="true"])) small { min-width: 46px; }
 .srcAct { width: 25px; height: 25px; min-height: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--r-xs); background: none; box-shadow: none; color: var(--sub); }
+.srcAct.srcIcon { width: 22px; height: 22px; }
 .srcAct:is(:hover, [aria-expanded="true"]) { background: var(--press); color: var(--text); }
 .srcAct svg { width: 15px; height: 15px; }
-.srcMarkText { font-size: 12.5px; line-height: 1.4; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .srcMarkRow:not(.is-note) .srcMarkText { color: var(--sub); }
-.srcMarkRow small { display: flex; align-items: center; gap: 5px; margin-top: 2px; line-height: 16px; }
-.srcMarkRow .reviewAv { width: 14px; height: 14px; margin-left: 3px; font-size: 7px; }
 #srcSide .histEmpty { padding: 12px 8px; font-size: 12.5px; color: var(--sub); text-align: center; }
 #srcSide .histEmpty .btn { display: block; margin: 10px auto 0; }
 #srcSide.dropping #srcList { border-radius: var(--r-md); box-shadow: inset 0 0 0 1.5px var(--acc); background: var(--acc-soft); }
@@ -39,7 +42,6 @@
 #srcSide .citeControls { margin: 0 8px 6px; }
 .srcPaper { padding: 8px 38px 8px 8px; }
 .srcPaper:not([aria-expanded]) { cursor: default; }
-.srcRow.srcPaper:is(:hover, :focus-within) .srcTop b { margin-right: 0; }
 .srcPaperTitle { margin-top: 1px; font-size: 12.5px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
 .srcFacts { margin-top: 2px; font-size: 11.5px; line-height: 1.4; color: var(--faint); overflow-wrap: anywhere; }
 .srcAbstract { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--sub); overflow-wrap: anywhere; }
@@ -50,8 +52,10 @@
 .touch-input .srcActs .srcCite { display: none; }
 .touch-input .srcAct { width: 38px; height: 38px; }
 .touch-input .srcRow:not(.srcPaper) { padding-right: 46px; }
-.touch-input .srcMarkRow { padding-right: 46px; }
-.touch-input .srcFold { left: 0; top: 2px; width: 28px; height: 32px; }
+.touch-input .srcRow.folds { padding-right: 66px; }
+.touch-input .srcSubRow { height: 40px; }
+.touch-input .srcMarkRow { padding-right: 42px; }
+.touch-input .srcAct.srcIcon { width: 30px; height: 34px; left: 1px; top: 0; }
 .paperFilters { display: flex; align-items: center; gap: 12px; font-size: 12.5px; }
 .paperFilters .citeSearch { width: 96px; min-height: 30px; padding: 4px 9px; font-size: 12.5px; }
 .paperFilters label { display: inline-flex; align-items: center; gap: 6px; color: var(--text); cursor: pointer; }
@@ -104,7 +108,6 @@ html:not(.touch-input) .srcQuoteBar svg { width: 13px; height: 13px; }
 .srcMark i { position: absolute; background: color-mix(in srgb, var(--mark) 30%, transparent); box-shadow: inset 0 -1.5PX 0 color-mix(in srgb, var(--mark) 75%, transparent); }
 .srcMark.hot i { background: color-mix(in srgb, var(--mark) 55%, transparent); }
 .srcPages.onMark .textLayer span { cursor: pointer; }
-.srcDot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mark); }
 #srcCard .srcNoteText { white-space: pre-wrap; }
 #srcCard .srcQt { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; white-space: normal; border-left-color: var(--mark); }
 #srcCard .srcQt:hover { color: var(--faint); border-left-color: var(--mark); }

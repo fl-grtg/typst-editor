@@ -77,7 +77,6 @@
   "fromWeb": "Dai cataloghi",
   "addedPdf": "Aggiunta con il PDF gratuito.",
   "addedNoPdf": "Aggiunta. Non c’è un PDF gratuito.",
-  "all": "Tutte",
   "content": "Contenuto",
   "people": "Persone",
   "withNotes": "Con note",
@@ -88,7 +87,6 @@
   "findOptions": "Cerca persone o contenuto",
   "noOptions": "Nessun filtro corrispondente.",
   "looseOne": "PDF senza voce",
-  "marks": "Evidenziazioni e note",
   "markOne": "Evidenziazione",
   "quoteOne": "Citazione",
   "mark": "Evidenzia",
@@ -101,5 +99,6 @@
   "deleteNoteAsk": "Eliminare questa evidenziazione e la sua nota?",
   "markGone": "Questo passaggio non è più nel PDF.",
   "pageShort": "p. {n}",
-  "removeMarksAsk": "Rimuovere definitivamente {name} con tutte le evidenziazioni e le note? La voce resta."
+  "removeMarksAsk": "Rimuovere definitivamente {name} con tutte le evidenziazioni e le note? La voce resta.",
+  "used": "Uso"
 }

@@ -77,7 +77,6 @@
   "fromWeb": "Aus Katalogen",
   "addedPdf": "Mit freiem PDF hinzugefügt.",
   "addedNoPdf": "Hinzugefügt. Ein freies PDF gibt es nicht.",
-  "all": "Alle",
   "content": "Inhalt",
   "people": "Personen",
   "withNotes": "Mit Notizen",
@@ -88,7 +87,6 @@
   "findOptions": "Personen oder Inhalt suchen",
   "noOptions": "Keine passenden Filter.",
   "looseOne": "PDF ohne Eintrag",
-  "marks": "Markierungen und Notizen",
   "markOne": "Markierung",
   "quoteOne": "Zitat",
   "mark": "Markieren",
@@ -101,5 +99,6 @@
   "deleteNoteAsk": "Markierung und Notiz löschen?",
   "markGone": "Diese Stelle steht nicht mehr im PDF.",
   "pageShort": "S. {n}",
-  "removeMarksAsk": "{name} mit allen Markierungen und Notizen endgültig entfernen? Der Eintrag bleibt."
+  "removeMarksAsk": "{name} mit allen Markierungen und Notizen endgültig entfernen? Der Eintrag bleibt.",
+  "used": "Verwendung"
 }

@@ -77,7 +77,6 @@
   "fromWeb": "Z katalogów",
   "addedPdf": "Dodano wraz z darmowym plikiem PDF.",
   "addedNoPdf": "Dodano. Brak darmowego pliku PDF.",
-  "all": "Wszystkie",
   "content": "Zawartość",
   "people": "Osoby",
   "withNotes": "Z notatkami",
@@ -88,7 +87,6 @@
   "findOptions": "Szukaj osób lub zawartości",
   "noOptions": "Brak pasujących filtrów.",
   "looseOne": "PDF bez wpisu",
-  "marks": "Zaznaczenia i notatki",
   "markOne": "Zaznaczenie",
   "quoteOne": "Cytat",
   "mark": "Zaznacz",
@@ -101,5 +99,6 @@
   "deleteNoteAsk": "Usunąć to zaznaczenie i notatkę?",
   "markGone": "Tego fragmentu nie ma już w pliku PDF.",
   "pageShort": "s. {n}",
-  "removeMarksAsk": "Trwale usunąć {name} ze wszystkimi zaznaczeniami i notatkami? Wpis pozostanie."
+  "removeMarksAsk": "Trwale usunąć {name} ze wszystkimi zaznaczeniami i notatkami? Wpis pozostanie.",
+  "used": "Użycie"
 }

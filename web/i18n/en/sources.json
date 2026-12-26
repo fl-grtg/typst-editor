@@ -77,7 +77,6 @@
   "fromWeb": "From catalogues",
   "addedPdf": "Added with its free PDF.",
   "addedNoPdf": "Added. There is no free PDF.",
-  "all": "All",
   "content": "Content",
   "people": "People",
   "withNotes": "With notes",
@@ -88,7 +87,6 @@
   "findOptions": "Search people or content",
   "noOptions": "No matching filters.",
   "looseOne": "PDF without an entry",
-  "marks": "Highlights and notes",
   "markOne": "Highlight",
   "quoteOne": "Quote",
   "mark": "Highlight",
@@ -101,5 +99,6 @@
   "deleteNoteAsk": "Delete this highlight and its note?",
   "markGone": "This passage is not in the PDF any more.",
   "pageShort": "p. {n}",
-  "removeMarksAsk": "Remove {name} with all its highlights and notes for good? The entry stays."
+  "removeMarksAsk": "Remove {name} with all its highlights and notes for good? The entry stays.",
+  "used": "Use"
 }
