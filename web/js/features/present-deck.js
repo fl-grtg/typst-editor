@@ -16,7 +16,10 @@ const deckSource = main => '#include ' + JSON.stringify(main) + `
     else if f == enum.item { nl + "+" + sym.space + plain(c.body) }
     else if f == terms.item { nl + plain(c.term) + ": " + plain(c.description) }
     else if f in (table.cell, grid.cell) { plain(c.body) + " | " }
-    else if f == math.attach { plain(c.base) + (("t", "^"), ("b", "_")).map(((k, s)) => if c.at(k, default: none) != none { s + plain(c.at(k)) }).join() }
+    else if f == math.attach { plain(c.base) + (("tr", ""), ("t", "^"), ("b", "_")).map(((k, s)) => if c.at(k, default: none) != none { s + plain(c.at(k)) }).join() }
+    else if f == math.primes { "'" * c.count }
+    else if f == math.root { (if c.at("index", default: none) != none { plain(c.index) }) + "√(" + plain(c.radicand) + ")" }
+    else if f == math.binom { "(" + plain(c.upper) + " over " + c.lower.map(plain).join(", ") + ")" }
     else if f == math.frac { plain(c.num) + "/" + plain(c.denom) }
     else if f in (ref, cite) { "@" + str(c.at("target", default: c.at("key", default: ""))) }
     else if f == smartquote { if c.at("double", default: true) { quote } else { "'" } }
@@ -27,7 +30,7 @@ const deckSource = main => '#include ' + JSON.stringify(main) + `
     else if c.has("body") { plain(c.body) }
     else if c.has("base") { plain(c.base) }
     else if c.has("child") { plain(c.child) }
-    else if f in (h, v, [ ].func(), metadata) { " " }
+    else if f in (h, v, [ ].func(), metadata, colbreak) or repr(f) in ("align-point", "counter-update", "state-update") { " " }
     else { "[" + repr(f) + "]" }
   }
   let marks = query(selector(<pdfpc>).or(<note>)).filter(m => m.func() == metadata)

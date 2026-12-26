@@ -7,7 +7,7 @@ const inkSlides = new Map() // document + slide -> { strokes: [{ color, points }
 const inkStages = new Set() // { box, svg, dot }
 let inkTool = '', inkColor = INK_COLORS[0][0], inkStroke = null
 let inkAt = null, inkHeld = false, inkHoldT = 0, inkKeyT = 0, inkUsed = false // last spot of the pointer; laser by holding; inkUsed: this touch was no swipe
-document.addEventListener('pointerdown', () => { inkUsed = false }, true) // a new touch, the stage may claim it
+document.addEventListener('pointerdown', e => { if (e.isPrimary) inkUsed = false }, true) // a new touch, the stage may claim it
 
 function inkSlide() {
   const key = docId + '|' + window.Present.slide()

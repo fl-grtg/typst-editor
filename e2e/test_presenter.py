@@ -280,6 +280,14 @@ def test_touch_swipes_and_points(browser, base_url):
         for kind, x in (("touchStart", 300), ("touchMove", 200), ("touchMove", 100), ("touchEnd", None)):
             touch(kind, x, 100)  # beside the slide, right after pointing
         phone.wait_for_function(SHOWN, arg=3)
+        touch("touchStart", 250)
+        expect(dot).to_be_visible()
+        finger, palm = {"x": 250, "y": 390, "id": 0}, {"x": 60, "y": 100, "id": 1}
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [finger, palm]})
+        # the palm leaves first: the protocol can only lift all fingers at once
+        phone.evaluate("() => document.body.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches: [new Touch({ identifier: 1, target: document.body, clientX: 60, clientY: 100 })] }))")
+        touch("touchEnd")
+        assert phone.evaluate("window.Present.page()") == 3, "a palm is no swipe"
 
 
 def test_a_talk_that_ended_does_not_come_back_on_the_phone(page):
