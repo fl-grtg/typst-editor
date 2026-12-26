@@ -103,5 +103,6 @@
   "used": "Uso",
   "all": "Tutte ({n})",
   "shown": "{n} di {all}",
-  "addPdf": "Aggiungi un PDF"
+  "addPdf": "Aggiungi un PDF",
+  "rename": "Rinomina fonte"
 }

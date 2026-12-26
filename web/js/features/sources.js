@@ -80,10 +80,14 @@ async function openSourceEntry(entry) { // the entry in its .bib file
 
 // --- The list: one row per source, its highlights and notes unfold below ---
 const srcMarkWords = m => (m.quote + ' ' + m.note).toLowerCase()
+function srcNaming(entry) { // own: the name its members gave it, by: author and year
+  const title = srcPlain(entry.title) || '@' + entry.key, own = srcNames[entry.key] || '', by = [srcPeople(entry), (/\d{4}/.exec(entry.year) || [''])[0]].filter(Boolean).join(' ')
+  return { own, by, name: own || by || title, title: own || by ? title : '' }
+}
 function srcItems() {
   return [...srcEntries.map(entry => {
-    const pdf = srcMatches.map.get(entry), title = srcPlain(entry.title) || '@' + entry.key, own = srcNames[entry.key] || '', by = [srcPeople(entry), (/\d{4}/.exec(entry.year) || [''])[0]].filter(Boolean).join(' ')
-    return { entry, pdf, id: pdf?.id || entry.path + '|' + entry.key, own, by, name: own || by || title, title: own || by ? title : '', words: srcWords(entry) + ' ' + own.toLowerCase(), cited: !!srcCited[entry.key], year: entry.year }
+    const pdf = srcMatches.map.get(entry), names = srcNaming(entry)
+    return { entry, pdf, id: pdf?.id || entry.path + '|' + entry.key, ...names, words: srcWords(entry) + ' ' + names.own.toLowerCase(), cited: !!srcCited[entry.key], year: entry.year }
   }), ...srcMatches.rest.map(pdf => ({ pdf, id: pdf.id, name: pdf.title || (pdf.key ? '@' + pdf.key : t('sources.paper')), title: t('sources.looseOne'), words: (pdf.title + ' ' + pdf.key).toLowerCase(), cited: false, year: '' }))]
     .sort((a, b) => a.name.localeCompare(b.name) || a.year.localeCompare(b.year))
 }
@@ -145,7 +149,7 @@ function srcRow(item) { // a click folds its notes; without any it opens the PDF
   if (marks.length) top.append(el('small', null, marks.length))
   row.append(top, el('div', 'srcSub', entry && srcBusy.has(entry.key) ? t('sources.pdfComing') : item.title))
   row.classList.toggle('on', !!pdf && activeFile === '@source/' + pdf.id)
-  const more = srcButton(ICO_MORE, t('sources.actions'), b => window.showMenuAt(b, srcRowItems(item, row), 'left'))
+  const more = srcButton(ICO_MORE, t('sources.actions'), b => window.showMenuAt(b, srcMenuItems(entry, pdf, row), 'left'))
   if (entry && srcMayCite()) acts.append(srcButton(SRC_QUOTE_ICON, t('sources.cite'), () => srcCite(entry.key, entry.path).catch(e => toast(e.message)), ' srcCite'))
   acts.append(more)
   row.append(acts)
@@ -197,22 +201,30 @@ function srcPdfWays(entry) { // how a source without a PDF gets one
   const facts = srcFacts(entry), taken = srcKeyTaken(entry.key)
   return [{ label: t('sources.getFree'), icon: ICO_GET, disabled: !facts.doi || taken, run: () => fetchSourcePdf(facts.doi, facts) }, { label: t('sources.uploadPdf') + ' …', icon: ICO_PUT, disabled: taken, run: () => pickSourcePdf(facts) }]
 }
-function srcRowItems(item, row) {
-  const { entry, pdf } = item, items = []
-  if (pdf) items.push({ label: t('sources.openPdf'), icon: ICO_EYE, run: () => openSourceTab(pdf.id) })
+function srcMenuItems(entry, pdf, row = null) { // one menu for the row (row), the tab and the bar of the paper: same names, same order
+  const items = []
+  if (row && pdf) items.push({ label: t('sources.openPdf'), icon: ICO_EYE, run: () => openSourceTab(pdf.id) })
+  if (srcMayAttach()) items.push({ label: t('sources.rename'), icon: ICO_EDIT, run: () => renameSource(entry, pdf, !!row) })
   if (entry) items.push({ label: t('sources.cite'), quote: true, icon: SRC_QUOTE_ICON, disabled: !srcMayCite(), run: () => srcCite(entry.key, entry.path).catch(e => toast(e.message)) },
     { label: t('sources.showEntry'), icon: navIcons.citations, run: () => openSourceEntry(entry) })
-  if (srcMayAttach()) items.push({ label: t('shell.rename'), icon: ICO_EDIT, run: () => renameSource(item, row) }, { sep: true }, ...!entry ? [] : !pdf ? srcPdfWays(entry)
-    : [{ label: t('sources.replace') + ' …', icon: ICO_PUT, run: () => pickSourcePdf({ ...srcFacts(entry), source_id: pdf.id }) }, { label: t('sources.removePdf'), icon: ICO_TRASH, danger: true, run: () => removeSourcePdf(pdf) }])
-  return entry ? items : [...items, ...sourceTabMenu(pdf.id)]
+  if (items.length && (pdf || srcMayAttach())) items.push({ sep: true })
+  if (pdf) items.push({ label: t('sources.download'), icon: ICO_GET, run: () => downloadSourcePdf(pdf.id) })
+  if (srcMayAttach()) items.push(...!pdf ? srcPdfWays(entry) : [
+    { label: t('sources.replace') + ' …', icon: ICO_PUT, run: () => pickSourcePdf({ ...entry ? srcFacts(entry) : { key: pdf.key, doi: pdf.doi, title: pdf.title }, source_id: pdf.id }) },
+    { label: t('sources.moveTo'), icon: ICO_LINK, run: async () => chooseSource(await srcProjectEntries(), e => assignSourcePdf(pdf, e)) },
+    { label: t('sources.removePdf'), icon: ICO_TRASH, danger: true, run: () => removeSourcePdf(pdf) }])
+  return items
 }
-async function renameSource(item, row) { // for everyone in the project; an emptied name is author and year again
-  const { id, entry, pdf } = item
-  row = [...srcList.querySelectorAll('.srcRow')].find(r => r.dataset.item === id) || row // painted anew while the menu was open
-  const label = row.querySelector('.srcTop b'), name = await sidebarInlineRename(row, label, item.name, { label: t('shell.rename'), maxLen: 200, empty: !!entry })
+async function renameSource(entry, pdf, inList) { // where it was asked for: in its row or in its tab; for everyone in the project
   try {
-    if (name !== null) {
-      if (entry) { await api('PUT', srcUrl('names'), { key: entry.key, name: name === item.by ? '' : name }) } else await api('PATCH', srcUrl(pdf.id), { key: pdf.key, doi: pdf.doi, title: name })
+    entry ||= srcEntryOf(await srcProjectEntries(), pdf.id)
+    const names = entry ? srcNaming(entry) : { name: pdf.title || t('sources.paper') }, id = pdf?.id || entry.path + '|' + entry.key
+    const old = inList ? names.name : srcTabName(id).replace(/\.pdf$/, ''), options = { label: t('sources.rename'), maxLen: 200, empty: !!entry }
+    const row = inList && [...srcList.querySelectorAll('.srcRow')].find(r => r.dataset.item === id)
+    const typed = row ? await sidebarInlineRename(row, row.querySelector('.srcTop b'), old, options) : await renameInTab('@source/' + id, old, options)
+    if (typed !== null) { // an emptied name is author and year again
+      if (entry) await api('PUT', srcUrl('names'), { key: entry.key, name: typed === names.by ? '' : typed })
+      else await api('PATCH', srcUrl(pdf.id), { key: pdf.key, doi: pdf.doi, title: typed })
       await loadSourcePdfs()
     }
   } catch (e) { toast(e.message) }

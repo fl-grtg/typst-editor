@@ -248,7 +248,7 @@ function renderReviewList() {
     group.ontoggle = () => { if (group.isConnected) group.open ? reviewFolded.delete(key) : reviewFolded.add(key) }
     const head = el('summary', 'reviewFile' + (key === reviewCurrent ? ' current' : ''))
     head.title = label
-    head.append(navGlyph(ICO_NEXT), reviewFileLabel(c, !!duplicate), el('small', null, rows.length))
+    head.append(reviewFileLabel(c, !!duplicate), el('small', null, rows.length), navGlyph(ICO_NEXT))
     group.append(head, ...rows.sort((a, b) => a.anchor - b.anchor).map(reviewRow))
     list.append(group)
   }

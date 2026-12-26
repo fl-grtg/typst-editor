@@ -103,5 +103,6 @@
   "used": "Gebruik",
   "all": "Alle {n}",
   "shown": "{n} van {all}",
-  "addPdf": "Pdf toevoegen"
+  "addPdf": "Pdf toevoegen",
+  "rename": "Bron hernoemen"
 }

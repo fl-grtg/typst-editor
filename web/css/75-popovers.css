@@ -317,7 +317,7 @@
 #reviewSide .reviewPath .ti { width: 12px; height: 12px; margin-top: 2px; }
 .reviewPath .nameSplit { flex-shrink: 0; max-width: calc(100% - 30px); overflow: hidden; }
 .reviewDir { font-size: 11.5px; font-weight: 400; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.reviewFile { display: flex; gap: 5px; align-items: center; position: sticky; top: 0; z-index: 1; min-height: 30px; padding: 0 8px; background: var(--panel); border-radius: var(--r-sm); color: var(--sub); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.reviewFile { display: flex; gap: 6px; align-items: center; position: sticky; top: 0; z-index: 1; min-height: 30px; padding: 0 8px; background: var(--panel); border-radius: var(--r-sm); color: var(--sub); font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .reviewFile::-webkit-details-marker { display: none; }
 .reviewFile .navIcon svg { width: 14px; height: 14px; }
 .reviewFile > .navIcon { color: var(--faint); transition: transform .15s ease; }

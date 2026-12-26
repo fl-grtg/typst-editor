@@ -42,7 +42,7 @@ async function openSourceDoc(info) {
   const pager = el('label', 'srcPager'), sizes = el('div', 'srcSizes')
   pager.append(page, total); sizes.append(out, fit, inn); bar.append(pager, sizes, more)
   const seen = srcSeen.get(info.id) // its numbers are there from the start, so the bar stands still while the PDF loads
-  page.value = seen?.label || ''; total.textContent = seen ? '/ ' + seen.last : ''; page.style.width = `calc(${seen?.size || 1}ch + 10px)`
+  page.value = seen?.label || ''; total.textContent = seen ? '/ ' + seen.last : ''; page.style.width = `calc(${seen?.size || 1}ch + 2px)`
   srcFile.replaceChildren(bar, d.panes, srcCardBox)
   mountSourceMarks(d)
   d.panes.tabIndex = 0
@@ -59,7 +59,8 @@ async function openSourceDoc(info) {
     d.task = pdfjsLib.getDocument({ ...srcPdfOptions, url: srcUrl(info.id, '/pdf') })
     d.pdf = await d.task.promise
     const [first, stored, entries] = await Promise.all([d.pdf.getPage(1), d.pdf.getPageLabels().catch(() => null), srcProjectEntries().catch(() => [])])
-    d.labels = srcPageLabels(d.pdf.numPages, stored, srcEntryOf(entries, info.id)?.pages)
+    d.entry = srcEntryOf(entries, info.id)
+    d.labels = srcPageLabels(d.pdf.numPages, stored, d.entry?.pages)
     d.sure = () => true // is the number of this page certain, or only a guess?
     if (!d.labels) {
       const offset = await readPrintedNumbers(d)
@@ -212,7 +213,7 @@ function paintSourcePager(d, force) {
   if (!d.pages.length || srcFile.hidden) return
   if (force || document.activeElement !== d.pageField) d.pageField.value = d.labels[sourcePageAt(d) - 1]
   const last = d.labels.at(-1)
-  d.total.textContent = '/ ' + last; d.size ||= d.labels.reduce((n, l) => Math.max(n, l.length), 1); d.pageField.style.width = `calc(${d.size}ch + 10px)`
+  d.total.textContent = '/ ' + last; d.size ||= d.labels.reduce((n, l) => Math.max(n, l.length), 1); d.pageField.style.width = `calc(${d.size}ch + 2px)`
   const page = sourcePageAt(d)
   srcSeen.set(d.id, { page, label: d.labels[page - 1], last, size: d.size })
 }
@@ -233,15 +234,9 @@ function srcTryJump() {
   else if (jump.label) goSourcePage(d, jump.label)
 }
 
-function sourceTabMenu(id) {
-  const pdf = srcPdf(id)
-  if (!pdf) return []
-  const items = [{ label: t('sources.download'), run: () => downloadSourcePdf(id) }]
-  if (srcMayAttach()) items.push(
-    { label: t('sources.replace') + ' …', run: () => pickSourcePdf({ key: pdf.key, doi: pdf.doi, title: pdf.title, source_id: id }) },
-    { label: t('sources.moveTo'), run: async () => chooseSource(await srcProjectEntries(), e => assignSourcePdf(pdf, e)) },
-    { label: t('sources.removePdf'), danger: true, run: () => removeSourcePdf(pdf) })
-  return items
+function sourceTabMenu(id) { // without icons, like the menus of other tabs
+  const pdf = srcPdf(id), entry = srcEntries ? srcEntryOf(srcEntries, id) : srcDoc?.id === id && srcDoc.entry
+  return pdf ? srcMenuItems(entry || null, pdf).map(({ icon, ...item }) => item) : []
 }
 async function assignSourcePdf(pdf, entry) {
   try {
