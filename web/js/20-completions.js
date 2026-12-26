@@ -414,7 +414,7 @@ function docNear(view, pos, a, b) { // command docs for nearest word (also at br
 function commentPreview(list) { // author, time, text and number of replies, for a mark under the mouse
   const div = document.createElement('div'); div.className = 'typ-hover full'
   for (const th of list.slice(0, 3)) {
-    const h = document.createElement('div'); h.style.marginBottom = '.375rem'
+    const h = document.createElement('div')
     const nm = document.createElement('b'); nm.textContent = commentAuthor(th); nm.style.color = colOf(th.username)
     h.appendChild(nm); h.appendChild(document.createTextNode(' · ' + ago(th.created_at)))
     if (th.suggestion_status === 'pending') {

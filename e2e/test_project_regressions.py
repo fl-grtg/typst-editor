@@ -19,8 +19,8 @@ def test_file_server_name_and_rename_preview(page):
     tab = page.locator('#tabs button.tab').filter(has_text='Änderungen.typ')
     expect(tab).to_have_attribute('aria-selected', 'true')
     tab.dblclick()
-    page.fill('#mInp', 'renamed.typ')
-    page.click('#mYes')  # nothing quotes the file: renamed at once, no confirmation dialog
+    inp.fill('renamed.typ')
+    inp.press('Enter')  # nothing quotes the file: renamed at once, no confirmation dialog
     expect(page.locator('#modal')).to_be_hidden()
     expect(page.locator('#tabs button.tab').filter(has_text='renamed.typ')).to_be_visible()
     expect(page.locator('#tabs button.tab').filter(has_text='Änderungen.typ')).to_have_count(0)

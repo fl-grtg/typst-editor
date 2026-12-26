@@ -54,7 +54,7 @@ async function openSourceDoc(info) {
   page.onblur = () => paintSourcePager(d, true)
   more.onclick = e => { e.stopPropagation(); window.showMenuAt(more, sourceTabMenu(info.id), 'right') }
   d.panes.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(d.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)) } }, { passive: false })
-  d.panes.onscroll = () => { if (!srcFile.hidden) d.top = d.panes.scrollTop; paintSourcePager(d); hideSourceBar(); placeSourceCard() }
+  d.panes.onscroll = () => { if (!srcFile.hidden) d.top = d.panes.scrollTop; paintSourcePager(d); hideSourceBar(); srcTipHide(); placeSourceCard() }
   try {
     d.task = pdfjsLib.getDocument({ ...srcPdfOptions, url: srcUrl(info.id, '/pdf') })
     d.pdf = await d.task.promise
@@ -132,27 +132,38 @@ function layoutSourcePages(d, size) {
   sizeSourcePages(d)
   for (const p of d.pages) d.observer.observe(p.box)
   let last = d.panes.clientWidth, timer = 0
-  d.resize = new ResizeObserver(() => {
-    if (srcFile.hidden || Math.abs(d.panes.clientWidth - last) < 2) return
+  d.resize = new ResizeObserver(() => { // the pages follow at once, stretched; sharp again when the width rests
+    const width = d.panes.clientWidth
+    if (!width || width === last) return placeSourceCard()
+    last = width
+    hideSourceBar()
+    keepSourcePlace(d, 0, () => sizeSourcePages(d))
+    placeSourceCard()
     clearTimeout(timer)
-    timer = setTimeout(() => { last = d.panes.clientWidth; if (last) setSourceZoom(d, d.zoom) }, 120)
+    timer = setTimeout(() => { if (!d.closed) for (const p of d.pages) if (p.near) renderSourcePage(d, p) }, 150)
   })
   d.resize.observe(d.panes)
   paintSourcePager(d)
 }
-const srcScale = (d, p) => Math.min((Math.max(200, d.panes.clientWidth) - uiPx(24)) / p.w, 2) * d.zoom
+const srcScale = (d, p) => Math.min((Math.max(80, d.panes.clientWidth) - uiPx(24)) / p.w, 2) * d.zoom
 function sizeSourcePages(d) {
-  for (const p of d.pages) { const s = srcScale(d, p); p.scale = s; p.box.style.width = p.w * s + 'px'; p.box.style.height = p.h * s + 'px' }
+  for (const p of d.pages) { const s = srcScale(d, p); p.scale = s; p.box.style.width = p.w * s + 'px'; p.box.style.height = p.h * s + 'px'; p.box.querySelector('.textLayer')?.style.setProperty('--scale-factor', s) }
+}
+function keepSourcePlace(d, line, change) { // the text at this height of the view stays there while the pages change size
+  const { panes } = d, top = panes.scrollTop, p = d.pages.findLast(p => p.box.offsetTop <= top + line) || d.pages[0]
+  const part = (top + line - p.box.offsetTop) / p.box.offsetHeight, across = (panes.scrollLeft + panes.clientWidth / 2) / panes.scrollWidth
+  change()
+  panes.scrollTop = top && p.box.offsetTop + part * p.box.offsetHeight - line
+  panes.scrollLeft = across * panes.scrollWidth - panes.clientWidth / 2
 }
 const srcSelected = p => { const sel = getSelection(); return !sel.isCollapsed && sel.getRangeAt(0).intersectsNode(p.box) } // its text must stay while it is being picked
 function dropSourcePage(p) { p.render?.cancel(); p.text?.cancel(); p.render = p.text = p.drawn = null; p.divs = p.ink = null; delete p.box.dataset.ready; p.box.replaceChildren() }
 function setSourceZoom(d, z) {
   if (!d.pages.length) return
-  const at = d.panes.scrollTop / (d.panes.scrollHeight || 1)
   d.zoom = Math.min(5, Math.max(.4, z))
-  hideSourceBar(); closeSourceCard()
-  sizeSourcePages(d)
-  d.panes.scrollTop = at * d.panes.scrollHeight
+  hideSourceBar()
+  keepSourcePlace(d, d.panes.clientHeight / 2, () => sizeSourcePages(d))
+  placeSourceCard()
   d.fit.textContent = Math.round(d.zoom * 100) + '%'
   paintSourcePager(d)
   for (const p of d.pages) if (p.near) renderSourcePage(d, p)

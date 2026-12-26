@@ -35,6 +35,16 @@ function sidebarLiveHost(host, key) { // row actions can outlive a sidebar repai
   }
   return key ? [...document.querySelectorAll('[data-package-key]')].find(row => row.dataset.packageKey === key) || host : host
 }
+async function sidebarRowOf(key, dir) { // the row of the open project's file or document, brought on screen: a tab is renamed there
+  if (!wsShown) window.setSide(false, true)
+  const find = () => [...$('wsFiles').querySelectorAll('[data-package-key]')].find(row => row.dataset.packageKey === key)
+  if (searchOn() && !find()) $('wsQClear').click()
+  if (!find() && dir) { for (const f of folderParents(dir)) shut.delete('folder:' + docProject + ':' + f); saveShut() }
+  if (!find()) paintOwn()
+  const row = find()
+  row?.scrollIntoView({ block: 'nearest' })
+  return row
+}
 const SIDEBAR_MENU = {
   rename: ['menu.renameShort', 'menu.renameHint'],
   duplicate: ['menu.duplicateShort', 'menu.duplicateHint'],
@@ -828,7 +838,8 @@ async function deleteProject(p) {
   await sidebar()
 }
 async function renameProjectDocument(d, host) {
-  host = sidebarLiveHost(host, ['document', d.id, ''].join(':'))
+  const key = ['document', d.id, ''].join(':')
+  host = host ? sidebarLiveHost(host, key) : await sidebarRowOf(key, projects.flatMap(p => p.documents || []).find(x => x.id === d.id)?.folder)
   const label = host?.querySelector('.t, #title')
   const title = label ? await sidebarInlineRename(host, label, d.title, { label: t('docs.renameDoc') }) : await ask(t('docs.renameDoc'), { value: d.title })
   if (!title?.trim()) return
@@ -852,7 +863,8 @@ function keepExt(typed, oldName, maxLen = 240) { // always keeps oldName's exten
 }
 async function renameProjectEntry(p, name, host) {
   if (!p) { toast(t('projects.contextGone')); return }
-  host = sidebarLiveHost(host, ['file', '', name].join(':'))
+  const key = ['file', '', name].join(':')
+  host = host ? sidebarLiveHost(host, key) : await sidebarRowOf(key, folderParent(name))
   if (!await flushTab() || !await flushTpl()) return
   const label = host?.querySelector('.t, #title')
   const dir = folderParent(name), base = folderBase(name) // the row shows only the name; the folder path stays hidden while renaming

@@ -26,6 +26,7 @@ class FetchReq(Entry):
 
 
 class Name(BaseModel):
+    path: str = Field(min_length=1, max_length=500)  # the .bib file
     key: str = Field(min_length=1, max_length=200)
     name: str = Field("", max_length=200)
 
@@ -91,9 +92,9 @@ async def fetch(project_id: str, b: FetchReq, req: Request, user: str = Depends(
 
 
 @router.put("/names")
-def rename(project_id: str, b: Name, req: Request, user: str = Depends(deps.me)) -> dict:
+async def rename(project_id: str, b: Name, req: Request, user: str = Depends(deps.me)) -> dict:
     deps.limited(req, "files")
-    sources.rename(project_id, user, b.key, b.name.strip())
+    await sources.rename(project_id, user, b.path, b.key, b.name.strip())
     return {"ok": True}
 
 

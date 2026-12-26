@@ -3,13 +3,13 @@ const srcSide = $('srcSide') // the panel, filled by sources.js
 const srcFile = el('div', 'sourceFile')
 srcFile.id = 'sourceFile'; srcFile.hidden = true
 $('editWrap').append(srcFile)
-let srcNames = {} // key -> the name its members gave a source
+let srcNames = {}, srcOwnNames = {} // key -> the name its members gave a source: from the server for Zotero's files, from the .bib files
 let srcPdfs = null, srcPdfProject = '', srcPdfMax = 50 * 1048576, srcPdfSeq = 0, srcPdfRev = 0, srcPdfSig = '' // rev counts every change
 const srcBusy = new Set() // keys whose PDF is on its way
 const srcUrl = (id = '', tail = '') => `/api/projects/${docProject}/source-pdfs${id ? '/' + id : ''}${tail}`
 function isSourceTab(k) { return !!k && k.startsWith('@source/') }
 const srcPdf = k => (srcPdfs || []).find(p => p.id === String(k).replace('@source/', ''))
-const srcTabName = k => (srcNames[srcPdf(k)?.key] || srcPdf(k)?.key || srcPdf(k)?.title || t('sources.paper')).replace(/\//g, '_') + '.pdf'
+const srcTabName = k => (srcOwnNames[srcPdf(k)?.key] || srcNames[srcPdf(k)?.key] || srcPdf(k)?.key || srcPdf(k)?.title || t('sources.paper')).replace(/\//g, '_') + '.pdf'
 
 const srcMarkOrder = (a, b) => a.spots[0].page - b.spots[0].page || a.spots[0].start - b.spots[0].start // as one reads
 async function loadSourcePdfs() {
@@ -25,7 +25,7 @@ async function loadSourcePdfs() {
   paintSourceMarks()
   tabSig = ''; paintTabs(false)
 }
-function forgetSourcePdfs() { closeSourceDoc(); srcPdfs = null; srcNames = {}; srcPdfProject = ''; ++srcPdfSeq; srcBusy.clear() }
+function forgetSourcePdfs() { closeSourceDoc(); srcPdfs = null; srcNames = {}; srcOwnNames = {}; srcPdfProject = ''; ++srcPdfSeq; srcBusy.clear() }
 // By citation key; a PDF whose key is gone from the .bib files follows its DOI to the renamed entry.
 function matchSourcePdfs(entries, pdfs) {
   const keys = new Set(entries.map(e => e.key)), used = new Set(), map = new Map()
@@ -74,10 +74,18 @@ async function fetchSourcePdf(q, facts) {
   if (saved) await openSourceTab(saved.id)
   return saved
 }
-async function addFoundSource(paper, bibPath) { // the entry, and its free PDF when there is one
-  const res = await citeAdd(paper.id, bibPath)
-  queueSources(0)
-  await fetchFoundPdf(paper, res.key)
+async function addFoundSource(paper, bibPath) { // the entry, and its free PDF when there is one. The list shows it from the first moment
+  srcComing.set(paper.id, paper); srcQuery.value = ''; paintSources(true)
+  srcList.scrollTop = 0
+  try {
+    const project = docProject, res = await citeAdd(paper.id, bibPath)
+    if (project !== docProject) return
+    srcRecent = [res.key, ...srcRecent.filter(k => k !== res.key)]
+    if (!res.added) toast(res.message, null, null, 3500)
+    fetchFoundPdf(paper, res.key).catch(e => toast(e.message))
+    clearTimeout(srcTimer)
+    await loadSources()
+  } finally { srcComing.delete(paper.id); paintSources(true) }
 }
 async function fetchFoundPdf(paper, key) {
   if (!srcMayAttach()) return
@@ -85,7 +93,7 @@ async function fetchFoundPdf(paper, key) {
   if (srcKeyTaken(key)) return
   const facts = { key, doi: zoteroNormDoi(paper.doi), title: paper.title.slice(0, 500) }
   const none = e => toast(e.detail?.code === 'no_pdf' ? t('sources.addedNoPdf') : srcPdfError(e), null, null, 3500)
-  if (await srcWithBusy(key, () => api('POST', srcUrl('fetch'), { q: paper.id, ...facts }), none)) toast(t('sources.addedPdf'), null, null, 3500)
+  await srcWithBusy(key, () => api('POST', srcUrl('fetch'), { q: paper.id, ...facts }), none)
 }
 async function removeSourcePdf(pdf) {
   if (!await ask(t(pdf.marks.length ? 'sources.removeMarksAsk' : 'sources.removeAsk', { name: srcTabName(pdf.id) }), { noInput: true, ok: t('sources.removePdf'), danger: true })) return

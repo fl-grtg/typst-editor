@@ -81,6 +81,37 @@ def _close(text: str, i: int, opener: str) -> int:
     return -1 if depth or bdepth or in_quote else j
 
 
+def set_field(text: str, key: str, name: str, value: str) -> str | None:
+    """The text with one field of entry `key` set to plain text ("" removes it); all else stays as written. None: no such entry."""
+    pos = 0
+    while m := re.compile(r"@([A-Za-z]+)\s*([{(])\s*").search(text, pos):
+        end = _close(text, m.start(2), m.group(2))
+        if end < 0:
+            return None
+        pos, comma = end, text.find(",", m.end(), end)
+        if comma < 0 or m.group(1).lower() in ("comment", "string", "preamble") or text[m.end():comma].strip() != key:
+            continue
+        at, put_at, item = comma + 1, comma + 1, re.compile(r"[\s,]*([\w-]+)\s*=\s*")
+        value = re.sub(r"([&%$#_])", r"\\\1", " ".join(re.sub(r"[{}\\]", " ", value).split()))
+        while field := item.match(text, at, end - 1):
+            stop = field.end()
+            while stop < end - 1 and text[stop] != ",":
+                stop = _close(text, stop, text[stop]) if text[stop] in '{"' else stop + 1
+                if stop < 0:
+                    return None
+            if field.group(1).lower() == name:
+                if value:
+                    return f"{text[:field.end()]}{{{value}}}{text[stop:]}"
+                return text[:at] + text[min(stop + 1, end - 1):]
+            at = min(stop + 1, end - 1)
+        if not value:
+            return text
+        rest = text[put_at:]
+        gap = rest[:len(rest) - len(rest.lstrip())] or " "  # indented like the first field
+        return f"{text[:put_at]}{gap if text[put_at + len(gap):put_at + len(gap) + 1] != text[end - 1] else ' '}{name} = {{{value}}},{text[put_at:]}"
+    return None
+
+
 def parse(text: str, strict: bool = False, *, allow_macros: bool = False,
           macro_keys: set[str] | None = None, strings: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """Entries as {type, key, fields} with raw field values (outer delimiters removed, '#' parts joined).

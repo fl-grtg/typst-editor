@@ -370,7 +370,7 @@ CREATE TABLE IF NOT EXISTS source_marks (
 );
 CREATE INDEX IF NOT EXISTS idx_source_marks ON source_marks(source_id);
 
--- source_names: what the members call a source in the panel. Not in the .bib file, where a Zotero sync would drop it.
+-- source_names: the names of sources whose .bib file mirrors a Zotero library; a sync would drop them there. Others have theirs in the .bib file.
 CREATE TABLE IF NOT EXISTS source_names (
  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
  key TEXT NOT NULL,                 -- citation key

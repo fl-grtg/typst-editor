@@ -72,6 +72,7 @@
   "field_organization": "Organisation",
   "field_version": "Version",
   "field_urldate": "Date de consultation",
+  "field_displayname": "Nom personnalisé",
   "field_holder": "Titulaire",
   "field_date": "Date",
   "field_location": "Lieu",

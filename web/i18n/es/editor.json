@@ -72,6 +72,7 @@
   "field_organization": "Organización",
   "field_version": "Versión",
   "field_urldate": "Fecha de consulta",
+  "field_displayname": "Nombre propio",
   "field_holder": "Titular",
   "field_date": "Fecha",
   "field_location": "Lugar",

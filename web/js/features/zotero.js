@@ -218,7 +218,7 @@ function openZoteroModal(title, contentEl, opts = {}) {
     opts.onClose?.()
   }
   const onKey = e => {
-    if (e.key === 'Escape' && $('modal')?.style.display === 'none') {
+    if (e.key === 'Escape' && $('modal')?.style.display === 'none' && !$('menu')?.contains(document.activeElement)) {
       e.preventDefault()
       e.stopPropagation()
       close()

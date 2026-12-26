@@ -37,7 +37,7 @@ function paintPageMarks(d, p) {
       if (!node || to <= from || !p.items[i].str.slice(from, to).trim()) return
       range.setStart(node, from); range.setEnd(node, to)
       for (const r of range.getClientRects()) {
-        const ink = el('i')
+        const ink = el('i', Math.abs(p.items[i].transform[1]) > Math.abs(p.items[i].transform[0]) ? 'upright' : '')
         ink.style.cssText = `left:${(r.left - page.left) / page.width * 100}%;top:${(r.top - page.top) / page.height * 100}%;width:${r.width / page.width * 100}%;height:${r.height / page.height * 100}%`
         box.append(ink)
       }
@@ -45,6 +45,7 @@ function paintPageMarks(d, p) {
     boxes.append(box)
   }
   p.ink.append(boxes)
+  if (srcCard?.d === d) placeSourceCard() // its passage may only now be drawn
 }
 function sourceMarkAt(d, x, y) { // the shortest one there: a long highlight must not hide one inside it
   const hits = new Set([...d.panes.querySelectorAll('.srcMark i')].filter(ink => { const r = ink.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom }).map(ink => ink.parentNode.dataset.mark))
@@ -56,7 +57,44 @@ function mountSourceMarks(d) {
     const mark = sourceMarkAt(d, e.clientX, e.clientY)
     if (mark) openSourceCard({ d, id: mark.id })
   })
-  d.panes.addEventListener('mousemove', e => { if (!e.buttons) d.panes.classList.toggle('onMark', !!sourceMarkAt(d, e.clientX, e.clientY)) })
+  d.panes.addEventListener('mousemove', e => { if (!e.buttons) srcMarkOver(d, sourceMarkAt(d, e.clientX, e.clientY)) })
+  d.panes.addEventListener('mouseleave', () => srcMarkOver(d, null))
+}
+// The highlight under the resting mouse, like a comment in the text; a click opens its card.
+const srcTip = el('div', 'pvTip'); srcTip.hidden = true
+let srcTipTimer = 0
+function srcTipHide() { clearTimeout(srcTipTimer); srcTip.hidden = true; delete srcTip.dataset.mark }
+function srcMarkOver(d, mark) {
+  d.panes.classList.toggle('onMark', !!mark)
+  for (const box of d.panes.querySelectorAll('.srcMark')) box.classList.toggle('over', box.dataset.mark === mark?.id)
+  if (srcTip.dataset.mark === mark?.id) return
+  srcTipHide()
+  if (!mark || srcCard) return
+  srcTip.dataset.mark = mark.id
+  srcTipTimer = setTimeout(() => {
+    const inks = srcInksOf(d, mark.id)
+    if (srcCard || d.closed || !inks.length || !getSelection().isCollapsed) return
+    srcTip.replaceChildren(commentPreview([{ username: mark.username, created_at: mark.created_at, text: mark.note }]))
+    srcFile.append(srcTip)
+    srcTip.hidden = false
+    srcPlaceAt(srcTip, d, inks, 6, true)
+  }, 300)
+}
+const srcInksOf = (d, id) => [...d.panes.querySelectorAll(`.srcMark[data-mark="${CSS.escape(id)}"] i`)].map(i => Object.assign(i.getBoundingClientRect(), { upright: i.className === 'upright' }))
+function srcPlaceAt(box, d, inks, gap, above) { // under the last line of the passage or over its first one, where that line starts; beside text that runs up the page
+  const host = srcFile.getBoundingClientRect(), view = d.panes.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, mid = r => (r.top + r.bottom) / 2
+  const top = Math.min(...inks.map(r => r.top)), bottom = Math.max(...inks.map(r => r.bottom)), over = top - view.top - 2 * gap, below = view.bottom - bottom - 2 * gap
+  let x, y
+  if (inks[0].upright) {
+    x = Math.max(...inks.map(r => r.right)) + gap; y = Math.max(top, view.top + gap)
+    if (x + w + gap > host.right) x = Math.min(...inks.map(r => r.left)) - w - gap
+  } else {
+    const under = above ? over < h : below >= h || below >= over
+    const line = inks.reduce((a, b) => (under ? mid(b) > mid(a) : mid(b) < mid(a)) ? b : a)
+    x = Math.min(...inks.filter(r => r.top < mid(line) && r.bottom > mid(line)).map(r => r.left)); y = under ? bottom + gap : top - h - gap
+  }
+  box.style.left = Math.max(gap, Math.min(x - host.left, host.width - w - gap)) + 'px'
+  box.style.top = Math.max(view.top + gap, Math.min(y, view.bottom - h - gap)) - host.top + 'px'
 }
 async function srcSpotPage(d, spot) { // where its text is in the PDF of now: on its page, else on the nearest one, else null
   for (const p of [...d.pages].sort((a, b) => Math.abs(a.n - spot.page) - Math.abs(b.n - spot.page))) {
@@ -136,11 +174,16 @@ const srcCardTyped = () => { const text = srcCardBox.querySelector('textarea'); 
 function openSourceCard(card) {
   if (srcCardTyped()) return srcCardBox.querySelector('textarea').focus() // only sending or closing the card ends it
   srcCard = card
-  hideSourceBar()
+  hideSourceBar(); srcTipHide()
   srcCardBox.hidden = false
   paintSourceMarks()
   paintSourceCard(); showSourceMarkRow()
-  if (!srcCardBox.querySelector('textarea.asked')) srcCardBox.focus({ preventScroll: true })
+  srcCard.wait = !!srcCardBox.style.visibility // for its place
+  if (!srcCard.wait) focusSourceCard()
+}
+function focusSourceCard() {
+  srcCard.wait = false
+  ;(srcCardBox.querySelector('textarea.asked') || srcCardBox).focus({ preventScroll: true })
 }
 function closeSourceCard() {
   if (!srcCard) return
@@ -198,16 +241,13 @@ function sourceNoteField(d, mark, picked, edit) {
 function placeSourceCard() {
   if (!srcCard || srcCardBox.hidden) return
   if (mobileLayout.matches) { srcCardBox.style.cssText = ''; return } // a sheet, placed by the stylesheet
-  const inks = [...srcCard.d.panes.querySelectorAll(`.srcMark[data-mark="${CSS.escape(srcCard.id || 'new')}"] i`)].map(i => i.getBoundingClientRect())
-  if (!inks.length) return
-  const host = srcFile.getBoundingClientRect(), view = srcCard.d.panes.getBoundingClientRect(), gap = 8, top = Math.min(...inks.map(r => r.top)), bottom = Math.max(...inks.map(r => r.bottom))
+  const inks = srcInksOf(srcCard.d, srcCard.id || 'new')
+  if (!inks.length) { srcCardBox.style.visibility = 'hidden'; return }
+  const view = srcCard.d.panes.getBoundingClientRect(), gap = 8, top = Math.min(...inks.map(r => r.top)), bottom = Math.max(...inks.map(r => r.bottom))
   srcCardBox.style.visibility = bottom < view.top || top > view.bottom ? 'hidden' : '' // scrolled away with its passage
   srcCardBox.style.maxHeight = Math.max(uiPx(160), Math.min(uiPx(420), view.height - 2 * gap)) + 'px'
-  const h = srcCardBox.offsetHeight, w = srcCardBox.offsetWidth, below = view.bottom - bottom - 2 * gap
-  let y = below >= h || below >= top - view.top - 2 * gap ? bottom + gap : top - h - gap
-  y = Math.max(view.top + gap, Math.min(y, view.bottom - h - gap))
-  srcCardBox.style.top = y - host.top + 'px'
-  srcCardBox.style.left = Math.max(gap, Math.min(inks[0].left - host.left, host.width - w - gap)) + 'px'
+  srcPlaceAt(srcCardBox, srcCard.d, inks, gap, false)
+  if (srcCard.wait && !srcCardBox.style.visibility) focusSourceCard()
 }
 srcCardBox.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); const d = srcCard?.d; closeSourceCard(); d?.panes.focus({ preventScroll: true }) } })
 document.addEventListener('pointerdown', e => { // a press elsewhere closes the card, unless it holds text nobody has saved yet

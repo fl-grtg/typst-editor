@@ -249,9 +249,8 @@ function paintTabs(revealActive = true) {
     if (tabHeld?.sig !== sig) tabHeld = { sig, reveal: revealActive || !!tabHeld?.reveal } // a repeat of the waiting redraw would have been skipped
     return
   }
-  if (bar.querySelector('.renameInput')) return // renameInTab() paints when it is done
   tabSig = sig
-  if (items.some(isSourceTab) && srcPdfProject !== docProject) loadSourcePdfs().catch(() => {}) // their names
+  if (items.some(isSourceTab) && srcPdfProject !== docProject) Promise.all([loadSourcePdfs(), srcProjectEntries()]).catch(() => {}) // their names
   const fk = bar.contains(document.activeElement) && document.activeElement.dataset ? (document.activeElement.dataset.k ?? null) : null // repaint drops focus: give it back below
   bar.style.display = ''
   bar.setAttribute('role', 'tablist'); bar.setAttribute('aria-label', t('files.tabsAria'))
@@ -291,17 +290,6 @@ function paintTabs(revealActive = true) {
   if (revealActive) scrollTabIntoView(bar.querySelector('button.tab[aria-selected="true"]'))
   else bar.scrollLeft = scrollLeft
   if (fk !== null) for (const b of bar.querySelectorAll('button.tab')) if (b.dataset.k === fk) { b.focus(); break } // focus was inside: same tab keeps it
-}
-async function renameInTab(k, value, options) { // the tab's name becomes a field
-  const tab = [...$('tabs').querySelectorAll('button.tab')].find(b => b.dataset.k === k)
-  if (!tab) return null
-  const box = el('span', 'tab'), name = el('span')
-  box.append(tab.querySelector('.ti').cloneNode(), name)
-  tab.replaceWith(box)
-  const typed = await sidebarInlineRename(box, name, value, options)
-  box.replaceWith(tab)
-  tabSig = ''; paintTabs(false)
-  return typed
 }
 function focusTab(k) { // after keyboard/proxy switches: selection and focus move together
   const tabs = [...$('tabs').querySelectorAll('button.tab')], b = tabs.find(x => x.dataset.k === k)

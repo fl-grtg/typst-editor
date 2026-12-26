@@ -9,7 +9,7 @@ const citeIsbns = s => String(s || '').split(/[,;\s]+/).map(x => x.replace(/-/g,
 function citeEntriesOf(text, path) { // entries of one .bib text with what tells whether two are the same work
   return parseBib(text).filter(e => e.key && !e.invalid).map(e => {
     const v = name => bibField(e, name)?.value || ''
-    return { key: e.key, path, type: e.type.toLowerCase(), title: v('title'), creators: zoteroEntryCreators(e), author: v('author') || v('editor'), year: v('year') || v('date'), doi: v('doi'),
+    return { key: e.key, path, own: v('displayname'), type: e.type.toLowerCase(), title: v('title'), creators: zoteroEntryCreators(e), author: v('author') || v('editor'), year: v('year') || v('date'), doi: v('doi'),
       eprint: v('eprint'), eprinttype: v('eprinttype'), archiveprefix: v('archiveprefix'), isbn: v('isbn'), pages: v('pages') }
   })
 }
@@ -69,11 +69,7 @@ function mountCiteLookup(pane, { state, controls, addLabel, useLabel, ready, dup
   if (controls) pane.append(controls)
   pane.append(form, out)
   let seq = 0
-  const hint = () => {
-    const box = el('div', 'citeHint')
-    box.append(el('p', null, t('cite.hint')), el('p', 'citeFine', t('cite.privacy')))
-    out.replaceChildren(box)
-  }
+  const hint = () => out.replaceChildren(el('div', 'citeHint', t('cite.privacy')))
   const fail = (msg, retry) => {
     const box = el('div', 'citeNote')
     box.append(el('span', 'zoteroErr', msg))
@@ -144,9 +140,9 @@ function openCiteLookup() { // the open .bib tab or global .bib module: the entr
     if (own) return { ...own, block: true }
     return citeBibEntries(texts, path).find(e => citeSameEntry(e, found)) || null // in another file: worth knowing, but this file may need its own entry
   }
-  const body = el('div', 'mBody citePicker'), pane = el('div', 'citePane citeLookupPane')
+  const body = el('div', 'mBody citePicker'), pane = el('div', 'citeLookupPane')
   body.append(pane)
-  const dlg = openZoteroModal(t('cite.title'), body, { wide: true })
+  const dlg = openZoteroModal(t('sources.addSource'), body)
   const reveal = key => { dlg.close(); bibQuery = ''; window.refreshBibAfterSync?.(key) }
   mountCiteLookup(pane, {
     state: {}, duplicate,

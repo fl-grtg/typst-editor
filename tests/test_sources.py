@@ -15,7 +15,7 @@ from conftest import login, make_doc, project_of, register_user
 from fastapi import HTTPException
 
 from backend import db, deps
-from backend.services import cite_lookup, quota, source_fetch, sources
+from backend.services import cite_lookup, quota, source_fetch, sources, zotero_bib
 
 PDF = b"%PDF-1.4\n" + b"x" * 3000
 
@@ -116,18 +116,45 @@ def test_rights_follow_the_project(c):
         assert r.status_code == 404
 
 
-def test_a_source_gets_a_name_with_or_without_a_pdf(c):
+def test_a_source_gets_a_name_in_its_bib_file(c):
     pid = setup_project(c, "own4b", ("ed4b", "editor"), ("rev4b", "reviewer"))
-    url = f"/api/projects/{pid}/source-pdfs"
+    url, bib = f"/api/projects/{pid}/source-pdfs/names", f"/api/projects/{pid}/files/refs.bib"
+    text = "@article{a,\n  title = {One},\n}\n@book{b, title={Two}}\n"
+    assert c.put(bib, content=text.encode()).status_code == 200
     login(c, "ed4b")
-    assert c.put(f"{url}/names", json={"key": "a", "name": " Handbook "}).status_code == 200
-    assert c.put(f"{url}/names", json={"key": "a", "name": "The handbook"}).status_code == 200
+    assert c.put(url, json={"path": "refs.bib", "key": "a", "name": " Rain & {more} "}).status_code == 200
+    assert c.get(bib).text == text.replace("a,\n", "a,\n  displayname = {Rain \\& more},\n")
+    assert c.put(url, json={"path": "refs.bib", "key": "b", "name": "Handbook"}).status_code == 200
+    assert "@book{b, displayname = {Handbook}, title={Two}}" in c.get(bib).text or "@book{b, displayname = {Handbook}," in c.get(bib).text
+    for key in "ab":
+        assert c.put(url, json={"path": "refs.bib", "key": key, "name": ""}).status_code == 200
+    assert c.get(bib).text == text
+    assert c.put(url, json={"path": "refs.bib", "key": "none", "name": "x"}).status_code == 404
+    assert c.put(url, json={"path": "other.bib", "key": "a", "name": "x"}).status_code == 404
     login(c, "rev4b")
-    assert c.get(url).json()["names"] == {"a": "The handbook"}
-    assert c.put(f"{url}/names", json={"key": "a", "name": "x"}).status_code == 403
-    login(c, "own4b")
-    assert c.put(f"{url}/names", json={"key": "a", "name": ""}).status_code == 200
+    assert c.put(url, json={"path": "refs.bib", "key": "a", "name": "x"}).status_code == 403
+
+
+def test_a_name_stays_beside_a_file_that_zotero_writes(c):
+    pid = setup_project(c, "own4c")
+    url, bib = f"/api/projects/{pid}/source-pdfs", f"/api/projects/{pid}/files/refs.bib"
+    assert c.put(bib, content=b"@book{b, title={Two}}\n").status_code == 200
+    with db.tx() as con:
+        con.execute("INSERT INTO zotero_links(project_id,path,linked_by,library_type,library_id,last_synced_at) VALUES (?,?,?,?,?,?)", (pid, "refs.bib", "own4c", "user", "1", db.now_iso()))
+    assert c.put(f"{url}/names", json={"path": "refs.bib", "key": "b", "name": "Handbook"}).status_code == 200
+    assert c.get(url).json()["names"] == {"b": "Handbook"} and c.get(bib).text == "@book{b, title={Two}}\n"
+    assert c.put(f"{url}/names", json={"path": "refs.bib", "key": "b", "name": ""}).status_code == 200
     assert c.get(url).json()["names"] == {}
+
+
+@pytest.mark.parametrize(("before", "after"), [
+    ("@misc{k,}", "@misc{k, displayname = {N},}"),
+    ("@misc(k, a = \"x, y\", displayname = {Old, {n}ame}, b = 1)", "@misc(k, a = \"x, y\", displayname = {N}, b = 1)"),
+    ("@comment{k, x}\n@misc{j, note={@misc{k, a={b}}}}\n@misc{k,\n\ta = 2 # {z}\n}", "@comment{k, x}\n@misc{j, note={@misc{k, a={b}}}}\n@misc{k,\n\tdisplayname = {N},\n\ta = 2 # {z}\n}"),
+])
+def test_set_field_changes_nothing_else(before, after):
+    assert zotero_bib.set_field(before, "k", "displayname", "N") == after
+    assert zotero_bib.set_field(after, "k", "displayname", "N") == after
 
 
 SPOT = {"page": 2, "start": 5, "end": 12, "text": "a quote"}

@@ -22,7 +22,8 @@ body.noside:not(.wson, .reviewon, .srcon, .modon, .trashon) .sbRail { border-rig
 .sbRail button { width: 36px; height: 36px; flex: none; padding: 0; position: relative; }
 .sbRail button.drop-target { background: var(--acc-soft); color: var(--acc); }
 .sbRail .fill { flex: 1; }
-#reviewCount { position: absolute; right: 1px; top: 2px; min-width: 14px; padding: 0 3px; border-radius: 8px; background: var(--acc); color: var(--panel); box-shadow: 0 0 0 1.5px var(--panel); font: 650 9px/14px var(--ui); font-variant-numeric: tabular-nums; }
+#reviewCount { position: absolute; left: 18px; top: 2px; display: grid; place-items: center; box-sizing: border-box; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--acc); color: var(--panel); box-shadow: 0 0 0 1.5px var(--panel); font: 650 9.5px/1 var(--ui); text-box: trim-both cap alphabetic; }
+#reviewCount[hidden] { display: none; }
 #reviewRail[aria-pressed="true"] #reviewCount { box-shadow: 0 0 0 1.5px var(--active-bg); }
 body:not(.noside) .sbRail [data-rail="docs"],
 body.wson .sbRail [data-rail="ws"],

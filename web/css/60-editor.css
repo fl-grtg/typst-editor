@@ -105,6 +105,7 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(:is(#pop
 #cmWrap .cm-completionIcon-file { color: var(--faint); }
 .typ-hover { max-width: 280px; padding: 9px 12px; font: 12.5px/1.55 var(--ui); color: var(--text); white-space: pre-line; }
 .typ-hover.full { max-width: 320px; }
+.typ-hover.full > div + div { margin-top: 6px; }
 .typ-hover b { font-weight: 650; }
 .typ-hover.err {
   position: fixed; z-index: 90; width: max-content; max-width: min(380px, calc(100vw - 16px));

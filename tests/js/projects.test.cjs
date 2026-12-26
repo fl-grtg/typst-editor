@@ -13,6 +13,7 @@ function setup(extra = {}) {
     loadProjectFiles: async () => true, fileUrl: (path, project = 'p') => '/api/projects/' + project + '/files/' + path, docFolder: '',
     refTo: path => path, sidebar: async () => {}, sidebarFresh: async () => {}, t: x => x, toast: () => {}, tabRemapEntry: () => {}, tabRemapPrefix: () => {}, ...extra })
   vm.runInContext(source, c)
+  c.sidebarRowOf = async () => null // no sidebar here: the dialog asks
   return c
 }
 

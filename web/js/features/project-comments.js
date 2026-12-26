@@ -73,7 +73,7 @@ function panelFilter(name, { find, none, labels, options, selected, counts, face
   const menu = $(name + 'Menu'), box = $(name + 'Options'), button = $(name + 'FilterBtn'), badge = $(name + 'FilterCount')
   const search = el('input'), clear = icoBtn('qClear', ICO_X), reset = icoBtn('reviewClear', ICO_RESET), field = el('div', 'qBox'), tools = el('div', 'sideSearch')
   search.type = 'search'
-  search.placeholder = t(find); search.setAttribute('aria-label', search.placeholder)
+  search.placeholder = t('sources.search') + ' …'; search.setAttribute('aria-label', t(find))
   reset.title = t('comments.clearFilters'); reset.setAttribute('aria-label', reset.title)
   clear.title = t('docs.clearSearch'); clear.setAttribute('aria-label', clear.title)
   field.append($(`${name}Search`).querySelector('.qIco').cloneNode(true), search, clear)
@@ -121,11 +121,18 @@ function panelFilter(name, { find, none, labels, options, selected, counts, face
   clear.onclick = () => { search.value = ''; render(); search.focus() }
   reset.onclick = () => { for (const set of Object.values(selected)) set.clear(); changed(); search.focus() }
   if (badge) button.insertAdjacentHTML('afterbegin', ICO_SLIDERS)
-  menu.onbeforetoggle = e => { if (e.newState === 'open') search.value = '' } // the toggle event comes late: somebody may have typed by then
+  menu.onbeforetoggle = e => { // the toggle event comes late: the menu would show up elsewhere first, and somebody may have typed by then
+    if (e.newState !== 'open') return
+    search.value = ''
+    requestAnimationFrame(place)
+  }
   menu.ontoggle = e => {
     const on = e.newState === 'open'
     button.setAttribute('aria-expanded', String(on))
-    if (!on) return
+    if (on) place()
+  }
+  function place() {
+    if (!open()) return
     const r = button.getBoundingClientRect()
     render()
     menu.style.left = Math.max(8, Math.min(r.right + 6, innerWidth - menu.offsetWidth - 8)) + 'px'
@@ -279,27 +286,20 @@ $('reviewQClear').onclick = () => { $('reviewQ').value = ''; renderReviewList();
 function reviewRow(th) {
   const row = el('div', 'cRow' + (th.resolved ? ' is-done' : ''))
   row.dataset.thread = th.id
-  const main = el('div', 'cRowMain')
-  const head = el('div', 'cRowMeta')
-  head.append(reviewAvatar(th), el('b', 'reviewName', commentAuthor(th)))
-  if (th.personal.mentions) head.append(el('span', 'reviewAt', '@'))
+  const main = el('div', 'cRowMain'), body = el('div', 'cRowT'), sub = el('div', 'cRowSub'), name = commentAuthor(th)
+  if (th.text) appendMentionNodes(body, th.text, false)
+  else if (th.suggestion_status) body.textContent = t('comments.suggestionpending')
+  // The words lead; who, where and when stay one quiet line. The own name is left out: the avatar says it.
+  sub.append(el('span', 'cRowLn', [th.username !== user || th.author ? name : '', t('comments.lineHead', { n: th.anchor }), ago(th.created_at)].filter(Boolean).join(' · ')))
+  if (th.personal.mentions) sub.append(el('span', 'reviewAt', '@'))
   if (th.resolved || th.suggestion_status) {
     const mark = el('span', 'reviewMark')
     if (th.suggestion_status) mark.classList.add('suggestion')
     mark.innerHTML = th.resolved ? ICO_CHECK : ICO_EDIT
     mark.title = th.resolved ? t('comments.resolved') : t('comments.suggestionpending')
-    head.append(mark)
+    sub.append(mark)
   }
-  head.append(el('span', 'tm', ago(th.created_at)))
-  main.appendChild(head)
-  const body = el('div', 'cRowT')
-  if (th.text) appendMentionNodes(body, th.text, false)
-  else if (th.suggestion_status) body.textContent = t('comments.suggestionpending')
-  main.appendChild(body)
   const rc = (th.replies || []).length
-  const sub = el('div', 'cRowSub')
-  sub.append(el('span', 'cRowLn', t('comments.lineHead', { n: th.anchor })))
-  if (th.quote) sub.append(el('span', 'cRowQ', th.quote))
   if (rc) {
     const rep = el('span', 'cRowRep')
     rep.innerHTML = ICO_COMMENT
@@ -307,8 +307,9 @@ function reviewRow(th) {
     rep.title = t(rc === 1 ? 'comments.repliesOne' : 'comments.repliesMany', { n: rc })
     sub.append(rep)
   }
-  main.append(sub)
-  row.append(main)
+  row.title = [th.text, th.quote, name].filter(Boolean).join('\n')
+  main.append(body, sub)
+  row.append(reviewAvatar(th), main)
   // A shared module opens from any live document, not just the one its comment was stored under.
   const open = () => {
     let doc = th.doc_id

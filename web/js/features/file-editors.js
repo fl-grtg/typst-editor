@@ -367,7 +367,7 @@ function paintBib() {
       if (!entry.key || !window.navAvailable('citations')) return
       event.stopPropagation(); projectTools('citations', entry.key)
     }
-    const title = bibField(entry, 'title')?.value || entry.type
+    const title = [srcPlain(bibField(entry, 'displayname')?.value), bibField(entry, 'title')?.value || entry.type].filter(Boolean).join(' · ')
     b.append(el('span', 'bibEntryKey', entry.key || '@' + entry.type), usage, el('span', 'bibEntryTitle', title), type)
     if (!b.title) b.title = `${entry.key}\n${title}`
     b.onclick = () => { bibSelected = i; bibSource = null; paintBib() }; entryList.append(b)
@@ -398,7 +398,7 @@ function paintBib() {
     ['institution', t('editor.field_institution')], ['school', t('editor.field_institution')], ['type', t('editor.field_type')],
     ['pages', t('editor.field_pages')], ['volume', t('editor.field_volume')], ['number', t('editor.field_number')], ['edition', t('editor.field_edition')],
     ['isbn', t('editor.field_isbn')], ['organization', t('editor.field_organization')], ['version', t('editor.field_version')],
-    ['urldate', t('editor.field_urldate')], ['holder', t('editor.field_holder')], ['location', t('editor.field_location')], ['address', t('editor.field_location')],
+    ['urldate', t('editor.field_urldate')], ['holder', t('editor.field_holder')], ['displayname', t('editor.field_displayname')], ['location', t('editor.field_location')], ['address', t('editor.field_location')],
     ['note', t('editor.field_note')], ['howpublished', t('editor.field_howpublished')], ['entryset', t('editor.field_entryset')],
     ['series', t('editor.field_series')], ['issue', t('editor.field_issue')], ['issn', t('editor.field_issn')], ['chapter', t('editor.field_chapter')],
     ['volumes', t('editor.field_volumes')], ['pagetotal', t('editor.field_pagetotal')], ['venue', t('editor.field_venue')],
@@ -736,12 +736,12 @@ bibZoteroAdd.hidden = true
 bibSync.onclick = () => { if (docProject && activeFile) window.syncZoteroFile?.(docProject, activeFile) }
 bibZoteroMenu.onclick = e => { e.stopPropagation(); if (docProject && activeFile) window.showMenuAt(bibZoteroMenu, window.zoteroMenuItems?.(docProject, activeFile) || [], 'left') }
 bibSync.hidden = bibZoteroMenu.hidden = true
-bibTools.append(bibSwitch, bibNew, bibLookup, bibZoteroAdd, bibSync, bibZoteroMenu); $('tools').insertBefore(bibTools, $('tools').querySelector('.tsp'))
+bibTools.append(bibSwitch, bibNew, bibLookup, bibZoteroAdd, bibSync, bibZoteroMenu); $('tools').insertBefore(bibTools, $('suggestionToggle'))
 const gridTools = el('span', 'fmt fileTools gridTools'), gridSwitch = el('button'), gridClear = el('button')
 gridSwitch.onclick = () => { csvRaw = !csvRaw; csvSource = null; paintCsv(); if (!csvRaw) { csvWindow = ''; csvRender() } syncFileToolbar((tplName || tabName(activeFile)).split('.').pop()) }
 gridClear.onmousedown = e => e.preventDefault()
 gridClear.onclick = () => { if (!cm.state.facet(EditorView.editable)) return; csvClearSelection() }
-gridTools.append(gridSwitch, gridClear); $('tools').insertBefore(gridTools, $('tools').querySelector('.tsp'))
+gridTools.append(gridSwitch, gridClear); $('tools').insertBefore(gridTools, $('suggestionToggle'))
 let zoteroCutN = 0
 const zoteroIcon = d => { // the plain glyph with a small red Z laid over its corner: Zotero asks third-party tools not to use its logo alone
   const id = 'zoteroCut' + ++zoteroCutN, z = 'M11,11h4l-4,4h4'
