@@ -376,13 +376,22 @@ def test_a_dropped_pdf_finds_its_entry(page):
       for (const type of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }))
     }"""
     page.locator("#srcList").evaluate(drop, list(PDF))
-    expect(page.locator("#toast .toastTitle", has_text="PDF added")).to_be_visible()  # to the entry with its title, without a question
+    pick = page.get_by_role("dialog", name="Choose a source")
+    expect(pick.get_by_role("option").first).to_contain_text("New source")
+    expect(pick.get_by_role("option", selected=True)).to_contain_text("@roofs")  # its title stands on the first page
+    page.keyboard.press("Enter")
     expect(page.locator("#tabs .tabw.on")).to_contain_text("Green Roofs at Work: Ten Summers")
     page.locator('.srcRow[data-key="hill2019"]').evaluate(drop, list(PDF))
     expect(page.locator("#tabs .tabw.on")).to_contain_text(TAB)
     expect(page.locator(PDF_ROW)).to_have_count(2)
-    page.locator("#srcList").evaluate(drop, list(PDF))  # both have one: it stands alone, and the message leads to an entry
-    expect(page.locator("#toast .toastDesc", has_text="has no entry yet")).to_be_visible()
+    page.locator("#srcList").evaluate(drop, list(PDF))
+    expect(pick).to_be_visible()
+    page.keyboard.press("Escape")  # adds nothing
+    expect(pick).to_have_count(0)
+    expect(page.locator(".srcRow")).to_have_count(2)
+    page.locator("#srcList").evaluate(drop, list(PDF))
+    pick.get_by_role("option", name="New source").click()
+    expect(page.locator("#toast .toastTitle", has_text="has no entry yet")).to_be_visible()
     expect(page.locator(".srcRow")).to_have_count(3)
 
 
@@ -590,12 +599,16 @@ def test_the_paper_search_narrows_by_filters(page):
         page.keyboard.press("Enter")
     expect(papers).to_have_count(1)
     expect(papers.locator(".paperDetail")).to_contain_text("Shade lowers the surface temperature")
-    dialog.get_by_role("checkbox", name="Review article").check()
+    dialog.get_by_role("button", name="Review article").click()
     with page.expect_request(lambda r: "type=review%2Cdissertation" in r.url):
-        dialog.get_by_role("checkbox", name="Thesis").check()
-    dialog.get_by_role("button", name="Clear", exact=True).click()
+        dialog.get_by_role("button", name="Thesis").click()
+    expect(dialog.get_by_role("button", name="Thesis")).to_have_attribute("aria-pressed", "true")
+    dialog.get_by_role("searchbox", name="Find a filter").fill("lang")  # finds options and whole sections
+    expect(dialog.get_by_role("button", name="German")).to_be_visible()
+    expect(dialog.get_by_role("button", name="Thesis")).to_be_hidden()
+    dialog.get_by_role("button", name="Clear filters").click()
     expect(papers).to_have_count(3)
-    dialog.get_by_role("searchbox").click()
+    dialog.get_by_role("searchbox", name="Topic, title, DOI or ISBN").click()
     page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowDown")
     page.keyboard.press("Enter")  # adds the chosen one

@@ -72,6 +72,7 @@
   "withoutPdf": "Without PDF",
   "filterSources": "Filter sources",
   "findOptions": "Search people or content",
+  "findFilter": "Find a filter",
   "noOptions": "No matching filters.",
   "looseOne": "PDF without an entry",
   "markOne": "Highlight",
@@ -106,11 +107,9 @@
   "authorPh": "Name of an author",
   "citations": "Citations",
   "language": "Language",
-  "anyLanguage": "Any language",
   "titleOnly": "Title only",
   "titleOnlyHint": "Your words must be in the title",
   "onlyFreeHint": "Only papers whose PDF is free on the web. It is added along with the source.",
-  "clearFilters": "Clear",
   "sort": "Sort by",
   "sortBest": "Best match",
   "sortCited": "Most cited",
@@ -129,7 +128,6 @@
   "pdfOnly": "“{name}” stays in the list",
   "trashPdf": "Only PDF",
   "trashSource": "Source",
-  "pdfAdded": "PDF added",
   "pdfLoose": "“{name}” has no entry yet",
-  "otherSource": "Other source"
+  "newSource": "New source"
 }

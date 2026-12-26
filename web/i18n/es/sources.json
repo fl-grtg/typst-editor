@@ -72,6 +72,7 @@
   "withoutPdf": "Sin PDF",
   "filterSources": "Filtrar fuentes",
   "findOptions": "Buscar personas o contenido",
+  "findFilter": "Buscar un filtro",
   "noOptions": "No hay filtros coincidentes.",
   "looseOne": "PDF sin entrada",
   "markOne": "Resaltado",
@@ -106,11 +107,9 @@
   "authorPh": "Nombre de un autor",
   "citations": "Citas",
   "language": "Idioma",
-  "anyLanguage": "Cualquier idioma",
   "titleOnly": "Solo en el título",
   "titleOnlyHint": "Tus palabras deben estar en el título",
   "onlyFreeHint": "Solo trabajos cuyo PDF es gratuito en la web. Se añade junto con la fuente.",
-  "clearFilters": "Borrar",
   "sort": "Ordenar",
   "sortBest": "Más relevantes",
   "sortCited": "Más citados",
@@ -129,7 +128,6 @@
   "pdfOnly": "«{name}» sigue en la lista",
   "trashPdf": "Solo PDF",
   "trashSource": "Fuente",
-  "pdfAdded": "PDF añadido",
   "pdfLoose": "«{name}» aún no tiene entrada",
-  "otherSource": "Otra fuente"
+  "newSource": "Nueva fuente"
 }

@@ -72,6 +72,7 @@
   "withoutPdf": "Zonder pdf",
   "filterSources": "Bronnen filteren",
   "findOptions": "Personen of inhoud zoeken",
+  "findFilter": "Filter zoeken",
   "noOptions": "Geen passende filters.",
   "looseOne": "Pdf zonder vermelding",
   "markOne": "Markering",
@@ -106,11 +107,9 @@
   "authorPh": "Naam van een auteur",
   "citations": "Citaties",
   "language": "Taal",
-  "anyLanguage": "Elke taal",
   "titleOnly": "Alleen in titel",
   "titleOnlyHint": "Je woorden moeten in de titel staan",
   "onlyFreeHint": "Alleen werken waarvan de PDF gratis op het web staat. Die wordt meteen toegevoegd.",
-  "clearFilters": "Wissen",
   "sort": "Sorteren",
   "sortBest": "Beste resultaten",
   "sortCited": "Meest geciteerd",
@@ -129,7 +128,6 @@
   "pdfOnly": "‘{name}’ blijft in de lijst",
   "trashPdf": "Alleen pdf",
   "trashSource": "Bron",
-  "pdfAdded": "PDF toegevoegd",
   "pdfLoose": "‘{name}’ heeft nog geen item",
-  "otherSource": "Andere bron"
+  "newSource": "Nieuwe bron"
 }

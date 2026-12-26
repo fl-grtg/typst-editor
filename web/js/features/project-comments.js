@@ -68,59 +68,21 @@ function reviewFileLabel(c, showFolder = true) {
   return label
 }
 
-// The filter menu of a panel (comments, sources): options in groups with counts, a search field and a reset button.
-function panelFilter(name, { find, none, labels, options, selected, counts, face, changed }) {
-  const menu = $(name + 'Menu'), box = $(name + 'Options'), button = $(name + 'FilterBtn'), badge = $(name + 'FilterCount')
+// The frame of a filter menu: a search field and a reset button above the options, beside the button that opens it.
+function filterMenu(menu, button, find, { render, clearAll }) {
   const search = el('input'), clear = icoBtn('qClear', ICO_X), reset = icoBtn('reviewClear', ICO_RESET), field = el('div', 'qBox'), tools = el('div', 'sideSearch')
   search.type = 'search'
   search.placeholder = t('sources.search') + ' …'; search.setAttribute('aria-label', t(find))
   reset.title = t('comments.clearFilters'); reset.setAttribute('aria-label', reset.title)
   clear.title = t('docs.clearSearch'); clear.setAttribute('aria-label', clear.title)
-  field.append($(`${name}Search`).querySelector('.qIco').cloneNode(true), search, clear)
+  field.append($('srcSearch').querySelector('.qIco').cloneNode(true), search, clear)
   tools.append(field, reset)
   menu.prepend(tools)
   const open = () => menu.matches(':popover-open')
-  const update = () => {
-    const size = Object.values(selected).reduce((n, set) => n + set.size, 0)
-    reset.disabled = !size
-    if (badge) { badge.hidden = !size; badge.textContent = size } else button.classList.toggle('has-filters', !!size)
-    if (open()) for (const b of box.querySelectorAll('.reviewOption')) {
-      const { group, key } = b.dataset
-      b.setAttribute('aria-pressed', String(selected[group].has(key)))
-      b.querySelector('.cCnt').textContent = counts[group].get(key) || 0
-    }
-  }
-  const render = () => {
-    if (!open()) return
-    const q = search.value.trim().toLowerCase()
-    clear.hidden = !search.value
-    box.replaceChildren()
-    for (const [group, list] of Object.entries(options)) {
-      const shown = list.filter(o => !q || o.label.toLowerCase().includes(q))
-      if (!shown.length) continue
-      box.append(el('div', 'mh', t(labels[group])))
-      for (const option of shown) {
-        const b = el('button', 'reviewOption'), check = el('span', 'reviewCheck')
-        b.dataset.group = group
-        b.dataset.key = option.key
-        check.innerHTML = ICO_CHECK
-        b.append(...face(group, option), el('span', 'cCnt'), check)
-        b.title = option.label
-        b.onclick = () => {
-          const set = selected[group]
-          if (!set.delete(option.key)) set.add(option.key)
-          changed()
-        }
-        box.append(b)
-      }
-    }
-    if (!box.childElementCount) box.append(el('div', 'histEmpty', t(none)))
-    update()
-  }
-  search.oninput = render
-  clear.onclick = () => { search.value = ''; render(); search.focus() }
-  reset.onclick = () => { for (const set of Object.values(selected)) set.clear(); changed(); search.focus() }
-  if (badge) button.insertAdjacentHTML('afterbegin', ICO_SLIDERS)
+  const show = () => { clear.hidden = !search.value; render(search.value.trim().toLowerCase()) }
+  search.oninput = show
+  clear.onclick = () => { search.value = ''; show(); search.focus() }
+  reset.onclick = () => { clearAll(); search.focus() }
   menu.onbeforetoggle = e => { // the toggle event comes late: the menu would show up elsewhere first, and somebody may have typed by then
     if (e.newState !== 'open') return
     search.value = ''
@@ -134,14 +96,61 @@ function panelFilter(name, { find, none, labels, options, selected, counts, face
   function place() {
     if (!open()) return
     const r = button.getBoundingClientRect()
-    render()
+    show()
     menu.style.left = Math.max(8, Math.min(r.right + 6, innerWidth - menu.offsetWidth - 8)) + 'px'
     const bottom = innerHeight - menu.offsetHeight - 8
     const top = r.bottom + 5 <= bottom ? r.bottom + 5 : r.top - menu.offsetHeight - 5
     menu.style.top = (r.right + menu.offsetWidth + 14 <= innerWidth ? Math.min(r.top, bottom) : top >= 8 ? top : bottom) + 'px'
     search.focus({ preventScroll: true })
   }
-  return { render, update }
+  return { open, show, reset }
+}
+function filterOption(...face) {
+  const b = el('button', 'reviewOption'), check = el('span', 'reviewCheck')
+  b.type = 'button'
+  check.innerHTML = ICO_CHECK
+  b.append(...face, check)
+  return b
+}
+// The filter menu of a panel (comments, sources): options in groups with counts, a search field and a reset button.
+function panelFilter(name, { find, none, labels, options, selected, counts, face, changed }) {
+  const menu = $(name + 'Menu'), box = $(name + 'Options'), button = $(name + 'FilterBtn'), badge = $(name + 'FilterCount')
+  const update = () => {
+    const size = Object.values(selected).reduce((n, set) => n + set.size, 0)
+    frame.reset.disabled = !size
+    if (badge) { badge.hidden = !size; badge.textContent = size } else button.classList.toggle('has-filters', !!size)
+    if (frame.open()) for (const b of box.querySelectorAll('.reviewOption')) {
+      const { group, key } = b.dataset
+      b.setAttribute('aria-pressed', String(selected[group].has(key)))
+      b.querySelector('.cCnt').textContent = counts[group].get(key) || 0
+    }
+  }
+  const render = q => {
+    if (!frame.open()) return
+    box.replaceChildren()
+    for (const [group, list] of Object.entries(options)) {
+      const shown = list.filter(o => !q || o.label.toLowerCase().includes(q))
+      if (!shown.length) continue
+      box.append(el('div', 'mh', t(labels[group])))
+      for (const option of shown) {
+        const b = filterOption(...face(group, option), el('span', 'cCnt'))
+        b.dataset.group = group
+        b.dataset.key = option.key
+        b.title = option.label
+        b.onclick = () => {
+          const set = selected[group]
+          if (!set.delete(option.key)) set.add(option.key)
+          changed()
+        }
+        box.append(b)
+      }
+    }
+    if (!box.childElementCount) box.append(el('div', 'histEmpty', t(none)))
+    update()
+  }
+  const frame = filterMenu(menu, button, find, { render, clearAll: () => { for (const set of Object.values(selected)) set.clear(); changed() } })
+  if (badge) button.insertAdjacentHTML('afterbegin', ICO_SLIDERS)
+  return { render: frame.show, update }
 }
 
 const reviewOptions = { personal: [], authors: [], files: [] }

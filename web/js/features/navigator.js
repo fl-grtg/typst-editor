@@ -208,8 +208,9 @@ function navPick(title, items, initial = '', fuzzy = false) { // items: a list, 
   const paint = () => {
     const query = find ? input.value.trim() : input.value.toLowerCase().trim()
     list.replaceChildren(); selected = 0; rows = []; input.removeAttribute('aria-activedescendant')
+    const shown = find ? find(query) : navMatches(items, query, fuzzy), first = query ? 0 : Math.max(0, shown.findIndex(item => item.chosen))
     let group = ''
-    for (const item of find ? find(query) : navMatches(items, query, fuzzy)) {
+    for (const item of shown) {
       const groupKey = item.pinned ? item.group : item.project || item.group
       if ((!query || find) && item.group && groupKey !== group) {
         group = groupKey
@@ -241,7 +242,7 @@ function navPick(title, items, initial = '', fuzzy = false) { // items: a list, 
       list.append(row)
     }
     if (!rows.length) list.append(searchEmpty())
-    else choose(0)
+    else choose(first)
     list.scrollTop = 0
     fade()
   }
