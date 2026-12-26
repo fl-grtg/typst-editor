@@ -78,11 +78,13 @@ window.showImportNotes = () => {
     }
     body.append(head, list)
   }
-  body.append(el('p', 'mNote', t('import.again', { name: t('import.summary') })))
   ask(t('import.summary'), { body, noInput: true, noCancel: true, ok: t('common.close') })
 }
 async function openImportedFile(result) {
   if (result.issues.length) keepImport(result.id, result.issues)
   await openImportedProject(result)
-  if (docId === result.id) window.showImportNotes()
+  const n = importGroups(result.issues).flatMap(group => group.rows).reduce((sum, row) => sum + (row.count || 1), 0)
+  if (!n || docId !== result.id) return
+  toast({ title: t('import.imported', { name: docTitle }), description: t(n === 1 ? 'import.toCheckOne' : 'import.toCheckMany', { n }), type: 'success', duration: 15000,
+    action: { label: t('import.show'), onClick: async () => { if (docId !== result.id) await openDoc(result.id); if (docId === result.id) window.showImportNotes() } } })
 }
