@@ -17,8 +17,8 @@ async function srcProjectEntries(fresh = false) { // of every .bib file as it is
     if (window.changeSession) return cachedText(f.path)
     const held = srcTexts.get(f.path)
     if (held && held.version === f.version && held.project === docProject) return held.text
-    const project = docProject, { text } = await fileRead(f.path)
-    srcTexts.set(f.path, { project, version: f.version, text })
+    const project = docProject, { text, version } = await fileRead(f.path)
+    srcTexts.set(f.path, { project, version, text }) // of these bytes: the file may be newer than the list, and an undo brings an old version back
     return text
   }))
   const entries = texts.flatMap((text, i) => citeEntriesOf(text, paths[i].path)), titles = Object.fromEntries(entries.map(e => [e.key, srcPlain(e.title)]))
@@ -38,6 +38,7 @@ function syncSources(project, on) { // from syncWs(): the member's open project,
     srcOpen.clear(); srcShut.clear(); for (const set of Object.values(srcPicks)) set.clear()
     srcComing.clear(); srcRecent = []; srcFindState = {}
     srcQuery.value = ''
+    $('srcAdd').hidden = true // until the list tells what one may do here
     $('srcMenu').hidePopover()
   }
   const shown = on && !srcOn

@@ -555,7 +555,7 @@ def test_a_source_folds_gets_a_name_and_a_pdf(page):
     expect(page.locator("#sourceFile")).to_be_hidden()
     assert "hill2019" not in page.request.get(f"/api/projects/{project}/files/refs.bib").text()
     page.get_by_role("button", name="Undo", exact=True).last.click()
-    expect(page.locator(PDF_ROW)).to_have_attribute("aria-expanded", "false")  # its highlight is back
+    expect(row).to_have_attribute("aria-expanded", "false")  # its highlight is back
     assert "hill2019" in page.request.get(f"/api/projects/{project}/files/refs.bib").text()
     page.locator(PDF_ROW).click(button="right")
     page.locator("#menu").get_by_text("Show entry").click()

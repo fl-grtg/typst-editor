@@ -556,18 +556,23 @@ async function pvFiles() { // stale list after a co-editor deleted a file: refre
 }
 async function loadProjectFiles(force) { // the project file list (compile root of the open document); false = another document is open
   if (!docId || !docProject) return true
-  if (!force && !filesDirty && Date.now() - filesAt < FILES_TTL) return true // list only when changed/stale, not per keystroke
-  return filesFlight = fetchProjectFiles(++filesLoadN)
+  if (!force && !filesDirty) { // list only when changed/stale, not per keystroke
+    if (filesFlight) return filesFlight
+    if (Date.now() - filesAt < FILES_TTL) return true
+  }
+  filesDirty = false // from here on: a change while the list is on its way asks for another one
+  const flight = filesFlight = fetchProjectFiles(++filesLoadN).finally(() => { if (filesFlight === flight) filesFlight = null })
+  return flight
 }
 async function fetchProjectFiles(n) {
   const id = docId, epoch = openN
   let r
   try { r = await api('GET', `/api/projects/${docProject}/files`) }
-  catch (e) { console.warn('file list stale, using cache', e); return id === docId && epoch === openN } // 429/offline: reuse lastFiles, no wipe
+  catch (e) { console.warn('file list stale, using cache', e); filesDirty = true; return id === docId && epoch === openN } // 429/offline: reuse lastFiles, no wipe
   if (id !== docId || epoch !== openN) return false
-  if (n !== filesLoadN) return filesFlight // a newer load took over: wait for its list. Giving up made the preview start again, overtake the next load and never finish on a slow connection
+  if (n !== filesLoadN) return filesFlight || true // a newer load took over: wait for its list. Giving up made the preview start again, overtake the next load and never finish on a slow connection
   lastFiles = r.files; docResReadonly = r.readonly !== false
-  filesDirty = false; filesAt = Date.now()
+  filesAt = Date.now()
   const sig = docResReadonly + '|' + lastFiles.map(f => f.path + ':' + f.version).join('|')
   if (sig !== lastMedia) { lastMedia = sig; renderMediaChips(lastFiles); tabSig = ''; queueTabs(); globalThis.zoteroFollowTab?.() } // manager chips and tabs only on change
   return true

@@ -330,6 +330,23 @@ test('a superseded project file list is dropped, the newest one sets the list an
   assert.equal(c.filesDirty, false)
 })
 
+test('a change while the project file list is on its way asks for another one', async () => {
+  const lists = [deferred(), deferred()]
+  let calls = 0
+  const c = context({ docProject: 'project-a', filesDirty: true, filesAt: 0, FILES_TTL: 15000, lastMedia: '', docResReadonly: true,
+    api: () => lists[calls++].promise, renderMediaChips: () => {}, queueTabs: () => {}, console })
+  vm.runInContext(part('web/js/50-preview.js', 'async function loadProjectFiles(', 'async function pvFilesOnce('), c)
+  const first = c.loadProjectFiles(), same = c.loadProjectFiles()
+  assert.equal(calls, 1) // both wait for one answer
+  c.filesDirty = true // a source came back from the trash
+  lists[0].resolve({ files: [{ path: 'old.bib', version: 'v1' }], readonly: false })
+  await Promise.all([first, same])
+  const second = c.loadProjectFiles()
+  lists[1].resolve({ files: [{ path: 'new.bib', version: 'v2' }], readonly: false })
+  assert.equal(await second, true)
+  assert.deepEqual(c.lastFiles.map(f => f.path), ['new.bib'])
+})
+
 test('an overtaken project file list waits for the newest one instead of giving up', async () => {
   const lists = [deferred(), deferred()]
   let calls = 0, settled = false
