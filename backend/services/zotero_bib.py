@@ -82,12 +82,13 @@ def _close(text: str, i: int, opener: str) -> int:
 
 
 def parse(text: str, strict: bool = False, *, allow_macros: bool = False,
-          macro_keys: set[str] | None = None) -> list[dict[str, Any]]:
+          macro_keys: set[str] | None = None, strings: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """Entries as {type, key, fields} with raw field values (outer delimiters removed, '#' parts joined).
 
     strict: an unclosed entry, stray text or malformed field raises ValueError instead of being skipped.
     allow_macros: with strict, still permit @string definitions and bare macro identifiers (for unlinked .bib files).
-    macro_keys: if given, collects citation keys whose entries use any bare non-numeric macro token."""
+    macro_keys: if given, collects citation keys whose entries use any bare non-numeric macro token.
+    strings: if given, collects the @string definitions (names in lower case) and puts them in for their names."""
     def close(t: str, at: int, opener: str) -> int:
         end = _close(t, at, opener)
         if end < 0 and strict:
@@ -95,10 +96,12 @@ def parse(text: str, strict: bool = False, *, allow_macros: bool = False,
         return len(t) if end < 0 else end
 
     out: list[dict[str, Any]] = []
+    put_in = 0  # characters from `strings`: a definition can repeat others, so a short file can become endless
     entry_re = re.compile(r"@([A-Za-z]+)\s*([{(])")
     i, n, saw_header = 0, len(text), False
 
     def _read_value(src: str, pos: int, name: str) -> tuple[str, int, bool]:
+        nonlocal put_in
         first = _FILLED.search(src, pos)
         if strict and (not first or first.group() in ",}"):  # "title =" with no value: a slip, not a deliberate clear
             raise ValueError(f"{name} =")
@@ -122,6 +125,11 @@ def parse(text: str, strict: bool = False, *, allow_macros: bool = False,
                     raise ValueError(f"{name} = {src[pos:k + 1].strip()[:30]}")
                 if bare and not bare.isdigit():
                     used_macro = True
+                if strings is not None and bare.lower() in strings:
+                    bare = strings[bare.lower()]
+                    put_in += len(bare)
+                    if put_in > 1_000_000:
+                        raise ValueError("@string")
                 parts.append(bare)
             pos = k
             while pos < len(src) and src[pos].isspace():
@@ -166,7 +174,9 @@ def parse(text: str, strict: bool = False, *, allow_macros: bool = False,
                 sname = body[:eq].strip().lower() if eq >= 0 else ""
                 if eq < 0 or not _FIELD_NAME.fullmatch(sname):
                     raise ValueError(f"@string{{{body.strip()[:30]}}}")
-                _, pos, _ = _read_value(body, eq + 1, sname)
+                meaning, pos, _ = _read_value(body, eq + 1, sname)
+                if strings is not None:
+                    strings[sname] = meaning
                 if body[pos:].strip():
                     raise ValueError(f"@string{{{body.strip()[:30]}}}")
             continue

@@ -30,7 +30,7 @@ UPLOAD_MAX = 10 * 1024 * 1024
 # read cap for the heaviest endpoints (read_capped_body).
 MAX_REQUEST_BYTES = 32 * 1024 * 1024
 # Per-doc export formats (REST POST /api/docs/{id}/export + MCP export tool).
-EXPORT_FORMATS = ("pdf", "svg", "png", "zip")
+EXPORT_FORMATS = ("pdf", "svg", "png", "zip", "docx", "tex")
 PBKDF2_ROUNDS = 300_000
 SESSION_RECHECK_TTL = 60.0
 LOCK_NAME = ".lock"

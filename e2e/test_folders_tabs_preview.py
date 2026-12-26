@@ -58,9 +58,9 @@ def test_close_tabs_without_moving_the_pointer(page):
     page.locator("#tabs").evaluate("bar => { bar.style.maxWidth = '150px'; bar.scrollLeft = 0 }")
     first = page.locator("#tabs .tabw").first
     first.locator(".tn").hover()
-    expect(first.locator(".tx")).to_have_css("opacity", "1")
     first.locator(".ti").hover(force=True)
     for remaining, next_name in ((2, "style.typ"), (1, "other.typ"), (0, "")):
+        expect(first.locator(".tx")).to_have_css("opacity", "1")  # the tab that moved under the resting pointer is hovered a moment later
         page.mouse.down()
         page.mouse.up()
         expect(page.locator("#tabs .tabw:visible")).to_have_count(remaining)

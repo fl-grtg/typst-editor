@@ -121,7 +121,7 @@ def test_export_doc_zip_source_bundle(c):
 def test_export_doc_bad_format_400(c):
     register_user(c, "alice")
     did = make_doc(c, "Rpt", content="= Hi")
-    assert c.post(f"/api/docs/{did}/export", params={"format": "docx"}).status_code == 400
+    assert c.post(f"/api/docs/{did}/export", params={"format": "odt"}).status_code == 400
     assert c.post(f"/api/docs/{did}/export", params={"format": ""}).status_code == 400
 
 

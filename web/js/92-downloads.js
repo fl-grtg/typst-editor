@@ -3,6 +3,7 @@ const dlName = ext => (($('title').textContent || t('downloads.untitled')).repla
 const dlBlob = (blob, name) => {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob); a.download = name; a.style.display = 'none'
+  a.onclick = e => e.stopPropagation() // a download can come seconds later: it must not close a panel opened meanwhile
   document.body.appendChild(a); a.click(); a.remove()
   setTimeout(() => URL.revokeObjectURL(a.href), 60000)
 }
@@ -11,8 +12,8 @@ const expName = (cd, fb) => {
   return m ? m[1] : fb
 }
 async function expServer(fmt, o) { // CLI sandbox: standards/pages/ppi (WASM cannot do them)
-  const doc = docId, epoch = openN, name = dlName('.' + fmt)
-  if (!await flushTab() || doc !== docId || epoch !== openN) throw new Error(t('downloads.saveBeforeExport'))
+  const doc = o.doc || docId, epoch = openN, name = dlName('.' + fmt)
+  if (doc === docId && (!await flushTab() || doc !== docId || epoch !== openN)) throw new Error(t('downloads.saveBeforeExport'))
   const q = new URLSearchParams({ format: fmt })
   if (o.std && o.std !== 'none') q.set('pdf_standard', o.std)
   if (o.pages) q.set('pages', o.pages)
@@ -20,10 +21,12 @@ async function expServer(fmt, o) { // CLI sandbox: standards/pages/ppi (WASM can
   const r = await fetch('/api/docs/' + doc + '/export?' + q, { method: 'POST' })
   if (!r.ok) throw new Error(expMsg(await r.text()))
   dlBlob(new Blob([await r.blob()], { type: r.headers.get('content-type') || 'application/octet-stream' }), expName(r.headers.get('content-disposition'), name))
+  return r.headers.get('x-export-issues') // Word and LaTeX only
 }
 function expMsg(raw) { // {"detail": "..."} or {"detail": {"message": ...}} -> readable line
   try {
     const d = JSON.parse(raw).detail
+    if (d && Object.hasOwn(EXPORT_ERRORS, d.code)) return t(EXPORT_ERRORS[d.code])
     return String((d && d.message) || d || raw).slice(0, 160)
   } catch (e) { return raw.slice(0, 160) }
 }

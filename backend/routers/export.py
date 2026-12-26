@@ -1,6 +1,7 @@
 """Export routes (ZIP and single-document export)."""
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -166,9 +167,11 @@ def export_doc(doc_id: str, req: Request, format: str = "pdf", pdf_standard: str
                pages: str = "", ppi: str = "", user: str = Depends(deps.me)) -> Response:
     """Per-doc export via typst CLI (W2-A, MCP `export` parity).
 
-    ?format=pdf|svg|png|zip. pdf = full multi-page PDF; svg/png = the single
+    ?format=pdf|svg|png|zip|docx|tex. pdf = full multi-page PDF; svg/png = the single
     page directly, or a ZIP of all pages for multi-page docs; zip = source
-    bundle (Title.typ + sources at root paths, directly renderable).
+    bundle (Title.typ + sources at root paths, directly renderable);
+    docx/tex = converted (services/doc_export.py), with what the reader
+    has to check as JSON in X-Export-Issues: [{code, count}].
     Read-only: any role with access may export (reviewer included). Own
     `export_doc` rate scope (isolated from the full `export.zip` backup);
     per-user `_export_lock` (429 while one runs). Sync endpoint: runs in a
@@ -185,6 +188,7 @@ def export_doc(doc_id: str, req: Request, format: str = "pdf", pdf_standard: str
     (png only, --ppi). Bad values -> 400 before any compile.
     """
     from backend import render as _mt
+    from backend.services import doc_export
 
     deps.limited(req, "export_doc", user)
     deps.check_doc_id(doc_id)
@@ -193,6 +197,7 @@ def export_doc(doc_id: str, req: Request, format: str = "pdf", pdf_standard: str
     std = _mt._check_pdf_standard(pdf_standard)
     pg = _mt._check_export_pages(pages)
     res = _mt._parse_export_ppi(ppi)  # str param: non-numeric -> 400, not 422
+    headers = {}
     con = db.connect()
     try:
         row = con.execute("SELECT title FROM docs WHERE id=?", (doc_id,)).fetchone()
@@ -208,12 +213,16 @@ def export_doc(doc_id: str, req: Request, format: str = "pdf", pdf_standard: str
         main_text, files, skipped = _mt._collect_export_source(doc_id, user)
         collect_ms = (time.perf_counter() - t_collect) * 1000
         _mt._LAST_PERF.entry = None
-        payload, mime, filename = _mt.build_export_payload(
-            row["title"], main_text, files, fmt, skipped, std, pg, res)
+        if fmt in doc_export.MIMES:
+            payload, mime, filename, issues = doc_export.convert_doc(user, row["title"], main_text, files, fmt, bool(std or pg or res))
+            headers["X-Export-Issues"] = json.dumps(issues)
+        else:
+            payload, mime, filename = _mt.build_export_payload(
+                row["title"], main_text, files, fmt, skipped, std, pg, res)
         timing = _mt.format_server_timing(collect_ms, getattr(_mt._LAST_PERF, "entry", None))
     finally:
         lock.release()
     return Response(content=payload, media_type=mime,
-                    headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                    headers={**headers, "Content-Disposition": f'attachment; filename="{filename}"',
                              "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
                              "Server-Timing": timing})
