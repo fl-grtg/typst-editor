@@ -47,7 +47,7 @@
     expand(null)
     if (mobileLayout.matches && window.pvWinDoc) pvWinClose()
     $('pvWinBtn').hidden = mobileLayout.matches
-    for (const id of ['q', 'wsQ', 'modQ', 'reviewQ']) {
+    for (const id of ['q', 'wsQ', 'modQ', 'reviewQ', 'srcQ']) {
       const field = $(id)
       field.dataset.desktopPh ??= field.dataset.i18nPh
       field.dataset.i18nPh = mobileLayout.matches ? 'shell.find' : field.dataset.desktopPh

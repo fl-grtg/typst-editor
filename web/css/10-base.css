@@ -75,10 +75,10 @@ select option { background: var(--card); color: var(--text); }
 .btn:not(:disabled):hover, #preview .empty button:not(:disabled):hover, .row button:not(:disabled):hover, #mNo:not(:disabled):hover, .mTop button:not(:disabled):hover, .save:not(:disabled):hover,
 #setPop .step:not(:disabled):hover, #setPop .btnSecondary:not(:disabled):hover, #media > button:not(:disabled):hover,
 #histPop .srow button:not(:disabled):hover, aside .empty button:not(:disabled):hover, aside #upDoc:not(:disabled):hover, #userBox button:not(:disabled):hover { background: var(--hover); }
-.row button:not(.ghost), #mYes, .save.primary, #login #go, aside #new, :is(#pop, #pvCard) .rr .ib {
+.row button:not(.ghost), #mYes, .save.primary, #login #go, aside #new, :is(#pop, #pvCard, #srcCard) .rr .ib {
   background: var(--ink); color: var(--on-ink); border-color: transparent; box-shadow: none; font-weight: 600;
 }
-.row button:not(.ghost):not(:disabled):hover, #mYes:not(:disabled):hover, .save.primary:not(:disabled):hover, #login #go:not(:disabled):hover, aside #new:not(:disabled):hover, :is(#pop, #pvCard) .rr .ib:not(:disabled):hover {
+.row button:not(.ghost):not(:disabled):hover, #mYes:not(:disabled):hover, .save.primary:not(:disabled):hover, #login #go:not(:disabled):hover, aside #new:not(:disabled):hover, :is(#pop, #pvCard, #srcCard) .rr .ib:not(:disabled):hover {
   background: var(--ink); filter: opacity(.86);
 }
 #setPop .btnDanger { color: var(--danger); background: var(--danger-soft); border-color: transparent; box-shadow: none; }
@@ -87,21 +87,21 @@ select option { background: var(--card); color: var(--text); }
 .btn:not(:disabled):active, #preview .empty button:not(:disabled):active, .row button.ghost:not(:disabled):active, #mNo:not(:disabled):active, .mTop button:not(:disabled):active, .save:not(.primary):not(:disabled):active,
 #setPop .step:not(:disabled):active, #setPop .btnSecondary:not(:disabled):active, #media > button:not(:disabled):active,
 #histPop .srow button:not(:disabled):active, aside .empty button:not(:disabled):active, aside #upDoc:not(:disabled):active, #userBox button:not(:disabled):active { background: var(--press); }
-.row button:not(.ghost):not(:disabled):active, #mYes:not(:disabled):active, .save.primary:not(:disabled):active, #login #go:not(:disabled):active, aside #new:not(:disabled):active, :is(#pop, #pvCard) .rr .ib:not(:disabled):active {
+.row button:not(.ghost):not(:disabled):active, #mYes:not(:disabled):active, .save.primary:not(:disabled):active, #login #go:not(:disabled):active, aside #new:not(:disabled):active, :is(#pop, #pvCard, #srcCard) .rr .ib:not(:disabled):active {
   filter: opacity(.78);
 }
-:is(#pop, #pvCard) .rr .ib:not(:disabled):active { background: var(--ink); color: var(--on-ink); }
+:is(#pop, #pvCard, #srcCard) .rr .ib:not(:disabled):active { background: var(--ink); color: var(--on-ink); }
 
 /* Icon buttons */
-.ibtn, header button, #tools button, #pvTools button, .sTop button, :is(#pop, #pvCard) .ib, aside .mini, .sbRail button, .sbHead button {
+.ibtn, header button, #tools button, #pvTools button, .sTop button, :is(#pop, #pvCard, #srcCard) .ib, aside .mini, .sbRail button, .sbHead button {
   background: none; border: 0; box-shadow: none; color: var(--sub);
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   border-radius: var(--r-sm);
 }
-.ibtn:not(:disabled):hover, header button:not(:disabled):hover, #tools button:not(:disabled):hover, #pvTools button:not(:disabled):hover, .sTop button:not(:disabled):hover, :is(#pop, #pvCard) .ib:not(:disabled):hover, aside .mini:not(:disabled):hover, .sbRail button:not(:disabled):hover, .sbHead button:not(:disabled):hover, #userBox .ibtn:not(:disabled):hover { background: var(--hover); color: var(--text); }
-.ibtn:not(:disabled):active, header button:not(:disabled):active, #tools button:not(:disabled):active, #pvTools button:not(:disabled):active, .sTop button:not(:disabled):active, :is(#pop, #pvCard) .ib:not(:disabled):active, aside .mini:not(:disabled):active, .sbRail button:not(:disabled):active, .sbHead button:not(:disabled):active { background: var(--press); color: var(--text); }
+.ibtn:not(:disabled):hover, header button:not(:disabled):hover, #tools button:not(:disabled):hover, #pvTools button:not(:disabled):hover, .sTop button:not(:disabled):hover, :is(#pop, #pvCard, #srcCard) .ib:not(:disabled):hover, aside .mini:not(:disabled):hover, .sbRail button:not(:disabled):hover, .sbHead button:not(:disabled):hover, #userBox .ibtn:not(:disabled):hover { background: var(--hover); color: var(--text); }
+.ibtn:not(:disabled):active, header button:not(:disabled):active, #tools button:not(:disabled):active, #pvTools button:not(:disabled):active, .sTop button:not(:disabled):active, :is(#pop, #pvCard, #srcCard) .ib:not(:disabled):active, aside .mini:not(:disabled):active, .sbRail button:not(:disabled):active, .sbHead button:not(:disabled):active { background: var(--press); color: var(--text); }
 /* Keyboard rows: same focus frame as buttons (kb() makes div/h3 focusable) */
 aside .doc:focus-visible, aside h3:focus-visible, #userMain:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 
 
-.row button:not(.ghost):not(:disabled):hover, :is(#pop, #pvCard) .rr .ib:not(:disabled):hover { color: var(--on-ink); }
+.row button:not(.ghost):not(:disabled):hover, :is(#pop, #pvCard, #srcCard) .rr .ib:not(:disabled):hover { color: var(--on-ink); }

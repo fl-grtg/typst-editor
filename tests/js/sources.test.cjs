@@ -44,7 +44,7 @@ function setupText() {
   vm.runInContext(slice(read('paste-table.js'), 'function typstCellText', '\n}') + '\n}\n' + slice(read('cite-lookup.js'), 'const citeArxiv', 'async function citeProjectTexts') +
     slice(read('source-cite.js'), 'const srcPlainKey', 'const srcTouched') + slice(read('source-cite.js'), 'function srcCiteAt', 'function openCitedSource') +
     slice(read('source-select.js'), 'const SRC_HYPHEN_FIRST', 'function srcPicked') + slice(read('source-pdf.js'), 'function srcPageLabels', 'function layoutSourcePages') +
-    slice(read('source-files.js'), 'function matchSourcePdfs', 'const srcFacts') + slice(read('source-files.js'), 'function srcIdOfText', 'const srcPdfOptions') +
+    slice(read('source-files.js'), 'function matchSourcePdfs', 'const srcFacts') + slice(read('source-files.js'), 'function srcIdOfText', 'const srcPdfOptions') + slice(read('source-marks.js'), 'function srcLocate', '// --- On the page') +
     ';Object.assign(globalThis, { srcQuoteClean, srcTextLang, srcCountedLabels })', c)
   return c
 }
@@ -70,6 +70,14 @@ test('a quote never lands inside a citation or a quoted block', () => {
   assert.equal(at(one, 'and'), one.indexOf('and'))
   assert.equal(at(block, '7'), block.indexOf(' end'))
   assert.equal(c.srcOutside(one, 16), 16) // right behind it is fine
+})
+
+test('a highlight finds its text again after the PDF was replaced', () => {
+  const c = setupText()
+  const at = (string, spot) => c.srcLocate(string, spot)?.join()
+  assert.equal(at('one rain two', { start: 4, end: 8, text: 'rain' }), '4,8')
+  assert.equal(at('new one rain two rain', { start: 6, end: 10, text: 'rain' }), '8,12') // the nearest
+  assert.equal(at('gone', { start: 4, end: 8, text: 'rain' }), undefined)
 })
 
 test('line ends of a PDF become spaces and split words are mended', () => {

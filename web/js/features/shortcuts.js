@@ -612,7 +612,7 @@ function scEditorTab(combo) { // fixed editor keys: completion first, indentatio
 }
 
 function scCloseLayer() {
-  if ($('reviewMenu')?.matches(':popover-open')) { $('reviewMenu').hidePopover(); $('reviewFilterBtn').focus(); return true }
+  for (const name of ['review', 'src']) if ($(name + 'Menu')?.matches(':popover-open')) { $(name + 'Menu').hidePopover(); $(name + 'FilterBtn').focus(); return true }
   if ($('keySecret')) return true // the one-time key dialog deliberately swallows Escape
   const search = $('setPop').querySelector('[data-shortcut-search]')
   if (search && document.activeElement === search && search.value) { // Esc clears the filter before closing settings

@@ -3,7 +3,7 @@ const srcSide = $('srcSide') // the panel, filled by sources.js
 const srcFile = el('div', 'sourceFile')
 srcFile.id = 'sourceFile'; srcFile.hidden = true
 $('editWrap').append(srcFile)
-let srcPdfs = null, srcPdfProject = '', srcPdfMax = 50 * 1048576, srcPdfSeq = 0
+let srcPdfs = null, srcPdfProject = '', srcPdfMax = 50 * 1048576, srcPdfSeq = 0, srcPdfRev = 0, srcPdfSig = '' // rev counts every change
 const srcBusy = new Set() // keys whose PDF is on its way
 const srcUrl = (id = '', tail = '') => `/api/projects/${docProject}/source-pdfs${id ? '/' + id : ''}${tail}`
 function isSourceTab(k) { return !!k && k.startsWith('@source/') }
@@ -15,7 +15,11 @@ async function loadSourcePdfs() {
   const project = docProject, seq = ++srcPdfSeq
   const r = await api('GET', srcUrl())
   if (project !== docProject || seq !== srcPdfSeq) return
-  srcPdfs = r.sources; srcPdfProject = project; srcPdfMax = r.max_bytes
+  srcPdfProject = project; srcPdfMax = r.max_bytes
+  const sig = project + JSON.stringify(r.sources)
+  if (sig === srcPdfSig && srcPdfs) return
+  srcPdfSig = sig; srcPdfs = r.sources; srcPdfRev++
+  paintSourceMarks()
   tabSig = ''; paintTabs(false)
 }
 function forgetSourcePdfs() { closeSourceDoc(); srcPdfs = null; srcPdfProject = ''; ++srcPdfSeq; srcBusy.clear() }
@@ -43,10 +47,10 @@ function srcPdfError(e) {
     : code === 'too_large' ? t('sources.pdfTooLarge', { mb: Math.round(srcPdfMax / 1048576) }) : code === 'key_taken' ? t('sources.keyTaken', { key: e.detail.key }) : e.status === 413 ? t('sources.noSpace') : citeLookupError(e)
 }
 const srcKeyTaken = key => !!key && !!srcPdfs?.some(p => p.key === key) // asked for an entry without a PDF: another .bib file uses the key too
-async function srcWithBusy(key, work) {
+async function srcWithBusy(key, work, failed = e => toast(srcPdfError(e))) {
   if (srcBusy.has(key)) return null
   srcBusy.add(key); paintSources(true)
-  try { const saved = await work(); await loadSourcePdfs(); return saved } catch (e) { toast(srcPdfError(e)); return null } finally { srcBusy.delete(key); paintSources(true) }
+  try { const saved = await work(); await loadSourcePdfs(); return saved } catch (e) { failed(e); return null } finally { srcBusy.delete(key); paintSources(true) }
 }
 async function uploadSourcePdf(file, facts, entry = null) { // facts.source_id: the PDF to replace, which may still have an older key
   const old = facts.source_id || entry && [...matchSourcePdfs(await srcProjectEntries(), srcPdfs || []).map].find(([e]) => e.key === entry.key && e.path === entry.path)?.[1].id
@@ -67,18 +71,31 @@ async function fetchSourcePdf(q, facts) {
   if (saved) await openSourceTab(saved.id)
   return saved
 }
+async function addFoundSource(paper, bibPath) { // the entry, and its free PDF when there is one
+  const res = await citeAdd(paper.id, bibPath)
+  queueSources(0)
+  await fetchFoundPdf(paper, res.key)
+}
+async function fetchFoundPdf(paper, key) {
+  if (!srcMayAttach()) return
+  if (srcPdfProject !== docProject) await loadSourcePdfs()
+  if (srcKeyTaken(key)) return
+  const facts = { key, doi: zoteroNormDoi(paper.doi), title: paper.title.slice(0, 500) }
+  const none = e => toast(e.detail?.code === 'no_pdf' ? t('sources.addedNoPdf') : srcPdfError(e), null, null, 3500)
+  if (await srcWithBusy(key, () => api('POST', srcUrl('fetch'), { q: paper.id, ...facts }), none)) toast(t('sources.addedPdf'), null, null, 3500)
+}
 async function removeSourcePdf(pdf) {
-  if (!await ask(t('sources.removeAsk', { name: srcTabName(pdf.id) }), { noInput: true, ok: t('sources.removePdf'), danger: true })) return
+  if (!await ask(t(pdf.marks.length ? 'sources.removeMarksAsk' : 'sources.removeAsk', { name: srcTabName(pdf.id) }), { noInput: true, ok: t('sources.removePdf'), danger: true })) return
   const url = srcUrl(pdf.id) // closing the last tab leaves the project
   try {
     await closeTab('@source/' + pdf.id)
     await api('DELETE', url); await loadSourcePdfs(); paintSources(true)
   } catch (e) { toast(srcPdfError(e)) }
 }
-function pickSourcePdf(facts) {
+function pickSourcePdf(facts = null) { // null: ask which source each file belongs to
   const inp = el('input')
-  inp.type = 'file'; inp.accept = 'application/pdf,.pdf'
-  inp.onchange = () => { if (inp.files[0]) uploadSourcePdf(inp.files[0], facts) }
+  inp.type = 'file'; inp.accept = 'application/pdf,.pdf'; inp.multiple = !facts
+  inp.onchange = async () => { if (facts) { if (inp.files[0]) uploadSourcePdf(inp.files[0], facts) } else for (const file of inp.files) await placeSourcePdf(file) }
   inp.click()
 }
 async function openSourceTab(id, jump = null) {

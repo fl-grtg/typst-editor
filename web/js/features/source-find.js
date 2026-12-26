@@ -6,7 +6,7 @@ function paperEntry(entries, paper) { // the project entry of a found paper
     entries.find(e => !(doi && e.doi) && title && title === zoteroNorm(e.title) && (!paper.year || !e.year || e.year.includes(paper.year))) || null
 }
 // entries(): of the project's .bib files, fresh. add(paper) and cite(entry) may reject: the message lands on the card.
-function mountPaperFind(pane, { state, entries, controls, canAdd, add, cite, getPdf, hasPdf }) {
+function mountPaperFind(pane, { state, entries, controls, canAdd, add, cite }) {
   pane.replaceChildren()
   const form = el('form', 'citeLookup'), inp = el('input', 'citeSearch'), go = el('button', 'btn', t('sources.search'))
   inp.type = 'search'; inp.value = state.q || ''; inp.placeholder = t('sources.findPh'); inp.maxLength = 300; inp.autocomplete = 'off'; inp.enterKeyHint = 'search'
@@ -52,7 +52,6 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, add, cite, get
       mark.append(t('sources.inProject')); mark.title = '@' + entry.key
       row.prepend(mark)
       if (cite) run(el('button', 'btn', t('sources.cite')), () => cite(entry))
-      if (paper.free_pdf && getPdf && !hasPdf(entry)) run(el('button', 'btn', t('sources.getPdf')), () => getPdf(paper, entry).then(refresh))
     } else if (canAdd()) {
       run(el('button', 'btn', t(add.cites ? 'sources.addCite' : 'sources.add')), () => add(paper).then(refresh))
     }
@@ -127,6 +126,7 @@ function mountCitePickerFind(pane, { state, isCurrent, isDismissed, close, inser
       if (isDismissed()) return // closed while it was saved: the entry stays, the text is left alone
       close()
       await insertKey(res.key, res.bib_path, res.message)
+      if (paper.free_pdf) fetchFoundPdf(paper, res.key).catch(e => toast(e.message))
     }, { cites: true }),
   }).focus()
 }

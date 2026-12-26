@@ -1,4 +1,4 @@
-"""PDFs of a project's sources: storage, rights, clean-up, and the guarded free download."""
+"""PDFs of a project's sources and the highlights in them: storage, rights, clean-up, and the guarded free download."""
 from __future__ import annotations
 
 import asyncio
@@ -14,7 +14,7 @@ import pytest
 from conftest import login, make_doc, project_of, register_user
 from fastapi import HTTPException
 
-from backend import deps
+from backend import db, deps
 from backend.services import cite_lookup, quota, source_fetch, sources
 
 PDF = b"%PDF-1.4\n" + b"x" * 3000
@@ -116,6 +116,58 @@ def test_rights_follow_the_project(c):
         assert r.status_code == 404
 
 
+SPOT = {"page": 2, "start": 5, "end": 12, "text": "a quote"}
+
+
+def mark(**more):
+    return {"quote": "a quote", "spots": [SPOT], "label": "ii", **more}
+
+
+def test_every_member_sees_highlights_and_only_the_author_edits_a_note(c):
+    pid = setup_project(c, "own5", ("rev5", "reviewer"))
+    sid = put(c, pid).json()["id"]
+    url = f"/api/projects/{pid}/source-pdfs/{sid}/marks"
+    login(c, "rev5")
+    made = c.post(url, json=mark(note=" look ")).json()
+    assert (made["note"], made["label"], made["quoted"], made["spots"]) == ("look", "ii", False, [SPOT])
+    login(c, "own5")
+    [seen] = c.get(f"/api/projects/{pid}/source-pdfs").json()["sources"][0]["marks"]
+    assert seen == made and seen["username"] == "rev5"
+    assert c.patch(f"{url}/{made['id']}", json={"note": "x"}).status_code == 403
+    assert c.patch(f"{url}/{made['id']}", json={"quoted": True}).json()["note"] == "look"  # whoever cites it
+    own = c.post(url, json=mark()).json()
+    login(c, "rev5")
+    assert c.delete(f"{url}/{own['id']}").status_code == 403
+    assert c.patch(f"{url}/{made['id']}", json={"note": ""}).json()["quoted"] is True
+    login(c, "own5")
+    assert c.delete(f"{url}/{made['id']}").status_code == 200  # the project owner may tidy up
+    assert c.delete(f"{url}/{made['id']}").status_code == 404
+    assert c.post(url, json=mark(spots=[{**SPOT, "end": 5}])).status_code == 422
+    setup_project(c, "other5")
+    assert c.post(url, json=mark()).status_code in (403, 404)
+
+
+def test_highlights_are_limited_count_as_storage_and_go_with_the_pdf(c, monkeypatch):
+    pid = setup_project(c, "own1c")
+    sid = put(c, pid).json()["id"]
+    url = f"/api/projects/{pid}/source-pdfs/{sid}/marks"
+    before = quota.user_bytes("own1c")
+    made = c.post(url, json=mark(note="n" * 100)).json()
+    assert quota.user_bytes("own1c") - before > 107
+    assert c.post(url, json={**mark(), "quote": "q" * 9000, "spots": [{**SPOT, "text": "q" * 9000}] * 2}).status_code == 413
+    monkeypatch.setattr(sources, "MAX_MARKS", 1)
+    assert c.post(url, json=mark()).status_code == 409
+    monkeypatch.setattr(quota, "quota_cap", lambda: quota.user_bytes("own1c") + 50)
+    assert c.patch(f"{url}/{made['id']}", json={"note": "n" * 200}).status_code == 413
+    assert c.patch(f"{url}/{made['id']}", json={"note": ""}).status_code == 200
+    assert c.delete(f"/api/projects/{pid}/source-pdfs/{sid}").status_code == 200
+    con = db.connect()
+    try:
+        assert con.execute("SELECT COUNT(*) FROM source_marks WHERE source_id=?", (sid,)).fetchone()[0] == 0
+    finally:
+        con.close()
+
+
 def test_a_pdf_moves_to_another_entry(c):
     pid = setup_project(c, "own6")
     sid, other = put(c, pid).json()["id"], put(c, pid, key="b").json()["id"]
@@ -129,12 +181,15 @@ def test_a_pdf_moves_to_another_entry(c):
 def test_account_rename_and_deletion(c):
     pid = setup_project(c, "own7", ("ed7", "editor"))
     login(c, "ed7")
-    put(c, pid)
+    sid = put(c, pid).json()["id"]
+    c.post(f"/api/projects/{pid}/source-pdfs/{sid}/marks", json=mark())
     assert c.post("/api/me/name", json={"name": "ed7b", "password": "pass1234"}).status_code == 200
     assert c.get(f"/api/projects/{pid}/source-pdfs").json()["sources"][0]["added_by"] == "ed7b"
+    assert c.get(f"/api/projects/{pid}/source-pdfs").json()["sources"][0]["marks"][0]["username"] == "ed7b"
     assert c.post("/api/me/delete", json={"password": "pass1234", "confirm": "ed7b"}).status_code == 200
     login(c, "own7")
     assert c.get(f"/api/projects/{pid}/source-pdfs").json()["sources"][0]["added_by"] == "[deleted]"
+    assert c.get(f"/api/projects/{pid}/source-pdfs").json()["sources"][0]["marks"][0]["username"] == "[deleted]"
 
 
 def test_trash_keeps_pdfs_and_deletion_removes_them(c):

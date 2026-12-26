@@ -56,6 +56,7 @@ async function srcUndo(done) { // switching tabs starts a new undo history, so t
   if (cm.state.sliceDoc(at, to) !== done.insert || !cm.state.facet(EditorView.editable)) return toast(t('sources.undoLate'))
   cm.dispatch({ changes: { from: at, to }, selection: { anchor: at }, userEvent: 'delete' })
   cm.focus()
+  return true
 }
 async function srcCite(key, bibPath) {
   const cited = await srcInsert(srcCiteText(key), bibPath)
@@ -64,7 +65,7 @@ async function srcCite(key, bibPath) {
   cm.focus()
   toast(cited.gone ? t('sources.textGone', { file: cited.gone }) : t('sources.citedNow', { key }), null, null, 3500)
 }
-async function quoteSource(d, quote, pages) { // quote: '' for a citation without its words
+async function quoteSource(d, quote, pages, noted = null) { // quote: '' for a citation without its words; noted: marks the passage as cited, returns how to take that back
   const doc = docId, from = activeFile, lang = srcTextLang(mainText())
   getSelection().removeAllRanges()
   try {
@@ -74,7 +75,7 @@ async function quoteSource(d, quote, pages) { // quote: '' for a citation withou
     const labels = [pages[0], pages.at(-1)].map(n => d.labels[n - 1]), sure = pages.every(d.sure), text = quote ? srcQuoteText(quote, entry.key, labels, lang) : srcCiteText(entry.key, srcPageText(labels, lang))
     const done = await srcInsert(text, entry.path, text.startsWith('#quote'))
     if (!done) { if (isSourceTab(from) && activeFile !== from) await switchTab(from); return }
-    const said = done.gone ? t('sources.textGone', { file: done.gone }) : sure ? quote ? t('sources.quoted') : t('sources.citedNow', { key: entry.key }) : t('sources.checkPage'), undo = () => toast(said, () => srcUndo(done), t('sources.undo'), 8000)
+    const said = done.gone ? t('sources.textGone', { file: done.gone }) : sure ? quote ? t('sources.quoted') : t('sources.citedNow', { key: entry.key }) : t('sources.checkPage'), back = noted?.(), undo = () => toast(said, () => srcUndo(done).then(undone => undone && back?.()), t('sources.undo'), 8000)
     if (!sure) { // the PDF does not say its page numbers: the number waits selected
       const page = srcPageText(labels, lang), at = done.from + text.lastIndexOf(page) + page.search(/\s/) + 1
       cm.dispatch({ selection: { anchor: at, head: done.from + text.lastIndexOf(page) + page.length } })

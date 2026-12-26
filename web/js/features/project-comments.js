@@ -68,25 +68,76 @@ function reviewFileLabel(c, showFolder = true) {
   return label
 }
 
-const reviewOptions = { personal: [], authors: [], files: [] }
-const reviewSearch = el('input')
-reviewSearch.type = 'search'
-reviewSearch.placeholder = t('comments.findOptions')
-reviewSearch.setAttribute('aria-label', reviewSearch.placeholder)
-const reviewReset = icoBtn('reviewClear', ICO_RESET)
-reviewReset.title = t('comments.clearFilters')
-reviewReset.setAttribute('aria-label', reviewReset.title)
-reviewReset.onclick = () => { clearReviewFilters(); reviewSearch.focus() }
-const reviewSearchClear = icoBtn('qClear', ICO_X)
-reviewSearchClear.title = t('docs.clearSearch')
-reviewSearchClear.setAttribute('aria-label', reviewSearchClear.title)
-reviewSearchClear.onclick = () => { reviewSearch.value = ''; renderReviewOptions(); reviewSearch.focus() }
-const reviewSearchBox = el('div', 'qBox')
-reviewSearchBox.append($('reviewSearch').querySelector('.qIco').cloneNode(true), reviewSearch, reviewSearchClear)
-const reviewFilterTools = el('div', 'sideSearch')
-reviewFilterTools.append(reviewSearchBox, reviewReset)
-$('reviewMenu').prepend(reviewFilterTools)
+// The filter menu of a panel (comments, sources): options in groups with counts, a search field and a reset button.
+function panelFilter(name, { find, none, labels, options, selected, counts, face, changed }) {
+  const menu = $(name + 'Menu'), box = $(name + 'Options'), button = $(name + 'FilterBtn'), badge = $(name + 'FilterCount')
+  const search = el('input'), clear = icoBtn('qClear', ICO_X), reset = icoBtn('reviewClear', ICO_RESET), field = el('div', 'qBox'), tools = el('div', 'sideSearch')
+  search.type = 'search'
+  search.placeholder = t(find); search.setAttribute('aria-label', search.placeholder)
+  reset.title = t('comments.clearFilters'); reset.setAttribute('aria-label', reset.title)
+  clear.title = t('docs.clearSearch'); clear.setAttribute('aria-label', clear.title)
+  field.append($(`${name}Search`).querySelector('.qIco').cloneNode(true), search, clear)
+  tools.append(field, reset)
+  menu.prepend(tools)
+  const open = () => menu.matches(':popover-open')
+  const update = () => {
+    const size = Object.values(selected).reduce((n, set) => n + set.size, 0)
+    reset.disabled = badge.hidden = !size
+    badge.textContent = size
+    if (open()) for (const b of box.querySelectorAll('.reviewOption')) {
+      const { group, key } = b.dataset
+      b.setAttribute('aria-pressed', String(selected[group].has(key)))
+      b.querySelector('.cCnt').textContent = counts[group].get(key) || 0
+    }
+  }
+  const render = () => {
+    if (!open()) return
+    const q = search.value.trim().toLowerCase()
+    clear.hidden = !search.value
+    box.replaceChildren()
+    for (const [group, list] of Object.entries(options)) {
+      const shown = list.filter(o => !q || o.label.toLowerCase().includes(q))
+      if (!shown.length) continue
+      box.append(el('div', 'mh', t(labels[group])))
+      for (const option of shown) {
+        const b = el('button', 'reviewOption'), check = el('span', 'reviewCheck')
+        b.dataset.group = group
+        b.dataset.key = option.key
+        check.innerHTML = ICO_CHECK
+        b.append(...face(group, option), el('span', 'cCnt'), check)
+        b.title = option.label
+        b.onclick = () => {
+          const set = selected[group]
+          if (!set.delete(option.key)) set.add(option.key)
+          changed()
+        }
+        box.append(b)
+      }
+    }
+    if (!box.childElementCount) box.append(el('div', 'histEmpty', t(none)))
+    update()
+  }
+  search.oninput = render
+  clear.onclick = () => { search.value = ''; render(); search.focus() }
+  reset.onclick = () => { for (const set of Object.values(selected)) set.clear(); changed(); search.focus() }
+  button.insertAdjacentHTML('afterbegin', ICO_SLIDERS)
+  menu.ontoggle = e => {
+    const on = e.newState === 'open'
+    button.setAttribute('aria-expanded', String(on))
+    if (!on) return
+    const r = button.getBoundingClientRect()
+    search.value = ''
+    render()
+    menu.style.left = Math.max(8, Math.min(r.right + 6, innerWidth - menu.offsetWidth - 8)) + 'px'
+    const bottom = innerHeight - menu.offsetHeight - 8
+    const top = r.bottom + 5 <= bottom ? r.bottom + 5 : r.top - menu.offsetHeight - 5
+    menu.style.top = (r.right + menu.offsetWidth + 14 <= innerWidth ? Math.min(r.top, bottom) : top >= 8 ? top : bottom) + 'px'
+    search.focus({ preventScroll: true })
+  }
+  return { render, update }
+}
 
+const reviewOptions = { personal: [], authors: [], files: [] }
 function paintProjectComments() {
   paperMarksSoon()
   const count = $('reviewCount'), open = reviewThreads.filter(c => !c.resolved).length
@@ -121,78 +172,18 @@ function paintProjectComments() {
     for (const key of set) if (!reviewOptions[group].some(o => o.key === key)) set.delete(key)
   }
   renderReviewList()
-  if ($('reviewMenu').matches(':popover-open')) renderReviewOptions()
-}
-
-function toggleReviewOption(group, key) {
-  const set = reviewSelected[group]
-  if (set.has(key)) set.delete(key)
-  else set.add(key)
-  renderReviewList()
-}
-
-function renderReviewOptions() {
-  const box = $('reviewOptions'), q = reviewSearch.value.trim().toLowerCase()
-  reviewSearchClear.hidden = !reviewSearch.value
-  box.replaceChildren()
-  const labels = { personal: t('comments.personal'), authors: t('comments.authors'), files: t('comments.files') }
-  for (const [group, options] of Object.entries(reviewOptions)) {
-    const shown = options.filter(o => !q || o.label.toLowerCase().includes(q))
-    if (!shown.length) continue
-    box.append(el('div', 'mh', labels[group]))
-    for (const { key, label, c } of shown) {
-      const b = el('button', 'reviewOption')
-      b.dataset.group = group
-      b.dataset.key = key
-      if (c && group === 'files') b.append(reviewFileLabel(c))
-      else {
-        if (group === 'files') b.append(navGlyph(navIcons.nav))
-        if (c) b.append(reviewAvatar(c))
-        b.append(el('span', 'reviewName', label))
-      }
-      const check = el('span', 'reviewCheck')
-      check.innerHTML = ICO_CHECK
-      b.append(el('span', 'cCnt'), check)
-      b.title = label
-      b.onclick = () => toggleReviewOption(group, key)
-      box.append(b)
-    }
-  }
-  if (!box.childElementCount) box.append(el('div', 'histEmpty', t('comments.emptyOptions')))
-  updateReviewOptions()
-}
-
-function updateReviewOptions() {
-  for (const b of $('reviewOptions').querySelectorAll('.reviewOption')) {
-    const { group, key } = b.dataset
-    const n = reviewCounts[group].get(key) || 0
-    b.setAttribute('aria-pressed', String(reviewSelected[group].has(key)))
-    b.querySelector('.cCnt').textContent = n
-  }
-}
-
-reviewSearch.oninput = renderReviewOptions
-$('reviewFilterBtn').insertAdjacentHTML('afterbegin', ICO_SLIDERS)
-$('reviewMenu').ontoggle = e => {
-  const on = e.newState === 'open'
-  $('reviewFilterBtn').setAttribute('aria-expanded', String(on))
-  if (!on) return
-  const menu = $('reviewMenu'), r = $('reviewFilterBtn').getBoundingClientRect()
-  reviewSearch.value = ''
-  renderReviewOptions()
-  menu.style.left = Math.max(8, Math.min(r.right + 6, innerWidth - menu.offsetWidth - 8)) + 'px'
-  const bottom = innerHeight - menu.offsetHeight - 8
-  const top = r.bottom + 5 <= bottom ? r.bottom + 5 : r.top - menu.offsetHeight - 5
-  menu.style.top = (r.right + menu.offsetWidth + 14 <= innerWidth ? Math.min(r.top, bottom) : top >= 8 ? top : bottom) + 'px'
-  reviewSearch.focus({ preventScroll: true })
-}
-
-function clearReviewFilters() {
-  for (const set of Object.values(reviewSelected)) set.clear()
-  renderReviewList()
+  reviewFilters.render()
 }
 
 const reviewCounts = { authors: new Map(), files: new Map(), personal: new Map() }
+const reviewFilters = panelFilter('review', {
+  find: 'comments.findOptions', none: 'comments.emptyOptions', labels: { personal: 'comments.personal', authors: 'comments.authors', files: 'comments.files' },
+  options: reviewOptions, selected: reviewSelected, counts: reviewCounts, changed: renderReviewList,
+  face(group, { label, c }) {
+    if (c && group === 'files') return [reviewFileLabel(c)]
+    return [...group === 'files' ? [navGlyph(navIcons.nav)] : c ? [reviewAvatar(c)] : [], el('span', 'reviewName', label)]
+  },
+})
 function reviewMatches(q) {
   const { authors, files, personal } = reviewSelected
   for (const counts of Object.values(reviewCounts)) counts.clear()
@@ -221,10 +212,8 @@ function renderReviewList() {
   const { authors, files, personal } = reviewSelected
   $('reviewQClear').hidden = !$('reviewQ').value
   const filtered = authors.size + files.size + personal.size
-  reviewReset.disabled = $('reviewFilterCount').hidden = !filtered
-  $('reviewFilterCount').textContent = filtered
   const matches = reviewMatches(q)
-  if ($('reviewMenu').matches(':popover-open')) updateReviewOptions()
+  reviewFilters.update()
   const status = $('reviewStatus'), list = $('reviewList')
   const open = matches.filter(c => !c.resolved).length
   const options = [

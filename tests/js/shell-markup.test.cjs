@@ -15,7 +15,7 @@ test('the preview toolbar keeps both toggles and the zoom group', () => {
 test('sidebar search inputs are isolated search forms disabled until login', () => {
   const html = fs.readFileSync('web/index.shell.html', 'utf8')
   const forms = [...html.matchAll(/<form\b[^>]*class="sideSearch"[^>]*>([\s\S]*?)<\/form>/g)]
-  assert.equal(forms.length, 4)
+  assert.equal(forms.length, 5)
   const ids = []
   for (const [open, body] of forms) {
     assert.match(open, /\brole="search"/)
@@ -27,12 +27,12 @@ test('sidebar search inputs are isolated search forms disabled until login', () 
     assert.match(input, /\bdisabled\b/)
     ids.push(input.match(/\bid="([^"]+)"/)?.[1])
   }
-  assert.deepEqual(ids, ['q', 'wsQ', 'reviewQ', 'modQ'])
+  assert.deepEqual(ids, ['q', 'wsQ', 'reviewQ', 'srcQ', 'modQ'])
 })
 
 test('static non-login inputs opt out of password-manager autofill and start disabled', () => {
   const html = fs.readFileSync('web/index.shell.html', 'utf8')
-  for (const id of ['q', 'wsQ', 'reviewQ', 'modQ', 'fQ', 'fR', 'mInp']) {
+  for (const id of ['q', 'wsQ', 'reviewQ', 'srcQ', 'modQ', 'fQ', 'fR', 'mInp']) {
     const tag = html.match(new RegExp(`<input\\b[^>]*\\bid="${id}"[^>]*>`))?.[0] || ''
     assert.ok(tag, `missing input #${id}`)
     assert.match(tag, /\bautocomplete="off"/)

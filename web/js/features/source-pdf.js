@@ -1,6 +1,6 @@
-// A source's PDF as a tab beside the text: pages with selectable text, and zoom.
+// A source's PDF as a tab beside the text: pages with selectable text, zoom, and room for highlights (source-marks.js).
 let srcDoc = null // the open viewer: { id, version, pdf, pages, labels, zoom, ... }; it survives a look at another tab
-let srcJump = null // { id, label } to go to once the pages are there
+let srcJump = null // { id, label | mark } to go to once the pages are there
 
 function paintSourceFile(key) { // from updateFileView(): key of the source tab on screen, '' for any other tab
   if (!key) {
@@ -26,7 +26,7 @@ function closeSourceDoc(unlessOpen = false) { // a paper holds up to hundreds of
   srcDoc.closed = true
   srcDoc.observer?.disconnect(); srcDoc.resize?.disconnect()
   srcDoc.task?.destroy()
-  srcDoc = null
+  srcDoc = null; srcCard = null; srcCardBox.hidden = true
   srcFile.replaceChildren()
 }
 
@@ -39,7 +39,8 @@ async function openSourceDoc(info) {
   page.type = 'text'; page.className = 'srcPageNo'; page.setAttribute('aria-label', t('sources.page')); page.value = '1'
   for (const [b, key] of [[out, 'sources.zoomOut'], [fit, 'sources.fit'], [inn, 'sources.zoomIn'], [more, 'sources.actions']]) { b.type = 'button'; b.title = t(key); b.setAttribute('aria-label', b.title) }
   bar.append(page, total, el('span', 'srcGap'), out, fit, inn, el('span', 'srcGap'), more)
-  srcFile.replaceChildren(bar, d.panes)
+  srcFile.replaceChildren(bar, d.panes, srcCardBox)
+  mountSourceMarks(d)
   d.panes.tabIndex = 0
   d.panes.append(el('div', 'srcNote', t('sources.opening')))
   const zoom = z => setSourceZoom(d, z)
@@ -49,7 +50,7 @@ async function openSourceDoc(info) {
   page.onblur = () => paintSourcePager(d, true)
   more.onclick = e => { e.stopPropagation(); window.showMenuAt(more, sourceTabMenu(info.id), 'right') }
   d.panes.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(d.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)) } }, { passive: false })
-  d.panes.onscroll = () => { if (!srcFile.hidden) d.top = d.panes.scrollTop; paintSourcePager(d); hideSourceBar() }
+  d.panes.onscroll = () => { if (!srcFile.hidden) d.top = d.panes.scrollTop; paintSourcePager(d); hideSourceBar(); placeSourceCard() }
   try {
     d.task = pdfjsLib.getDocument({ ...srcPdfOptions, url: srcUrl(info.id, '/pdf') })
     d.pdf = await d.task.promise
@@ -65,6 +66,7 @@ async function openSourceDoc(info) {
     layoutSourcePages(d, first.getViewport({ scale: 1 }))
     srcTryJump()
   } catch (e) {
+    d.failed = true
     if (!d.closed) d.panes.replaceChildren(el('div', 'srcNote', t('sources.cannotOpen', { msg: e.name === 'PasswordException' ? t('sources.password') : e.message })))
   }
 }
@@ -137,23 +139,25 @@ function sizeSourcePages(d) {
   for (const p of d.pages) { const s = srcScale(d, p); p.scale = s; p.box.style.width = p.w * s + 'px'; p.box.style.height = p.h * s + 'px' }
 }
 const srcSelected = p => { const sel = getSelection(); return !sel.isCollapsed && sel.getRangeAt(0).intersectsNode(p.box) } // its text must stay while it is being picked
-function dropSourcePage(p) { p.render?.cancel(); p.text?.cancel(); p.render = p.text = p.drawn = null; p.divs = null; delete p.box.dataset.ready; p.box.replaceChildren() }
+function dropSourcePage(p) { p.render?.cancel(); p.text?.cancel(); p.render = p.text = p.drawn = null; p.divs = p.ink = null; delete p.box.dataset.ready; p.box.replaceChildren() }
 function setSourceZoom(d, z) {
   if (!d.pages.length) return
   const at = d.panes.scrollTop / (d.panes.scrollHeight || 1)
   d.zoom = Math.min(5, Math.max(.4, z))
-  hideSourceBar()
+  hideSourceBar(); closeSourceCard()
   sizeSourcePages(d)
   d.panes.scrollTop = at * d.panes.scrollHeight
   d.fit.textContent = Math.round(d.zoom * 100) + '%'
   for (const p of d.pages) if (p.near) renderSourcePage(d, p)
 }
 
-async function sourcePageText(d, p) { // the page's text pieces
+async function sourcePageText(d, p) { // the page's text pieces; offsets of highlights count through them in this order
   p.reading ||= d.pdf.getPage(p.n).then(async page => {
     p.page = page
     p.content = await page.getTextContent()
     p.items = p.content.items.filter(i => i.str !== undefined)
+    p.starts = []
+    p.string = p.items.reduce((s, i) => { p.starts.push(s.length); return s + i.str }, '')
     p.lines = p.items.map(i => i.str + (i.hasEOL ? '\n' : '')).join('')
   })
   await p.reading
@@ -172,7 +176,7 @@ async function renderSourcePage(d, p) {
       if (Math.abs(real.width - p.w) > 1 || Math.abs(real.height - p.h) > 1) { p.w = real.width; p.h = real.height; p.drawn = null; sizeSourcePages(d); return renderSourcePage(d, p) }
     }
     const viewport = p.page.getViewport({ scale }), ratio = Math.min(devicePixelRatio || 1, 2, Math.sqrt(12e6 / (viewport.width * viewport.height))) // a zoomed page must not eat a phone's memory
-    const canvas = el('canvas'), layer = el('div', 'textLayer'), end = el('div', 'endOfContent')
+    const canvas = el('canvas'), ink = el('div', 'srcInk'), layer = el('div', 'textLayer'), end = el('div', 'endOfContent')
     canvas.width = Math.floor(viewport.width * ratio); canvas.height = Math.floor(viewport.height * ratio)
     p.render = p.page.render({ canvasContext: canvas.getContext('2d'), viewport, transform: [ratio, 0, 0, ratio, 0, 0] })
     await p.render.promise
@@ -183,9 +187,10 @@ async function renderSourcePage(d, p) {
     if (d.closed || p.drawn !== scale) return
     layer.append(end)
     layer.onpointerdown = () => { end.classList.add('active'); addEventListener('pointerup', () => end.classList.remove('active'), { once: true }) } // a drag past the last word keeps the selection
-    p.divs = divs
-    p.box.replaceChildren(canvas, layer)
+    p.divs = divs; p.ink = ink
+    p.box.replaceChildren(canvas, ink, layer)
     p.box.dataset.ready = '1'
+    paintPageMarks(d, p)
   } catch (e) {
     if (p.drawn === scale) p.drawn = null
     if (!d.closed && !/cancel/i.test(e.name + e.message)) console.warn('source-page', e)
@@ -204,10 +209,10 @@ function paintSourcePager(d, force) {
   const last = d.labels.at(-1)
   d.total.textContent = '/ ' + last
 }
-function goSourcePage(d, wanted) {
-  const n = srcPageOf(d.labels, wanted), p = d.pages[n - 1]
+function goSourcePage(d, wanted, offset = 0) { // wanted: a page as printed, or its number counted from 1; offset: a line on it
+  const n = typeof wanted === 'number' ? wanted : srcPageOf(d.labels, wanted), p = d.pages[n - 1]
   if (!p) return false
-  d.panes.scrollTop = p.box.offsetTop - 8
+  d.panes.scrollTop = p.box.offsetTop + (offset ? offset - d.panes.clientHeight / 3 : -8)
   paintSourcePager(d, true)
   return true
 }
@@ -216,7 +221,9 @@ function srcTryJump() {
   if (!srcJump || !d?.pages.length || srcJump.id !== d.id || srcFile.hidden) return
   const jump = srcJump
   srcJump = null
-  if (jump.label) goSourcePage(d, jump.label)
+  const mark = jump.mark && srcMarksOf(d).find(m => m.id === jump.mark)
+  if (mark) goSourceMark(d, mark, jump.edit).catch(e => toast(e.message))
+  else if (jump.label) goSourcePage(d, jump.label)
 }
 
 function sourceTabMenu(id) {
