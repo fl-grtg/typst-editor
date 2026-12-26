@@ -170,6 +170,7 @@ function paperPlaceCard() {
   paperBox.style.top = y - col.top + 'px'
   paperBox.style.left = Math.max(gap, Math.min(b.left - col.left, col.width - w - gap)) + 'px'
 }
+addEventListener('resize', () => paperPlaceCard()) // placement and maxHeight follow the interface size (applyUi emits resize)
 
 // --- A new comment ---
 function paperTarget() { // what the selection stands for in the source, in the text it was printed from

@@ -471,6 +471,7 @@ function settingRange(labelKey, id, min, max, def, step, get, unit, set, stops, 
   } else input.oninput = () => { set(+input.value); paint() }
   reset.onclick = e => { e.stopPropagation(); set(def); paint(); input.focus() }
   paint(); box.append(input, val, reset); row.append(label, box)
+  row.rangePaint = paint // the storage listener repaints the interface size row after another tab changes it
   return row
 }
 const ICO_HELP = svgI('<circle cx="8" cy="8" r="6.2"/><path d="M6.3 6.3a1.75 1.75 0 1 1 2.5 1.6c-.5.3-.8.6-.8 1.2v.3"/><path d="M8 11.3v.1"/>')
@@ -1423,7 +1424,7 @@ function applyUi(v) {
   dispatchEvent(new Event('resize')) // to every layout the window is now smaller or larger
 }
 function setUi(v) { applyUi(v); lsSet('typst_ui', uiScale) }
-addEventListener('storage', e => { if (e.key === 'typst_ui') applyUi(+e.newValue || UI_DEF) }) // changed in another tab
+addEventListener('storage', e => { if (e.key === 'typst_ui') { applyUi(+e.newValue || UI_DEF); document.getElementById('uiSizeSet')?.closest('.settingRangeRow')?.rangePaint?.() } }) // changed in another tab: the open row keeps its old value otherwise
 function setPv(v) { // explicit % leaves fit modes, slots follow at once (not via the zoomV observer only)
   if (pvZoomMode !== 'pct') pvModeSet('pct')
   pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.round(v)))

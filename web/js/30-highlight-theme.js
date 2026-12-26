@@ -98,7 +98,7 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
       return warnings.length ? warnings : null // [] opens an empty tooltip that hides the full-line error
     } }),
     markField, lineNumbers(), foldGutter({ markerDOM: open => { const s = document.createElement('span'); s.className = 'foldMk ' + (open ? 'fold-open' : 'fold-closed'); s.title = open ? t('editor.fold') : t('editor.unfold'); s.innerHTML = open ? '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6l4.5 4.5L12.5 6"/></svg>' : '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>'; return s } }), // F10 fold lane right of numbers: hover-revealed chevrons, folded stays visible
-    EditorView.theme({ '&': { height: '100%' }, '.cm-scroller': { overflow: 'auto' }, '.cm-content': { padding: '12px 0' } }),
+    EditorView.theme({ '&': { height: '100%' }, '.cm-scroller': { overflow: 'auto' } }), // content padding lives in the stylesheet so it scales with the interface size
     EditorView.updateListener.of(u => {
       if (window.__booted) finishPendingTab(u)
       if (u.docChanged || u.selectionSet) completeArgument(u)
@@ -226,7 +226,7 @@ function showLinkTip(url, x, y) {
   if (!linkTip) {
     linkTip = el('div', 'typ-hover')
     linkTip.style.position = 'fixed'; linkTip.style.zIndex = '500'; linkTip.style.pointerEvents = 'none'
-    linkTip.style.background = 'var(--card)'; linkTip.style.border = '1px solid var(--line-2)'
+    linkTip.style.background = 'var(--card)'; linkTip.style.border = uiPx(1) + 'px solid var(--line-2)'
     linkTip.style.borderRadius = 'var(--r-md)'; linkTip.style.boxShadow = 'var(--sh-pop)'
     linkTip.style.maxWidth = '15rem'; linkTip.style.padding = '.25rem .5625rem'; linkTip.style.fontSize = '.75rem'
     linkTip.style.whiteSpace = 'nowrap'; linkTip.style.overflow = 'hidden'; linkTip.style.textOverflow = 'ellipsis'

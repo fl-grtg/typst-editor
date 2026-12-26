@@ -942,7 +942,7 @@ function openHelp(anchor) {
   const vw = vv ? Math.min(innerWidth, vv.width) : innerWidth
   const vh = vv ? Math.min(innerHeight, vv.height) : innerHeight
   const ox = vv ? vv.offsetLeft : 0, oy = vv ? vv.offsetTop : 0
-  let left = ox + vw - w - 12, top = oy + 52
+  let left = ox + vw - w - 12, top = Math.min(oy + 52, Math.max(oy + 8, oy + vh - h - 8))
   if (ref) {
     const r = ref.getBoundingClientRect()
     left = Math.max(ox + 8, Math.min(r.left, ox + vw - w - 8))

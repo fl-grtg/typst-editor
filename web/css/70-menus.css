@@ -48,8 +48,9 @@
 :is(#menu, #submenu) .mRange input::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: linear-gradient(to right, var(--ink) var(--fill, 0%), var(--press) var(--fill, 0%)); }
 :is(#menu, #submenu) .mRange input::-moz-range-track { height: 4px; border-radius: 999px; background: var(--press); }
 :is(#menu, #submenu) .mRange input::-moz-range-progress { height: 4px; border-radius: 999px; background: var(--ink); }
-:is(#menu, #submenu) .mRange input::-webkit-slider-thumb { box-sizing: border-box; width: 14px; height: 14px; margin-top: -5px; border: 2px solid var(--ink); border-radius: 50%; background: var(--card); box-shadow: var(--sh-1); -webkit-appearance: none; }
-:is(#menu, #submenu) .mRange input::-moz-range-thumb { box-sizing: border-box; width: 14px; height: 14px; border: 2px solid var(--ink); border-radius: 50%; background: var(--card); box-shadow: var(--sh-1); }
+/* Thumb sizes snap to whole CSS pixels: at interface sizes other than 100%, a fractional thumb paints oval because each axis snaps on its own. */
+:is(#menu, #submenu) .mRange input::-webkit-slider-thumb { box-sizing: border-box; width: 14px; width: round(14px, 1PX); height: 14px; height: round(14px, 1PX); margin-top: -5px; margin-top: round(-5px, 1PX); border: 2px solid var(--ink); border-width: round(2px, 1PX); border-radius: 50%; background: var(--card); box-shadow: var(--sh-1); -webkit-appearance: none; }
+:is(#menu, #submenu) .mRange input::-moz-range-thumb { box-sizing: border-box; width: 14px; width: round(14px, 1PX); height: 14px; height: round(14px, 1PX); border: 2px solid var(--ink); border-width: round(2px, 1PX); border-radius: 50%; background: var(--card); box-shadow: var(--sh-1); }
 :is(#menu, #submenu) .mRange input:focus-visible { outline: none; }
 :is(#menu, #submenu) .mRange input:focus-visible::-webkit-slider-thumb { border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
 :is(#menu, #submenu) .mRange input:focus-visible::-moz-range-thumb { border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }

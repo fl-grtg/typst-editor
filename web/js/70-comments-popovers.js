@@ -654,7 +654,7 @@ function movePop() {
   if ($('cmWrap').hidden && boxes.length) {
     const anchor = boxes[0], above = Math.max(0, anchor.top - r.top - 8), below = Math.max(0, r.bottom - anchor.bottom - 8)
     const up = above > below, available = Math.max(above, below), height = Math.min(pop.scrollHeight, uiPx(360), available)
-    pop.style.visibility = ''; pop.style.maxHeight = Math.max(40, Math.min(uiPx(360), available)) + 'px'
+    pop.style.visibility = ''; pop.style.maxHeight = Math.max(uiPx(40), Math.min(uiPx(360), available)) + 'px'
     pop.style.top = Math.max(0, up ? anchor.top - r.top - height - 8 : anchor.bottom - r.top + 8) + 'px'
     pop.style.left = Math.max(8, Math.min(anchor.left - r.left, r.width - pop.offsetWidth - 8)) + 'px'
     return
@@ -665,17 +665,17 @@ function movePop() {
   const above = Math.max(0, top - Math.max(r.top, editor.top) - 10)
   const below = Math.max(0, Math.min(r.bottom, editor.bottom) - bottom - 10)
   const wanted = Math.min(pop.scrollHeight, uiPx(360))
-  const up = popUp != null && (popUp ? above : below) >= 90 ? popUp : above >= wanted || (below < wanted && above >= below)
+  const up = popUp != null && (popUp ? above : below) >= uiPx(90) ? popUp : above >= wanted || (below < wanted && above >= below)
   const available = up ? above : below
-  if (available < 90) {
+  if (available < uiPx(90)) {
     pop.style.visibility = 'hidden'
     if (++popLayoutTries > 3) return
-    const padding = Math.min(uiPx(360), Math.max(uiPx(160), wanted)) + 24
+    const padding = Math.min(uiPx(360), Math.max(uiPx(160), wanted)) + uiPx(24)
     if (cm.contentDOM.style.paddingTop !== padding + 'px') {
       cm.contentDOM.style.paddingTop = padding + 'px'
       cm.dispatch({ effects: EditorView.scrollIntoView(Math.min(from, text.length), { y: 'start', yMargin: padding }) })
       requestAnimationFrame(() => { pvSelfWrite(cm.scrollDOM); movePop() }) // placement, not a reader scroll
-    } else if (!first || first.top < editor.top + 90) {
+    } else if (!first || first.top < editor.top + uiPx(90)) {
       cm.scrollDOM.scrollTop = Math.max(0, cm.lineBlockAt(Math.min(from, text.length)).top - padding)
       pvSelfWrite(cm.scrollDOM) // popover placement is no reader scroll
       requestAnimationFrame(movePop)

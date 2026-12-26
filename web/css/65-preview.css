@@ -11,7 +11,7 @@ body.read #preview { padding-top: 24PX; }
 #preview .empty { max-width: 420px; margin: 12vh auto 0; text-align: center; color: var(--sub); font-size: 13.5px; line-height: 1.55; }
 #preview .empty button { display: block; margin: 14px auto 0; }
 #cdnLine { display: none; position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 10; padding: 5px 13px; font-size: 12px; color: var(--sub); background: var(--card); border-radius: 16px; box-shadow: var(--sh-pop); white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis; }
-.spin, .exporting::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -3px; border: 2px solid var(--line-2); border-top-color: var(--text); border-radius: 50%; animation: sp .8s linear infinite; }
+.spin, .exporting::before { content: ""; display: inline-block; width: 14px; width: round(14px, 1PX); height: 14px; height: round(14px, 1PX); margin-right: 8px; vertical-align: -3px; border: 2px solid var(--line-2); border-width: round(2px, 1PX); border-top-color: var(--text); border-radius: 50%; animation: sp .8s linear infinite; }
 #exportBtn.exporting::before, #mobileExport.exporting::before { margin-right: 0; }
 .exporting > svg { display: none; }
 @keyframes sp { to { transform: rotate(360deg); } }
@@ -95,8 +95,8 @@ body.present-switch .pvPage { transition: none !important; }
 .pvInk .pvMark.hot { fill-opacity: .42; }
 .pvInk .pvMark.on { fill-opacity: .5; }
 body.present :is(.pvInk, .pvGrip), body.present :is(.pvBar, .pvTip, #pvCard) { display: none; }
-.pvGrip { position: absolute; width: 44px; height: 44px; margin: -10px 0 0 -22px; z-index: 2; touch-action: none; }
-.pvGrip::before { content: ''; position: absolute; left: 15px; top: 10px; width: 14px; height: 14px; border-radius: 50%; background: #2f7bf6; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(15, 17, 22, .4); }
+.pvGrip { position: absolute; width: 44PX; height: 44PX; margin: -10PX 0 0 -22PX; z-index: 2; touch-action: none; } /* PX: a touch target on the printed page stays 44 real px at every interface size */
+.pvGrip::before { content: ''; position: absolute; left: 15PX; top: 10PX; width: 14PX; height: 14PX; border-radius: 50%; background: #2f7bf6; box-shadow: 0 0 0 2PX #fff, 0 1PX 4PX rgba(15, 17, 22, .4); }
 .pvBar { position: absolute; z-index: 16; display: flex; gap: 2px; padding: 3px; background: var(--card); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--sh-pop); }
 .pvTip { position: absolute; z-index: 16; width: max-content; max-width: calc(100% - 12px); pointer-events: none; background: var(--card); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: var(--sh-pop); }
 .pvBar[hidden], .pvTip[hidden], #pvCard[hidden] { display: none; }

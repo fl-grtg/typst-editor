@@ -65,7 +65,7 @@
 #find #fOptions { position: relative; height: calc(var(--find-row) - 8px); border-radius: var(--r-xs); }
 #fOptions.on, #find .ibtn[aria-expanded="true"] { background: var(--active-bg); color: var(--active-fg); }
 #fToggle[aria-expanded="true"]:hover { background: var(--press); color: var(--text); }
-#fOptions.on::after { content: ''; position: absolute; top: 1px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--acc); }
+#fOptions.on::after { content: ''; position: absolute; top: 1px; right: 2px; width: 5px; width: round(5px, 1PX); height: 5px; height: round(5px, 1PX); border-radius: 50%; background: var(--acc); }
 #find .findNav { display: flex; align-items: center; }
 #fN { font-size: 12px; color: var(--sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #fN:not(:empty) { margin-inline: 3px; }

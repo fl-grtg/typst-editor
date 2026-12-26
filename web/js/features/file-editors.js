@@ -234,6 +234,7 @@ function loadBibUsage() {
     })
   }).catch(() => {})
 }
+addEventListener('resize', () => { if (!bibPanel.hidden) bibPanel.querySelectorAll('textarea[data-bib-h]').forEach(t => t.style.height = uiPx(+t.dataset.bibH) + 'px') }) // field heights follow the interface size without a repaint (focus would be lost)
 function paintBib() {
   const on = /\.bib$/i.test(tplName || tabName(activeFile)) && !!(docId || tplName)
   bibPanel.hidden = !on || bibRaw
@@ -566,10 +567,10 @@ function paintBib() {
     }
     proposalPainters.push(paintProposal); paintProposal()
     row.append(caption); input.value = value; input.spellcheck = false
-    if (multiline) input.style.height = uiPx(Math.min(134, 38 + 18 * (value.split('\n').length - 1))) + 'px'
+    if (multiline) { const bh = Math.min(134, 38 + 18 * (value.split('\n').length - 1)); input.dataset.bibH = bh; input.style.height = uiPx(bh) + 'px' }
     input.readOnly = !editable || !!disabled
     input.oninput = () => {
-      if (multiline) { input.style.height = uiPx(38) + 'px'; input.style.height = Math.min(uiPx(134), Math.max(uiPx(38), input.scrollHeight)) + 'px' }
+      if (multiline) { input.style.height = uiPx(38) + 'px'; input.style.height = Math.min(uiPx(134), Math.max(uiPx(38), input.scrollHeight)) + 'px'; input.dataset.bibH = Math.min(134, Math.max(38, input.scrollHeight * 100 / uiScale)) }
       const latest = parseBib(getT())[bibSelected]
       if (!latest || latest.invalid) return
       const invalid = validation(input.value)
