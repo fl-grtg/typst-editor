@@ -32,7 +32,8 @@ PAPERS = [
 
 async def fetch(url: str, accept: str) -> tuple[int, httpx.Headers, bytes]:
     if "api.openalex.org/works?" in url:
-        first, last = (int(y or d) for y, d in zip(re.search(r"(?:publication_year%3A(\d*)-(\d*)|$)", url).groups(), (0, 9999), strict=True))
+        years = re.search(r"publication_year%3A(\d*)-(\d*)", url)
+        first, last = (int(years[1] or 0), int(years[2] or 9999)) if years else (0, 9999)
         found = [p for p in PAPERS if first <= p["publication_year"] <= last and ("has_pdf_url" not in url or p["best_oa_location"])]
         return 200, httpx.Headers(), json.dumps({"meta": {"count": len(found)}, "results": found}).encode()
     if "api.openalex.org/works/" in url:
