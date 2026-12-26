@@ -47,6 +47,14 @@ Single Sign-On settings (`OIDC_*` and `DISABLE_PASSWORD_LOGIN`) have their own p
 
 Fixed limits: document text can be up to 1 MB, a single binary file up to 10 MB and a project ZIP up to 100 MB both before and after extraction. The request body limit is 32 MB, except for ZIP preview and import, which allow 101 MB including multipart overhead. An imported Word or Markdown file can be up to 32 MB, a Word file also up to 100 MB unpacked, with at most 20 MB per XML part, and its conversion may take 20 seconds and 512 MB of memory. Each user can have one import running or waiting, the server converts one file at a time. A `@preview` package can be up to 64 MB, and the package cache holds up to 1 GB before it drops the packages not used for longest.
 
+## Paper search
+
+| Setting | Default | Description |
+|---|---|---|
+| `OPENALEX_API_KEY` | empty | Optional key for the paper search. The search works without one, but [OpenAlex](https://openalex.org) then allows only about 100 searches a day for everything behind the same internet address. A free key raises that to about 1,000. |
+
+The server sends OpenAlex the search words, the filters and this key, nothing about users or projects.
+
 ## Rate limits
 
 Rate limits are counted per client and endpoint group. All values are requests per minute, except `RATE_REGISTER_PER_HOUR`. Valid range: 1 to 10000.
@@ -85,7 +93,7 @@ Rate limits are counted per client and endpoint group. All values are requests p
 | `RATE_TPLFOLDERS_PER_MIN` | `20` | Template folder operations |
 | `RATE_ZOTERO_PER_MIN` | `30` | Zotero requests (connect, browse, search, import, sync) |
 | `RATE_PACKAGES_PER_MIN` | `300` | Requests per user for `@preview` packages the server has not cached yet, and for the package index. For read links: all package requests per client; packages not cached yet also spend `RATE_READ_PER_MIN` |
-| `RATE_CITE_PER_MIN` | `20` | Citation lookups by DOI, arXiv ID or ISBN |
+| `RATE_CITE_PER_MIN` | `20` | Paper searches and citation lookups by DOI, arXiv ID or ISBN |
 | `RATE_IMPORT_PER_MIN` | `10` | Imports of Word and Markdown files |
 
 Behind a reverse proxy, rate limits only work per client if proxy headers are trusted. Otherwise all users share the proxy's bucket. See [Reverse proxy and TLS](reverse-proxy.md).

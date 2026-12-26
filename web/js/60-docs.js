@@ -402,7 +402,7 @@ function reanchorSideMenu() { // an open row menu moves to the new row instead o
   if (window.reanchorSidebarMenu) window.reanchorSidebarMenu()
 }
 let wsShown = '', wsAt = '', wsLast = '', lastSideView = 'all' // project panel: the project it shows, the doc/file it last followed, the project a module or trash peek keeps, last open slot view
-let reviewProject = ''
+let reviewProject = '', srcProject = '', srcOn = false, srcLastText = '' // the two project panels; the last Typst text shown, where a quote or citation goes
 function syncWs() { // an open project gets its own panel: the slot shows either the open project, all projects, or nothing (rail only)
   const b = document.body.classList
   const mobile = mobileLayout.matches
@@ -412,7 +412,7 @@ function syncWs() { // an open project gets its own panel: the slot shows either
   const p = !mobile && project ? wsLast : ''
   const review = project && project.role !== 'guest' ? wsLast : ''
   syncProjectComments(review)
-  if ((!review || mobile) && b.contains('reviewon')) { b.remove('reviewon'); b.remove('wsoff') }
+  if ((!review || mobile) && (b.contains('reviewon') || b.contains('srcon'))) { b.remove('reviewon'); b.remove('srcon'); b.remove('wsoff') }
   const at = aside ? wsAt : p && p + '/' + docId + '/' + activeFile
   const sub = b.contains('modon') ? 'modules' : b.contains('trashon') ? 'trash' : ''
   if (at !== wsAt) {
@@ -421,10 +421,10 @@ function syncWs() { // an open project gets its own panel: the slot shows either
     if (!p && wsAt && !mobile && !b.contains('wsoff') && !sub) b.remove('noside') // back home from an open project panel: show all projects again
     wsAt = at
   }
-  const activeSub = !mobile && b.contains('noside') ? (b.contains('reviewon') ? 'review' : sub) : ''
+  const activeSub = !mobile && b.contains('noside') ? (b.contains('reviewon') ? 'review' : b.contains('srcon') ? 'sources' : sub) : ''
   if (mobile) {
     const side = $('side').dataset
-    if ((side.mtab === 'ws' && !project) || (side.mtab === 'review' && $('reviewSide').hidden)) side.mtab = 'all'
+    if ((side.mtab === 'ws' && !project) || ((side.mtab === 'review' || side.mtab === 'sources') && $('reviewSide').hidden)) side.mtab = 'all'
     wsShown = side.mtab === 'ws' && !b.contains('noside') ? wsLast : ''
   } else wsShown = p && b.contains('noside') && !b.contains('wsoff') && !activeSub ? p : ''
   b.toggle('ws', !!project); b.toggle('wson', !!wsShown)
@@ -435,7 +435,7 @@ function syncWs() { // an open project gets its own panel: the slot shows either
   if (document.querySelector) {
     document.querySelector('.sbRail [data-rail="docs"]')?.setAttribute('aria-pressed', String(view === 'all'))
     const current = document.querySelector('.sbRail [data-rail="ws"]')
-    for (const [button, available, name] of [[current, project, 'ws'], [$('reviewRail'), review, 'review']]) {
+    for (const [button, available, name] of [[current, project, 'ws'], [$('reviewRail'), review, 'review'], [$('srcRail'), review, 'sources']]) {
       button.disabled = mobile && !available
       button.setAttribute('aria-pressed', String(view === name))
       if (!mobile || project) button.removeAttribute('aria-description')
@@ -444,6 +444,7 @@ function syncWs() { // an open project gets its own panel: the slot shows either
     document.querySelector('.sbRail [data-rail="modules"]')?.setAttribute('aria-pressed', String(view === 'modules'))
     document.querySelector('.sbRail [data-rail="trash"]')?.setAttribute('aria-pressed', String(view === 'trash'))
   }
+  syncSources(review, view === 'sources')
   for (const id of ['wsQ', 'modQ']) { // one query: each panel shows its own hits of the same search
     if ($(id).value !== $('q').value) $(id).value = $('q').value
     $(id + 'Clear').hidden = !$(id).value

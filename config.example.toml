@@ -20,6 +20,7 @@ OIDC_AUTO_REGISTER = true # Automatically create accounts on first OIDC login (i
 OIDC_AUTO_REDIRECT = false # Automatically redirect signed-out visitors to the OIDC provider.
 DISABLE_PASSWORD_LOGIN = false # Disable local username/password login and registration (requires OIDC to be configured).
 ALLOW_LOCAL_WEBHOOKS = false # Allow HTTP and private/local agent webhook URLs (default false: public HTTPS on port 443 only).
+OPENALEX_API_KEY = "" # Optional free key from openalex.org: about 1000 paper searches a day instead of 100.
 SESSION_SECONDS = 1209600 # Session lifetime in seconds (14 days).
 MAX_DOCS_PER_USER = 100 # Max docs per user.
 MAX_BYTES_PER_USER = 2147483648 # Max storage bytes per user (2 GB).

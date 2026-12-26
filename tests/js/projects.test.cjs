@@ -395,6 +395,7 @@ test('opening a project swaps the full sidebar for its panel, going home brings 
   c.requestAnimationFrame = f => f()
   c.searchOn = () => c.searching
   c.syncProjectComments = id => { c.review = id }
+  c.syncSources = () => {}
   vm.runInContext(fn + '; globalThis.sync = syncWs; globalThis.shown = () => wsShown', c)
   const open = (doc, project, file = '') => { c.docId = doc; c.docProject = project; c.activeFile = file; c.sync() }
 

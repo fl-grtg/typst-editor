@@ -1,0 +1,41 @@
+/* Sources panel and paper search */
+#srcSide .citeTabs { flex: none; margin-bottom: 10px; }
+.srcPane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.srcPane[hidden] { display: none; }
+.srcRow { position: relative; padding: 9px 34px 9px 8px; border-radius: var(--r-sm); cursor: pointer; }
+.srcRow:is(:hover, :focus-visible, .drop) { background: var(--hover); }
+.srcRow:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+.srcTitle, .paperTitle { font-size: 13px; line-height: 1.4; font-weight: 550; color: var(--text); overflow-wrap: anywhere; }
+.srcTitle { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.srcMeta, .paperMeta { margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--sub); overflow-wrap: anywhere; }
+.srcFacts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 3px; font-size: 11.5px; color: var(--sub); }
+.srcFacts svg { width: 13px; height: 13px; }
+.srcFacts span { display: inline-flex; align-items: center; gap: 3px; }
+.srcNew { color: var(--faint); }
+.srcMore { position: absolute; top: 6px; right: 4px; width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--sub); opacity: 0; }
+:is(.srcRow:hover, .srcRow:focus-within) .srcMore, .srcMore[aria-expanded="true"] { opacity: 1; }
+.srcMore:hover { background: var(--press); color: var(--text); }
+#srcSide .histEmpty { padding: 12px 8px; font-size: 12.5px; color: var(--sub); text-align: center; }
+#srcSide .histEmpty .btn { display: block; margin: 10px auto 0; }
+.srcFind { gap: 8px; }
+.srcFind > * { flex: none; }
+.paperFilters { display: flex; align-items: center; gap: 12px; font-size: 12.5px; }
+.paperFilters .citeSearch { width: 96px; min-height: 30px; padding: 4px 9px; font-size: 12.5px; }
+.paperFilters label { display: inline-flex; align-items: center; gap: 6px; color: var(--text); cursor: pointer; }
+.paperList { display: flex; flex-direction: column; }
+.paperCard { padding: 11px 4px; border-bottom: 1px solid var(--line); }
+.paperAbstract { margin-top: 4px; font-size: 12px; color: var(--sub); }
+.paperAbstract summary { width: fit-content; cursor: pointer; border-radius: var(--r-xs); }
+.paperAbstract summary:hover { color: var(--text); }
+.paperAbstract p { margin: 4px 0 0; color: var(--text); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.paperActions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 7px; font-size: 11.5px; color: var(--sub); }
+.paperActions .btn { min-height: 27px; padding: 3px 9px; font-size: 12px; }
+.paperFree { margin-left: 2px; }
+.srcFind .citeControls[hidden] { display: none; }
+.paperHas { display: inline-flex; align-items: center; gap: 4px; color: var(--addition); font-weight: 550; }
+.paperHas svg { width: 13px; height: 13px; }
+.paperMore { align-self: center; margin: 12px 0; }
+.citePicker .paperList { max-height: 46vh; overflow-y: auto; }
+.touch-input .srcMore { opacity: 1; }
+.touch-input :is(.paperActions .btn, .paperFilters .citeSearch) { min-height: 38px; }
+.touch-input .srcMore { width: 38px; height: 38px; }

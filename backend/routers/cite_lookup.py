@@ -1,4 +1,4 @@
-"""Citation lookup by DOI, arXiv ID or ISBN, and adding the result to a project .bib that is not the open tab."""
+"""Paper search, citation lookup by DOI, arXiv ID or ISBN, and adding the result to a project .bib that is not the open tab."""
 from __future__ import annotations
 
 import asyncio
@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
 from backend import deps
-from backend.services import cite_lookup, cite_project
+from backend.services import cite_lookup, cite_project, paper_search
 from backend.services import zotero as zotero_svc
 
 router = APIRouter()
@@ -22,6 +22,13 @@ class CiteReq(BaseModel):
 async def lookup(req: Request, q: str = Query(min_length=1, max_length=500), user: str = Depends(deps.me)) -> dict:
     deps.limited(req, "cite", user)
     return await cite_lookup.lookup(q)
+
+
+@router.get("/api/papers/search")
+async def search(req: Request, q: str = Query(min_length=1, max_length=300), since: int = Query(0, ge=0, le=2200), free: bool = False,
+                 page: int = Query(1, ge=1, le=paper_search.MAX_PAGE), user: str = Depends(deps.me)) -> dict:
+    deps.limited(req, "cite", user)
+    return await paper_search.search(q, since, free, page)
 
 
 @router.post("/api/projects/{project_id}/cite")

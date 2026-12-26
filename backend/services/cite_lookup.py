@@ -1,6 +1,6 @@
 """Look up one DOI, arXiv ID or ISBN in public catalogues: identifier parsing and the requests.
 
-Only fixed hosts are contacted, and they receive nothing but the identifier. cite_entry.py turns their answers into BibLaTeX.
+Only fixed hosts are contacted, and they receive nothing but the identifier (or the search words, see paper_search.py). cite_entry.py turns their answers into BibLaTeX.
 """
 from __future__ import annotations
 
@@ -19,12 +19,14 @@ from urllib.parse import quote, unquote, urljoin
 import httpx
 from fastapi import HTTPException
 
+from backend import config
 from backend.services import cite_entry, project_git
 
 log = logging.getLogger("typst.cite")
 
-HOSTS = frozenset({"api.crossref.org", "api.datacite.org", "openlibrary.org", "doi.org",
+HOSTS = frozenset({"api.openalex.org", "api.crossref.org", "api.datacite.org", "openlibrary.org", "doi.org",
                    "data.medra.org", "japanlinkcenter.org", "ra.publications.europa.eu"})  # the last three answer doi.org for their own DOIs
+OPENALEX = "api.openalex.org"  # paper search, and papers it found that have no DOI
 CSL_JSON = "application/vnd.citationstyles.csl+json"
 MAX_BYTES = 6_000_000  # papers of large collaborations list thousands of authors
 TIMEOUT = 10.0  # per network operation
@@ -44,6 +46,7 @@ _ARXIV_STAMP = r"(?:\s*\[[a-z][\w.-]{1,20}\])?(?:\s+\d{1,2}\s+[a-z]{3,9}\.?\s+\d
 _ARXIV_ID = r"(?:\d{4}\.\d{4,5}|[a-z][a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d{1,3})?"
 _ARXIV = re.compile(rf"(?:arxiv\s*:\s*|(?:https?://)?(?:[a-z]+\.)?arxiv\.org/(?:abs|pdf|html|format)/|10\.48550/arxiv\.)?({_ARXIV_ID})(?:{_ARXIV_STAMP}|(?:\.pdf)?(?:[?#].*)?/?)", re.IGNORECASE)
 _DOI_URL = re.compile(r"^(?:https?://)?(?:dx\.|www\.)?doi\.org/|^doi\s*:\s*", re.IGNORECASE)
+_OPENALEX_ID = re.compile(r"(?:https?://(?:api\.)?openalex\.org/(?:works/)?)?(W\d{2,12})", re.IGNORECASE)
 _BIORXIV_VERSION = re.compile(r"(10\.(?:1101|64898)/[\d.]*\d)v\d+(?:\..*)?$")
 _PAGE_SUFFIX = re.compile(r"/(?:full|pdf|epdf|abstract|html|meta|summary)(?:/.*)?$", re.IGNORECASE)
 
@@ -77,8 +80,10 @@ def _isbn(text: str) -> str | None:
 
 
 def identify(raw: str) -> tuple[str, str]:
-    """('doi' | 'arxiv' | 'isbn', normalized identifier) of pasted text, or 400."""
+    """('doi' | 'arxiv' | 'isbn' | 'openalex', normalized identifier) of pasted text, or 400."""
     text = raw.strip().strip("<>").strip()
+    if m := _OPENALEX_ID.fullmatch(text):
+        return "openalex", m.group(1).upper()
     if m := _ARXIV.fullmatch(unquote(_DOI_URL.sub("", text))):
         return "arxiv", re.sub(r"\.[a-z]{2}(?=/)", "", m.group(1).lower())  # math.GT/0309136 is registered as math/0309136
     if isbn := _isbn(text):
@@ -110,9 +115,12 @@ async def _fetch(url: str, accept: str) -> tuple[int, httpx.Headers, bytes]:
         raise _unavailable() from exc
     if not ipaddress.ip_address(address).is_global:
         raise _unavailable()
+    request_headers = {"Host": parsed.host, "User-Agent": "typst-editor", "Accept": accept}
+    if parsed.host == OPENALEX and config.load().OPENALEX_API_KEY:
+        request_headers["Authorization"] = f"Bearer {config.load().OPENALEX_API_KEY}"  # as a header, so it never ends up in a logged URL
     async with (
         httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=False, trust_env=False) as client,
-        client.stream("GET", parsed.copy_with(host=address), headers={"Host": parsed.host, "User-Agent": "typst-editor", "Accept": accept},
+        client.stream("GET", parsed.copy_with(host=address), headers=request_headers,
                       extensions={"sni_hostname": parsed.host}) as resp,
     ):
         body = bytearray()
@@ -150,6 +158,8 @@ async def _get_json(url: str, accept: str = "application/json") -> Any:
             continue
         if status != 200:
             log.warning("citation lookup: HTTP %s from %s", status, httpx.URL(url).host)
+            if status == 429 and httpx.URL(url).host == OPENALEX:
+                raise _error(503, "budget", "The search service allows no more searches from this server today")
             raise _unavailable()
         try:
             return await asyncio.to_thread(json.loads, body)
@@ -185,6 +195,15 @@ async def _arxiv(arxiv_id: str) -> dict[str, Any] | None:
     # arXiv registers a DOI for every paper, and DataCite has the names already split into given and family name.
     work = await _datacite("10.48550/arXiv." + re.sub(r"v\d+$", "", arxiv_id))
     return await asyncio.to_thread(cite_entry.from_datacite, work, arxiv_id) if work else None
+
+
+async def _openalex(work_id: str) -> dict[str, Any] | None:
+    work = await _get_json(f"https://{OPENALEX}/works/{work_id}?select=doi,title,type,publication_date,publication_year,authorships,primary_location,biblio")
+    if not isinstance(work, dict):
+        return None
+    if (m := _DOI.search(str(work.get("doi") or ""))) and (entry := await _doi(m.group(0))):
+        return entry  # the registry of the DOI knows the paper better
+    return await asyncio.to_thread(cite_entry.from_openalex, work)
 
 
 async def _isbn_book(isbn: str) -> tuple[dict[str, Any] | None, bool]:
@@ -224,7 +243,7 @@ async def _resolve(key: tuple[str, str], ident: str) -> dict[str, Any] | None:
             if kind == "isbn":
                 entry, complete = await _isbn_book(ident)
             else:
-                entry = await (_doi if kind == "doi" else _arxiv)(ident)
+                entry = await {"doi": _doi, "arxiv": _arxiv, "openalex": _openalex}[kind](ident)
     except TimeoutError as exc:
         raise _unavailable() from exc
     except ValueError as exc:  # the finished entry did not parse: never hand it out

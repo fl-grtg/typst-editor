@@ -250,6 +250,7 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #side:not([data-mtab="all"]) .sbPanel > :not(#userBox),
   #side:not([data-mtab="ws"]) #wsSide,
   #side:not([data-mtab="review"]) #reviewSide,
+  #side:not([data-mtab="sources"]) #srcSide,
   #side:not([data-mtab="modules"]) #modSide,
   #side:not([data-mtab="trash"]) #trashSide { display: none; }
   @media (prefers-reduced-motion: no-preference) {

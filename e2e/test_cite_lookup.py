@@ -1,16 +1,8 @@
 """Citation lookup in the browser with a mocked answer: keyboard flow in the .bib view, then the cite picker."""
-import os
 import re
-import socket
-import subprocess
-import sys
-import time
-import urllib.request
-from contextlib import suppress
-from pathlib import Path
 
 import pytest
-from helpers import doc_project, file_text, put_file, register, wait_doc_sync
+from helpers import cite_server, doc_project, file_text, put_file, register, wait_doc_sync
 from playwright.sync_api import expect
 
 FOUND = {"kind": "doi", "id": "10.1/x", "key": "doe2020", "type": "article", "title": "On Things", "year": "2020", "container": "Journal", "doi": "10.1/x",
@@ -20,30 +12,8 @@ FOUND = {"kind": "doi", "id": "10.1/x", "key": "doe2020", "type": "article", "ti
 
 @pytest.fixture(scope="module")
 def base_url(tmp_path_factory):
-    """A server of its own: the lookup happens on the server, and tests must not reach the real catalogues."""
-    data = tmp_path_factory.mktemp("cite-data")
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    env = {**os.environ, "DATA_DIR": str(data), "REGISTRATION": "open", "RATE_REGISTER_PER_HOUR": "1000", "RATE_CITE_PER_MIN": "1000"}
-    url = f"http://127.0.0.1:{port}"
-    with open(data / "server.log", "wb") as log:
-        proc = subprocess.Popen([sys.executable, str(Path(__file__).with_name("cite_server.py")), str(port), "stress" if os.environ.get("E2E_STRESS") == "1" else ""],
-                                cwd=Path(__file__).resolve().parents[1], env=env, stdout=log, stderr=subprocess.STDOUT)
-        try:
-            deadline = time.monotonic() + 60
-            while True:
-                try:
-                    urllib.request.urlopen(url + "/healthz", timeout=1).close()
-                    break
-                except OSError:
-                    assert time.monotonic() < deadline, (data / "server.log").read_text(errors="replace")[-2000:]
-                    with suppress(subprocess.TimeoutExpired):  # try again, or stop at once when the server gave up
-                        pytest.fail(f"server exited with {proc.wait(0.2)}: " + (data / "server.log").read_text(errors="replace")[-2000:])
-            yield url
-        finally:
-            proc.terminate()
-            proc.wait(timeout=10)
+    with cite_server(tmp_path_factory.mktemp("cite-data")) as url:
+        yield url
 
 
 def test_lookup_adds_by_keyboard_and_the_picker_cites_it(page):

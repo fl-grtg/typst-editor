@@ -9,7 +9,7 @@ const citeIsbns = s => String(s || '').split(/[,;\s]+/).map(x => x.replace(/-/g,
 function citeEntriesOf(text, path) { // entries of one .bib text with what tells whether two are the same work
   return parseBib(text).filter(e => e.key && !e.invalid).map(e => {
     const v = name => bibField(e, name)?.value || ''
-    return { key: e.key, path, type: e.type.toLowerCase(), title: v('title'), creators: zoteroEntryCreators(e), year: v('year') || v('date'), doi: v('doi'),
+    return { key: e.key, path, type: e.type.toLowerCase(), title: v('title'), creators: zoteroEntryCreators(e), author: v('author') || v('editor'), year: v('year') || v('date'), doi: v('doi'),
       eprint: v('eprint'), eprinttype: v('eprinttype'), archiveprefix: v('archiveprefix'), isbn: v('isbn') }
   })
 }
@@ -53,7 +53,7 @@ function citeLookupError(e) {
   if (e.status === 429) return t('cite.tooMany')
   const code = e.detail?.code
   return code === 'invalid' ? t('cite.invalid') : code === 'not_found' ? t('cite.notFound') : code === 'no_metadata' ? t('cite.noMetadata')
-    : code === 'unsupported' ? t('cite.unsupported') : code === 'unavailable' ? t('cite.unavailable') : e.message
+    : code === 'unsupported' ? t('cite.unsupported') : code === 'unavailable' ? t('cite.unavailable') : code === 'budget' ? t('sources.budget') : e.message
 }
 
 // ready(): refreshes what duplicate and freeKey compare with, before every lookup.
@@ -169,10 +169,10 @@ function openCiteLookup() { // the open .bib tab or global .bib module: the entr
 }
 window.openCiteLookup = openCiteLookup
 
-function mountCitePickerLookup(pane, { state, isCurrent, isDismissed, close, insertKey }) {
+function citeTargetSelect(state) { // which .bib file takes a new entry
   const controls = el('div', 'citeControls single'), bibSel = el('select')
   bibSel.setAttribute('aria-label', t('zotero.targetBib'))
-  let texts = new Map(), picked = false
+  let picked = false
   const paintFiles = () => {
     if (!picked && !lastFiles.some(f => f.path === state.bibPath)) state.bibPath = defaultCiteBibPath()
     bibSel.replaceChildren(...[...new Set([...lastFiles.map(f => f.path).filter(zoteroCiteTarget), state.bibPath])].map(path => { const o = el('option', null, path); o.value = path; return o }))
@@ -181,6 +181,18 @@ function mountCitePickerLookup(pane, { state, isCurrent, isDismissed, close, ins
   paintFiles()
   bibSel.onchange = () => { picked = true; state.bibPath = bibSel.value }
   controls.append(bibSel)
+  return { controls, paintFiles }
+}
+// The server appends it under the project lock and as a live edit when a co-author has the file open; it checks duplicates and keys once more.
+async function citeAdd(id, bibPath) {
+  const res = await api('POST', `/api/projects/${docProject}/cite`, { q: id, bib_path: bibPath })
+  if (res.added) { filesDirty = true; await loadProjectFiles(true); sidebarFresh().catch(() => {}) }
+  return { ...res, message: t(res.added ? 'zotero.citedAdded' : 'zotero.citedExisting', { key: res.key, path: res.bib_path }) }
+}
+
+function mountCitePickerLookup(pane, { state, isCurrent, isDismissed, close, insertKey }) {
+  const { controls, paintFiles } = citeTargetSelect(state)
+  let texts = new Map()
   mountCiteLookup(pane, {
     state, controls,
     ready: async () => { texts = await citeProjectTexts(); paintFiles() },
@@ -190,12 +202,10 @@ function mountCitePickerLookup(pane, { state, isCurrent, isDismissed, close, ins
     use: dup => { close(); insertKey(dup.key, dup.path) },
     add: async found => {
       if (!isCurrent()) { close(); return }
-      // The server appends it under the project lock and as a live edit when a co-author has the file open; it checks duplicates and keys once more.
-      const res = await api('POST', `/api/projects/${docProject}/cite`, { q: found.id, bib_path: state.bibPath })
-      if (res.added) { filesDirty = true; await loadProjectFiles(true); sidebarFresh().catch(() => {}) }
+      const res = await citeAdd(found.id, state.bibPath)
       if (isDismissed()) return // closed while it was saved: the entry stays, the text is left alone
       close()
-      insertKey(res.key, res.bib_path, t(res.added ? 'zotero.citedAdded' : 'zotero.citedExisting', { key: res.key, path: res.bib_path }))
+      insertKey(res.key, res.bib_path, res.message)
     },
   })
 }

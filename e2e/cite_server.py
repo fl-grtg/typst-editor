@@ -12,7 +12,29 @@ from backend.services import cite_lookup
 ARTICLE = json.loads((Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "cite" / "crossref-article.json").read_text(encoding="utf-8"))
 
 
+def _paper(ident: str, doi: str, title: str, authors: list[str], year: int, cited: int, journal: str, abstract: str, pdf: str = "") -> dict:
+    return {"id": f"https://openalex.org/{ident}", "doi": f"https://doi.org/{doi}" if doi else None, "display_name": title, "title": title, "type": "article",
+            "publication_year": year, "publication_date": f"{year}-03-01", "cited_by_count": cited, "authorships": [{"author": {"display_name": a}} for a in authors],
+            "primary_location": {"source": {"display_name": journal, "type": "journal"}}, "biblio": {}, "best_oa_location": {"is_oa": True, "pdf_url": pdf} if pdf else None,
+            "locations": [{"is_oa": True, "pdf_url": pdf}] if pdf else [], "abstract_inverted_index": {word: [i] for i, word in enumerate(dict.fromkeys(abstract.split()))}}
+
+
+PAPERS = [
+    _paper("W100", "", "Rain gardens in dense cities", ["Ada Example", "Bo Sample"], 2021, 1280, "Journal of Urban Water",
+           "We measured how small planted basins hold back heavy rain over three summers.", "https://papers.example/rain.pdf"),
+    _paper("W200", "10.1038/nature14539", "Deep learning", ["Yann LeCun", "Yoshua Bengio", "Geoffrey Hinton"], 2015, 71204, "Nature", "Representation learning with many layers."),
+    _paper("W300", "", "Street trees and summer heat", ["Cy Placeholder"], 2018, 342, "City Climate", "Shade lowers the surface temperature of paved streets."),
+]
+
+
 async def fetch(url: str, accept: str) -> tuple[int, httpx.Headers, bytes]:
+    if "api.openalex.org/works?" in url:
+        since = url.partition("from_publication_date%3A")[2][:4] or "0"
+        found = [p for p in PAPERS if p["publication_year"] >= int(since) and ("has_pdf_url" not in url or p["best_oa_location"])]
+        return 200, httpx.Headers(), json.dumps({"meta": {"count": len(found)}, "results": found}).encode()
+    if "api.openalex.org/works/" in url:
+        paper = next((p for p in PAPERS if p["id"].rsplit("/", 1)[1] + "?" in url or p["doi"] and "10.1038%2Fnature14539" in url), None)
+        return (200 if paper else 404), httpx.Headers(), json.dumps(paper).encode()
     known = "10.1038%2Fnature14539" in url
     return (200 if known else 404), httpx.Headers(), json.dumps(ARTICLE).encode() if known else b""
 

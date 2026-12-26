@@ -212,7 +212,9 @@
       if (shown('dlTyp')) list.push(it(t('menu.export'), null, { submenu: exportItems, icon: $('exportBtn').querySelector('svg').outerHTML }))
       if (list.length) list = [{ quick: list }, SEP]
       list.push(it(t('menu.find'), function () { scRun('find') }, { icon: document.querySelector('.qIco').outerHTML }))
-      list.push(it(t('nav.files'), function () { scRun('files') }, { icon: document.querySelector('[data-rail="ws"] svg').outerHTML }), SEP)
+      list.push(it(t('nav.files'), function () { scRun('files') }, { icon: document.querySelector('[data-rail="ws"] svg').outerHTML }))
+      if (!$('srcSide').hidden) list.push(it(t('sources.title'), function () { window.setSide(false, false, 'sources') }, { icon: $('srcRail').querySelector('svg').outerHTML }))
+      list.push(SEP)
     }
     list.push(it(t('shell.menuFile'), null, { icon: $('fmtDoc').querySelector('svg').outerHTML, submenu: function () {
       var items = DEF.file(), tab = document.querySelector('#tabs .tabw.on button.tx')
@@ -785,11 +787,8 @@
       window.setSide(false, true)
     },
     docs: function () { if (window.mobileLayout.matches) window.setSide(false, false, 'all'); else section('ownH') },
-    review: function () {
-      var side = $('reviewSide')
-      if (!side || side.hidden) { if (window.toast) window.toast(t('shell.wsNone')); return }
-      window.setSide(false, false, 'review')
-    },
+    review: function () { projectPanel('review') },
+    sources: function () { projectPanel('sources') },
     modules: function () { window.setSide(false, false, 'modules') },
     trash: function () { window.setSide(false, false, 'trash') },
     theme: function () { setTheme(effective() === 'dark' ? 'light' : 'dark') },
@@ -815,6 +814,11 @@
       place(av, 'left')
       focusItem(0)
     }
+  }
+  function projectPanel(name) { // both exist only for members of an open project
+    var side = $('reviewSide')
+    if (!side || side.hidden) { if (window.toast) window.toast(t('shell.wsNone')); return }
+    window.setSide(false, false, name)
   }
   document.querySelectorAll('[data-rail]').forEach(function (b) {
     b.addEventListener('click', function (e) {

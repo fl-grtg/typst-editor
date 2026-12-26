@@ -372,3 +372,29 @@ def from_open_library(book: dict[str, Any], isbn: str) -> dict[str, Any]:
     fields = {"date": year.group(0) if year else "", "publisher": clean(publishers[0].get("name")) if publishers else "",
               "location": clean(places[0].get("name")) if places else "", "isbn": isbn}
     return _build("book", _with_subtitle(clean(book.get("title")), clean(book.get("subtitle"))), [c for c in creators if c], fields)
+
+
+_OPENALEX_TYPES = {"article": "journal-article", "review": "journal-article", "letter": "journal-article", "preprint": "posted-content", "book-chapter": "book-chapter",
+                   "book": "book", "dissertation": "dissertation", "report": "report", "dataset": "dataset"}
+
+
+def from_openalex(work: dict[str, Any]) -> dict[str, Any]:
+    """Entry of a paper without a DOI, through the Crossref field names."""
+    def part(row: Any, name: str) -> dict[str, Any]:
+        value = row.get(name) if isinstance(row, dict) else None
+        return value if isinstance(value, dict) else {}
+
+    source, biblio = part(part(work, "primary_location"), "source"), part(work, "biblio")
+    kind = _OPENALEX_TYPES.get(str(work.get("type")), "other")
+    if kind == "journal-article" and source.get("type") == "conference":
+        kind = "proceedings-article"
+    people = []
+    for row in _dicts(work.get("authorships"), MAX_CREATORS + 1):
+        if name := clean(part(row, "author").get("display_name")):
+            person = zotero_bib.names(escape(name), "author")  # one string per person: the same split as for typed entries
+            people.append({"family": person[0]["lastName"], "given": person[0]["firstName"]} if person and "lastName" in person[0] else {"name": name})
+    pages = "-".join(p for k in ("first_page", "last_page") if (p := clean(biblio.get(k))))
+    parts = re.findall(r"\d+", str(work.get("publication_date") or work.get("publication_year") or ""))[:3]
+    return from_crossref({"type": kind, "title": [work.get("title")], "author": people, "issued": {"date-parts": [[int(x) for x in parts]]},
+                          "container-title": [source.get("display_name")] if kind != "posted-content" else [], "publisher": source.get("host_organization_name"),
+                          "volume": biblio.get("volume"), "issue": biblio.get("issue"), "page": pages, "DOI": work.get("doi")})
