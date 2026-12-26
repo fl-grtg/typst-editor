@@ -20,13 +20,16 @@ def _connect_without_fsync(*args, **kwargs):
 
 sqlite3.connect = _connect_without_fsync  # type: ignore[assignment]
 
-from backend import auth, convert, convert_export, main, pandoc  # noqa: E402
+from backend import auth, convert, convert_export, convert_tex, main, pandoc  # noqa: E402
 
 auth.CURRENT_ROUNDS = 10_000  # 600k PBKDF2 rounds cost ~0.3s per register/login; the browser suite tests no hashing
 # CI's browser jobs have no Pandoc. The real conversion has its own tests (tests/test_convert*.py).
 pandoc.command = lambda: ["pandoc"]
 convert.convert = lambda kind, data, info: {"text": "= Imported text", "images": [], "bibliography": "",
                                             "issues": {"comment": 2, "header_footer": 1, "formula": 3} if kind == "docx" else {}}
+convert_tex.convert = lambda main, texts, pictures, files, lang, bib_name: {
+    "text": f'#let todo(body) = highlight(body)\n= From {main}\n#todo[Drawing not converted]', "bibliography": "@book{a, title={T}}",
+    "issues": {"drawing": 1, "formula": 1}, "marks": 2, "sources": []}
 convert_export.convert = lambda kind, main_text, files: {"data": main_text.encode(), "suffix": kind,
                                                            "issues": {"image": 1, "picture": 2, "script": 1} if "broken" in main_text else {"picture": 2}}
 

@@ -14,7 +14,7 @@ from fastapi import HTTPException
 
 from backend import config, db, deps
 from backend.constants import EXPORT_MAX, MAX_TXT, PROJECT_ZIP_MAX, TITLE_MAX, UPLOAD_MAX
-from backend.services import project_files, projects, quota, resources
+from backend.services import project_files, projects, quota, resources, tex_import
 from backend.services.docfiles import safe_name
 from backend.services.sidebar import notify_sidebar
 
@@ -57,6 +57,13 @@ def zip_preview(data: bytes | BinaryIO) -> dict:
         with _open_zip(data) as archive:
             texts = _typ_texts(archive)
             others = sorted(e.filename for e in _entries(archive) if e.filename not in texts and not _is_git(e.filename))
+            sizes = {e.filename: e.file_size for e in _entries(archive)}
+
+            def read(name: str) -> str:
+                with archive.open(name) as stream:
+                    return tex_import.decode(stream.read(MAX_TXT))
+
+            tex = [] if texts else tex_import.documents([n for n in others if sizes[n] <= MAX_TXT], read)
             git = {e.filename[5:]: archive.read(e) for e in _entries(archive) if e.filename in (".git/config", ".git/HEAD") and e.file_size <= 65536}
     except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError, EOFError) as e:
         raise HTTPException(400, "Invalid or unsupported ZIP") from e
@@ -69,7 +76,7 @@ def zip_preview(data: bytes | BinaryIO) -> dict:
     from backend.services.project_git import remote_of
 
     out = {"entries": sorted(texts), "suggested": sorted(n for n in texts if n not in included_by),
-           "included_by": included_by, "others": others}
+           "included_by": included_by, "others": others, "tex": tex}
     if git:  # a project ZIP with its .git: a new project takes over history, remote and branch
         remote, branch = remote_of(git)
         out["git"] = {"history": True, "remote": remote, "branch": branch if remote else ""}
@@ -87,13 +94,15 @@ def listed(raw: str) -> list[str]:
     return value
 
 
-def read_project_zip(data: bytes | BinaryIO, git: dict[str, bytes] | None = None) -> list[tuple[str, bytes]]:
+def read_project_zip(data: bytes | BinaryIO, git: dict[str, bytes] | None = None, *, latex: list[str] | None = None) -> list[tuple[str, bytes]]:
     """Every file of the ZIP at its path, validated (paths, count, sizes, UTF-8 texts). A top-level .git/ never
-    becomes project files: its entries go to `git` (path below .git/ -> bytes) when given, else they are dropped."""
+    becomes project files: its entries go to `git` (path below .git/ -> bytes) when given, else they are dropped. `latex`: the ZIP can be a LaTeX project: its texts may have an older encoding,
+    hidden files are left out, and so are data files that are too large (their names go into the list)."""
     try:
         with _open_zip(data) as archive:
             files, seen = [], set()
             actual_total = 0
+            has_tex = any(e.filename.lower().endswith(".tex") for e in _entries(archive))
             for item in _entries(archive):
                 name = item.filename
                 if name.startswith("/") or "\\" in name or ".." in PurePosixPath(name).parts or stat.S_ISLNK(item.external_attr >> 16):
@@ -107,12 +116,18 @@ def read_project_zip(data: bytes | BinaryIO, git: dict[str, bytes] | None = None
                     if git is not None:
                         git[name[5:]] = content
                     continue
-                if not name or safe_name(name) != name or name.casefold() in seen:
+                hidden = latex is not None and any(part.startswith(".") for part in name.split("/"))  # .DS_Store, .gitignore, .vscode/...
+                if hidden and not (has_tex and PurePosixPath(name).name.lower() == ".latexmkrc"):
+                    continue
+                if not name or safe_name(name) != name and not hidden or name.casefold() in seen:
                     raise HTTPException(400, "Invalid or duplicate ZIP path")
                 seen.add(name.casefold())
                 text = PurePosixPath(name).suffix.lower() in deps.TEXT_SUFFIX
                 limit = project_files.max_size(name) if text else UPLOAD_MAX
                 if item.file_size > limit:
+                    if latex is not None and has_tex and text and not tex_import.is_source(name):
+                        latex.append(name)
+                        continue
                     raise HTTPException(413, "File in ZIP too large")
                 with archive.open(item) as stream:
                     content = stream.read(limit + 1)
@@ -123,6 +138,10 @@ def read_project_zip(data: bytes | BinaryIO, git: dict[str, bytes] | None = None
                     try:
                         content = content.decode("utf-8-sig").encode("utf-8")
                     except UnicodeDecodeError as e:
+                        if latex is not None and has_tex:
+                            content = tex_import.decode(content).encode()
+                            files.append((name, content))
+                            continue
                         raise HTTPException(400, "Text files in ZIP must be UTF-8") from e
                 files.append((name, content))
             return files

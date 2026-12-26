@@ -103,7 +103,7 @@ def test_a_markdown_zip_keeps_its_other_files(c, fake):
 
 
 @pytest.mark.parametrize("name,data,status,code", [
-    ("a.pdf", b"x", 415, "unsupported_file"), ("noname", b"x", 415, "unsupported_file"), ("a.tex", b"x", 415, "unsupported_file"),
+    ("a.pdf", b"x", 415, "unsupported_file"), ("noname", b"x", 415, "unsupported_file"), ("a.tex.gz", b"x", 415, "unsupported_file"),
     ("a.md", b"\xff\xfe", 400, "not_utf8"), ("a.zip", b"x", 400, "invalid_file"),
     ("a.zip", bundle({"a.md": "a", "b.md": "b"}), 422, "several_documents"), ("a.zip", bundle({"a.txt": "a"}), 422, "no_document"),
     ("a.zip", bundle({"../a.md": "a"}), 400, "invalid_file"),
