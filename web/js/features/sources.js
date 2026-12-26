@@ -158,7 +158,7 @@ function srcMarkRow(id, mark) {
   const kind = srcMarkKind(mark), row = el('div', 'srcMarkRow ' + kind), acts = el('div', 'srcActs'), meta = el('small')
   row.dataset.mark = mark.id
   row.classList.toggle('on', srcCard?.id === mark.id)
-  meta.append([t('sources.pageShort', { n: mark.label }), mark.quoted && t('sources.cited')].filter(Boolean).join(' · '))
+  meta.append(el('i', 'srcDot'), [t('sources.pageShort', { n: mark.label }), mark.quoted && t('sources.cited')].filter(Boolean).join(' · '))
   if (srcOptions.people.length > 1 || mark.username !== user) {
     const av = el('span', 'reviewAv')
     paintAuthorAvatar(av, mark.username)

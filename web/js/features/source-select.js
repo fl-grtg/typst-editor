@@ -48,17 +48,19 @@ srcQuoteBar.hidden = true
 srcQuoteBar.setAttribute('role', 'toolbar'); srcQuoteBar.setAttribute('aria-label', t('sources.selection'))
 srcQuoteBar.onpointerdown = srcQuoteBar.onmousedown = e => e.preventDefault() // keeps the selection
 const SRC_QUOTE_ICON = svgI('<path d="M6.6 4.4C4.4 5 3.2 6.5 3.2 8.8v2.8h3.6V8.2H4.9c.1-1.1.7-1.9 1.9-2.3zM12.8 4.4c-2.2.6-3.4 2.1-3.4 4.4v2.8H13V8.2h-1.9c.1-1.1.7-1.9 1.9-2.3z"/>')
-for (const [kind, key, run] of [
-  ['mark', 'sources.mark', (d, picked) => addSourceMark(d, picked)],
-  ['note', 'sources.note', (d, picked) => noteSource(d, picked)],
-  ['quoted', 'sources.quote', (d, picked) => quoteSource(d, picked.quote, picked.spots.map(s => s.page), () => {
+const SRC_MARK_ICON = svgI('<path d="M9.6 2.6 13.400 6.400 8 11.500H5.200L4.500 10.800V8zM4.700 11.200 3 13.500h3.600l1-1.800M9.500 13.500h4"/>')
+for (const [kind, icon, key, run] of [
+  ['mark', SRC_MARK_ICON, 'sources.mark', (d, picked) => addSourceMark(d, picked)],
+  ['note', ICO_COMMENT, 'sources.note', (d, picked) => noteSource(d, picked)],
+  ['quoted', SRC_QUOTE_ICON, 'sources.quote', (d, picked) => quoteSource(d, picked.quote, picked.spots.map(s => s.page), () => {
     const saved = addSourceMark(d, picked, { quoted: true })
     return async () => { const mark = await saved; if (mark) await dropSourceMark(d.id, mark) }
   })],
 ]) {
   const button = el('button'), label = el('span', null, t(key))
   button.type = 'button'; button.dataset.kind = kind; label.dataset.i18n = key
-  button.append(el('i', 'srcDot is-' + kind), label)
+  button.innerHTML = icon
+  button.append(label)
   button.onclick = () => { const d = srcDoc, picked = d?.picked; hideSourceBar(); if (picked) run(d, picked) }
   srcQuoteBar.append(button)
 }

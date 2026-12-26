@@ -1,7 +1,8 @@
 /* Sources panel and paper search */
 .is-note { --mark: #ffc400; } .is-mark { --mark: #4c8dff; } .is-quoted { --mark: #2fae6b; }
 .srcRow { position: relative; padding: 8px 8px 8px 26px; border-radius: var(--r-sm); cursor: pointer; }
-.srcMarkRow { position: relative; margin-left: 26px; padding: 7px 8px 7px 12px; border-radius: var(--r-sm); cursor: pointer; }
+.srcMarkRow { position: relative; margin-left: 18px; padding: 7px 8px; border-radius: var(--r-sm); cursor: pointer; }
+.srcMarkRow::before { content: ''; position: absolute; left: -6px; top: 0; bottom: 0; width: 1px; background: var(--line); } /* the line of an open group, as in the comments panel */
 :is(.srcRow, .srcMarkRow):is(:hover, :focus-visible, :focus-within, .drop) { background: var(--hover); }
 :is(.srcRow, .srcMarkRow).on { background: var(--sel); }
 :is(.srcRow, .srcMarkRow):focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
@@ -24,7 +25,6 @@
 .srcAct { width: 25px; height: 25px; min-height: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--r-xs); background: none; box-shadow: none; color: var(--sub); }
 .srcAct:is(:hover, [aria-expanded="true"]) { background: var(--press); color: var(--text); }
 .srcAct svg { width: 15px; height: 15px; }
-.srcMarkRow::before { content: ''; position: absolute; left: 3px; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--mark); }
 .srcMarkText { font-size: 12.5px; line-height: 1.4; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .srcMarkRow:not(.is-note) .srcMarkText { color: var(--sub); }
 .srcMarkRow small { display: flex; align-items: center; gap: 5px; margin-top: 2px; line-height: 16px; }
@@ -92,6 +92,7 @@
 body .srcQuoteBar { flex-wrap: wrap; width: max-content; max-width: calc(100% - 12px); }
 .srcQuoteBar button { background: none; box-shadow: none; }
 .srcQuoteBar button:hover { background: var(--hover); }
+.srcQuoteBar svg { width: 15px; height: 15px; }
 .touch-input .srcBar button { min-width: 40px; height: 40px; }
 .touch-input .srcQuoteBar button { gap: 5px; padding: 0 9px; font-size: 13px; }
 
@@ -100,7 +101,7 @@ body .srcQuoteBar { flex-wrap: wrap; width: max-content; max-width: calc(100% - 
 .srcMark i { position: absolute; background: color-mix(in srgb, var(--mark) 30%, transparent); box-shadow: inset 0 -1.5PX 0 color-mix(in srgb, var(--mark) 75%, transparent); }
 .srcMark.hot i { background: color-mix(in srgb, var(--mark) 55%, transparent); }
 .srcPages.onMark .textLayer span { cursor: pointer; }
-.srcDot { width: 10px; height: 10px; border-radius: 3px; background: var(--mark); }
+.srcDot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mark); }
 #srcCard .srcNoteText { white-space: pre-wrap; }
 #srcCard .srcQt { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; white-space: normal; border-left-color: var(--mark); }
 #srcCard .srcQt:hover { color: var(--faint); border-left-color: var(--mark); }
