@@ -21,7 +21,7 @@ test('boot reopens the document of this tab only when it is still visible to the
     const context = vm.createContext({
       api: async () => ({ user: 'alice' }), loadSpell() {}, paintMe() {},
       $: () => ({ style: {}, classList: { add() {} } }), cm: { measure() {} },
-      bootDoc, docId, openingDoc, tplName: '', URLSearchParams, location: { search: '' },
+      bootDoc, docId, openingDoc, tplName: '', remoteBoot: () => false, URLSearchParams, location: { search: '' },
       sidebar: async () => {}, watchSidebar() {}, loadInbox: async () => {}, loadServerFonts: async () => {}, loadTpl: async () => {}, checkJoin: async () => false, window: {},
       lastOwn: [{ id: 'd0' }], lastShared: [{ id: 'd1' }], openDoc: id => opened.push(id),
       console,
@@ -43,7 +43,7 @@ test('boot exchanges a URL token and reports an invalid one after the session ch
     $: id => nodes[id] || { style: {}, classList: { add() {} } }, cm: { measure() {} },
     sidebar: async () => {}, watchSidebar() {}, loadInbox: async () => {}, loadServerFonts: async () => {}, loadTpl: async () => {},
     checkJoin: async () => false, window: {}, lastOwn: [], lastShared: [], openDoc() {},
-    bootDoc: null, docId: '', openingDoc: false, tplName: '', URLSearchParams, location: { search: '', hash: '' }, console,
+    bootDoc: null, docId: '', openingDoc: false, tplName: '', remoteBoot: () => false, URLSearchParams, location: { search: '', hash: '' }, console,
     hadOidcErr: false, hadInvite: false, t: k => k, loadAuthConfig: async () => {},
     ...extra,
   })
@@ -100,7 +100,7 @@ test('OIDC login config hides password fields and auto-redirects with join token
   const context = vm.createContext({
     $: id => nodes[id],
     t: (k, p) => (p && p.provider ? `${k}:${p.provider}` : k),
-    URLSearchParams,
+    URLSearchParams, remoteBoot: () => false,
     paintRegFields() {},
     regMode: false,
     console,
@@ -175,7 +175,7 @@ test('OIDC auto-redirect is suppressed once after sign-out and closed registrati
   const context = vm.createContext({
     $: id => nodes[id],
     t: (k, p) => (p && p.provider ? `${k}:${p.provider}` : k),
-    URLSearchParams,
+    URLSearchParams, remoteBoot: () => false,
     paintRegFields() {},
     regMode: true,
     console,
@@ -205,7 +205,7 @@ test('a legacy ?token= login link leaves the address bar after the exchange', as
   const context = vm.createContext({
     api: async () => ({ user: 'alice' }), loadSpell() {}, paintMe() {}, $: () => ({ style: {}, classList: { add() {} } }), cm: { measure() {} },
     sidebar: async () => {}, watchSidebar() {}, loadInbox: async () => {}, loadServerFonts: async () => {}, loadTpl: async () => {},
-    checkJoin: async () => false, window: {}, lastOwn: [], lastShared: [], openDoc() {}, bootDoc: null, docId: '', openingDoc: false, tplName: '', URLSearchParams, console,
+    checkJoin: async () => false, window: {}, lastOwn: [], lastShared: [], openDoc() {}, bootDoc: null, docId: '', openingDoc: false, tplName: '', remoteBoot: () => false, URLSearchParams, console,
     location: { pathname: '/', search: '?token=tpl_abc&x=1', hash: '' }, history: { replaceState(_s, _t, url) { replaced = url } },
   })
   await vm.runInContext(restore, context)
@@ -247,7 +247,7 @@ test('login and session restore remove #login and enable/clear static non-login 
     $: id => bootNodes[id] || { style: {}, classList: { add() {} } }, cm: { measure() {} },
     sidebar: async () => {}, watchSidebar() {}, loadInbox: async () => {}, loadServerFonts: async () => {}, loadTpl: async () => {},
     checkJoin: async () => false, window: {}, lastOwn: [], lastShared: [], openDoc() {},
-    bootDoc: null, docId: '', openingDoc: false, tplName: '', URLSearchParams, location: { search: '', hash: '' }, console,
+    bootDoc: null, docId: '', openingDoc: false, tplName: '', remoteBoot: () => false, URLSearchParams, location: { search: '', hash: '' }, console,
   }))
   assert.equal(bootNodes.login.removed, true)
   for (const id of ['q', 'wsQ', 'modQ', 'fQ', 'fR', 'mInp']) {
@@ -263,7 +263,7 @@ test('login and session restore remove #login and enable/clear static non-login 
     $: id => loginNodes[id] || { style: {}, classList: { add() {} } }, cm: { measure() {} },
     sidebar: async () => {}, watchSidebar() {}, loadInbox: async () => {}, loadServerFonts: async () => {}, loadTpl: async () => {},
     checkJoin: async () => false, window: {}, openN: 0, docId: '', tplName: '', lastOwn: [], lastShared: [], openDoc() {},
-    URLSearchParams, location: { search: '' },
+    remoteBoot: () => false, URLSearchParams, location: { search: '' },
   })
   vm.runInContext(loginFn, ctx)
   await ctx.login('alice', 'secret123')

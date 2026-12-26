@@ -43,6 +43,7 @@ from backend.routers import (
     snapshots,
     sources,
     system,
+    talks,
     templates,
     transfer,
     ws,
@@ -280,6 +281,7 @@ app.include_router(export.router)
 app.include_router(fonts.router)
 app.include_router(transfer.router)
 app.include_router(events.router)
+app.include_router(talks.router)
 app.include_router(readmode.router)
 app.include_router(packages.router)
 app.include_router(package_index.router)

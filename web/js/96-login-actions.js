@@ -73,7 +73,7 @@ async function login(u, p) {
     for (const id of ['q', 'wsQ', 'modQ', 'reviewQ', 'fQ', 'fR', 'mInp']) { const n = $(id); if (n) { n.disabled = false; n.value = '' } }
     cm.measure() // built hidden (login): remeasure sync now, else cursor/clicks off
     paintMe()
-    const hadJoin = !!new URLSearchParams(location.search).get('join')
+    const hadJoin = !!new URLSearchParams(location.search).get('join') || remoteBoot()
     try { await sidebar(); } catch (e) {}
     loadInbox().catch(() => {}) // bell + unread count do not wait for the SSE stream
     loadServerFonts()
@@ -439,7 +439,7 @@ if (readTok) {
     for (const id of ['q', 'wsQ', 'modQ', 'reviewQ', 'fQ', 'fR', 'mInp']) { const n = $(id); if (n) { n.disabled = false; n.value = '' } }
     cm.measure() // see above: built hidden -> remeasure sync
     paintMe()
-    const hadJoin = !!new URLSearchParams(location.search).get('join')
+    const hadJoin = !!new URLSearchParams(location.search).get('join') || remoteBoot()
     try { await sidebar(); } catch (e) {}
     loadInbox().catch(() => {}) // bell + unread count do not wait for the SSE stream
     loadServerFonts()

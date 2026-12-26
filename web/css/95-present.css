@@ -1,0 +1,135 @@
+/* Presenting (js/features/presentation.js, present-*.js). The slide itself: 65-preview.css.
+   In the audience's window <body> also has .pvwin. */
+body.pvwin.present #rightCol { height: 100%; } /* not --visible-height: that is the main window's */
+body.pvwin.present #preview { padding: 0; }
+body.pvwin.present #pvTools { display: none !important; }
+
+/* On the slide: drawings, laser, blank screen */
+.talkStage { position: absolute; inset: 0; touch-action: none; -webkit-user-select: none; user-select: none; }
+#presentStage { inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.talkStage[data-tool="pen"] { cursor: crosshair; }
+.talkStage[data-tool="laser"] { cursor: none; }
+.talkStage svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+.talkStage polyline { fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+/* a bright core that fades out, like a real one */
+.talkDot { position: absolute; width: 3%; aspect-ratio: 1; min-width: 22PX; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; background: radial-gradient(closest-side, #ff5147, #ff1d1d 26%, rgba(255, 24, 24, .92) 34%, rgba(255, 24, 24, .3) 46%, rgba(255, 24, 24, .1) 68%, transparent); }
+.talkDot[hidden] { display: none; }
+#presentCover { position: absolute; inset: 0; display: none; }
+#presentCover[data-blank="black"] { display: block; background: #000; }
+#presentCover[data-blank="white"] { display: block; background: #fff; }
+#presentHint { display: none; }
+body.pvwin.present:hover #presentHint { display: block; position: absolute; left: 50%; top: 16px; transform: translateX(-50%); max-width: calc(100% - 32px); margin: 0; padding: 8px 14px; border-radius: var(--r-md); border: 1px solid var(--line-2); background: var(--card); color: var(--text); font-size: 13px; font-weight: 600; text-align: center; box-shadow: var(--sh-pop); }
+html:fullscreen body.pvwin.present #presentHint { display: none; }
+
+/* Bar: above the presenter view and the overview */
+#presentBar { left: var(--talk-x, 50%); z-index: calc(var(--z-modal) + 1); }
+#presentBar > i { width: 1px; height: 18px; margin: 0 4px; background: var(--line-2); }
+#presentBar button[aria-pressed="true"], #presentBar button[aria-expanded="true"] { background: var(--active-bg); color: var(--active-fg); }
+#presentCount small { margin-left: 6px; font-size: 12px; font-weight: 500; color: var(--sub); }
+#presentPens { display: inline-flex; align-items: center; gap: 2px; }
+#presentPens[hidden] { display: none; }
+#presentBar #presentPens [data-color] { min-width: 30px; }
+#presentPens [data-color]::before { content: ''; width: 16px; height: 16px; border-radius: 50%; background: var(--pen); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15); }
+#presentBar #presentPens [data-color][aria-pressed="true"] { background: none; }
+#presentPens [data-color][aria-pressed="true"]::before { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--pen); }
+
+/* Presenter view: built like the editor, with its top bar, the preview's ground and a side panel */
+body.presenter { --pn-side: clamp(300px, 32vw, 560px); --talk-x: calc((100% - var(--pn-side)) / 2); } /* bar and cards over the slide */
+#presenter { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; grid-template-columns: minmax(0, 1fr) var(--pn-side); grid-template-rows: var(--bar) minmax(0, 1fr); background: var(--bg); color: var(--text); }
+#presenter:focus { outline: none; }
+.pnTop { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: center; gap: 12px; min-width: 0; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pnPlace { font-size: 13.5px; font-weight: 600; }
+.pnTitle { overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; font-weight: 600; }
+.pnTimes { grid-column: 3; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.pnDay, .pnRun { font-size: 14px; line-height: 1; padding-bottom: 1px; } /* digits sit low in their line: level with the icons */
+.pnDay { color: var(--sub); }
+.pnTimer { display: flex; align-items: center; gap: 1px; padding: 2px; border-radius: var(--r-sm); background: var(--hover); }
+.pnRun { min-width: 46px; padding-inline: 8px 6px; font-weight: 600; text-align: center; }
+.pnTop button { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--sub); }
+.pnTop button:hover { background: var(--hover); color: var(--text); }
+.pnTop button:active { background: var(--press); }
+.pnTimer button { min-width: 26px; height: 26px; padding: 0; border-radius: var(--r-xs); }
+.pnTimer svg { width: 15px; height: 15px; }
+.pnTop .pnShow[hidden] { display: none; }
+.pnTop .pnShow { box-shadow: var(--sh-1); padding: 0 10px; font-size: 13px; font-weight: 600; color: var(--text); background: var(--card); border: 1px solid var(--line-2); }
+#remote h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--sub); }
+#presenter h2 { flex: none; margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--sub); }
+.pnPane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.pnRoom { flex: 1; min-height: 0; }
+.pnRoom[hidden] { display: none; }
+#presentNow { padding: 16px 16px 72px; background: var(--pv); }
+#presentNow .pnRoom { display: flex; align-items: center; justify-content: center; }
+.pnFrame { position: relative; flex: none; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+.pnFrame canvas { display: block; width: 100%; height: 100%; }
+.pnBlank { display: none; }
+.pnFrame[data-blank]:not([data-blank=""]) canvas { opacity: .25; }
+.pnFrame[data-blank]:not([data-blank=""]) .pnBlank { display: block; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 14px; border-radius: var(--r-md); background: var(--ink); color: var(--on-ink); font-size: 14px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+.pnSide { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
+#presentNextSlide { flex: none; padding: 14px 16px 16px; border-bottom: 1px solid var(--line); }
+#presentNextSlide .pnRoom { flex: none; height: min(38vh, calc((var(--pn-side) - 32px) * var(--next, .5625))); }
+.pnSide > h2 { padding: 14px 16px 0; }
+.pnNotes { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 16px; font-size: 19px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.pnNotes.none { font-size: 13px; color: var(--sub); }
+.pnNotes:focus { outline: none; }
+.pnNotes:focus-visible { box-shadow: inset 0 0 0 2px var(--line-2); }
+body.presenter #presentBar { opacity: 1; pointer-events: auto; }
+@media (max-width: 860px) { /* narrow window: one column, the next slide gives way to the notes */
+  #presenter { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--bar) minmax(0, 1.2fr) minmax(0, 1fr); }
+  .pnSide { border-left: 0; border-top: 1px solid var(--line); }
+  #presentNow { padding-bottom: 16px; }
+  .pnNotes { padding-bottom: 72px; }
+  #presentNextSlide, .pnTitle { display: none; }
+  body.presenter { --talk-x: 50%; }
+}
+
+/* Overview */
+#presentGrid { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); align-content: start; gap: 18px; padding: 24px 24px 84px; overflow: auto; background: var(--pv); }
+#presentGrid button { display: block; min-width: 0; padding: 6px; border: 0; border-radius: var(--r-md); background: none; color: var(--sub); text-align: left; content-visibility: auto; contain-intrinsic-size: auto 160px; }
+#presentGrid button:hover { background: var(--hover); }
+#presentGrid button:focus-visible { outline: 2px solid var(--acc); outline-offset: 0; }
+#presentGrid [aria-current] { background: var(--sel); color: var(--text); }
+.pgPic { display: block; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+.pgPic canvas { display: block; width: 100%; height: 100%; }
+.pgNum { display: flex; justify-content: space-between; margin: 6px 2px 0; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pgNum small { font-weight: 500; }
+
+/* Cards over the bar: keys, phone */
+.talkCard { position: fixed; left: var(--talk-x, 50%); bottom: calc(76px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: calc(var(--z-modal) + 1); max-width: calc(100vw - 24px); max-height: calc(100dvh - 100px); overflow: auto; padding: 16px 20px 18px; border-radius: var(--r-lg); background: var(--card); color: var(--text); box-shadow: var(--sh-modal); }
+.talkCard:focus { outline: none; }
+.talkCard h2 { margin: 0 0 12px; font-size: 15px; }
+.talkCard p { margin: 12px 0 0; font-size: 13px; color: var(--sub); }
+#presentHelp dl { display: grid; grid-template-columns: repeat(2, auto minmax(0, 1fr)); gap: 8px 12px; margin: 0; align-items: center; font-size: 13px; }
+#presentHelp { width: 560px; }
+#presentHelp dt { display: flex; gap: 4px; }
+#presentHelp dd { margin: 0; padding-right: 8px; }
+#presentHelp kbd { min-width: 22px; padding: 2px 6px; border: 1px solid var(--line-2); border-radius: var(--r-xs); background: var(--panel); font: 600 12px var(--ui); text-align: center; }
+@media (max-width: 560px) { #presentHelp dl { grid-template-columns: auto minmax(0, 1fr); } }
+#presentLink { width: 320px; text-align: center; }
+.rmCode svg { display: block; width: 210px; height: 210px; margin: 0 auto; border-radius: var(--r-sm); }
+.rmLink { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.rmLink code { flex: 1; min-width: 0; padding: 7px 10px; border-radius: var(--r-sm); background: var(--panel); font: 13px var(--mono); overflow-wrap: anywhere; user-select: all; }
+.rmLink button { height: 32px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--card); color: var(--text); font-size: 13px; font-weight: 600; }
+.talkCard .rmState.on { color: var(--addition); font-weight: 600; }
+
+/* The phone */
+#remote { position: fixed; inset: 0; z-index: var(--z-modal); display: flex; flex-direction: column; gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); background: var(--bg); color: var(--text); }
+.rpTop { display: flex; align-items: center; gap: 12px; font-size: 16px; font-variant-numeric: tabular-nums; }
+.rpTop time { margin-left: auto; color: var(--sub); }
+.rpRun { font-size: 22px; font-weight: 650; }
+.rpTop button { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin-right: -8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--sub); }
+#remote h2 { margin: 0 0 -4px; }
+.rpWait { margin: 0; font-size: 15px; color: var(--sub); }
+.rpWait:empty { display: none; }
+#remote.idle > :is(h2, .rpPic, .rpNotes, .rpFoot) { display: none; }
+#remote.idle .rpWait { margin: auto 8px; font-size: 17px; line-height: 1.5; text-align: center; }
+.rpPic { align-self: flex-start; max-width: 100%; max-height: 30dvh; border-radius: 4px; box-shadow: 0 0 0 1px var(--line-2); }
+.rpPic[hidden] { display: none; }
+.rpNotes { flex: 1; min-height: 0; overflow: auto; font-size: 18px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rpFoot { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+.rpFoot button { min-height: 88px; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--card); color: var(--text); font-size: 19px; font-weight: 650; touch-action: manipulation; }
+.rpFoot .rpNext { border-color: transparent; background: var(--ink); color: var(--on-ink); }
+.rpFoot .rpBlack { grid-column: 1 / -1; min-height: 44px; font-size: 14px; }
+.rpFoot button:active { filter: brightness(.92); }
+.rpFoot .rpBlack[aria-pressed="true"] { background: #000; color: #fff; }
+
+@media (max-width: 720px) { body:not(.presenter) :is(#presentPresenter, #presentHelpBtn, #presentRemote, #presentLaser) { display: none !important; } }
