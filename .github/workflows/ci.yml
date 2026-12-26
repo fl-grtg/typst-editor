@@ -117,6 +117,8 @@ jobs:
           assert render._compile_export_doc("Hello", [], "pdf")[0].startswith(b"%PDF")
           info = {"folder": "", "files": {}, "keys": {}, "bibliography": "", "bib_name": "references.bib"}
           assert "$x^2$" in render._remote_compile("import", "markdown", b"# Hi\n\n$x^2$", info)["text"]
+          latex = render._remote_compile("import_tex", "a.tex", {"a.tex": r"\section{Hi} \newcommand{\x}{x^2} $\x$"}, {}, [], "en", "references.bib")
+          assert "$x^2$" in latex["text"] and latex["marks"] == 0 and latex["issues"] == {}
           text = '#set page(width: 9cm)\n= Hi\n$x^2$ #circle(radius: 1cm)'
           word = render._remote_compile("convert", "docx", text, [("__doc__.typ", text.encode())])
           assert word["data"].startswith(b"PK") and word["issues"] == {}

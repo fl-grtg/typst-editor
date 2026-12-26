@@ -1,6 +1,6 @@
-"""Import of a Word or Markdown file as a new project: one Typst document and its images.
+"""Import of a Word, Markdown or LaTeX file as a new project: one Typst document and its images.
 
-The conversion runs in the compiler worker (backend/convert.py). The result becomes a ZIP that goes through the
+The conversion runs in the compiler worker (backend/convert.py, backend/convert_tex.py). The result becomes a ZIP that goes through the
 project ZIP import, so paths, sizes, counts and quota are checked in one place and a failure leaves nothing behind.
 """
 from __future__ import annotations
@@ -19,16 +19,16 @@ from typing import Any, BinaryIO, cast
 
 from fastapi import HTTPException
 
-from backend import convert, render
+from backend import convert, convert_tex, render
 from backend.constants import ENTRY, MAX_REQUEST_BYTES, TITLE_MAX
 from backend.pandoc import problem
-from backend.services import projectzip
+from backend.services import projectzip, tex_import
 
 log = logging.getLogger("typst.import")
 
-KINDS = {".docx": "docx", ".md": "markdown", ".markdown": "markdown"}
+KINDS = {".docx": "docx", ".md": "markdown", ".markdown": "markdown", ".tex": "latex"}
 QUEUE_MAX = 3
-QUEUE_TIMEOUT_S = 30.0
+QUEUE_TIMEOUT_S = 60.0  # a LaTeX project can take 50 s
 
 
 class _Line:
@@ -119,18 +119,23 @@ def _usable(name: str, data: bytes) -> bool:
     return bool(suffix) and _image_type(data) == {".jpeg": ".jpg"}.get(suffix, suffix)
 
 
-def _open_zip(data: bytes) -> tuple[str, bytes, Files]:
-    """(folder of the document, its text, all other files) of a ZIP with one Markdown file."""
+def _open_zip(data: bytes, main: str, too_large: list[str]) -> tuple[str, Files]:
+    """(path of the document, all files) of a ZIP with a LaTeX project or with one Markdown file. `main`: the LaTeX file the user chose."""
     try:
-        files = projectzip.read_project_zip(data)
+        files = projectzip.read_project_zip(data, latex=too_large)
     except HTTPException as e:
         raise problem(e.status_code, "too_large_unpacked" if e.status_code == 413 else "invalid_file", str(e.detail)) from e
     while files and len({n.split("/")[0] for n, _ in files}) == 1 and all("/" in n for n, _ in files):
         files = [(n.split("/", 1)[1], d) for n, d in files]  # everything in one folder
-    found = [f for f in files if KINDS.get(PurePosixPath(f[0]).suffix.lower()) == "markdown"]
+        main = main.partition("/")[2]
+    contents = dict(files)
+    found = tex_import.documents(list(contents), lambda name: tex_import.decode(contents[name]))
+    if main and main in contents and KINDS.get(PurePosixPath(main).suffix.lower()) == "latex":
+        found = [main]
+    found = found or [n for n in contents if KINDS.get(PurePosixPath(n).suffix.lower()) == "markdown"]
     if len(found) != 1:
-        raise problem(422, "no_document" if not found else "several_documents", "The ZIP must contain exactly one Markdown file")
-    return posixpath.dirname(found[0][0]), found[0][1], [f for f in files if f is not found[0]]
+        raise problem(422, "no_document" if not found else "several_documents", "The ZIP must contain exactly one Markdown file or one LaTeX document")
+    return found[0], files
 
 
 def _free(name: str, taken: set[str]) -> str:
@@ -146,28 +151,17 @@ def _near(path: str, folder: str) -> str:
     return path.removeprefix(folder + "/") if folder and path.startswith(folder + "/") else "/" * bool(folder) + path
 
 
-def import_file(user: str, name: str, upload: BinaryIO, title: str = "") -> dict[str, Any]:
-    """A new project named `title` or like the file, with what could not be converted as `issues`: [{code, count}]."""
-    base = PurePosixPath(name.replace("\\", "/"))
-    suffix = base.suffix.lower()
-    if suffix not in KINDS and suffix != ".zip":
-        raise problem(415, "unsupported_file", "Only Word (.docx) and Markdown files (.md, or a .zip with its images)")
-    data = upload.read(MAX_REQUEST_BYTES + 1)
-    if len(data) > MAX_REQUEST_BYTES:
-        raise problem(413, "too_large", "File too large (max 32 MB)")
-    title = (title.strip() or base.stem.strip())[:TITLE_MAX].strip() or "Import"
-    kind, folder, files = KINDS.get(suffix, "markdown"), "", cast(Files, [])
-    if suffix == ".zip":
-        folder, data, files = _open_zip(data)
+def _convert(user: str, kind: str, data: bytes, path: str, files: Files) -> tuple[dict[str, Any], Files]:
+    """A Word or Markdown file: the worker's answer and the files of the project."""
+    folder = posixpath.dirname(path)
     if kind == "markdown":
         try:
             data = data.decode("utf-8-sig").encode()
         except UnicodeDecodeError as e:
             raise problem(400, "not_utf8", "The Markdown file must be UTF-8 text") from e
-    taken = {n.casefold() for n, _ in files}
     bibs = [(n, d) for n, d in files if n.lower().endswith(".bib")]
     quoted = [f'"{_near(n, folder)}"' for n, _ in bibs]
-    bib_name = _free(posixpath.join(folder, "references.bib"), taken)
+    bib_name = _free(posixpath.join(folder, "references.bib"), {n.casefold() for n, _ in files})
     info = {"folder": folder, "files": {n: _usable(n, d) for n, d in files},
             "keys": {k: True for _, d in bibs for k in BIB_KEY_RE.findall(d.decode("utf-8", "replace"))},
             "bibliography": quoted[0] if len(quoted) == 1 else f"({', '.join(quoted)})" if quoted else "",
@@ -180,15 +174,56 @@ def import_file(user: str, name: str, upload: BinaryIO, title: str = "") -> dict
     files = files + [(posixpath.join(folder, n), d) for n, d in result["images"]]
     if result["bibliography"]:
         files.append((bib_name, result["bibliography"].encode()))
-    issues = dict(result["issues"])
-    issues |= _check(folder, result["text"], files)
-    main = _free(posixpath.join(folder, "main.typ"), {n.casefold() for n, _ in files})
+    return {**result, "issues": {**result["issues"], **_check(folder, result["text"], files)}}, files
+
+
+def _convert_latex(user: str, path: str, files: Files, lang: str) -> tuple[dict[str, Any], Files]:
+    """A LaTeX project. The worker has compiled the document already."""
+    texts, pictures = tex_import.job(path, files, _usable)
+    taken = {n.casefold() for n in pictures}
+    bib_name = _free(posixpath.join(posixpath.dirname(path), "references.bib"), taken)
+    args = (path, texts, pictures, [(n, d) for n, d in files if pictures.get(n)], lang, posixpath.basename(bib_name))
+    with _turn(user):
+        try:
+            result = render._remote_compile("import_tex", *args) if render.TYPST_SOCKET else convert_tex.convert(*args)
+        except HTTPException as e:
+            if isinstance(e.detail, dict) and e.detail.get("code") == "conversion_failed":
+                raise problem(422, "latex_failed", "The LaTeX project could not be read") from e
+            raise
+    files = [(n, d) for n, d in tex_import.kept(files, path, result) if n.casefold() != bib_name.casefold()]
+    if result["bibliography"]:
+        files.append((bib_name, result["bibliography"].encode()))
+    return {**result, "issues": {**result["issues"], "draft": result["marks"]}}, files
+
+
+def import_file(user: str, name: str, upload: BinaryIO, title: str = "", main: str = "", lang: str = "en") -> dict[str, Any]:
+    """A new project named `title` or like the file, with what could not be converted as `issues`: [{code, count}].
+    `main`: the document in a ZIP with several LaTeX documents. `lang`: the language of marks in the document."""
+    base = PurePosixPath(name.replace("\\", "/"))
+    suffix = base.suffix.lower()
+    if suffix not in KINDS and suffix != ".zip":
+        raise problem(415, "unsupported_file", "Only Word (.docx), Markdown (.md) and LaTeX files (.tex), or a .zip with a Markdown or LaTeX document and its files")
+    data = upload.read(MAX_REQUEST_BYTES + 1)
+    if len(data) > MAX_REQUEST_BYTES:
+        raise problem(413, "too_large", "File too large (max 32 MB)")
+    title = (title.strip() or base.stem.strip())[:TITLE_MAX].strip() or "Import"
+    too_large: list[str] = []
+    path, files = (base.name, [(base.name, data)]) if suffix != ".zip" else _open_zip(data, main, too_large)
+    kind = KINDS[PurePosixPath(path).suffix.lower()]
+    if kind == "latex":
+        result, files = _convert_latex(user, path, files, lang)
+    else:
+        result, files = _convert(user, kind, dict(files)[path], path, [f for f in files if f[0] != path])
+    if too_large:
+        issues = result["issues"]
+        issues["file_too_large"] = len(too_large)
+    entry = _free(posixpath.join(posixpath.dirname(path), "main.typ"), {n.casefold() for n, _ in files})
     with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024) as spool:
         with zipfile.ZipFile(spool, "w", zipfile.ZIP_STORED) as z:
-            for path, content in [(main, result["text"].encode()), *files]:
-                z.writestr(path, content)
-        done = projectzip.import_project_zip(user, cast(BinaryIO, spool), [main], name=title, titles={main: title})
-    return {**done, "issues": [{"code": c, "count": n} for c, n in sorted(issues.items())]}
+            for file, content in [(entry, result["text"].encode()), *files]:
+                z.writestr(file, content)
+        done = projectzip.import_project_zip(user, cast(BinaryIO, spool), [entry], name=title, titles={entry: title})
+    return {**done, "issues": [{"code": c, "count": n} for c, n in sorted(result["issues"].items())]}
 
 
 def _check(folder: str, text: str, files: Files) -> dict[str, int]:

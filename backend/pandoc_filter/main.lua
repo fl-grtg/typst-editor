@@ -11,8 +11,8 @@ local str = utils.stringify
 local folder = pandoc.path.directory(PANDOC_SCRIPT_FILE)
 local C = dofile(pandoc.path.join{folder, 'common.lua'})
 local function part(name) return assert(loadfile(pandoc.path.join{folder, name}))(C) end
-local formulas, image_call, html, word, front_matter =
-  part 'formulas.lua', part 'images.lua', part 'html.lua', part 'word.lua', part 'front.lua'
+local formulas, image_call, html, word, front_matter, latex =
+  part 'formulas.lua', part 'images.lua', part 'html.lua', part 'word.lua', part 'front.lua', part 'latex.lua'
 local input, issue, quoted, typst, inline, raw, rawblock, trim =
   C.input, C.issue, C.quoted, C.typst, C.inline, C.raw, C.rawblock, C.trim
 local formula = formulas.formula
@@ -24,6 +24,7 @@ local has = {}
 local labels, by_id = {}, {}       -- label -> kind; id in the source -> label
 local wanted = {}                  -- ids that a link or reference points at
 local number_headings, number_equations = false, false
+local is_latex = input.kind == 'latex'
 
 local function indent(s) return (s:gsub('\n([^\n])', '\n  %1')) end
 
@@ -50,17 +51,19 @@ end
 
 local function math_inline(tex)
   local body = formula(tex)
-  if body then return raw('$' .. body .. '$') end
+  if body then return raw('$' .. C.piece(is_latex and latex.fill(body) or body, 'inline', tex) .. '$') end
+  if is_latex then return raw(latex.formula(tex)) end
   issue('formula'); return pandoc.Code(tex)
 end
 
 -- number: nil = unnumbered, true = counted by Typst, string = the number typed in the source
-local function math_block(tex, number, label)
+local function math_block(tex, number, label, letter)
   local body = formula(tex)
-  if not body then issue('formula'); return pandoc.Code(tex) end
-  local s = '$ ' .. body .. ' $'
+  if not body and not is_latex then issue('formula'); return pandoc.Code(tex) end
+  local s = '$ ' .. (body and C.piece(is_latex and latex.fill(body) or body, 'display', tex) or latex.formula(tex, true)) .. ' $'
   if type(number) == 'string' then
     s = '#math.equation(block: true, numbering: _ => ' .. quoted(number) .. ', ' .. s .. ')'
+  elseif letter and letter ~= '' then s = '#math.equation(block: true, numbering: ' .. latex.lettered(letter) .. ', ' .. s .. ')'
   elseif not number and number_equations then
     s = '#math.equation(block: true, numbering: none, ' .. s .. ')'
   end
@@ -121,7 +124,7 @@ local function prepare(x)
 end
 
 C.prepare, C.indent, C.content, C.wanted, C.by_id = prepare, indent, content, wanted, by_id
-C.shapes, C.image_call = shapes, image_call
+C.shapes, C.image_call, C.labels, C.new_label = shapes, image_call, labels, new_label
 part 'tables.lua'
 
 -- Numbering --------------------------------------------------------------------------------------
@@ -186,6 +189,8 @@ local function reference(label, number_only)
   return raw(label:match('^[%w_][%w_:%.%-]*$') and '@' .. label or '#ref(<' .. label .. '>);')  -- see seal()
 end
 
+C.reference = reference
+
 local function link(out, x)
   local id = x.target:sub(2); local label = by_id[id]; local kind = label and labels[label]
   if not label then
@@ -229,12 +234,16 @@ end
 -- Links, citations and spans first: some leave only their content behind, and marked() has to see its real neighbours.
 local function unwrap(list)
   local out = pandoc.Inlines{}
-  for _, x in ipairs(list) do
+  for k, x in ipairs(list) do
     local kind = x.t
-    if kind == 'Link' and x.target:match('^#') then link(out, x)
+    if kind == 'Link' and x.attributes['x-form'] then latex.link(out, x, list[k + 1])
+    elseif kind == 'Link' and x.target:match('^#') then link(out, x)
     elseif kind == 'Cite' then cite(out, x)
     elseif kind == 'Span' and x.classes:includes('x-equation') then
-      out:insert(math_block(x.attributes['x-tex'], number_equations or x.attributes['x-number'], by_id[x.identifier]))
+      local number = x.attributes['x-number']
+      if is_latex then number = x.attributes['x-numbered'] ~= '' and (number ~= '' and number or true) or nil else number = number_equations or number end
+      out:insert(math_block(x.attributes['x-tex'], number, by_id[x.identifier], x.attributes['x-letter']))
+      if tonumber(x.attributes['x-skip'] or 0) ~= 0 then out:insert(raw('#counter(math.equation).update(n => n ' .. x.attributes['x-skip']:gsub('^(%-?)(%d+)$', function(s, n) return (s == '-' and '- ' or '+ ') .. n end) .. ')')) end
     elseif kind == 'Span' and not x.classes:includes('mark') then out:extend(x.content)
     else
       if kind == 'Span' then x.identifier = '' end  -- labels come only from us
@@ -298,6 +307,7 @@ local function see(x) has[x.t] = true end
 local UNNAMED = {Code = true, CodeBlock = true, Link = true, Image = true}  -- Pandoc would label some of them
 local function no_notes(x)
   has[x.t] = true
+  if is_latex then return end  -- backend/latex writes them all
   local changed = false
   if UNNAMED[x.t] and x.identifier ~= '' then x.identifier = ''; changed = true end
   for k in pairs(x.attributes) do if k:match('^x%-') then x.attributes[k] = nil; changed = true end end
@@ -325,12 +335,14 @@ local function title_block(meta, front, authors, blocks)
   for _, line in ipairs(lines 'date') do head[#head + 1] = line end
   local out = {}
   if #set > 0 then out[#out + 1] = '#set document(' .. table.concat(set, ', ') .. ')' end
+  if is_latex then out[#out + 1] = '#set page(numbering: "1")\n#set par(justify: true)' end
   local lang, region = (input.lang or meta.lang and str(meta.lang) or ''):match('^([A-Za-z][A-Za-z][A-Za-z]?)%f[^A-Za-z][-_]?([A-Za-z]?[A-Za-z]?)')
   if lang then
     out[#out + 1] = '#set text(lang: "' .. lang:lower() .. '"' .. (region and #region == 2 and ', region: "' .. region:upper() .. '"' or '') .. ')'
   end
   if number_headings then out[#out + 1] = '#set heading(numbering: "1.1")' end
-  if number_equations then out[#out + 1] = '#set math.equation(numbering: "(1)")' end
+  if is_latex then latex.head(out)
+  elseif number_equations then out[#out + 1] = '#set math.equation(numbering: "(1)")' end
   if enum_pattern and enum_pattern ~= '1.' and not enum_pattern:match('^1+%.$') then out[#out + 1] = '#set enum(numbering: ' .. quoted(enum_pattern) .. ')' end
   -- For tables only if that is enough: a picture must not lose its caption to the next page.
   if C.long_figure or C.long_table then
@@ -353,13 +365,22 @@ local REFERENCES = {references = 1, bibliography = 1, ['works cited'] = 1, liter
 local reference_heading  -- index of the heading above the references, counted in the finished blocks
 
 local function add_bibliography(blocks, source)
+  local style = input.style or 'apa'
   local at
+  if is_latex and latex.place then  -- where the source has it
+    for k, b in ipairs(blocks) do if b.t == 'RawBlock' and b.text == latex.place then at = k end end
+    if at then
+      local bare = latex.bare or at > 1 and blocks[at - 1].t == 'RawBlock' and blocks[at - 1].text == reference_heading
+      blocks[at] = rawblock('#bibliography(' .. source .. (bare and ', title: none' or '') .. ', style: "' .. style .. '")')
+      return blocks
+    end
+  end
   for k, b in ipairs(blocks) do if b.t == 'RawBlock' and b.text == reference_heading then at = k end end
   local empty = at and (not blocks[at + 1] or blocks[at + 1].t == 'RawBlock' and blocks[at + 1].text:match('^=+ '))
-  if empty then blocks:insert(at + 1, rawblock('#bibliography(' .. source .. ', title: none, style: "apa")'))
+  if empty then blocks:insert(at + 1, rawblock('#bibliography(' .. source .. ', title: none, style: "' .. style .. '")'))
   else
     if at then issue('references_twice') end  -- typed list and generated one
-    blocks:insert(rawblock('#bibliography(' .. source .. ', style: "apa")'))
+    blocks:insert(rawblock('#bibliography(' .. source .. ', style: "' .. style .. '")'))
   end
   return blocks
 end
@@ -369,6 +390,10 @@ function finish.Div(v) if not v.attributes['x-front'] then return v.content end 
 function finish.Header(h)
   local label = h.attributes['x-label']; label = label and '\n<' .. label .. '>' or ''
   local text = str(h)
+  if is_latex then
+    local plain = number_headings and h.classes:includes('unnumbered')
+    return rawblock((plain and '#heading(level: ' .. h.level .. ', numbering: none)[' or string.rep('=', h.level) .. ' ') .. inline(h.content) .. (plain and ']' or '') .. label)
+  end
   local function keep(b)
     if REFERENCES[pandoc.text.lower((text:gsub('^[%d.%s]+', '')))] then reference_heading = b.text end
     return b
@@ -384,6 +409,7 @@ end
 -- The document -----------------------------------------------------------------------------------
 
 function Pandoc(d)
+  if is_latex then d = latex.open(d) end
   local meta, blocks = d.meta, d.blocks
   declared = meta.bibliography ~= nil or input.bibliography ~= ''
   for path in pairs(input.files) do
@@ -495,9 +521,10 @@ function Pandoc(d)
     g.attributes['x-typed'] = typed
     return g
   end}
+  if is_latex then blocks:walk{Link = see, Cite = see, Span = see, Image = see} end
   if has.Link or has.Cite then blocks:walk{Link = function(l) if l.target:match('^#') then wanted[l.target:sub(2)] = true end end,
               Cite = function(c) for _, x in ipairs(c.citations) do if not input.keys[x.id] then wanted[x.id] = true end end end} end
-  heading_numbers(blocks)
+  if is_latex then number_headings, number_equations = latex.headings, latex.equations else heading_numbers(blocks) end
   local n = {tbl = 0, fig = 0}
   local function target(kind) return function(x)
     if kind ~= 'sec' then n[kind] = n[kind] + 1 end
@@ -505,16 +532,18 @@ function Pandoc(d)
     if id == '' or not wanted[id] then return end
     if by_id[id] then issue('duplicate_label'); x.identifier = ''; return x end
     local name = input.kind == 'docx' and kind ~= 'sec' and kind .. '-' .. n[kind] or nil
-    x.attributes['x-label'] = new_label(id, kind, name)
+    local plain = is_latex and kind == 'sec' and x.classes:includes('unnumbered')
+    x.attributes['x-label'] = new_label(id, plain and 'plain' or kind, name)
     if kind == 'sec' then by_id['text:' .. id] = heading_text(x) end
     return x
   end end
   local targets = {traverse = 'topdown', Header = target('sec'), Table = target('tbl'), Figure = target('fig')}
-  if equations > 0 then targets.Span = function(s)
+  if equations > 0 or is_latex then targets.Span = function(s)
     if not s.classes:includes('x-equation') or s.identifier == '' then return end
     if by_id[s.identifier] then issue('duplicate_label'); s.identifier = '' else new_label(s.identifier, 'eq') end
     return s
   end end
+  if is_latex then targets.Div, shapes.Div = latex.target, latex.shape end
   blocks = blocks:walk(targets)
 
   if has.Link or has.Cite or has.Span or equations > 0 then blocks = blocks:walk{Inlines = unwrap} end
@@ -533,11 +562,12 @@ function Pandoc(d)
     return not list
   end)
   local source = bib and quoted(input.bib_name) or input.bibliography ~= '' and input.bibliography
-  if source and (cited or meta.nocite) then blocks = add_bibliography(blocks, source)
+  if source and (cited or meta.nocite or is_latex and latex.place) then blocks = add_bibliography(blocks, source)
   elseif meta.bibliography and not source then issue('bibliography_missing') end
+  if is_latex and latex.place then blocks = blocks:filter(function(b) return b.t ~= 'RawBlock' or b.text ~= latex.place end) end
   blocks = C.resolve(title_block(meta, front, authors, blocks))
 
   local o = assert(io.open('output.json', 'wb'))
-  o:write(pandoc.json.encode{issues = C.issues, images = pandoc.List(C.used), bibliography = bib or ''}); o:close()
+  o:write(pandoc.json.encode{issues = C.issues, images = pandoc.List(C.used), bibliography = bib or '', pieces = C.pieces, marks = latex.marks}); o:close()
   return pandoc.Pandoc(blocks)
 end

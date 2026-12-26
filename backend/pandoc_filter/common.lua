@@ -1,5 +1,5 @@
 -- Shared by all parts of the filter: the order from input.json, the counted problems, small helpers.
-local C = {issues = {}, used = {}, taken = {}}
+local C = {issues = {}, used = {}, taken = {}, pieces = pandoc.List{}}
 
 local f = assert(io.open('input.json', 'rb'))
 C.input = pandoc.json.decode(f:read('a'), false); f:close()
@@ -128,6 +128,13 @@ function C.resolve(blocks)
   local last = {RawBlock = fill, RawInline = in_text and fill or nil}
   for name, f in pairs(SEAL) do last[name] = f end
   return blocks:walk(last)
+end
+-- Formulas and pictures of a LaTeX file can fail in Typst. backend/convert_tex.py puts them in place, so it can
+-- replace one that does.
+function C.piece(text, kind, source)
+  if C.input.kind ~= 'latex' then return text end
+  C.pieces:insert{text = text, kind = kind, source = source}
+  return mark .. 'p' .. #C.pieces .. ';'
 end
 function C.raw(s)
   if s:find(mark, 1, true) then in_text = true end

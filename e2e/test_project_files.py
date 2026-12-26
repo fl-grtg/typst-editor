@@ -243,6 +243,36 @@ def test_word_file_is_converted_in_the_dialog(page):
     expect(page.locator(".galUpload")).to_have_count(0)
 
 
+def test_overleaf_zip_is_converted_in_the_dialog(page):
+    """The main file is clear or asked for, and the summary says that the result is a draft."""
+    register(page, "import_latex")
+    document = "\\documentclass{article}\\begin{document}x\\end{document}"
+    status = page.locator(".galUpload [role=status]")
+    choice = page.get_by_role("radiogroup", name="Which file is the main document?")
+
+    page.set_input_files("#docPick", {"name": "Clear.zip", "mimeType": "application/zip", "buffer": _zip({"paper.tex": document, "part.tex": "x", "README.md": "# Hi"})})
+    expect(status).to_contain_text("Your LaTeX project is converted")
+    expect(choice).to_have_count(0)
+    page.set_input_files(".galUpload input[type=file]", {"name": "Two.zip", "mimeType": "application/zip", "buffer": _zip({"text/letter.tex": document, "text/paper.tex": document, "text/a.png": _png()})})
+    expect(choice.get_by_role("radio")).to_have_count(2)
+    expect(choice.get_by_role("radio", name="letter.tex")).to_be_checked()
+    choice.get_by_role("radio", name="paper.tex").check()
+    page.click("#mYes")
+
+    notice = page.locator(".toast", has_text="“Two” was imported")
+    expect(notice).to_contain_text("2 places need a check")
+    notice.get_by_role("button", name="Show").click()
+    summary = page.get_by_role("dialog", name="Import summary")
+    expect(summary).to_contain_text("It is a draft")
+    expect(summary).to_contain_text("2 places could not be converted. They are marked in yellow.")
+    expect(summary.get_by_role("list", name="Left out")).to_have_text("Charts and drawings 1")
+    page.keyboard.press("Enter")
+    expect(page.locator("#wsHead .fhd.project")).to_contain_text("Two")
+    expect(page.locator("#cm .cm-content")).to_contain_text("From paper.tex")
+    project = page.request.get("/api/projects").json()["projects"]
+    assert sorted(file_paths(page.request, next(p["id"] for p in project if p["title"] == "Two"))) == ["a.png", "references.bib"]
+
+
 def test_universe_template_becomes_a_project(page):
     """Offline first, then keyboard search, a dropped file in between, and a failed creation that can be repeated."""
     register(page, "gallery_universe")

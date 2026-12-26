@@ -93,28 +93,32 @@ def _kill_tree(proc: subprocess.Popen) -> None:
     proc.wait()
 
 
-def run(args: list[str], cwd: Path, timeout: float | None = None) -> None:
-    """Pandoc with our fixed `args` in the folder `cwd`, which holds everything it may read. Never pass text from
-    a request or a document in `args`."""
-    cmd = [*command(), "+RTS", f"-M{HEAP}", f"-A{NURSERY}", "-RTS", "--sandbox", *args]
+def limited(cmd: list[str], cwd: Path, timeout: float, given: Path | None = None, output: Path | None = None) -> int:
+    """Run a program for a hostile file with all limits: its exit code, below zero when a signal stopped it. The first
+    lines of its messages are in stderr.txt."""
     # HOME is the working folder: no user data directory with templates or defaults files.
     env = {k: os.environ[k] for k in ENV_ALLOW if os.environ.get(k)}
     env |= dict.fromkeys(("HOME", "XDG_DATA_HOME", "APPDATA", "USERPROFILE", "TMPDIR", "TEMP", "TMP"), str(cwd))
     env["LANG"] = "C.UTF-8"
-    errors = cwd / "stderr.txt"
-    with open(errors, "wb") as err:
+    with open(cwd / "stderr.txt", "wb") as err, open(given or os.devnull, "rb") as stdin, open(output or os.devnull, "wb") as stdout:
         posix: dict[str, Any] = {} if sys.platform == "win32" else {"start_new_session": True, "preexec_fn": _limits}
-        proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err, **posix)
+        proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=stdin, stdout=stdout, stderr=err, **posix)
         try:
-            code = proc.wait(timeout if timeout is not None else TIMEOUT_S)
+            return proc.wait(timeout)
         except subprocess.TimeoutExpired as e:
             raise problem(422, "conversion_timeout", "The file takes too long to convert") from e
         finally:
             if proc.poll() is None:
                 _kill_tree(proc)
+
+
+def run(args: list[str], cwd: Path, timeout: float | None = None) -> None:
+    """Pandoc with our fixed `args` in the folder `cwd`, which holds everything it may read. Never pass text from
+    a request or a document in `args`."""
+    code = limited([*command(), "+RTS", f"-M{HEAP}", f"-A{NURSERY}", "-RTS", "--sandbox", *args], cwd, timeout if timeout is not None else TIMEOUT_S)
     if code == 0:
         return
-    with open(errors, "rb") as f:
+    with open(cwd / "stderr.txt", "rb") as f:
         detail = f.read(2000).decode("utf-8", "replace")
     log.log(logging.WARNING if code in FILTER_ERRORS else logging.INFO, "pandoc exit %d: %s", code, detail)
     if code == HEAP_EXHAUSTED or code < 0:  # below zero: stopped by a signal, here one of the limits
