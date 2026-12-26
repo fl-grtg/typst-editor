@@ -57,6 +57,10 @@ The search box at the top of the sidebar matches names and file contents. A numb
 
 Copy cells in Excel, LibreOffice Calc or Google Sheets and paste them into a Typst file: they become a `#table` with merged cells, line breaks and bold text. Columns of numbers are aligned right. Tables from Word, web pages and mails are pasted as text. Press Ctrl+Z once to get the plain text instead, or paste with Ctrl+Shift+V (Cmd+Shift+V on macOS). In formulas, comments, strings and raw text, and for more than 10,000 cells, the text is pasted as it is.
 
+### Links
+
+Select a word and paste a web link: the word becomes a `#link` with that address. Press Ctrl+Z once to get the plain address instead.
+
 ### Selecting several entries
 
 Files, documents and folders in the sidebar can be selected together, also across projects:
@@ -117,6 +121,8 @@ The project owner can turn on **Save versions as Git commits** in the version se
 ## Add references by DOI, arXiv ID or ISBN
 
 No reference manager needed: open a `.bib` file and use the plus with the small **DOI** in its toolbar, or the **DOI / ISBN** tab when you insert a citation. Paste a DOI, an arXiv ID, an ISBN or a link to doi.org or arXiv, check the entry, and add it.
+
+You can also paste the identifier or its link straight into the text of a `.typ` file. It is pasted as it is, with the offer **Insert as citation** below it. Enter or a click looks it up, adds the entry to the project's `.bib` and puts the citation in place of the pasted text. A source that is already in the project is only cited. Typing on or Esc removes the offer, and nothing is looked up before you accept. Ctrl+Z brings the pasted text back; the entry stays in the `.bib`. In code, formulas, raw text, strings and comments, and while you work on a proposal, there is no offer. An ISBN-10 needs its hyphens or the word ISBN in front, because without them it looks like a phone number.
 
 - Entries already in the file are recognized by DOI, arXiv ID or ISBN, and a taken citation key gets a letter (`lecun2015a`).
 - For a preprint with a known journal version, the dialog offers the published version.

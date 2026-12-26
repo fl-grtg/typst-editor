@@ -557,6 +557,7 @@ function collectLocalCiteEntries() {
   })
 }
 
+const citeMark = key => /^[A-Za-z0-9_:-]+(?:\.[A-Za-z0-9_:-]+)*$/.test(key) ? '@' + key : `#cite(label(${JSON.stringify(key)}))`
 async function openCitePicker() {
   if (!docId || !/\.typ$/i.test(tabName(activeFile)) || !cm.state.facet(EditorView.editable)) return
   const snap = { doc: docId, project: docProject, resource: tplName, file: activeFile, folder: docFolder, epoch: openN }
@@ -594,8 +595,7 @@ async function openCitePicker() {
       const ok = await ask(t('zotero.addBibliography', { path: refTo(bibPath, docFolder) }), { noInput: true, ok: t('zotero.insertAnyway') })
       if (!ok || !isStillCurrent()) return
     }
-    const cite = /^[A-Za-z0-9_:-]+(?:\.[A-Za-z0-9_:-]+)*$/.test(key) ? '@' + key : `#cite(label(${JSON.stringify(key)}))`
-    addTpl(cite)
+    addTpl(citeMark(key))
     if (listed && done) toast(done, null, null, 3500)
   }
 
