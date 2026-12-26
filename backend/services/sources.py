@@ -1,4 +1,4 @@
-"""PDFs that belong to the sources of a project.
+"""PDFs that belong to the sources of a project, with the highlights and notes its members make in them.
 
 The .bib files stay the only list of sources: a PDF only remembers the citation key and DOI of its entry.
 The files live in <files>/<project>/.sources/, a hidden folder no project path can name, so versions, ZIPs, Git and
@@ -6,6 +6,7 @@ exports (which read the project_files table) never see them, while whatever remo
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import secrets
@@ -23,6 +24,8 @@ from backend.services.sidebar import notify_sidebar
 
 FOLDER = ".sources"
 MAX_SOURCES = 2000  # per project
+MAX_MARKS = 3000  # per project: they all travel with the list
+MAX_MARK_TEXT = 20_000  # characters of one highlight: its quote and the same text by page
 KEEP_UNKNOWN = 30 * 86400  # seconds: with an older database restored, the PDFs it does not know may still be wanted
 ORPHAN = ".orphan"
 
@@ -61,7 +64,10 @@ def list_all(project_id: str, user: str) -> dict[str, Any]:
     try:
         projects.require(con, project_id, user)
         rows = con.execute("SELECT * FROM sources WHERE project_id=? ORDER BY key, created_at", (project_id,)).fetchall()
-        return {"sources": [_payload(r) for r in rows], "max_bytes": max_bytes()}
+        marks: dict[str, list[dict[str, Any]]] = {}
+        for r in con.execute("SELECT m.* FROM source_marks m JOIN sources s ON s.id=m.source_id WHERE s.project_id=? ORDER BY m.page, m.created_at", (project_id,)):
+            marks.setdefault(r["source_id"], []).append(_mark(r))
+        return {"sources": [{**_payload(r), "marks": marks.get(r["id"], [])} for r in rows], "max_bytes": max_bytes()}
     finally:
         con.close()
 
@@ -81,7 +87,8 @@ def new_tmp(project_id: str) -> Path:
 
 
 def adopt(project_id: str, user: str, tmp: Path, key: str, doi: str, title: str, source_id: str = "") -> dict[str, Any]:
-    """Turn a complete, checked PDF in tmp into the PDF of the entry `key`, replacing source_id or else the one the key had."""
+    """Turn a complete, checked PDF in tmp into the PDF of the entry `key`, replacing source_id or else the one the key had.
+    The highlights stay: they find their text again."""
     size, version, old = tmp.stat().st_size, secrets.token_hex(6), None
     with db.tx() as con:
         projects.require(con, project_id, user, edit=True, note=False)
@@ -126,7 +133,7 @@ def remove(project_id: str, user: str, source_id: str) -> None:
         projects.require(con, project_id, user, edit=True, note=False)
         row = _get(con, project_id, source_id)
         owner = _owner(con, project_id)
-        con.execute("DELETE FROM sources WHERE id=?", (source_id,))
+        con.execute("DELETE FROM sources WHERE id=?", (source_id,))  # its marks go with it
         _wake(con, project_id)
     store.delete(project_id, _name(row["id"], row["version"]))
     quota.invalidate_quota_cache(owner)
@@ -164,3 +171,55 @@ def reap_files() -> int:
         elif name == path.name:
             os.utime(path.replace(path.with_name(name + ORPHAN)))  # its time is now the start of the wait
     return count
+
+
+# --- Highlights and notes: whoever may open the project sees them and may add some ---
+
+def _mark(row: sqlite3.Row) -> dict[str, Any]:
+    return {**{k: row[k] for k in ("id", "username", "label", "quote", "note", "created_at")}, "quoted": bool(row["quoted"]), "spots": json.loads(row["spots"])}
+
+
+def add_mark(project_id: str, user: str, source_id: str, quote: str, spots: list[dict[str, Any]], label: str, note: str, quoted: bool) -> dict[str, Any]:
+    with db.tx() as con:
+        projects.require(con, project_id, user)
+        _get(con, project_id, source_id)
+        stored = json.dumps(spots, ensure_ascii=False)
+        quota.check_quota(_owner(con, project_id), len((quote + stored + note).encode()), con)
+        if con.execute("SELECT COUNT(*) FROM source_marks m JOIN sources s ON s.id=m.source_id WHERE s.project_id=?", (project_id,)).fetchone()[0] >= MAX_MARKS:
+            raise HTTPException(409, "Too many highlights in this project")
+        mark_id = db.new_id("m_")
+        con.execute("INSERT INTO source_marks (id,source_id,username,page,label,quote,spots,note,quoted,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (mark_id, source_id, user, spots[0]["page"], label, quote, stored, note, int(quoted), db.now_iso()))
+        _wake(con, project_id)
+        return _mark(_mark_row(con, project_id, source_id, mark_id))
+
+
+def _mark_row(con: sqlite3.Connection, project_id: str, source_id: str, mark_id: str) -> sqlite3.Row:
+    _get(con, project_id, source_id)
+    row = con.execute("SELECT * FROM source_marks WHERE id=? AND source_id=?", (mark_id, source_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "Highlight not found")
+    return row
+
+
+def update_mark(project_id: str, user: str, source_id: str, mark_id: str, note: str | None, quoted: bool | None) -> dict[str, Any]:
+    with db.tx() as con:
+        projects.require(con, project_id, user)
+        row = _mark_row(con, project_id, source_id, mark_id)
+        if note is not None and row["username"] != user:
+            raise HTTPException(403, "Only its author can change a note")
+        note = row["note"] if note is None else note
+        quota.check_quota(_owner(con, project_id), len(note.encode()) - len(row["note"].encode()), con)
+        con.execute("UPDATE source_marks SET note=?, quoted=? WHERE id=?", (note, row["quoted"] if quoted is None else int(quoted), mark_id))
+        _wake(con, project_id)
+        return _mark(_mark_row(con, project_id, source_id, mark_id))
+
+
+def delete_mark(project_id: str, user: str, source_id: str, mark_id: str) -> None:
+    with db.tx() as con:
+        role = projects.require(con, project_id, user)
+        row = _mark_row(con, project_id, source_id, mark_id)
+        if row["username"] != user and role != "owner":
+            raise HTTPException(403, "Only its author or the project owner can delete a highlight")
+        con.execute("DELETE FROM source_marks WHERE id=?", (mark_id,))
+        _wake(con, project_id)
