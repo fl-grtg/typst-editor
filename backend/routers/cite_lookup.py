@@ -25,10 +25,13 @@ async def lookup(req: Request, q: str = Query(min_length=1, max_length=500), use
 
 
 @router.get("/api/papers/search")
-async def search(req: Request, q: str = Query(min_length=1, max_length=300), since: int = Query(0, ge=0, le=2200), free: bool = False,
+async def search(req: Request, q: str = Query("", max_length=300), year_from: int = Query(0, ge=0, le=2200), year_to: int = Query(0, ge=0, le=2200),
+                 type: str = Query("", max_length=100), author: str = Query("", max_length=100), cited: int = Query(0, ge=0, le=10**7),
+                 language: str = Query("", pattern="^([a-z]{2})?$"), title: bool = False, free: bool = False, sort: str = Query("", pattern="^(cited|new)?$"),
                  page: int = Query(1, ge=1, le=paper_search.MAX_PAGE), user: str = Depends(deps.me)) -> dict:
     deps.limited(req, "cite", user)
-    return await paper_search.search(q, since, free, page)
+    kinds = tuple(t for t in type.split(",") if t in paper_search.TYPES)
+    return await paper_search.search(q, paper_search.Filters(year_from, year_to, kinds, author, cited, language, title, free, sort), page)
 
 
 @router.post("/api/projects/{project_id}/cite")

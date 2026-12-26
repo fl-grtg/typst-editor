@@ -28,7 +28,18 @@ class FetchReq(Entry):
 class Name(BaseModel):
     path: str = Field(min_length=1, max_length=500)  # the .bib file
     key: str = Field(min_length=1, max_length=200)
-    name: str = Field("", max_length=200)
+    name: str = Field("", max_length=500)
+
+
+class EntryRef(BaseModel):
+    path: str = Field(min_length=1, max_length=500)
+    key: str = Field(min_length=1, max_length=200)
+
+
+class CutEntry(BaseModel):
+    path: str = Field(min_length=1, max_length=500)
+    entry: str = Field(min_length=1, max_length=200_000)
+    following: str = Field("", max_length=200)  # the key it stood before
 
 
 class Spot(BaseModel):
@@ -95,6 +106,26 @@ async def fetch(project_id: str, b: FetchReq, req: Request, user: str = Depends(
 async def rename(project_id: str, b: Name, req: Request, user: str = Depends(deps.me)) -> dict:
     deps.limited(req, "files")
     await sources.rename(project_id, user, b.path, b.key, b.name.strip())
+    return {"ok": True}
+
+
+@router.post("/entries/cut")
+async def cut_entry(project_id: str, b: EntryRef, req: Request, user: str = Depends(deps.me)) -> dict:
+    deps.limited(req, "files")
+    return await sources.cut_entry(project_id, user, b.path, b.key)
+
+
+@router.post("/entries/put")
+async def put_entry(project_id: str, b: CutEntry, req: Request, user: str = Depends(deps.me)) -> dict:
+    deps.limited(req, "files")
+    await sources.put_entry(project_id, user, b.path, b.entry, b.following)
+    return {"ok": True}
+
+
+@router.post("/{source_id}/restore")
+def restore(project_id: str, source_id: str, req: Request, user: str = Depends(deps.me)) -> dict:
+    deps.limited(req, "files")
+    sources.restore(project_id, user, source_id)
     return {"ok": True}
 
 

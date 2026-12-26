@@ -23,6 +23,7 @@ function paintSourceMarks() { // after any change of the list
 function paintPageMarks(d, p) {
   if (!p.ink) return
   const page = p.box.getBoundingClientRect(), range = document.createRange(), boxes = document.createDocumentFragment() // measured first, added at once: 300 highlights would lay out the page 300 times
+  const view = p.page.getViewport({ scale: 1 })
   p.ink.replaceChildren()
   const marks = srcCard?.d === d && srcCard.picked ? [...srcMarksOf(d), { id: 'new', note: '…', spots: srcCard.picked.spots }] : srcMarksOf(d)
   for (const mark of marks) for (const spot of mark.spots) {
@@ -37,8 +38,13 @@ function paintPageMarks(d, p) {
       if (!node || to <= from || !p.items[i].str.slice(from, to).trim()) return
       range.setStart(node, from); range.setEnd(node, to)
       for (const r of range.getClientRects()) {
-        const ink = el('i', Math.abs(p.items[i].transform[1]) > Math.abs(p.items[i].transform[0]) ? 'upright' : '')
-        ink.style.cssText = `left:${(r.left - page.left) / page.width * 100}%;top:${(r.top - page.top) / page.height * 100}%;width:${r.width / page.width * 100}%;height:${r.height / page.height * 100}%`
+        const { transform } = p.items[i], upright = Math.abs(transform[1]) > Math.abs(transform[0]), ink = el('i', upright ? 'upright' : '')
+        let left = (r.left - page.left) / page.width, width = r.width / page.width
+        if (upright) { // the boxes of turned text lie beside its letters: from its own line instead
+          const [a, b] = [.9, -.3].map(part => view.convertToViewportPoint(transform[4] + part * transform[2], transform[5])[0] / view.width)
+          left = Math.min(a, b); width = Math.abs(a - b)
+        }
+        ink.style.cssText = `left:${left * 100}%;top:${(r.top - page.top) / page.height * 100}%;width:${width * 100}%;height:${r.height / page.height * 100}%`
         box.append(ink)
       }
     })
@@ -55,7 +61,7 @@ function mountSourceMarks(d) {
   d.panes.addEventListener('click', e => {
     if (!getSelection().isCollapsed) return
     const mark = sourceMarkAt(d, e.clientX, e.clientY)
-    if (mark) openSourceCard({ d, id: mark.id })
+    if (mark) { showWholeMark(d, mark.id); openSourceCard({ d, id: mark.id }) }
   })
   d.panes.addEventListener('mousemove', e => { if (!e.buttons) srcMarkOver(d, sourceMarkAt(d, e.clientX, e.clientY)) })
   d.panes.addEventListener('mouseleave', () => srcMarkOver(d, null))
@@ -110,7 +116,17 @@ async function goSourceMark(d, mark, edit = false) {
   const at = srcLocate(p.string, spot)[0], item = p.items[Math.max(0, p.starts.findLastIndex(s => s <= at))]
   goSourcePage(d, p.n, p.page.getViewport({ scale: p.scale }).convertToViewportPoint(item.transform[4], item.transform[5])[1] || 1)
   await renderSourcePage(d, p)
-  if (!d.closed) openSourceCard({ d, id: mark.id, edit })
+  if (d.closed) return
+  showWholeMark(d, mark.id)
+  openSourceCard({ d, id: mark.id, edit })
+}
+function showWholeMark(d, id) { // as little as needed; the start of one that is taller than the view
+  const inks = srcInksOf(d, id), view = d.panes.getBoundingClientRect(), gap = uiPx(12)
+  if (!inks.length) return
+  const top = Math.min(...inks.map(r => r.top)) - gap - view.top, over = Math.max(...inks.map(r => r.bottom)) + gap - view.bottom
+  const left = Math.min(...inks.map(r => r.left)) - gap - view.left, beyond = Math.max(...inks.map(r => r.right)) + gap - view.left - d.panes.clientWidth
+  if (top < 0 || over > 0) d.panes.scrollTop += top < 0 ? top : Math.min(top, over)
+  if (left < 0 || beyond > 0) d.panes.scrollLeft += left < 0 ? left : Math.min(left, beyond)
 }
 
 // --- Changes ---

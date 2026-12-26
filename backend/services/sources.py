@@ -13,6 +13,7 @@ import re
 import secrets
 import sqlite3
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -27,9 +28,9 @@ FOLDER = ".sources"
 MAX_SOURCES = 2000  # per project
 MAX_MARKS = 3000  # per project: they all travel with the list
 MAX_MARK_TEXT = 20_000  # characters of one highlight: its quote and the same text by page
+KEEP_REMOVED = timedelta(days=1)  # so long a removal can be undone
 KEEP_UNKNOWN = 30 * 86400  # seconds: with an older database restored, the PDFs it does not know may still be wanted
 ORPHAN = ".orphan"
-NAME_FIELD = "displayname"  # in the .bib file
 
 
 def max_bytes() -> int:
@@ -47,7 +48,7 @@ def _wake(con: sqlite3.Connection, project_id: str) -> None:
 
 
 def _get(con: sqlite3.Connection, project_id: str, source_id: str) -> sqlite3.Row:
-    row = con.execute("SELECT * FROM sources WHERE id=? AND project_id=?", (source_id, project_id)).fetchone()
+    row = con.execute("SELECT * FROM sources WHERE id=? AND project_id=? AND removed_at=''", (source_id, project_id)).fetchone()
     if not row:
         raise HTTPException(404, "PDF not found")
     return row
@@ -65,9 +66,9 @@ def list_all(project_id: str, user: str) -> dict[str, Any]:
     con = db.connect()
     try:
         projects.require(con, project_id, user)
-        rows = con.execute("SELECT * FROM sources WHERE project_id=? ORDER BY key, created_at", (project_id,)).fetchall()
+        rows = con.execute("SELECT * FROM sources WHERE project_id=? AND removed_at='' ORDER BY key, created_at", (project_id,)).fetchall()
         marks: dict[str, list[dict[str, Any]]] = {}
-        for r in con.execute("SELECT m.* FROM source_marks m JOIN sources s ON s.id=m.source_id WHERE s.project_id=? ORDER BY m.page, m.created_at", (project_id,)):
+        for r in con.execute("SELECT m.* FROM source_marks m JOIN sources s ON s.id=m.source_id WHERE s.project_id=? AND s.removed_at='' ORDER BY m.page, m.created_at", (project_id,)):
             marks.setdefault(r["source_id"], []).append(_mark(r))
         names = dict(con.execute("SELECT key, name FROM source_names WHERE project_id=?", (project_id,)).fetchall())
         return {"sources": [{**_payload(r), "marks": marks.get(r["id"], [])} for r in rows], "names": names, "max_bytes": max_bytes()}
@@ -96,7 +97,7 @@ def adopt(project_id: str, user: str, tmp: Path, key: str, doi: str, title: str,
     with db.tx() as con:
         projects.require(con, project_id, user, edit=True, note=False)
         owner = _owner(con, project_id)
-        same = con.execute("SELECT * FROM sources WHERE project_id=? AND key=?", (project_id, key)).fetchone() if key else None
+        same = con.execute("SELECT * FROM sources WHERE project_id=? AND key=? AND removed_at=''", (project_id, key)).fetchone() if key else None
         old = _get(con, project_id, source_id) if source_id else same
         if old and same and same["id"] != old["id"]:
             raise HTTPException(409, "This entry already has a PDF")
@@ -124,7 +125,7 @@ def assign(project_id: str, user: str, source_id: str, key: str, doi: str, title
     with db.tx() as con:
         projects.require(con, project_id, user, edit=True, note=False)
         _get(con, project_id, source_id)
-        if key and con.execute("SELECT 1 FROM sources WHERE project_id=? AND key=? AND id<>?", (project_id, key, source_id)).fetchone():
+        if key and con.execute("SELECT 1 FROM sources WHERE project_id=? AND key=? AND id<>? AND removed_at=''", (project_id, key, source_id)).fetchone():
             raise HTTPException(409, "This entry already has a PDF")
         con.execute("UPDATE sources SET key=?, doi=?, title=? WHERE id=?", (key, doi, title, source_id))
         _wake(con, project_id)
@@ -132,20 +133,62 @@ def assign(project_id: str, user: str, source_id: str, key: str, doi: str, title
 
 
 async def rename(project_id: str, user: str, path: str, key: str, name: str) -> None:
-    """Name the entry `key` of the .bib file `path`; an empty name brings back author and year. The name is a field of
-    the entry that no citation style knows, so it goes wherever the file goes. A .bib that mirrors Zotero is written
-    anew by each sync: names of its entries are kept in the database."""
+    """Give the entry `key` of the .bib file `path` another title. A .bib that mirrors Zotero is written anew by each
+    sync: names of its entries are kept in the database, and an empty one brings the title back."""
     room = f"{sync.FILE_ROOM}{project_id}/{path}"
     if await asyncio.to_thread(_name_apart, project_id, user, path, key, name):
         return
+    if not name:
+        raise HTTPException(400, "A title is needed")
 
     def named(text: str) -> str:
-        new = zotero_bib.set_field(text, key, NAME_FIELD, name)
+        new = zotero_bib.set_field(text, key, "title", name)
         if new is None:
             raise HTTPException(404, "Entry not found")
         return new
 
     await sync.edit_doc(room, named)
+    await asyncio.to_thread(_titled, project_id, key, name)
+    projects.notify(project_id)
+
+
+def _titled(project_id: str, key: str, title: str) -> None:  # the PDF shows it before the .bib files are read
+    with db.tx() as con:
+        con.execute("UPDATE sources SET title=? WHERE project_id=? AND key=? AND removed_at=''", (title, project_id, key))
+
+
+def _require_bib(project_id: str, user: str, path: str) -> None:
+    con = db.connect()
+    try:
+        projects.require(con, project_id, user, edit=True)
+        if not path.lower().endswith(".bib") or not con.execute("SELECT 1 FROM project_files WHERE project_id=? AND path=?", (project_id, path)).fetchone():
+            raise HTTPException(404, "File not found")
+        if con.execute("SELECT 1 FROM zotero_links WHERE project_id=? AND path=?", (project_id, path)).fetchone():
+            raise HTTPException(409, "This file follows a Zotero library. Remove the entry there.")
+    finally:
+        con.close()
+
+
+async def cut_entry(project_id: str, user: str, path: str, key: str) -> dict[str, str]:
+    """Take the entry `key` out of the .bib file `path`; the answer is what put_entry() needs to bring it back."""
+    await asyncio.to_thread(_require_bib, project_id, user, path)
+    gone: dict[str, str] = {}
+
+    def cut(text: str) -> str:
+        found = zotero_bib.cut_entry(text, key)
+        if found is None:
+            raise HTTPException(404, "Entry not found")
+        gone.update(entry=found[1], following=found[2])
+        return found[0]
+
+    await sync.edit_doc(f"{sync.FILE_ROOM}{project_id}/{path}", cut)
+    projects.notify(project_id)
+    return gone
+
+
+async def put_entry(project_id: str, user: str, path: str, entry: str, following: str) -> None:
+    await asyncio.to_thread(_require_bib, project_id, user, path)
+    await sync.edit_doc(f"{sync.FILE_ROOM}{project_id}/{path}", lambda text: zotero_bib.put_entry(text, entry, following))
     projects.notify(project_id)
 
 
@@ -168,14 +211,35 @@ def _name_apart(project_id: str, user: str, path: str, key: str, name: str) -> b
 
 
 def remove(project_id: str, user: str, source_id: str) -> None:
+    """Hide a PDF with its highlights; restore() brings both back until purge_removed()."""
     with db.tx() as con:
         projects.require(con, project_id, user, edit=True, note=False)
-        row = _get(con, project_id, source_id)
-        owner = _owner(con, project_id)
-        con.execute("DELETE FROM sources WHERE id=?", (source_id,))  # its marks go with it
+        _get(con, project_id, source_id)
+        con.execute("UPDATE sources SET removed_at=? WHERE id=?", (db.now_iso(), source_id))
         _wake(con, project_id)
-    store.delete(project_id, _name(row["id"], row["version"]))
-    quota.invalidate_quota_cache(owner)
+
+
+def restore(project_id: str, user: str, source_id: str) -> None:
+    with db.tx() as con:
+        projects.require(con, project_id, user, edit=True, note=False)
+        row = con.execute("SELECT * FROM sources WHERE id=? AND project_id=?", (source_id, project_id)).fetchone()
+        if not row:
+            raise HTTPException(404, "PDF not found")
+        taken = row["key"] and con.execute("SELECT 1 FROM sources WHERE project_id=? AND key=? AND id<>? AND removed_at=''", (project_id, row["key"], source_id)).fetchone()
+        con.execute("UPDATE sources SET removed_at='', key=? WHERE id=?", ("" if taken else row["key"], source_id))
+        _wake(con, project_id)
+
+
+def purge_removed(now: datetime | None = None) -> int:
+    limit = ((now or datetime.now(UTC)) - KEEP_REMOVED).isoformat()
+    with db.tx() as con:
+        rows = con.execute("DELETE FROM sources WHERE removed_at<>'' AND removed_at<? RETURNING id, project_id, version", (limit,)).fetchall()  # the marks go too
+        owners = {_owner(con, r["project_id"]) for r in rows}
+    for r in rows:
+        store.delete(r["project_id"], _name(r["id"], r["version"]))
+    for owner in owners:
+        quota.invalidate_quota_cache(owner)
+    return len(rows)
 
 
 def pdf_path(project_id: str, user: str, source_id: str) -> tuple[Path, str]:

@@ -74,7 +74,7 @@
   "draftCountMany": "{n} modifiche",
   "previousThread": "Elemento precedente",
   "nextThread": "Elemento successivo",
-  "detached": "Impossibile trovare il passaggio citato.",
+  "detached": "Il passaggio citato non esiste più. Il commento viene eliminato dopo un giorno.",
   "completedPackage": "Completata",
   "commentAfterSending": "Questo testo esiste solo nella bozza. Invia il suggerimento prima di iniziare a discuterne.",
   "proposedEdit": "Modificato nella proposta",

@@ -290,7 +290,7 @@ $('docPick').onchange = async () => {
 }
 $('del').onclick = async () => {
   const doc = docId, resource = tplName, epoch = openN
-  if (docId && isSourceTab(activeFile)) { const pdf = srcPdf(activeFile); if (pdf && srcMayAttach()) await removeSourcePdf(pdf); return }
+  if (docId && isSourceTab(activeFile)) { const pdf = srcPdf(activeFile); if (pdf && srcMayAttach()) await removeSource(null, pdf); return }
   if (window.changeSession || window.suggestionDraft) {
     if (activeFile) await deleteProjectEntry({ id: docProject }, activeFile)
     else await stageDocumentDelete(doc)

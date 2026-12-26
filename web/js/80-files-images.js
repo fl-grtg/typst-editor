@@ -269,8 +269,10 @@ function paintTabs(revealActive = true) {
     const b = el('button', 'tab')
     b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; b.dataset.k = k
     const ic = el('span', 'ti'); ic.dataset.kind = tabKind(k); ic.setAttribute('aria-hidden', 'true')
-    b.title = source ? srcPdf(k)?.title || nm : '/' + nm + (tabCanEdit(k) ? '' : ' · ' + t('projects.readonly'))
-    b.append(ic, nameSplitEl('tn', nm.split('/').pop()))
+    b.title = source ? nm : '/' + nm + (tabCanEdit(k) ? '' : ' · ' + t('projects.readonly'))
+    const label = nameSplitEl('tn', source ? '' : nm.split('/').pop())
+    if (source) label.firstChild.textContent = nm // a title: its dots and slashes mean nothing
+    b.append(ic, label)
     const ec = tabErrs(k)
     if (ec) { const e = el('span', 'te', String(ec)); e.title = t('files.tabErrors', { n: ec }); b.appendChild(e) }
     b.setAttribute('aria-label', t('files.editTab', { name: nm }) + (ec ? ' · ' + t('files.tabErrors', { n: ec }) : ''))

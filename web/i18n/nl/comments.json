@@ -74,7 +74,7 @@
   "draftCountMany": "{n} wijzigingen",
   "previousThread": "Vorig item",
   "nextThread": "Volgend item",
-  "detached": "De geciteerde passage is niet gevonden.",
+  "detached": "De geciteerde passage bestaat niet meer. Deze opmerking wordt na één dag verwijderd.",
   "completedPackage": "Voltooid",
   "commentAfterSending": "Deze tekst staat alleen in het concept. Verstuur de suggestie voordat je er een gesprek over begint.",
   "proposedEdit": "Bewerkt in voorstel",

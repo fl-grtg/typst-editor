@@ -63,7 +63,7 @@ from backend.services.locks import (  # noqa: F401
     _named_lock,
     _release_single_lock,
 )
-from backend.services.maintenance import reap_trash_dirs
+from backend.services.maintenance import cleanup_loop, reap_trash_dirs
 from backend.services.oidc import oidc_startup_check
 from backend.services.proxy import _proxy_peer_allowed, _proxy_startup_check, _proxy_trusted, client_ip  # noqa: F401
 from backend.services.sidebar import _SIDEBAR_Q  # noqa: F401
@@ -145,13 +145,15 @@ async def _app_lifespan(app: FastAPI):
     except Exception as e:
         log.warning("git sweep failed: %s", e)
     zotero_task = asyncio.create_task(zotero_svc.auto_sync_loop(), name="zotero-auto-sync")
+    clean_task = asyncio.create_task(cleanup_loop(), name="cleanup")
     sync.ensure_flusher()  # retries failed saves (quota, busy DB) even before any socket connects
     try:
         yield
     finally:
-        zotero_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await zotero_task
+        for task in (zotero_task, clean_task):
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
         try:
             await sync.stop_flusher()
             sync.flush_all()

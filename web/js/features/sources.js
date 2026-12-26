@@ -21,8 +21,8 @@ async function srcProjectEntries(fresh = false) { // of every .bib file as it is
     srcTexts.set(f.path, { project, version: f.version, text })
     return text
   }))
-  const entries = texts.flatMap((text, i) => citeEntriesOf(text, paths[i].path)), names = Object.fromEntries(entries.filter(e => e.own).map(e => [e.key, srcPlain(e.own)]))
-  if (JSON.stringify(names) !== JSON.stringify(srcOwnNames)) { srcOwnNames = names; tabSig = ''; paintTabs(false) }
+  const entries = texts.flatMap((text, i) => citeEntriesOf(text, paths[i].path)), titles = Object.fromEntries(entries.map(e => [e.key, srcPlain(e.title)]))
+  if (JSON.stringify(titles) !== JSON.stringify(srcTitles)) { srcTitles = titles; tabSig = ''; paintTabs(false) }
   return entries
 }
 
@@ -84,16 +84,14 @@ async function openSourceEntry(entry) { // the entry in its .bib file
 
 // --- The list: one row per source, its highlights and notes unfold below ---
 const srcMarkWords = m => (m.quote + ' ' + m.note).toLowerCase()
-function srcNaming(entry) { // the name its members gave it, else as a citation names it: author and year, or the title without an author
-  const title = srcPlain(entry.title) || '@' + entry.key, own = srcPlain(entry.own) || srcNames[entry.key] || '', by = [srcPeople(entry) || title, (/\d{4}/.exec(entry.year) || [''])[0]].filter(Boolean).join(' ')
-  return { own, by, name: own || by, title: own || srcPeople(entry) ? title : '' }
-}
+const srcNameOf = entry => srcNames[entry.key] || srcPlain(entry.title) || '@' + entry.key
+const srcOfZotero = entry => !!window.projectZoteroLink?.(docProject, entry.path) // each sync writes that file anew
 const srcRank = item => { const at = item.entry ? srcRecent.indexOf(item.entry.key) : -1; return at < 0 ? srcRecent.length : at }
 function srcItems() {
   return [...srcEntries.map(entry => {
-    const pdf = srcMatches.map.get(entry), names = srcNaming(entry)
-    return { entry, pdf, id: pdf?.id || entry.path + '|' + entry.key, ...names, words: srcWords(entry) + ' ' + names.own.toLowerCase(), cited: !!srcCited[entry.key], year: entry.year }
-  }), ...srcMatches.rest.map(pdf => ({ pdf, id: pdf.id, name: pdf.title || (pdf.key ? '@' + pdf.key : t('sources.paper')), title: t('sources.looseOne'), words: (pdf.title + ' ' + pdf.key).toLowerCase(), cited: false, year: '' }))]
+    const pdf = srcMatches.map.get(entry), name = srcNameOf(entry)
+    return { entry, pdf, id: pdf?.id || entry.path + '|' + entry.key, name, about: [srcPeople(entry), (/\d{4}/.exec(entry.year) || [''])[0]].filter(Boolean).join(' '), words: srcWords(entry) + ' ' + name.toLowerCase(), cited: !!srcCited[entry.key], year: entry.year }
+  }), ...srcMatches.rest.map(pdf => ({ pdf, id: pdf.id, name: pdf.title || (pdf.key ? '@' + pdf.key : t('sources.paper')), about: t('sources.looseOne'), words: (pdf.title + ' ' + pdf.key).toLowerCase(), cited: false, year: '' }))]
     .sort((a, b) => srcRank(a) - srcRank(b) || a.name.localeCompare(b.name) || a.year.localeCompare(b.year))
 }
 const ICO_GET = svgI('<path d="M8 2.5v7.5M4.8 7L8 10.2 11.2 7M3 13.2h10"/>'), ICO_PUT = svgI('<path d="M8 10.5V3M4.8 6L8 2.8 11.2 6M3 13.2h10"/>')
@@ -144,7 +142,7 @@ function srcSpinner() {
 function srcComingRow(paper) { // added a moment ago: on its way into the .bib file
   const row = el('div', 'srcRow'), top = el('div', 'srcTop'), name = el('b')
   row.setAttribute('aria-busy', 'true'); row.title = paper.title
-  name.append(el('span', null, paperBy(paper))); top.append(name)
+  name.textContent = paper.title; top.append(name)
   if (paper.free_pdf) top.append(el('small', null, t('sources.pdfComing')))
   row.append(srcSpinner(), top)
   return row
@@ -153,7 +151,7 @@ function srcRow(item) { // a click folds its notes; without any it opens the PDF
   const { entry, pdf, marks } = item, row = el('div', 'srcRow'), top = el('div', 'srcTop'), acts = el('div', 'srcActs')
   if (entry) row.dataset.key = entry.key
   row.dataset.item = item.id
-  row.title = [item.name, item.own && item.by, item.title, entry && '@' + entry.key].filter(Boolean).join('\n')
+  row.title = [item.name, item.about, entry && '@' + entry.key].filter(Boolean).join('\n')
   const read = () => openSourceTab(pdf.id).catch(e => toast(e.message)), folds = marks.length > 0, open = folds && (item.unfold ? !srcShut.has(item.id) : srcOpen.has(item.id))
   if (entry && srcBusy.has(entry.key)) row.append(srcSpinner())
   else if (pdf) {
@@ -164,9 +162,7 @@ function srcRow(item) { // a click folds its notes; without any it opens the PDF
     icon.classList.add('srcIcon'); row.append(icon)
     if (!ways.length) icon.innerHTML = navIcons.citations
   }
-  const [, who, year] = /^(.+)( \d{4})$/.exec(item.name) || [, item.name], name = el('b') // the year stays in sight behind a long name
-  name.append(el('span', null, who)); if (year) name.append(year)
-  top.append(name)
+  top.append(el('b', null, item.name))
   if (entry && srcBusy.has(entry.key)) top.append(el('small', null, t('sources.pdfComing')))
   else if (marks.length) top.append(el('small', null, marks.length))
   row.append(top)
@@ -237,25 +233,25 @@ function srcMenuItems(entry, pdf, row = null) { // one menu for the row (row), t
   if (srcMayAttach()) items.push(...!pdf ? srcPdfWays(entry) : [
     { label: t('sources.replace') + ' …', icon: ICO_PUT, run: () => pickSourcePdf({ ...entry ? srcFacts(entry) : { key: pdf.key, doi: pdf.doi, title: pdf.title }, source_id: pdf.id }) },
     { label: t('sources.moveTo'), icon: ICO_LINK, run: async () => chooseSource(await srcProjectEntries(), e => assignSourcePdf(pdf, e)) },
-    { label: t('sources.removePdf'), icon: ICO_TRASH, danger: true, run: () => removeSourcePdf(pdf) }])
+    { label: t('sources.removePdf'), icon: ICO_TRASH, danger: true, run: () => removeSource(null, pdf) }])
+  if (entry && srcMayAdd() && !srcOfZotero(entry)) items.push({ label: t('sources.remove'), icon: ICO_TRASH, danger: true, run: () => removeSource(entry, pdf) })
   return items
 }
-async function renameSource(entry, pdf) { // in its row, for everyone in the project; its .bib file keeps the name
+async function renameSource(entry, pdf) { // in its row; this is the title in the .bib file
   try {
     entry ||= srcEntryOf(await srcProjectEntries(), pdf.id)
     const id = pdf?.id || entry.path + '|' + entry.key, rowOf = () => [...srcList.querySelectorAll('.srcRow')].find(r => r.dataset.item === id)
     if (!srcOn) window.setSide(false, false, 'sources')
     if (!srcEntries) { clearTimeout(srcTimer); await loadSources() }
     if (!rowOf()) { srcQuery.value = ''; for (const set of Object.values(srcPicks)) set.clear(); paintSources(true) }
-    const row = rowOf(), names = entry ? srcNaming(entry) : { name: pdf.title || t('sources.paper') }
+    const row = rowOf(), name = entry ? srcNameOf(entry) : pdf.title || t('sources.paper')
     if (!row) return
     row.scrollIntoView({ block: 'nearest' })
-    const typed = await sidebarInlineRename(row, row.querySelector('.srcTop b'), names.name, { label: t('sources.rename'), maxLen: 200, empty: !!entry })
-    if (typed !== null) { // an emptied name is author and year again
-      const name = typed === names.by ? '' : typed
+    const typed = await sidebarInlineRename(row, row.querySelector('.srcTop b'), name, { label: t('sources.rename'), maxLen: 500, empty: !!entry && srcOfZotero(entry) })
+    if (typed !== null && typed !== name) { // emptied: Zotero's title again
       if (entry) {
-        await api('PUT', srcUrl('names'), { path: entry.path, key: entry.key, name })
-        for (const e of srcEntries || []) if (e.key === entry.key && e.path === entry.path) e.own = name.replace(/[{}\\]/g, ' ')
+        await api('PUT', srcUrl('names'), { path: entry.path, key: entry.key, name: typed })
+        if (!srcOfZotero(entry)) for (const e of srcEntries || []) if (e.key === entry.key && e.path === entry.path) e.title = typed.replace(/[{}\\]/g, ' ')
         queueSources(1000) // an open .bib gets the change a moment later
       } else await api('PATCH', srcUrl(pdf.id), { key: pdf.key, doi: pdf.doi, title: typed })
       await loadSourcePdfs()
@@ -298,7 +294,7 @@ function paintSources(now = false) {
   if (at) srcList.querySelector(at.dataset.mark ? `[data-mark="${CSS.escape(at.dataset.mark)}"]` : `[data-item="${CSS.escape(at.dataset.item)}"]`)?.focus({ preventScroll: true })
 }
 // --- The paper search: what is added lands on top of the list at once ---
-let srcFindState = {} // { q, papers, page, more, since, free, bibPath }, kept while the project is open
+let srcFindState = {} // { q, papers, page, … and the filters }, kept while the project is open
 function openPaperSearch(q = '') {
   if (q && q !== srcFindState.q) srcFindState = { q }
   const state = srcFindState, target = citeTargetSelect(state), files = target.controls, body = el('div', 'mBody')
@@ -306,11 +302,14 @@ function openPaperSearch(q = '') {
   files.hidden = true
   const dlg = openZoteroModal(t('sources.addSource'), body), project = docProject
   dlg.overlay.classList.add('paperFind')
+  const shut = dlg.card.querySelector('.zoteroClose')
+  shut.classList.add('srcAct'); dlg.card.firstChild.hidden = true // the search field is the head; the title still names the dialog
   const pane = mountPaperFind(body, { state, controls: files, entries, canAdd: srcMayAdd, coming: paper => srcComing.has(paper.id), add: paper => {
     if (docProject !== project) { dlg.close(); return Promise.resolve() }
     if (state.papers.length === 1) dlg.close() // asked for this one, by its DOI
     return addFoundSource(paper, state.bibPath)
   } })
+  pane.head.append(shut)
   pane.focus()
   if (q && !state.papers) pane.start()
 }

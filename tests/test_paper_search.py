@@ -15,7 +15,7 @@ from backend import config
 from backend.services import cite_lookup, paper_search, project_git
 
 WORK = {
-    "id": "https://openalex.org/W2626778328", "doi": "https://doi.org/10.1000/ab", "display_name": "Soil <i>moisture</i> &amp; drought", "publication_year": 2021,
+    "id": "https://openalex.org/W2626778328", "doi": "https://doi.org/10.1000/ab", "display_name": "Soil <i>moisture</i> &amp; drought", "publication_year": 2021, "type": "article",
     "cited_by_count": 95, "authorships": [{"author": {"display_name": "Ada Example"}}, {"author": None}, {"author": {"display_name": "Bo Sample"}}],
     "primary_location": {"source": {"display_name": "Journal of Rain"}}, "best_oa_location": {"pdf_url": "https://example.org/a.pdf"},
     "abstract_inverted_index": {"Abstract": [0], "dry": [2, 4], "Soils": [1], "and": [3]},
@@ -47,18 +47,31 @@ def test_search_returns_plain_text_and_sends_only_words_and_filters(c, web):
     broken = [{"id": "https://evil.example/W1", "display_name": "No"}, {"id": "https://openalex.org/W5"}, "text"]
     answers["/works?"] = (200, {"meta": {"count": 41}, "results": [WORK, *broken]})
     register_user(c, "searcher1")
-    r = c.get("/api/papers/search", params={"q": "soil, drought: filter", "since": 2018, "free": "true", "page": 2})
+    r = c.get("/api/papers/search", params={"q": "soil, drought: filter", "year_from": 2018, "free": "true", "page": 2})
     assert r.status_code == 200, r.text
-    assert r.json() == {"more": True, "papers": [{
+    assert r.json() == {"more": True, "total": 41, "papers": [{
         "id": "10.1000/ab", "doi": "10.1000/ab", "title": "Soil moisture & drought", "authors": ["Ada Example", "Bo Sample"], "more_authors": False, "year": "2021",
-        "container": "Journal of Rain", "cited": 95, "abstract": "Soils dry and dry", "free_pdf": True}]}
+        "container": "Journal of Rain", "type": "article", "cited": 95, "abstract": "Soils dry and dry", "free_pdf": True}]}
     sent = urlsplit(asked[0])
     query = {k: v[0] for k, v in parse_qs(sent.query).items()}
     assert sent.hostname == "api.openalex.org"
     assert query.pop("select")
-    assert query == {"search": "soil drought filter", "per-page": "20", "page": "2", "filter": "from_publication_date:2018-01-01,is_oa:true,has_pdf_url:true"}
-    c.get("/api/papers/search", params={"q": "Soil drought  filter", "since": 2018, "free": "true", "page": 2})
+    assert query == {"search": "soil drought filter", "per-page": "20", "page": "2", "filter": "publication_year:2018-,is_oa:true,has_pdf_url:true"}
+    c.get("/api/papers/search", params={"q": "soil drought  filter", "year_from": 2018, "free": "true", "page": 2})
     assert len(asked) == 1  # the same search again comes from the cache
+
+
+def test_exact_filters(c, web):
+    web[0]["/works?"] = (200, {"meta": {"count": 0}, "results": []})
+    register_user(c, "searcher3")
+    params = {"q": "soil", "year_to": 2020, "type": "review,article,x:1", "author": "Ex, Ada|Bo", "cited": 10, "language": "de", "title": "true", "sort": "new"}
+    assert c.get("/api/papers/search", params=params).status_code == 200
+    assert c.get("/api/papers/search", params={"author": "Ada"}).status_code == 200  # an author alone is enough
+    assert c.get("/api/papers/search", params={"q": "soil", "language": "de,x"}).status_code == 400
+    first, second = ({k: v[0] for k, v in parse_qs(urlsplit(url).query).items()} for url in web[1])
+    assert first["filter"] == "publication_year:-2020,type:article|review,raw_author_name.search:Ex Ada Bo,cited_by_count:>9,language:de,title.search:soil"
+    assert "search" not in first and first["sort"] == "publication_date:desc"
+    assert (second["filter"], second["sort"]) == ("raw_author_name.search:Ada", "cited_by_count:desc")
 
 
 def test_a_doi_finds_its_one_paper_in_the_registry(web):

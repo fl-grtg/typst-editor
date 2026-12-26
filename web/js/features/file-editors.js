@@ -234,6 +234,18 @@ function loadBibUsage() {
     })
   }).catch(() => {})
 }
+function fitBibField(input) { // as tall as its text, up to six lines
+  input.style.height = uiPx(38) + 'px'
+  input.style.height = Math.min(uiPx(134), Math.max(uiPx(38), input.scrollHeight + 2)) + 'px'
+}
+const bibFits = new ResizeObserver(rows => { // once it is on screen, and when its width changes
+  for (const { target } of rows) {
+    const width = String(target.clientWidth)
+    if (width === '0' || width === target.dataset.width) continue
+    target.dataset.width = width
+    fitBibField(target)
+  }
+})
 function paintBib() {
   const on = /\.bib$/i.test(tplName || tabName(activeFile)) && !!(docId || tplName)
   bibPanel.hidden = !on || bibRaw
@@ -367,7 +379,7 @@ function paintBib() {
       if (!entry.key || !window.navAvailable('citations')) return
       event.stopPropagation(); projectTools('citations', entry.key)
     }
-    const title = [srcPlain(bibField(entry, 'displayname')?.value), bibField(entry, 'title')?.value || entry.type].filter(Boolean).join(' · ')
+    const title = bibField(entry, 'title')?.value || entry.type
     b.append(el('span', 'bibEntryKey', entry.key || '@' + entry.type), usage, el('span', 'bibEntryTitle', title), type)
     if (!b.title) b.title = `${entry.key}\n${title}`
     b.onclick = () => { bibSelected = i; bibSource = null; paintBib() }; entryList.append(b)
@@ -398,7 +410,7 @@ function paintBib() {
     ['institution', t('editor.field_institution')], ['school', t('editor.field_institution')], ['type', t('editor.field_type')],
     ['pages', t('editor.field_pages')], ['volume', t('editor.field_volume')], ['number', t('editor.field_number')], ['edition', t('editor.field_edition')],
     ['isbn', t('editor.field_isbn')], ['organization', t('editor.field_organization')], ['version', t('editor.field_version')],
-    ['urldate', t('editor.field_urldate')], ['holder', t('editor.field_holder')], ['displayname', t('editor.field_displayname')], ['location', t('editor.field_location')], ['address', t('editor.field_location')],
+    ['urldate', t('editor.field_urldate')], ['holder', t('editor.field_holder')], ['location', t('editor.field_location')], ['address', t('editor.field_location')],
     ['note', t('editor.field_note')], ['howpublished', t('editor.field_howpublished')], ['entryset', t('editor.field_entryset')],
     ['series', t('editor.field_series')], ['issue', t('editor.field_issue')], ['issn', t('editor.field_issn')], ['chapter', t('editor.field_chapter')],
     ['volumes', t('editor.field_volumes')], ['pagetotal', t('editor.field_pagetotal')], ['venue', t('editor.field_venue')],
@@ -566,10 +578,10 @@ function paintBib() {
     }
     proposalPainters.push(paintProposal); paintProposal()
     row.append(caption); input.value = value; input.spellcheck = false
-    if (multiline) input.style.height = uiPx(Math.min(134, 38 + 18 * (value.split('\n').length - 1))) + 'px'
+    if (multiline) bibFits.observe(input)
     input.readOnly = !editable || !!disabled
     input.oninput = () => {
-      if (multiline) { input.style.height = uiPx(38) + 'px'; input.style.height = Math.min(uiPx(134), Math.max(uiPx(38), input.scrollHeight)) + 'px' }
+      if (multiline) fitBibField(input)
       const latest = parseBib(getT())[bibSelected]
       if (!latest || latest.invalid) return
       const invalid = validation(input.value)

@@ -3,13 +3,13 @@ const srcSide = $('srcSide') // the panel, filled by sources.js
 const srcFile = el('div', 'sourceFile')
 srcFile.id = 'sourceFile'; srcFile.hidden = true
 $('editWrap').append(srcFile)
-let srcNames = {}, srcOwnNames = {} // key -> the name its members gave a source: from the server for Zotero's files, from the .bib files
+let srcNames = {}, srcTitles = {} // key -> title: the one its members gave a source of a Zotero file, and the ones in the .bib files
 let srcPdfs = null, srcPdfProject = '', srcPdfMax = 50 * 1048576, srcPdfSeq = 0, srcPdfRev = 0, srcPdfSig = '' // rev counts every change
 const srcBusy = new Set() // keys whose PDF is on its way
 const srcUrl = (id = '', tail = '') => `/api/projects/${docProject}/source-pdfs${id ? '/' + id : ''}${tail}`
 function isSourceTab(k) { return !!k && k.startsWith('@source/') }
 const srcPdf = k => (srcPdfs || []).find(p => p.id === String(k).replace('@source/', ''))
-const srcTabName = k => (srcOwnNames[srcPdf(k)?.key] || srcNames[srcPdf(k)?.key] || srcPdf(k)?.key || srcPdf(k)?.title || t('sources.paper')).replace(/\//g, '_') + '.pdf'
+const srcTabName = k => { const { key, title } = srcPdf(k) || {}; return srcNames[key] || srcTitles[key] || title || (key ? '@' + key : t('sources.paper')) }
 
 const srcMarkOrder = (a, b) => a.spots[0].page - b.spots[0].page || a.spots[0].start - b.spots[0].start // as one reads
 async function loadSourcePdfs() {
@@ -25,7 +25,7 @@ async function loadSourcePdfs() {
   paintSourceMarks()
   tabSig = ''; paintTabs(false)
 }
-function forgetSourcePdfs() { closeSourceDoc(); srcPdfs = null; srcNames = {}; srcOwnNames = {}; srcPdfProject = ''; ++srcPdfSeq; srcBusy.clear() }
+function forgetSourcePdfs() { closeSourceDoc(); srcPdfs = null; srcNames = {}; srcTitles = {}; srcPdfProject = ''; ++srcPdfSeq; srcBusy.clear() }
 // By citation key; a PDF whose key is gone from the .bib files follows its DOI to the renamed entry.
 function matchSourcePdfs(entries, pdfs) {
   const keys = new Set(entries.map(e => e.key)), used = new Set(), map = new Map()
@@ -95,14 +95,50 @@ async function fetchFoundPdf(paper, key) {
   const none = e => toast(e.detail?.code === 'no_pdf' ? t('sources.addedNoPdf') : srcPdfError(e), null, null, 3500)
   await srcWithBusy(key, () => api('POST', srcUrl('fetch'), { q: paper.id, ...facts }), none)
 }
-async function removeSourcePdf(pdf) {
-  if (!await ask(t(pdf.marks.length ? 'sources.removeMarksAsk' : 'sources.removeAsk', { name: srcTabName(pdf.id) }), { noInput: true, ok: t('sources.removePdf'), danger: true })) return
-  const url = srcUrl(pdf.id) // closing the last tab leaves the project
+// Removing needs no question: Ctrl+Z or the button in the message brings everything back for a day.
+const srcGone = [] // the last removals: { project, back: what undoes them }
+async function removeSource(entry, pdf) { // the entry and its PDF with all notes, or only one of them
+  const project = docProject, base = `/api/projects/${project}/source-pdfs`, cited = entry && srcCited[entry.key], name = entry ? srcNameOf(entry) : srcTabName(pdf.id), gone = { project, back: [] }
+  srcList.focus({ preventScroll: true }) // the row goes; Ctrl+Z belongs to the list now
   try {
-    await closeTab('@source/' + pdf.id)
-    await api('DELETE', url); await loadSourcePdfs(); paintSources(true)
+    if (entry) {
+      const cut = await api('POST', base + '/entries/cut', { path: entry.path, key: entry.key })
+      gone.back.push(() => api('POST', base + '/entries/put', { path: entry.path, ...cut }))
+      srcEntries = srcEntries?.filter(e => e.key !== entry.key || e.path !== entry.path) || null
+    }
+    if (pdf) {
+      await api('DELETE', `${base}/${pdf.id}`)
+      gone.back.push(() => api('POST', `${base}/${pdf.id}/restore`))
+      if (srcPdfs) { srcPdfs = srcPdfs.filter(p => p.id !== pdf.id); srcPdfRev++ }
+      paintSources(true)
+      await closeTab('@source/' + pdf.id) // closing the last tab leaves the project
+    }
   } catch (e) { toast(srcPdfError(e)) }
+  if (!gone.back.length) return
+  srcGone.push(gone)
+  toast({ title: t(entry ? 'sources.removed' : 'sources.pdfRemoved', { name }), description: cited ? t('sources.stillCited', { key: entry.key }) : '', duration: 8000, action: { label: t('sources.undo'), onClick: () => undoSourceRemoval(gone) } })
+  await srcAfterRemoval(project)
 }
+async function srcAfterRemoval(project) {
+  if (docProject !== project) return
+  paintSources(true)
+  filesDirty = true
+  try { await loadSourcePdfs() } catch (e) { toast(e.message) }
+  queueSources(0)
+}
+async function undoSourceRemoval(gone) {
+  const at = srcGone.indexOf(gone)
+  if (at < 0) return
+  srcGone.splice(at, 1)
+  try { for (const back of gone.back) await back() } catch (e) { toast(srcPdfError(e)) }
+  await srcAfterRemoval(gone.project)
+}
+addEventListener('keydown', e => { // before the editor's own undo, but never in a text field
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z' || srcGone.at(-1)?.project !== docProject) return
+  if (!srcOn || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable || e.target.closest?.('.zoteroOverlay')) return
+  e.preventDefault(); e.stopImmediatePropagation()
+  undoSourceRemoval(srcGone.at(-1))
+}, true)
 function pickSourcePdf(facts = null) { // null: ask which source each file belongs to
   const inp = el('input')
   inp.type = 'file'; inp.accept = 'application/pdf,.pdf'; inp.multiple = !facts

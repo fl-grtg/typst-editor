@@ -74,7 +74,7 @@
   "draftCountMany": "Zmiany: {n}",
   "previousThread": "Poprzedni element",
   "nextThread": "Następny element",
-  "detached": "Nie znaleziono cytowanego fragmentu.",
+  "detached": "Cytowany fragment już nie istnieje. Komentarz zostanie usunięty po jednym dniu.",
   "completedPackage": "Zakończono",
   "commentAfterSending": "Ten tekst istnieje tylko w wersji roboczej. Wyślij sugestię, zanim rozpoczniesz dyskusję na jego temat.",
   "proposedEdit": "Edytowano w propozycji",

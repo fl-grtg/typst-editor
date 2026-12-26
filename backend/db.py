@@ -818,6 +818,8 @@ def _migrate_v53(con: sqlite3.Connection) -> None:
 
 
 def _migrate_v54(con: sqlite3.Connection) -> None:
+    if "lost_at" not in {r[1] for r in con.execute("PRAGMA table_info(comments)")}:
+        con.execute("ALTER TABLE comments ADD COLUMN lost_at TEXT NOT NULL DEFAULT ''")
     # PDFs of a project's sources and the highlights and notes in them, see schema.sql.
     con.execute("CREATE TABLE IF NOT EXISTS sources ( "
                 "id TEXT PRIMARY KEY, "
@@ -828,9 +830,10 @@ def _migrate_v54(con: sqlite3.Connection) -> None:
                 "size INTEGER NOT NULL, "
                 "version TEXT NOT NULL, "
                 "added_by TEXT NOT NULL, "
-                "created_at TEXT NOT NULL "
+                "created_at TEXT NOT NULL, "
+                "removed_at TEXT NOT NULL DEFAULT '' "
                 ")")
-    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sources_key ON sources(project_id, key) WHERE key<>''")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sources_key ON sources(project_id, key) WHERE key<>'' AND removed_at=''")
     con.execute("CREATE TABLE IF NOT EXISTS source_marks ( "
                 "id TEXT PRIMARY KEY, "
                 "source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE, "

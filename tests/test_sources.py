@@ -6,6 +6,7 @@ import json
 import os
 import socket
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +63,7 @@ def test_upload_read_replace_and_remove(c):
     assert [(s["key"], s["size"]) for s in listed["sources"]] == [("a2020", len(PDF) + 4)]
     assert len(files(pid)) == 1
     assert c.delete(f"/api/projects/{pid}/source-pdfs/{source['id']}").status_code == 200
+    assert sources.purge_removed(datetime.now(UTC) + timedelta(days=2)) == 1
     assert files(pid) == [] and quota.user_bytes("own1") == before
 
 
@@ -116,19 +118,17 @@ def test_rights_follow_the_project(c):
         assert r.status_code == 404
 
 
-def test_a_source_gets_a_name_in_its_bib_file(c):
+def test_a_source_gets_another_title_in_its_bib_file(c):
     pid = setup_project(c, "own4b", ("ed4b", "editor"), ("rev4b", "reviewer"))
     url, bib = f"/api/projects/{pid}/source-pdfs/names", f"/api/projects/{pid}/files/refs.bib"
-    text = "@article{a,\n  title = {One},\n}\n@book{b, title={Two}}\n"
+    text = "@article{a,\n  title = {One},\n}\n@book{b, year={2002}}\n"
     assert c.put(bib, content=text.encode()).status_code == 200
     login(c, "ed4b")
     assert c.put(url, json={"path": "refs.bib", "key": "a", "name": " Rain & {more} "}).status_code == 200
-    assert c.get(bib).text == text.replace("a,\n", "a,\n  displayname = {Rain \\& more},\n")
+    assert c.get(bib).text == text.replace("{One}", "{Rain \\& more}")
     assert c.put(url, json={"path": "refs.bib", "key": "b", "name": "Handbook"}).status_code == 200
-    assert "@book{b, displayname = {Handbook}, title={Two}}" in c.get(bib).text or "@book{b, displayname = {Handbook}," in c.get(bib).text
-    for key in "ab":
-        assert c.put(url, json={"path": "refs.bib", "key": key, "name": ""}).status_code == 200
-    assert c.get(bib).text == text
+    assert "@book{b, title = {Handbook}, year={2002}}" in c.get(bib).text
+    assert c.put(url, json={"path": "refs.bib", "key": "a", "name": ""}).status_code == 400
     assert c.put(url, json={"path": "refs.bib", "key": "none", "name": "x"}).status_code == 404
     assert c.put(url, json={"path": "other.bib", "key": "a", "name": "x"}).status_code == 404
     login(c, "rev4b")
@@ -202,6 +202,7 @@ def test_highlights_are_limited_count_as_storage_and_go_with_the_pdf(c, monkeypa
     assert c.patch(f"{url}/{made['id']}", json={"note": "n" * 200}).status_code == 413
     assert c.patch(f"{url}/{made['id']}", json={"note": ""}).status_code == 200
     assert c.delete(f"/api/projects/{pid}/source-pdfs/{sid}").status_code == 200
+    assert sources.purge_removed(datetime.now(UTC) + timedelta(days=2)) == 1
     con = db.connect()
     try:
         assert con.execute("SELECT COUNT(*) FROM source_marks WHERE source_id=?", (sid,)).fetchone()[0] == 0
@@ -345,3 +346,42 @@ def test_fetch_stores_the_free_pdf_of_an_arxiv_paper(c, net):
     r = c.post(f"/api/projects/{pid}/source-pdfs/fetch", json={"q": "10.48550/arXiv.1706.03762", "key": "v2017"})
     assert (r.status_code, r.json()["detail"]["code"]) == (404, "no_pdf")
     assert len(files(pid)) == 1  # the one it had stays
+
+
+def test_a_removed_source_comes_back_whole(c):
+    pid = setup_project(c, "own9z", ("ed9z", "editor"), ("rev9z", "reviewer"))
+    url, bib = f"/api/projects/{pid}/source-pdfs", f"/api/projects/{pid}/files/refs.bib"
+    text = "@book{a, year={2001}}\n\n@book{b, year={2002}}\n\n@book{c, year={2003}}"
+    assert c.put(bib, content=text.encode()).status_code == 200
+    login(c, "ed9z")
+    sid = c.put(url, params={"key": "b"}, content=PDF).json()["id"]
+    cut = c.post(url + "/entries/cut", json={"path": "refs.bib", "key": "b"}).json()
+    assert c.get(bib).text == text.replace("@book{b, year={2002}}\n\n", "") and cut["following"] == "c"
+    assert c.post(url + "/entries/cut", json={"path": "refs.bib", "key": "b"}).status_code == 404
+    assert c.delete(f"{url}/{sid}").status_code == 200
+    assert c.get(url).json()["sources"] == [] and c.get(f"{url}/{sid}/pdf").status_code == 404
+    for _ in range(2):  # a second undo changes nothing
+        assert c.post(url + "/entries/put", json={"path": "refs.bib", **cut}).status_code == 200
+        assert c.post(f"{url}/{sid}/restore").status_code == 200
+        assert c.get(bib).text == text
+    assert [s["key"] for s in c.get(url).json()["sources"]] == ["b"] and c.get(f"{url}/{sid}/pdf").content == PDF
+    login(c, "rev9z")
+    assert c.post(url + "/entries/cut", json={"path": "refs.bib", "key": "b"}).status_code == 403
+    assert c.post(url + "/entries/put", json={"path": "refs.bib", **cut}).status_code == 403
+    login(c, "ed9z")
+    assert c.delete(f"{url}/{sid}").status_code == 200
+    other = c.put(url, params={"key": "b"}, content=PDF).json()["id"]
+    assert other != sid and c.post(f"{url}/{sid}/restore").status_code == 200  # its entry has another PDF now
+    assert sorted(s["key"] for s in c.get(url).json()["sources"]) == ["", "b"]
+    assert c.delete(f"{url}/{sid}").status_code == 200
+    assert sources.purge_removed() == 0
+    assert sources.purge_removed(datetime.now(UTC) + timedelta(days=2)) == 1
+    assert c.post(f"{url}/{sid}/restore").status_code == 404
+
+
+def test_a_cut_entry_at_the_end_comes_back():
+    text = "@book{a, x={1}}\n@book{b, x={2}}"
+    rest, entry, following = zotero_bib.cut_entry(text, "b")
+    assert (rest, following) == ("@book{a, x={1}}\n", "") and zotero_bib.put_entry(rest, entry, following) == text
+    assert zotero_bib.put_entry("@book{a, x={1}}", entry, "gone") == text
+    assert zotero_bib.cut_entry(text, "none") is None

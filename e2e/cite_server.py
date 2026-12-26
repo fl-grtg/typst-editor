@@ -1,5 +1,6 @@
 """The e2e server with recorded catalogue answers instead of the network: python e2e/cite_server.py PORT [stress]."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -31,8 +32,8 @@ PAPERS = [
 
 async def fetch(url: str, accept: str) -> tuple[int, httpx.Headers, bytes]:
     if "api.openalex.org/works?" in url:
-        since = url.partition("from_publication_date%3A")[2][:4] or "0"
-        found = [p for p in PAPERS if p["publication_year"] >= int(since) and ("has_pdf_url" not in url or p["best_oa_location"])]
+        first, last = (int(y or d) for y, d in zip(re.search(r"(?:publication_year%3A(\d*)-(\d*)|$)", url).groups(), (0, 9999), strict=True))
+        found = [p for p in PAPERS if first <= p["publication_year"] <= last and ("has_pdf_url" not in url or p["best_oa_location"])]
         return 200, httpx.Headers(), json.dumps({"meta": {"count": len(found)}, "results": found}).encode()
     if "api.openalex.org/works/" in url:
         paper = next((p for p in PAPERS if p["id"].rsplit("/", 1)[1] + "?" in url or p["doi"] and "10.1038%2Fnature14539" in url), None)

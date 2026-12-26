@@ -146,8 +146,9 @@ function layoutSourcePages(d, size) {
   paintSourcePager(d)
 }
 const srcScale = (d, p) => Math.min((Math.max(80, d.panes.clientWidth) - uiPx(24)) / p.w, 2) * d.zoom
+const srcWhole = size => Math.round(size * (devicePixelRatio || 1)) / (devicePixelRatio || 1) // full screen pixels: a page stretched by half of one looks blurred
 function sizeSourcePages(d) {
-  for (const p of d.pages) { const s = srcScale(d, p); p.scale = s; p.box.style.width = p.w * s + 'px'; p.box.style.height = p.h * s + 'px'; p.box.querySelector('.textLayer')?.style.setProperty('--scale-factor', s) }
+  for (const p of d.pages) { const s = srcScale(d, p); p.scale = s; p.box.style.width = srcWhole(p.w * s) + 'px'; p.box.style.height = srcWhole(p.h * s) + 'px'; p.box.querySelector('.textLayer')?.style.setProperty('--scale-factor', s) }
 }
 function keepSourcePlace(d, line, change) { // the text at this height of the view stays there while the pages change size
   const { panes } = d, top = panes.scrollTop, p = d.pages.findLast(p => p.box.offsetTop <= top + line) || d.pages[0]
@@ -193,10 +194,10 @@ async function renderSourcePage(d, p) {
       const real = p.page.getViewport({ scale: 1 })
       if (Math.abs(real.width - p.w) > 1 || Math.abs(real.height - p.h) > 1) { p.w = real.width; p.h = real.height; p.drawn = null; sizeSourcePages(d); return renderSourcePage(d, p) }
     }
-    const viewport = p.page.getViewport({ scale }), ratio = Math.min(devicePixelRatio || 1, 2, Math.sqrt(12e6 / (viewport.width * viewport.height))) // a zoomed page must not eat a phone's memory
+    const viewport = p.page.getViewport({ scale }), ratio = Math.min((devicePixelRatio || 1) < 2 ? 2 * (devicePixelRatio || 1) : 2, Math.sqrt(12e6 / (viewport.width * viewport.height))) // twice as fine on a coarse screen, else small letters clot; a zoomed page must not eat a phone's memory
     const canvas = el('canvas'), ink = el('div', 'srcInk'), layer = el('div', 'textLayer'), end = el('div', 'endOfContent')
-    canvas.width = Math.floor(viewport.width * ratio); canvas.height = Math.floor(viewport.height * ratio)
-    p.render = p.page.render({ canvasContext: canvas.getContext('2d'), viewport, transform: [ratio, 0, 0, ratio, 0, 0] })
+    canvas.width = Math.round(srcWhole(viewport.width) * ratio); canvas.height = Math.round(srcWhole(viewport.height) * ratio)
+    p.render = p.page.render({ canvasContext: canvas.getContext('2d'), viewport, transform: [canvas.width / viewport.width, 0, 0, canvas.height / viewport.height, 0, 0] })
     await p.render.promise
     layer.style.setProperty('--scale-factor', scale)
     const divs = []
@@ -259,6 +260,6 @@ async function assignSourcePdf(pdf, entry) {
 }
 function downloadSourcePdf(id) {
   const a = el('a')
-  a.href = srcUrl(id, '/pdf'); a.download = srcTabName(id)
+  a.href = srcUrl(id, '/pdf'); a.download = srcTabName(id).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 120) + '.pdf'
   document.body.append(a); a.click(); a.remove()
 }

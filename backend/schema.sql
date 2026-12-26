@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS comments (
     package_id TEXT NOT NULL DEFAULT '', -- non-empty: comment scoped to a change package, hidden in live doc
     anchor_quote TEXT,
     anchor_range TEXT,
+    lost_at TEXT NOT NULL DEFAULT '', -- when its passage was first missed; a day later the thread is deleted
     replaces_id TEXT,
     deleted INTEGER NOT NULL DEFAULT 0,
     resolve INTEGER, -- proposed comment change: done state to set, NULL = unchanged
@@ -351,9 +352,10 @@ CREATE TABLE IF NOT EXISTS sources (
  size INTEGER NOT NULL,
  version TEXT NOT NULL,             -- part of the file name, new for every replacement
  added_by TEXT NOT NULL,
- created_at TEXT NOT NULL
+ created_at TEXT NOT NULL,
+ removed_at TEXT NOT NULL DEFAULT '' -- hidden since then; a day later it is deleted
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_sources_key ON sources(project_id, key) WHERE key<>'';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sources_key ON sources(project_id, key) WHERE key<>'' AND removed_at='';
 
 -- source_marks: highlights in a source PDF, with or without a note; every member of the project sees them.
 CREATE TABLE IF NOT EXISTS source_marks (

@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import unicodedata
+from collections.abc import Iterator
 from typing import Any
 
 TYPES = {"article": "journalArticle", "book": "book", "mvbook": "book", "inbook": "bookSection", "incollection": "bookSection",
@@ -81,17 +82,43 @@ def _close(text: str, i: int, opener: str) -> int:
     return -1 if depth or bdepth or in_quote else j
 
 
-def set_field(text: str, key: str, name: str, value: str) -> str | None:
-    """The text with one field of entry `key` set to plain text ("" removes it); all else stays as written. None: no such entry."""
+def _entries(text: str) -> Iterator[tuple[int, int, int, str]]:
+    """Start, start of the fields, end and key of each entry, as written; an unclosed one ends the walk."""
     pos = 0
     while m := re.compile(r"@([A-Za-z]+)\s*([{(])\s*").search(text, pos):
         end = _close(text, m.start(2), m.group(2))
         if end < 0:
-            return None
+            return
         pos, comma = end, text.find(",", m.end(), end)
-        if comma < 0 or m.group(1).lower() in ("comment", "string", "preamble") or text[m.end():comma].strip() != key:
+        if comma >= 0 and m.group(1).lower() not in ("comment", "string", "preamble"):
+            yield m.start(), comma + 1, end, text[m.end():comma].strip()
+
+
+def cut_entry(text: str, key: str) -> tuple[str, str, str] | None:
+    """The text without entry `key`, the entry with the blank lines behind it, and the key of the one that followed ("" at the end)."""
+    found = list(_entries(text))
+    for i, (start, _, end, name) in enumerate(found):
+        if name == key:
+            end += len(text[end:]) - len(text[end:].lstrip())
+            return text[:start] + text[end:], text[start:end], found[i + 1][3] if i + 1 < len(found) else ""
+    return None
+
+
+def put_entry(text: str, entry: str, following: str) -> str:
+    """Undo cut_entry; at the end when the entry that followed is gone. Unchanged when the key is there again."""
+    have = {key: start for start, _, _, key in _entries(text)}
+    if any(key in have for _, _, _, key in _entries(entry)):
+        return text
+    at = have.get(following, len(text)) if following else len(text)
+    return text[:at] + ("\n" if at and text[at - 1] != "\n" else "") + entry + text[at:]
+
+
+def set_field(text: str, key: str, name: str, value: str) -> str | None:
+    """The text with one field of entry `key` set to plain text ("" removes it); all else stays as written. None: no such entry."""
+    for _, put_at, end, found in _entries(text):
+        if found != key:
             continue
-        at, put_at, item = comma + 1, comma + 1, re.compile(r"[\s,]*([\w-]+)\s*=\s*")
+        at, item = put_at, re.compile(r"[\s,]*([\w-]+)\s*=\s*")
         value = re.sub(r"([&%$#_])", r"\\\1", " ".join(re.sub(r"[{}\\]", " ", value).split()))
         while field := item.match(text, at, end - 1):
             stop = field.end()

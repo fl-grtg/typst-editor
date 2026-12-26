@@ -17,6 +17,7 @@ from helpers import (
 from playwright.sync_api import expect
 
 TEXT = '= City water\n\nRain gardens help.\n\n#bibliography("refs.bib")\n'
+TAB = "Green Roofs"  # of the paper of hill2019
 BIB = "@article{hill2019,\n  title = {Green {Roofs} at Work},\n  author = {Hill, Ann and Moor, Bo},\n  date = {2019},\n}\n"
 PDF = (Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "sources" / "paper.pdf").read_bytes()
 PDF_ROW = ".srcRow:has(.srcPdf)"
@@ -55,7 +56,7 @@ def test_find_a_paper_add_and_cite_it(page):
     row = page.locator(".srcRow")
     expect(row).to_have_count(1)
     expect(row).to_have_attribute("title", re.compile("Green Roofs at Work"))
-    expect(row).to_contain_text("Hill & Moor 2019")
+    expect(row).to_contain_text("Green Roofs at Work")
     search = page.locator("#srcQ")  # a dialog over the panel hides it from roles
     page.locator("#cm .cm-line", has_text="Rain gardens help.").click()
     page.keyboard.press("End")
@@ -82,8 +83,10 @@ def test_find_a_paper_add_and_cite_it(page):
     assert text.startswith(BIB) and "@article{example2021," in text
     page.locator("#srcAdd").click()
     page.get_by_role("menuitem", name="Search by topic, DOI or ISBN").click()
+    expect(page.locator(".paperHead input")).to_be_focused()
     page.keyboard.type("https://doi.org/10.1038/nature14539")
     page.keyboard.press("Enter")
+    expect(papers).to_have_count(1)
     expect(papers.locator(".paperTitle")).to_have_text("Deep learning")
     page.keyboard.press("Escape")
 
@@ -119,7 +122,7 @@ def test_quote_from_the_paper(page):
     page.keyboard.press("End")
     page.locator('.sbRail [data-rail="sources"]').click()
     page.locator(PDF_ROW).click()
-    expect(page.locator("#tabs .tabw.on")).to_contain_text("hill2019.pdf")
+    expect(page.locator("#tabs .tabw.on")).to_contain_text(TAB)
     expect(page.locator("#preview")).to_be_visible()
 
     expect(page.locator(".srcRow.on")).to_have_count(1)
@@ -127,11 +130,11 @@ def test_quote_from_the_paper(page):
     page.locator('.srcPage[data-page="2"]').scroll_into_view_if_needed()
     _select(page, 2, "On average", "summer rain")
     page.get_by_role("button", name="Quote", exact=True).click()
-    expect(page.locator("#tabs .tabw.on")).to_contain_text("hill2019.pdf")  # reading goes on
+    expect(page.locator("#tabs .tabw.on")).to_contain_text(TAB)  # reading goes on
     page.get_by_role("button", name="Go there").click()
     expect(line).to_have_text('Rain gardens help. "On average, the planted roofs held back 58 percent of the summer rain" @hill2019[p. 2]')
 
-    page.locator("#tabs .tab", has_text="hill2019.pdf").click()
+    page.locator("#tabs .tab", has_text=TAB).click()
     _select(page, 2, "On average", "summer rain")
     page.get_by_role("button", name="Highlight", exact=True).click()
     marks = page.locator(".srcMarkRow")
@@ -143,7 +146,7 @@ def test_quote_from_the_paper(page):
     expect(page.get_by_text("Cited @hill2019 in the text.").first).to_be_visible()  # said once the paper is on screen again
     page.locator("#tabs .tab", has_text="Paper").click()
     expect(line).to_contain_text("summer rain\" @hill2019[p. 2] @hill2019[p. 2]")
-    row = page.locator(".srcRow", has_text="Hill & Moor")
+    row = page.locator(".srcRow", has_text="Green Roofs at Work")
     row.hover()
     row.get_by_role("button", name="Cite", exact=True).click()
     expect(line).to_contain_text("@hill2019[p. 2] @hill2019[p. 2] @hill2019")
@@ -188,7 +191,7 @@ def test_quote_follows_the_cursor_in_a_chapter_and_can_be_undone(page):
     expect(line).to_have_text("Rain falls on the city.")
     expect(text).to_contain_text("A line from a co-author.")
 
-    page.locator("#tabs .tab", has_text="hill2019.pdf").click()
+    page.locator("#tabs .tab", has_text=TAB).click()
     delete = f"/api/projects/{project}/files/ch.typ?version="  # the undo may still be on its way into the file
     wait_until(page, lambda: page.request.delete(delete + _version(page, project, "ch.typ")).ok, "chapter deleted")
     _select(page, 1, "Each roof", "outlet")
@@ -231,7 +234,7 @@ def test_replace_follows_a_renamed_entry(page):
         chooser.value.set_files({"name": "new.pdf", "mimeType": "application/pdf", "buffer": PDF})
     assert (stored.value.json()["id"], stored.value.json()["key"]) == (source, "new1")
     expect(page.locator(PDF_ROW)).to_have_count(1)
-    expect(page.locator("#tabs .tabw.on")).to_contain_text("new1.pdf")
+    expect(page.locator("#tabs .tabw.on")).to_contain_text(TAB)
 
 
 def test_a_reviewer_reads_but_does_not_quote(page, browser, base_url):
@@ -331,7 +334,7 @@ def test_ctrl_click_on_a_citation_opens_the_quoted_page(page):
     _, project = _open(page, "src_click", TEXT.replace("help.", "help @hill2019[p. 3]."))
     _attach(page, project)
     page.locator("#cm .cm-line span", has_text="hill2019").first.click(modifiers=["Control"])
-    expect(page.locator("#tabs .tabw.on")).to_contain_text("hill2019.pdf")
+    expect(page.locator("#tabs .tabw.on")).to_contain_text(TAB)
     expect(page.get_by_label("Page", exact=True)).to_have_value("3")
 
 
@@ -351,7 +354,7 @@ def test_find_in_the_cite_dialog_and_get_the_free_pdf(page):
     row = page.locator('.srcRow[title*="Rain gardens"]')
     expect(row.locator(".srcPdf")).to_be_visible()  # it came along
     row.click()
-    expect(page.locator("#tabs .tabw.on")).to_contain_text("example2021.pdf")
+    expect(page.locator("#tabs .tabw.on")).to_contain_text("Rain gardens in dense cities")
     expect(page.locator('.srcPage[data-page="1"][data-ready]')).to_be_visible()
 
 
@@ -367,9 +370,9 @@ def test_a_dropped_pdf_finds_its_entry(page):
     }"""
     page.locator("#srcList").evaluate(drop, list(PDF))
     page.get_by_role("button", name="@roofs").click()
-    expect(page.locator("#tabs .tabw.on")).to_contain_text("roofs.pdf")
-    page.locator(".srcRow", has_text="Hill & Moor").evaluate(drop, list(PDF))
-    expect(page.locator("#tabs .tabw.on")).to_contain_text("hill2019.pdf")
+    expect(page.locator("#tabs .tabw.on")).to_contain_text("Green Roofs at Work: Ten Summers")
+    page.locator('.srcRow[data-key="hill2019"]').evaluate(drop, list(PDF))
+    expect(page.locator("#tabs .tabw.on")).to_contain_text(TAB)
     expect(page.locator(PDF_ROW)).to_have_count(2)
 
 
@@ -422,7 +425,7 @@ def test_a_paper_without_page_numbers_and_a_selection_over_many_pages(page, brow
     page.keyboard.type("41–48")
     expect(text).to_contain_text("@hill2019[pp. 41–48]")
 
-    page.locator("#tabs .tab", has_text="hill2019.pdf").click()  # the cursor stays in the page number
+    page.locator("#tabs .tab", has_text=TAB).click()  # the cursor stays in the page number
     _select(page, 2, "Rain", "two")
     page.get_by_role("button", name="Quote", exact=True).click()
     page.get_by_role("button", name="Go there").last.click()
@@ -499,20 +502,61 @@ def test_a_source_folds_gets_a_name_and_a_pdf(page):
     page.keyboard.press("Enter")
     expect(bare.locator("b")).to_have_text("Handbook")
     bare.click(button="right")
-    page.locator("#menu").get_by_text("Rename source").click()
-    page.get_by_role("textbox", name="Rename source").fill("")  # its own name again
-    page.keyboard.press("Enter")
-    expect(bare.locator("b")).to_have_text("Sponge City 2016")
+    page.locator("#menu").get_by_text("Remove source").click()
+    expect(bare).to_have_count(0)
+    page.keyboard.press("Control+z")
+    expect(bare.locator("b")).to_have_text("Handbook")
     page.locator('.sbRail [data-rail="ws"]').click()  # a tab renames in the list, which opens for it
-    page.locator("#tabs").get_by_text("hill2019.pdf").click(button="right")
+    page.locator("#tabs").get_by_text(TAB).click(button="right")
     page.locator("#menu").get_by_text("Rename source").click()
     page.locator("#srcList").get_by_role("textbox", name="Rename source").fill("Roofs")
     page.keyboard.press("Enter")
-    expect(page.locator("#tabs").get_by_text("Roofs.pdf")).to_be_visible()
+    expect(page.locator("#tabs").get_by_text("Roofs", exact=True)).to_be_visible()
     expect(page.locator(f"{PDF_ROW} b")).to_have_text("Roofs")
-    assert "displayname = {Roofs}," in page.request.get(f"/api/projects/{project}/files/refs.bib").text()
+    assert "title={Roofs}" in page.request.get(f"/api/projects/{project}/files/refs.bib").text()
     _select(page, 1, "A planted roof", "water down")
     page.get_by_role("button", name="Highlight", exact=True).click()
     expect(page.locator(".srcMarkRow")).to_have_count(1)
     page.locator(PDF_ROW).click()  # the whole row folds
     expect(page.locator(".srcMarkRow")).to_have_count(0)
+    page.locator(PDF_ROW).click(button="right")
+    page.locator("#menu").get_by_text("Remove source").click()  # with its PDF and highlights
+    row = page.locator('.srcRow[data-key="hill2019"]')
+    expect(row).to_have_count(0)
+    expect(page.locator("#sourceFile")).to_be_hidden()
+    assert "hill2019" not in page.request.get(f"/api/projects/{project}/files/refs.bib").text()
+    page.get_by_role("button", name="Undo", exact=True).last.click()
+    expect(page.locator(PDF_ROW)).to_have_attribute("aria-expanded", "false")  # its highlight is back
+    assert "hill2019" in page.request.get(f"/api/projects/{project}/files/refs.bib").text()
+
+
+def test_the_paper_search_narrows_by_filters(page):
+    _open(page, "src_filters")
+    page.locator('.sbRail [data-rail="sources"]').click()
+    page.locator("#srcAdd").click()
+    page.get_by_role("menuitem", name="Search by topic, DOI or ISBN").click()
+    dialog, papers = page.get_by_role("dialog", name="Add a source"), page.locator(".paperFind .paperCard")
+    expect(page.locator(".paperHead input")).to_be_focused()
+    page.keyboard.type("city")
+    page.keyboard.press("Enter")
+    expect(papers).to_have_count(3)
+    dialog.get_by_role("button", name="Year", exact=True).click()
+    page.get_by_role("spinbutton", name="From").fill("2016")
+    with page.expect_request(lambda r: "year_from=2016" in r.url and "year_to=2020" in r.url):
+        page.get_by_role("spinbutton", name="To").fill("2020")
+        page.keyboard.press("Enter")
+    expect(papers).to_have_count(1)
+    expect(page.locator(".paperSide")).to_contain_text("Shade lowers the surface temperature")
+    dialog.get_by_role("button", name="Type", exact=True).click()
+    page.get_by_role("button", name="Review article").click()
+    page.get_by_role("button", name="Thesis").click()
+    with page.expect_request(lambda r: "type=review%2Cdissertation" in r.url):
+        page.keyboard.press("Escape")  # closes the menu, not the dialog
+    expect(dialog.get_by_role("button", name="Review article +1")).to_be_visible()
+    dialog.get_by_role("button", name="Clear", exact=True).click()
+    expect(papers).to_have_count(3)
+    dialog.get_by_role("searchbox").click()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")  # adds the chosen one
+    expect(papers.nth(1).get_by_role("button", name="In project")).to_be_visible()
