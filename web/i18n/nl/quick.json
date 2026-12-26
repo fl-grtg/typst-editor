@@ -1,0 +1,8 @@
+{
+  "title": "Snel zoeken",
+  "placeholder": "Bestanden, koppen, bronnen, opdrachten…",
+  "recent": "Recent",
+  "sources": "Bronnen",
+  "commands": "Opdrachten",
+  "inFiles": "Zoek “{query}” in alle bestanden"
+}

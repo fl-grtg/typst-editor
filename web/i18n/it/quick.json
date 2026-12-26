@@ -1,0 +1,8 @@
+{
+  "title": "Ricerca rapida",
+  "placeholder": "File, titoli, fonti, comandi…",
+  "recent": "Recenti",
+  "sources": "Fonti",
+  "commands": "Comandi",
+  "inFiles": "Cerca “{query}” in tutti i file"
+}

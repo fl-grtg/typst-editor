@@ -20,5 +20,6 @@
   "unsupported": "El registro de este DOI no es compatible. Añade la entrada a mano.",
   "unavailable": "El catálogo no responde en este momento. Inténtalo de nuevo en breve.",
   "offline": "Sin conexión. Comprueba tu conexión a internet e inténtalo de nuevo.",
-  "tooMany": "Demasiadas búsquedas. Espera un minuto e inténtalo de nuevo."
+  "tooMany": "Demasiadas búsquedas. Espera un minuto e inténtalo de nuevo.",
+  "offer": "Insertar como cita"
 }
