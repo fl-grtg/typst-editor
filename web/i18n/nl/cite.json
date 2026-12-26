@@ -20,5 +20,6 @@
   "unsupported": "Het register van deze DOI wordt niet ondersteund. Voeg het item met de hand toe.",
   "unavailable": "De catalogus reageert nu niet. Probeer het zo opnieuw.",
   "offline": "Geen verbinding. Controleer je internetverbinding en probeer het opnieuw.",
-  "tooMany": "Te veel zoekopdrachten. Wacht een minuut en probeer het opnieuw."
+  "tooMany": "Te veel zoekopdrachten. Wacht een minuut en probeer het opnieuw.",
+  "offer": "Als citaat invoegen"
 }

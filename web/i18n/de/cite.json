@@ -20,5 +20,6 @@
   "unsupported": "Das Register dieser DOI wird nicht unterstützt. Lege den Eintrag von Hand an.",
   "unavailable": "Der Katalog antwortet gerade nicht. Versuche es gleich noch einmal.",
   "offline": "Keine Verbindung. Prüfe deine Internetverbindung und versuche es erneut.",
-  "tooMany": "Zu viele Anfragen. Warte eine Minute und versuche es erneut."
+  "tooMany": "Zu viele Anfragen. Warte eine Minute und versuche es erneut.",
+  "offer": "Als Zitat einfügen"
 }

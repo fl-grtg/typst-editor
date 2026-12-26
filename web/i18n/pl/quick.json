@@ -1,0 +1,8 @@
+{
+  "title": "Szybkie wyszukiwanie",
+  "placeholder": "Pliki, nagłówki, źródła, polecenia…",
+  "recent": "Ostatnie",
+  "sources": "Źródła",
+  "commands": "Polecenia",
+  "inFiles": "Szukaj „{query}” we wszystkich plikach"
+}

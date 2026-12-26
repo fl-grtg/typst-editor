@@ -174,7 +174,7 @@ def test_swipe_dismiss_and_quick_file_switch(phone):
     expect(phone.locator("#menuShade")).to_be_hidden()
     phone.tap("#vRead")
     phone.tap("#menuMore")
-    phone.locator("#menu button", has_text="file").first.tap()
+    phone.locator("#menu button", has_text="Quick search").tap()
     phone.locator(".navPicker .navRow", has_text="list.typ").tap()
     expect(phone.locator("#cm")).to_be_visible()
     expect(phone.locator(".cm-content")).to_contain_text("Packing list")

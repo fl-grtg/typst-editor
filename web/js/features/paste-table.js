@@ -187,7 +187,7 @@ $('cm').addEventListener('paste', e => { // capture phase: before CodeMirror and
   const grid = clipboardTable(data)
   if (grid === 'large') toast(t('editor.tablePasteLarge'))
   const inserts = Array.isArray(grid) && pasteTable(state, grid)
-  if (!inserts) return
+  if (!inserts && (grid === 'large' || data.files.length || !pasteSmart(text))) return
   e.preventDefault(); e.stopPropagation()
-  pasteInserts(cm, text, inserts)
+  if (inserts) pasteInserts(cm, text, inserts)
 }, true)

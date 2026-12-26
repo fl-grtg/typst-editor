@@ -50,6 +50,18 @@
 body:has(#cmWrap .cm-tooltip-hover) > .typ-hover.err { display: none; }
 body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) { -webkit-user-select: none; user-select: none; }
 body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(:is(#pop, #pvCard), .mbox, .cm-tooltip-hover, .typ-hover) { display: none !important; }
+#cmWrap .citeOffer {
+  position: absolute; z-index: 6; display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 3px 7px 3px 9px;
+  border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--card); color: var(--text); box-shadow: var(--sh-pop);
+  font: 500 12.5px/1.4 var(--ui); white-space: nowrap;
+}
+#cmWrap .citeOffer:hover:not(.busy) { background: var(--hover); }
+.citeOffer .navIcon svg { width: 14px; height: 14px; }
+.citeOffer .navIcon { color: var(--acc); }
+.citeOffer kbd { padding: 0 5px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--sub); font: 11px/16px var(--ui); }
+.citeOffer.busy { color: var(--sub); cursor: progress; }
+.citeOffer.busy kbd { display: none; }
+@media (hover: none) { #cmWrap .citeOffer { min-height: 38px; padding-inline: 12px; } .citeOffer kbd { display: none; } }
 #cmWrap .cm-tooltip-autocomplete { border-radius: var(--r-xs); box-shadow: 0 3px 12px #0002; }
 #cmWrap .cm-tooltip-autocomplete > ul {
   min-width: min(166px, 90vw); max-width: min(370px, 90vw); max-height: min(244px, 40vh);

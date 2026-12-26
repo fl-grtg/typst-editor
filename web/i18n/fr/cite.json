@@ -20,5 +20,6 @@
   "unsupported": "Le registre de ce DOI n’est pas pris en charge. Ajoutez l’entrée à la main.",
   "unavailable": "Le catalogue ne répond pas pour le moment. Réessayez dans un instant.",
   "offline": "Pas de connexion. Vérifiez votre connexion internet et réessayez.",
-  "tooMany": "Trop de recherches. Attendez une minute et réessayez."
+  "tooMany": "Trop de recherches. Attendez une minute et réessayez.",
+  "offer": "Insérer comme citation"
 }

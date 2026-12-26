@@ -1,0 +1,8 @@
+{
+  "title": "Schnellsuche",
+  "placeholder": "Dateien, Überschriften, Quellen, Befehle …",
+  "recent": "Zuletzt verwendet",
+  "sources": "Quellen",
+  "commands": "Befehle",
+  "inFiles": "In allen Dateien nach „{query}“ suchen"
+}
