@@ -364,7 +364,7 @@ def test_a_removed_source_goes_to_the_trash_and_comes_back_whole(c):
     assert c.get(bib).text == text.replace("@book{b, year={2002}}\n\n", "")
     assert c.get(url).json()["sources"] == [] and c.get(f"{url}/{sid}/pdf").status_code == 404
     entry = c.get("/api/docs").json()["trash"][0]
-    assert (entry["id"], entry["kind"], entry["title"], entry["project_id"]) == (gone, "source", "Roofs", pid)
+    assert (entry["id"], entry["kind"], entry["title"], entry["project_id"], entry["pdf_only"]) == (gone, "source", "Roofs", pid, 0)
     assert c.get(f"/api/trash/{gone}").json()["content"].startswith("@book{b,")
     assert sources.purge_removed() == 0
     login(c, "own9z")
@@ -380,7 +380,7 @@ def test_a_removed_source_goes_to_the_trash_and_comes_back_whole(c):
     assert c.post(url + "/remove", json={"path": "refs.bib", "key": "b", "name": "x"}).status_code == 403
     login(c, "ed9z")
     gone = drop(c, pid, sid)
-    assert c.get("/api/docs").json()["trash"][0]["title"] == "Roofs.pdf" and c.get(f"/api/trash/{gone}").json()["binary"]
+    assert c.get("/api/docs").json()["trash"][0]["title"] == "Roofs.pdf" and c.get("/api/docs").json()["trash"][0]["pdf_only"] and c.get(f"/api/trash/{gone}").json()["binary"]
     assert put(c, pid, key="b").json()["id"] != sid
     assert c.post("/api/trash/restore", json={"ids": [gone]}).json()["restored"] == [gone]  # its entry has another PDF now
     assert sorted(s["key"] for s in c.get(url).json()["sources"]) == ["", "b"]

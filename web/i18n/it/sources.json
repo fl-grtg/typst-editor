@@ -123,12 +123,15 @@
   "hits": "{n} risultati",
   "oneHit": "1 risultato",
   "remove": "Rimuovi fonte",
-  "removed": "“{name}” rimossa",
-  "pdfRemoved": "PDF di “{name}” rimosso",
+  "removed": "Fonte rimossa",
+  "pdfRemoved": "PDF rimosso",
   "stillCited": "Il testo cita ancora @{key}.",
-  "findIdle": "Trova articoli",
   "leastPh": "Almeno",
   "deleteMarkAsk": "Eliminare questa evidenziazione?",
   "markDeleted": "Evidenziazione eliminata",
-  "noteDeleted": "Nota eliminata"
+  "noteDeleted": "Nota eliminata",
+  "dropPdf": "o trascinalo qui",
+  "pdfOnly": "“{name}” resta nell’elenco",
+  "trashPdf": "Solo PDF",
+  "trashSource": "Fonte"
 }

@@ -123,12 +123,15 @@
   "hits": "Wyniki: {n}",
   "oneHit": "1 wynik",
   "remove": "Usuń źródło",
-  "removed": "Usunięto „{name}”",
-  "pdfRemoved": "Usunięto PDF „{name}”",
+  "removed": "Usunięto źródło",
+  "pdfRemoved": "Usunięto PDF",
   "stillCited": "Tekst nadal cytuje @{key}.",
-  "findIdle": "Znajdź prace",
   "leastPh": "Co najmniej",
   "deleteMarkAsk": "Usunąć to wyróżnienie?",
   "markDeleted": "Wyróżnienie usunięte",
-  "noteDeleted": "Notatka usunięta"
+  "noteDeleted": "Notatka usunięta",
+  "dropPdf": "lub upuść go tutaj",
+  "pdfOnly": "„{name}” zostaje na liście",
+  "trashPdf": "Tylko PDF",
+  "trashSource": "Źródło"
 }

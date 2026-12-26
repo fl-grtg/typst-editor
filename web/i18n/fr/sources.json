@@ -123,12 +123,15 @@
   "hits": "{n} résultats",
   "oneHit": "1 résultat",
   "remove": "Retirer la source",
-  "removed": "« {name} » retiré",
-  "pdfRemoved": "PDF de « {name} » retiré",
+  "removed": "Source retirée",
+  "pdfRemoved": "PDF supprimé",
   "stillCited": "Le texte cite encore @{key}.",
-  "findIdle": "Trouver des articles",
   "leastPh": "Au moins",
   "deleteMarkAsk": "Supprimer ce surlignage ?",
   "markDeleted": "Surlignage supprimé",
-  "noteDeleted": "Note supprimée"
+  "noteDeleted": "Note supprimée",
+  "dropPdf": "ou déposez-le ici",
+  "pdfOnly": "« {name} » reste dans la liste",
+  "trashPdf": "PDF seul",
+  "trashSource": "Source"
 }

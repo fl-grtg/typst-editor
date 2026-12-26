@@ -123,12 +123,15 @@
   "hits": "{n} results",
   "oneHit": "1 result",
   "remove": "Remove source",
-  "removed": "Removed “{name}”",
-  "pdfRemoved": "Removed the PDF of “{name}”",
+  "removed": "Source removed",
+  "pdfRemoved": "PDF removed",
   "stillCited": "The text still cites @{key}.",
-  "findIdle": "Find papers",
   "leastPh": "At least",
   "deleteMarkAsk": "Delete this highlight?",
   "markDeleted": "Highlight deleted",
-  "noteDeleted": "Note deleted"
+  "noteDeleted": "Note deleted",
+  "dropPdf": "or drop it here",
+  "pdfOnly": "“{name}” stays in the list",
+  "trashPdf": "Only PDF",
+  "trashSource": "Source"
 }

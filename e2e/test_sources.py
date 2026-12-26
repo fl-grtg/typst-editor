@@ -546,11 +546,18 @@ def test_a_source_folds_gets_a_name_and_a_pdf(page):
     page.reload()  # without Undo it is in the trash
     trash_panel(page)
     gone = page.locator("#trash .doc")
+    expect(gone.locator(".srcKind")).to_have_text("Source")
     gone.hover()
     gone.get_by_role("button", name=re.compile("Restore")).click()
     expect(gone).to_have_count(0)
     page.locator('.sbRail [data-rail="sources"]').click()
     expect(page.locator(PDF_ROW)).to_have_attribute("aria-expanded", "false")
+    page.locator(PDF_ROW).click(button="right")
+    page.locator("#menu").get_by_text("Remove PDF").click()
+    expect(page.locator(PDF_ROW)).to_have_count(0)
+    expect(row).to_have_count(1)
+    trash_panel(page)
+    expect(gone.locator(".srcKind")).to_have_text("Only PDF")
 
 
 def test_the_paper_search_narrows_by_filters(page):
@@ -559,9 +566,12 @@ def test_the_paper_search_narrows_by_filters(page):
     page.locator("#srcAdd").click()
     dialog, papers = page.get_by_role("dialog", name="Add a source"), page.locator(".paperFind .paperCard")
     expect(page.locator(".paperHead input")).to_be_focused()
+    expect(dialog.get_by_role("button", name="Upload PDF")).to_be_visible()  # before a search: this and the field
+    expect(dialog.get_by_role("button", name="Filters")).to_be_hidden()
     page.keyboard.type("city")
     page.keyboard.press("Enter")
     expect(papers).to_have_count(3)
+    dialog.get_by_role("button", name="Filters").click()
     dialog.get_by_role("spinbutton", name="Year: From").fill("2016")
     with page.expect_request(lambda r: "year_from=2016" in r.url and "year_to=2020" in r.url):
         dialog.get_by_role("spinbutton", name="Year: To").fill("2020")

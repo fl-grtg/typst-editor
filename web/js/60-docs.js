@@ -616,7 +616,11 @@ function trashRow(x, label, items) {
   const isCur = x.id === trashEntryId || (!isEntry && x.id === docId && !activeFile)
   const div = el('div', 'doc' + (label ? ' sub' : '') + (isCur ? ' cur' : ''))
   div.setAttribute('role', 'button')
-  div.appendChild(el('span', 't', label || x.title))
+  if (x.kind === 'source') { // the whole source, or only its PDF
+    const icon = x.pdf_only ? el('span', 'ti') : navGlyph(navIcons.citations)
+    icon.dataset.kind = x.pdf_only ? 'pdf' : 'source'
+    div.append(icon, el('span', 't', x.pdf_only ? x.title.replace(/\.pdf$/, '') : x.title), el('small', 'srcKind', t(x.pdf_only ? 'sources.trashPdf' : 'sources.trashSource')))
+  } else div.appendChild(el('span', 't', label || x.title))
   const restoreHint = t('docs.trashRestoreTo', { dest: trashRestoreDest(x) })
   div.title = x.title + t('docs.trashViewSuffix') + ' · ' + restoreHint
   const openTrash = () => openTrashEntry(x, items)

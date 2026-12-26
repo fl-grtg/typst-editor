@@ -94,7 +94,7 @@ function srcItems() {
   }), ...srcMatches.rest.map(pdf => ({ pdf, id: pdf.id, name: pdf.title || (pdf.key ? '@' + pdf.key : t('sources.paper')), about: t('sources.looseOne'), words: (pdf.title + ' ' + pdf.key).toLowerCase(), cited: false, year: '' }))]
     .sort((a, b) => srcRank(a) - srcRank(b) || a.name.localeCompare(b.name) || a.year.localeCompare(b.year))
 }
-const ICO_GET = svgI('<path d="M8 2.5v7.5M4.8 7L8 10.2 11.2 7M3 13.2h10"/>'), ICO_PUT = svgI('<path d="M8 10.5V3M4.8 6L8 2.8 11.2 6M3 13.2h10"/>')
+const ICO_GET = svgI('<path d="M8 2.5v7.5M4.8 7L8 10.2 11.2 7M3 13.2h10"/>'), ICO_NO_PDF = svgI('<path d="M9 2H4.500a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5.500zM9 2v3.500h3.500M6 9.800h4"/>'), ICO_PUT = svgI('<path d="M8 10.5V3M4.8 6L8 2.8 11.2 6M3 13.2h10"/>')
 const SRC_GET_ICON = svgI('<path d="M9 1.8H4.6a1.1 1.1 0 0 0-1.1 1.1v10.2a1.1 1.1 0 0 0 1.1 1.1h6.8a1.1 1.1 0 0 0 1.1-1.1V5.3z"/><path d="M8 7.2v4M6 9.2h4"/>')
 const SRC_CONTENT = { notes: m => !!m.note, marks: m => !m.note }
 function srcFilter(items, words) { // what the search and the filter leave, with the counts of the menu
@@ -233,8 +233,8 @@ function srcMenuItems(entry, pdf, row = null) { // one menu for the row (row), t
   if (srcMayAttach()) items.push(...!pdf ? srcPdfWays(entry) : [
     { label: t('sources.replace') + ' …', icon: ICO_PUT, run: () => pickSourcePdf({ ...entry ? srcFacts(entry) : { key: pdf.key, doi: pdf.doi, title: pdf.title }, source_id: pdf.id }) },
     { label: t('sources.moveTo'), icon: ICO_LINK, run: async () => chooseSource(await srcProjectEntries(), e => assignSourcePdf(pdf, e)) },
-    { label: t('sources.removePdf'), icon: ICO_TRASH, danger: true, run: () => removeSource(null, pdf) }])
-  if (entry && srcMayAdd() && !srcOfZotero(entry)) items.push({ label: t('sources.remove'), icon: ICO_TRASH, danger: true, run: () => removeSource(entry, pdf) })
+    { label: t('sources.removePdf'), icon: ICO_NO_PDF, run: () => removeSource(null, pdf) }])
+  if (entry && srcMayAdd() && !srcOfZotero(entry)) items.push({ sep: true }, { label: t('sources.remove'), icon: ICO_TRASH, danger: true, run: () => removeSource(entry, pdf) })
   return items
 }
 async function renameSource(entry, pdf) { // in its row; this is the title in the .bib file
@@ -294,15 +294,15 @@ function paintSources(now = false) {
   if (at) srcList.querySelector(at.dataset.mark ? `[data-mark="${CSS.escape(at.dataset.mark)}"]` : `[data-item="${CSS.escape(at.dataset.item)}"]`)?.focus({ preventScroll: true })
 }
 // --- The paper search: what is added lands on top of the list at once ---
-let srcFindState = {} // { q, papers, page, … and the filters }, kept while the project is open
+let srcFindState = {} // { q, papers, page, … and the filters }, of the search on screen; a new one starts empty, but with the same .bib file
 function openPaperSearch(q = '') {
-  if (q && q !== srcFindState.q) srcFindState = { q }
+  srcFindState = { q, bibPath: srcFindState.bibPath }
   const state = srcFindState, target = citeTargetSelect(state), files = target.controls, body = el('div', 'mBody')
   const entries = async () => { const list = await srcProjectEntries(); target.paintFiles(); files.hidden = files.querySelectorAll('option').length < 2; return list }
   files.hidden = true
   const dlg = openZoteroModal(t('sources.addSource'), body), project = docProject
   dlg.overlay.classList.add('paperFind')
-  const pane = mountPaperFind(body, { state, controls: files, entries, canAdd: srcMayAdd, close: dlg.close, upload: srcMayAttach() ? () => pickSourcePdf(null, dlg.close) : null, coming: paper => srcComing.has(paper.id), add: paper => {
+  const pane = mountPaperFind(body, { state, controls: files, entries, canAdd: srcMayAdd, upload: srcMayAttach() ? files => { if (files) { dlg.close(); dropSourcePdfs(files) } else pickSourcePdf(null, dlg.close) } : null, coming: paper => srcComing.has(paper.id), add: paper => {
     if (docProject !== project) { dlg.close(); return Promise.resolve() }
     if (state.papers.length === 1) dlg.close() // asked for this one, by its DOI
     return addFoundSource(paper, state.bibPath)

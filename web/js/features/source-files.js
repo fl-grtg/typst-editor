@@ -103,14 +103,14 @@ function srcRemoved(project, text, back) {
   gone.note = toast({ duration: 8000, ...text, action: { label: t('sources.undo'), onClick: () => undoSourceRemoval(gone) } })
 }
 async function removeSource(entry, pdf) { // the entry and its PDF with all notes, or only one of them
-  const project = docProject, cited = entry && srcCited[entry.key], name = entry ? srcNameOf(entry) : srcTabName(pdf.id)
+  const project = docProject, cited = entry && srcCited[entry.key], name = entry ? srcNameOf(entry) : srcTabName(pdf.id), stays = !entry && !!srcEntryOf(srcEntries || [], pdf.id)
   if (srcOn) srcList.focus({ preventScroll: true }) // the row goes; Ctrl+Z belongs to the list now
   try {
     const { trash_id: id } = await api('POST', `/api/projects/${project}/source-pdfs/remove`, { path: entry?.path || '', key: entry?.key || '', source_id: pdf?.id || '', name: name.slice(0, 500) })
     if (entry) srcEntries = srcEntries?.filter(e => e.key !== entry.key || e.path !== entry.path) || null
     if (pdf && srcPdfs) { srcPdfs = srcPdfs.filter(p => p.id !== pdf.id); srcPdfRev++ }
     paintSources(true)
-    srcRemoved(project, { title: t(entry ? 'sources.removed' : 'sources.pdfRemoved', { name }), description: cited ? t('sources.stillCited', { key: entry.key }) : '' }, () => api('POST', `/api/trash/${id}/restore`))
+    srcRemoved(project, { title: t(entry ? 'sources.removed' : 'sources.pdfRemoved'), description: cited ? t('sources.stillCited', { key: entry.key }) : stays ? t('sources.pdfOnly', { name }) : name }, () => api('POST', `/api/trash/${id}/restore`))
     if (pdf) await closeTab('@source/' + pdf.id) // closing the last tab leaves the project
   } catch (e) { toast(srcPdfError(e)) }
   await srcAfterTrash(project)
@@ -195,6 +195,12 @@ async function placeSourcePdf(file) { // dropped on no source in particular: sug
   const i = await askPick(t('sources.whichSource', { name: file.name }), choices.map(([title, desc]) => [title, desc]))
   if (choices[i]) try { await choices[i][2]() } catch (e) { toast(citeLookupError(e)) }
 }
+async function dropSourcePdfs(files, entry = null) {
+  const pdfs = files.filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf')
+  if (!pdfs.length) return toast(t('sources.notPdf'))
+  if (entry && pdfs.length === 1) return uploadSourcePdf(pdfs[0], srcFacts(entry), entry)
+  for (const file of pdfs) await placeSourcePdf(file)
+}
 function chooseSource(entries, run) {
   navPick(t('sources.choose'), entries.map(e => ({ label: srcPlain(e.title) || '@' + e.key, group: t('sources.inProject'), detail: '@' + e.key, run: () => run(e) })), '', true)
 }
@@ -219,9 +225,6 @@ function chooseSource(entries, run) {
     const row = e.target.closest?.('.srcRow[data-key]'), entry = row && srcEntries?.find(x => x.key === row.dataset.key), files = [...e.dataTransfer.files]
     clear()
     if (!srcMayAttach()) return toast(t('projects.readonly'))
-    const pdfs = files.filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf')
-    if (!pdfs.length) return toast(t('sources.notPdf'))
-    if (entry && pdfs.length === 1) return uploadSourcePdf(pdfs[0], srcFacts(entry), entry)
-    for (const file of pdfs) await placeSourcePdf(file)
+    await dropSourcePdfs(files, entry)
   }, true)
 }

@@ -40,7 +40,7 @@ def list_docs(req: Request, user: str = Depends(deps.me)) -> dict:
             "FROM docs d LEFT JOIN projects p ON p.id=d.project_id "
             "WHERE d.owner=? AND d.trashed=1 ORDER BY d.updated_at DESC", (user,)).fetchall()
         trash_items = con.execute(
-            "SELECT t.id, t.name AS title, t.created_at AS updated_at, t.kind, t.project_id, t.doc_id, t.folder, "
+            "SELECT t.id, t.name AS title, t.created_at AS updated_at, t.kind, t.project_id, t.doc_id, t.folder, t.kind='source' AND LENGTH(t.content)=0 AS pdf_only, "
             "t.trash_root, p.title AS project_title, p.archived, CASE WHEN p.archived THEN p.archive_batch ELSE t.trash_batch END AS trash_batch "
             "FROM trash_entries t LEFT JOIN projects p ON p.id=t.project_id "
             "WHERE t.owner=? ORDER BY t.created_at DESC", (user,)).fetchall()

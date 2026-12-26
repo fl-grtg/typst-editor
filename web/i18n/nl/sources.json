@@ -123,12 +123,15 @@
   "hits": "{n} resultaten",
   "oneHit": "1 resultaat",
   "remove": "Bron verwijderen",
-  "removed": "‘{name}’ verwijderd",
-  "pdfRemoved": "PDF van ‘{name}’ verwijderd",
+  "removed": "Bron verwijderd",
+  "pdfRemoved": "PDF verwijderd",
   "stillCited": "De tekst citeert @{key} nog.",
-  "findIdle": "Artikelen vinden",
   "leastPh": "Minstens",
   "deleteMarkAsk": "Deze markering verwijderen?",
   "markDeleted": "Markering verwijderd",
-  "noteDeleted": "Notitie verwijderd"
+  "noteDeleted": "Notitie verwijderd",
+  "dropPdf": "of sleep het hierheen",
+  "pdfOnly": "‘{name}’ blijft in de lijst",
+  "trashPdf": "Alleen pdf",
+  "trashSource": "Bron"
 }

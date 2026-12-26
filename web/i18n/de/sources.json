@@ -123,12 +123,15 @@
   "hits": "{n} Treffer",
   "oneHit": "1 Treffer",
   "remove": "Quelle entfernen",
-  "removed": "„{name}“ entfernt",
-  "pdfRemoved": "PDF von „{name}“ entfernt",
+  "removed": "Quelle entfernt",
+  "pdfRemoved": "PDF entfernt",
   "stillCited": "Der Text zitiert @{key} noch.",
-  "findIdle": "Arbeiten finden",
   "leastPh": "Mindestens",
   "deleteMarkAsk": "Diese Markierung löschen?",
   "markDeleted": "Markierung gelöscht",
-  "noteDeleted": "Notiz gelöscht"
+  "noteDeleted": "Notiz gelöscht",
+  "dropPdf": "oder hierher ziehen",
+  "pdfOnly": "„{name}“ bleibt in der Liste",
+  "trashPdf": "Nur PDF",
+  "trashSource": "Quelle"
 }

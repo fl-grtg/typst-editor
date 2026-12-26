@@ -68,7 +68,7 @@ function mountPaperFilters(state, changed) {
 
 // entries(): of the project's .bib files, fresh. add(paper) and cite(entry) may reject: the message lands at the paper.
 // Without cite the pane stays open and add() shows the paper elsewhere at once; coming(paper): it is still on its way.
-function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () => false, add, cite, close, upload }) {
+function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () => false, add, cite, upload }) {
   pane.replaceChildren()
   pane.classList.add('paperPane')
   const form = el('form', 'paperHead'), inp = el('input'), go = el('button', 'btn', t('sources.search')), bar = el('div', 'paperBar'), total = el('span'), tune = el('button', 'btn', t('comments.filters')), out = el('div', 'paperList'), foot = el('div', 'paperFoot'), wrong = el('span', 'zoteroErr'), pick = el('button', 'btn')
@@ -81,16 +81,21 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () =>
   tune.onclick = () => tune.setAttribute('aria-expanded', String(pane.classList.toggle('tuning')))
   out.setAttribute('aria-live', 'polite'); total.setAttribute('role', 'status')
   bar.append(tune, total, filters.sort)
+  const first = el('div', 'paperStart') // before the first search: only the field, and a place for a PDF one already has
+  first.append(el('span', null, t('sources.findPrivacy')))
   if (upload) {
-    const b = el('button', 'btn', t('sources.uploadPdf'))
-    b.type = 'button'; b.onclick = upload; b.classList.add('paperUp'); foot.append(b)
+    const drop = el('button', 'galDrop'), info = el('span', 'galInfo'), icon = el('span', 'galIco')
+    drop.type = 'button'; drop.onclick = () => upload(); icon.innerHTML = welcomeIcon(wIco('upload'), 20)
+    info.append(el('b', null, t('sources.uploadPdf')), el('span', null, t('sources.dropPdf')))
+    drop.append(icon, info); first.append(drop)
+    pane.ondragover = e => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy' } }
+    pane.ondrop = e => { if (e.dataTransfer?.files.length) { e.preventDefault(); e.stopPropagation(); upload([...e.dataTransfer.files]) } }
   }
   pick.type = 'button'; pick.classList.add('primary')
   if (controls) foot.append(controls)
   wrong.setAttribute('role', 'alert'); foot.append(wrong)
-  if (close) { const b = el('button', 'btn', t('common.close')); b.type = 'button'; b.onclick = close; b.classList.add('paperShut'); foot.append(b) }
   foot.append(pick)
-  pane.append(filters.rail, form, bar, out, foot)
+  pane.append(form, first, bar, filters.rail, out, foot)
 
   let known = [], seq = 0, asking = '', failed = null, moved = false
   const paperOf = id => state.papers?.find(p => p.id === id), cardOf = id => [...out.querySelectorAll('.paperCard')].find(card => card.dataset.id === id)
@@ -161,15 +166,16 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () =>
     box.append(text)
     return box
   }
-  const idle = (...lines) => { const box = el('div', 'paperIdle'); box.append(navGlyph(navIcons.search), ...lines); return box }
+  const idle = text => { const box = el('div', 'paperIdle'); box.append(navGlyph(navIcons.search), el('span', null, text)); return box }
   const paint = () => {
     const papers = state.papers, held = out.contains(document.activeElement) && document.activeElement.closest('.paperCard')?.dataset.id, top = out.scrollTop
     out.classList.remove('busy'); out.classList.toggle('empty', !papers?.length)
     total.textContent = papers?.length ? t(state.total === 1 ? 'sources.oneHit' : 'sources.hits', { n: paperNumber(state.total || papers.length) }) : ''
     filters.sort.hidden = !papers?.length
-    if (!papers) { paintPick(); return out.replaceChildren(idle(el('b', null, t('sources.findIdle')), el('span', null, t('sources.findPrivacy')))) }
+    pane.classList.toggle('fresh', !papers)
+    if (!papers) { paintPick(); return out.replaceChildren() }
     out.replaceChildren(...papers.map(card))
-    if (!papers.length) out.append(idle(el('span', null, t('sources.noPapers'))))
+    if (!papers.length) out.append(idle(t('sources.noPapers')))
     if (state.more) {
       const more = el('button', 'btn paperMore', t('sources.more'))
       more.type = 'button'; more.onclick = () => search(state.page + 1, more)
@@ -185,9 +191,9 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () =>
     ask.set('page', page)
     if (asking === String(ask)) return
     const my = ++seq
-    asking = String(ask); out.classList.add('busy'); out.querySelector('.citeNote')?.remove()
+    asking = String(ask); pane.classList.remove('fresh'); out.classList.add('busy'); out.querySelector('.citeNote')?.remove()
     if (button) button.disabled = true
-    if (page === 1 && !state.papers?.length) out.replaceChildren(idle(el('span', null, t('sources.searching'))))
+    if (page === 1 && !state.papers?.length) out.replaceChildren(idle(t('sources.searching')))
     try {
       const [found, now] = await Promise.all([api('GET', '/api/papers/search?' + ask), entries()])
       if (my !== seq) return
@@ -203,7 +209,7 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () =>
       note.append(el('span', 'zoteroErr', e.detail?.code === 'invalid' ? t('sources.findPh') : citeLookupError(e)), again)
       out.classList.remove('busy')
       if (page > 1) out.append(note)
-      else if (state.papers?.length) { out.prepend(note); out.scrollTop = 0 } else { state.papers = null; paint(); out.replaceChildren(note) }
+      else if (state.papers?.length) { out.prepend(note); out.scrollTop = 0 } else { state.papers = null; paint(); pane.classList.remove('fresh'); out.replaceChildren(note) }
     } finally { if (button) button.disabled = false; if (my === seq) asking = '' }
   }
   const start = () => {
@@ -215,7 +221,7 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () =>
   form.onsubmit = e => { // a paper chosen with the arrow keys is taken, else it searches
     e.preventDefault()
     const chosen = e.submitter !== go && moved && state.asked === inp.value.trim() && paperOf(state.open)
-    if (chosen) run(chosen); else if (pane.classList.contains('tuning')) { tune.onclick(); start() } else start()
+    if (chosen) run(chosen); else { if (pane.classList.contains('tuning') && !out.offsetParent) tune.onclick(); start() } // in a narrow pane the filters cover the results
   }
   inp.oninput = () => { state.q = inp.value; moved = false }
   pane.addEventListener('keydown', e => {
