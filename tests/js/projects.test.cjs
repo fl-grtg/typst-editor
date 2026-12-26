@@ -657,12 +657,13 @@ test('welcome recent lists projects only and pins whole projects above newer one
 test('tabKind gives every project document tab the typ badge', () => {
   const files = readFileSync('web/js/80-files-images.js', 'utf8')
   const line = files.slice(files.indexOf('const tabKind ='), files.indexOf('\n', files.indexOf('const tabKind =')))
-  const c = vm.createContext({})
+  const c = vm.createContext({ isSourceTab: k => k.startsWith('@source/') })
   vm.runInContext(line + '\nglobalThis.tabKind = tabKind', c)
   assert.equal(c.tabKind(''), 'typ')
   assert.equal(c.tabKind('@doc/abc123'), 'typ')
   assert.equal(c.tabKind('@proposal-doc/d_1.typ'), 'typ')
   assert.equal(c.tabKind('img/fig.png'), 'png')
+  assert.equal(c.tabKind('@source/s_1'), 'pdf')
   assert.equal(c.tabKind('README'), '')
 })
 

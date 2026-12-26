@@ -38,3 +38,75 @@ test('a found paper is recognised in the project by DOI, arXiv ID, or title and 
   assert.equal(key({ title: 'Snow load', year: '2010' }), undefined)
   assert.equal(key({ doi: '10.1/new', title: 'Rain', year: '2001' }), undefined) // same title, another DOI: another work
 })
+
+function setupText() {
+  const c = vm.createContext({ zoteroNorm: s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), zoteroNormDoi: s => String(s || '').toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, ''), srcPlain: s => String(s || '') })
+  vm.runInContext(slice(read('paste-table.js'), 'function typstCellText', '\n}') + '\n}\n' + slice(read('cite-lookup.js'), 'const citeArxiv', 'async function citeProjectTexts') +
+    slice(read('source-cite.js'), 'const srcPlainKey', 'const srcTypOpen') + slice(read('source-cite.js'), 'function srcCiteAt', 'function openCitedSource') +
+    slice(read('source-marks.js'), 'const srcQuoteClean', 'function srcPicked') + slice(read('source-pdf.js'), 'function srcPageLabels', 'function layoutSourcePages') +
+    slice(read('source-files.js'), 'function matchSourcePdfs', 'const srcFacts') + slice(read('source-files.js'), 'function srcIdOfText', 'const srcPdfOptions') +
+    ';Object.assign(globalThis, { srcQuoteClean, srcTextLang })', c)
+  return c
+}
+
+test('a quote names key and page the way the text language does', () => {
+  const c = setupText()
+  assert.equal(c.srcQuoteText('Rain falls', 'a1', ['4', '4'], ''), '"Rain falls" @a1[p. 4]')
+  assert.equal(c.srcQuoteText('Rain falls', 'a1', ['4', '5'], 'de'), '"Rain falls" @a1[S. 4–5]')
+  assert.equal(c.srcQuoteText('Rain falls', 'a/b', ['4', '4'], ''), '"Rain falls" #cite(label("a/b"), supplement: [p. 4])')
+  assert.equal(c.srcQuoteText('the “sponge” city', 'a1', ['4', '4'], ''), `"the 'sponge' city" @a1[p. 4]`)
+  assert.equal(c.srcQuoteText('a ‘‘spectrum’’, it’s', 'a1', ['4', '4'], ''), `"a 'spectrum', it’s" @a1[p. 4]`)
+  assert.match(c.srcQuoteText('costs #3 [net] *now*', 'a1', ['4', '4'], ''), /^"costs \\#3 \\\[net\\\] \\\*now\\\*" @a1/)
+  assert.match(c.srcQuoteText('“word” '.repeat(50).trim(), 'a1', ['4', '4'], ''), /^#quote\(block: true, attribution: \[@a1\[p\. 4\]\]\)\["word" /)
+  assert.equal(c.srcTextLang('#set text(size: 11pt, lang: "de")'), 'de')
+})
+
+test('line ends of a PDF become spaces and split words are mended', () => {
+  const c = setupText()
+  assert.equal(c.srcQuoteClean('the plan-\nted roof\nslows  rain'), 'the planted roof slows rain')
+  assert.equal(c.srcQuoteClean('Baden-\nWürttemberg'), 'Baden- Württemberg')
+})
+
+test('a highlight finds its text again after the PDF was replaced', () => {
+  const c = setupText()
+  const at = (string, spot) => c.srcLocate(string, spot)?.join()
+  assert.equal(at('one rain two', { start: 4, end: 8, text: 'rain' }), '4,8')
+  assert.equal(at('new one rain two rain', { start: 6, end: 10, text: 'rain' }), '8,12') // the nearest
+  assert.equal(at('gone', { start: 4, end: 8, text: 'rain' }), undefined)
+})
+
+test('pages carry the numbers a reader would cite', () => {
+  const c = setupText()
+  const labels = (...args) => [...c.srcPageLabels(...args)].join()
+  assert.equal(labels(3, null, ''), '1,2,3')
+  assert.equal(labels(3, ['i', 'ii', '1'], '5--7'), 'i,ii,1')
+  assert.equal(labels(3, null, '101--103'), '101,102,103')
+  assert.equal(labels(3, null, '101--120'), '1,2,3')
+  assert.equal(c.srcPageOf(['101', '102'], '102'), 2)
+  assert.equal(c.srcPageOf(['101', '102'], '2'), 2)
+  assert.equal(c.srcPageOf(['101', '102'], '9'), 0)
+})
+
+test('the citation under a click gives key and page', () => {
+  const c = setupText()
+  const at = (line, find) => { const hit = c.srcCiteAt(line, line.indexOf(find) + 1); return hit && hit.key + '|' + hit.page }
+  const line = 'See @a.b[pp. 12–14], @c, #cite(<d>, supplement: [S. 7]) and #cite(label("e/f")). End'
+  assert.equal(at(line, 'a.b'), 'a.b|12')
+  assert.equal(at(line, 'c,'), 'c|')
+  assert.equal(at(line, 'cite(<d'), 'd|7')
+  assert.equal(at(line, 'e/f'), 'e/f|')
+  assert.equal(at(line, 'End'), null)
+})
+
+test('a PDF follows its key, then its DOI, and an unknown PDF names its entry', () => {
+  const c = setupText()
+  const [a, b, d] = [{ key: 'a', doi: '', title: 'Rain' }, { key: 'b2', doi: '10.1/B', title: 'Green roofs at work' }, { key: 'd', doi: '', title: 'Snow' }]
+  const pdfs = [{ id: 1, key: 'a', doi: '' }, { id: 2, key: 'b', doi: '10.1/b' }, { id: 3, key: '', doi: '' }]
+  const { map, rest } = c.matchSourcePdfs([a, b, d], pdfs)
+  assert.equal([map.get(a)?.id, map.get(b)?.id, map.get(d)?.id, rest.map(p => p.id)].join(), '1,2,,3')
+  assert.equal(c.srcIdOfText('Journal 3 (2019). https://doi.org/10.1234/ab.c(5). Received'), '10.1234/ab.c(5)')
+  assert.equal(c.srcIdOfText('arXiv:1706.03762v5 [cs.CL]'), '10.48550/arXiv.1706.03762')
+  assert.equal(c.srcGuess([a, b, d], '10.1/b', '')?.key, 'b2')
+  assert.equal(c.srcGuess([a, b, d], '', 'Notes\nGreen Roofs\nat Work: ten summers')?.key, 'b2')
+  assert.equal(c.srcGuess([a, b, d], '', 'Rain'), null) // a short title says too little
+})

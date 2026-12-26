@@ -6,7 +6,7 @@ function paperEntry(entries, paper) { // the project entry of a found paper
     entries.find(e => !(doi && e.doi) && title && title === zoteroNorm(e.title) && (!paper.year || !e.year || e.year.includes(paper.year))) || null
 }
 // entries(): of the project's .bib files, fresh. add(paper, cite) and cite(entry) may reject: the message lands on the card.
-function mountPaperFind(pane, { state, entries, controls, canAdd, add, cite }) {
+function mountPaperFind(pane, { state, entries, controls, canAdd, add, cite, getPdf, hasPdf }) {
   pane.replaceChildren()
   const form = el('form', 'citeLookup'), inp = el('input', 'citeSearch'), go = el('button', 'btn', t('sources.search'))
   inp.type = 'search'; inp.value = state.q || ''; inp.placeholder = t('sources.findPh'); inp.maxLength = 300; inp.autocomplete = 'off'; inp.enterKeyHint = 'search'
@@ -52,11 +52,12 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, add, cite }) {
       mark.append(t('sources.inProject')); mark.title = '@' + entry.key
       row.prepend(mark)
       if (cite) run(el('button', 'btn', t('sources.cite')), () => cite(entry))
+      if (paper.free_pdf && getPdf && !hasPdf(entry)) run(el('button', 'btn', t('sources.getPdf')), () => getPdf(paper, entry).then(refresh))
     } else if (canAdd()) {
       if (!add.citeOnly) run(el('button', 'btn', t('sources.add')), () => add(paper, false).then(refresh))
       if (cite) run(el('button', 'btn', t('sources.addCite')), () => add(paper, true).then(refresh))
     }
-    if (paper.free_pdf) row.append(el('span', 'paperFree', t('sources.freePdf')))
+    if (paper.free_pdf && !entry) row.append(el('span', 'paperFree', t('sources.freePdf')))
     if (row.childElementCount) box.append(row)
     return box
   }
@@ -114,4 +115,19 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, add, cite }) {
   paint()
   if (state.papers) refresh().catch(() => {})
   return { focus: () => inp.focus(), refresh }
+}
+function mountCitePickerFind(pane, { state, isCurrent, isDismissed, close, insertKey }) {
+  const target = citeTargetSelect(state)
+  mountPaperFind(pane, {
+    state, controls: target.controls, canAdd: () => true,
+    entries: async () => { const list = await srcProjectEntries(); target.paintFiles(); return list },
+    cite: async entry => { close(); await insertKey(entry.key, entry.path) },
+    add: Object.assign(async paper => {
+      if (!isCurrent()) return close()
+      const res = await citeAdd(paper.id, state.bibPath)
+      if (isDismissed()) return // closed while it was saved: the entry stays, the text is left alone
+      close()
+      await insertKey(res.key, res.bib_path, res.message)
+    }, { citeOnly: true }),
+  }).focus()
 }

@@ -10,7 +10,7 @@ function citeEntriesOf(text, path) { // entries of one .bib text with what tells
   return parseBib(text).filter(e => e.key && !e.invalid).map(e => {
     const v = name => bibField(e, name)?.value || ''
     return { key: e.key, path, type: e.type.toLowerCase(), title: v('title'), creators: zoteroEntryCreators(e), author: v('author') || v('editor'), year: v('year') || v('date'), doi: v('doi'),
-      eprint: v('eprint'), eprinttype: v('eprinttype'), archiveprefix: v('archiveprefix'), isbn: v('isbn') }
+      eprint: v('eprint'), eprinttype: v('eprinttype'), archiveprefix: v('archiveprefix'), isbn: v('isbn'), pages: v('pages') }
   })
 }
 function citeSameEntry(entry, found) {

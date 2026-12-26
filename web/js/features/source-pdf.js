@@ -1,0 +1,230 @@
+// A source's PDF as a tab beside the text: pages with selectable text, zoom, and room for highlights (source-marks.js).
+let srcDoc = null // the open viewer: { id, version, pdf, pages, labels, zoom, ... }; it survives a look at another tab
+let srcJump = null // { id, page | label, mark } to go to once the pages are there
+
+function paintSourceFile(key) { // from updateFileView(): key of the source tab on screen, '' for any other tab
+  if (!key) {
+    if (srcFile.hidden) return
+    srcFile.hidden = true
+    if (!/\.(bib|csv|tsv)$/i.test(activeFile)) $('cmWrap').hidden = false
+    return
+  }
+  $('cmWrap').hidden = true
+  const pdf = srcPdf(key), back = srcFile.hidden
+  srcFile.hidden = false
+  if (!pdf) { if (srcPdfProject !== docProject) loadSourcePdfs().catch(e => srcFile.replaceChildren(el('div', 'srcNote', e.message))); return }
+  if (srcDoc?.id === pdf.id && srcDoc.version === pdf.version) {
+    if (back) srcDoc.panes.scrollTop = srcDoc.top || 0
+    srcTryJump()
+    return
+  }
+  openSourceDoc(pdf)
+}
+
+function closeSourceDoc() {
+  if (!srcDoc) return
+  srcDoc.closed = true
+  srcDoc.observer?.disconnect(); srcDoc.resize?.disconnect()
+  srcDoc.task?.destroy()
+  srcDoc = null
+  srcFile.replaceChildren()
+}
+
+async function openSourceDoc(info) {
+  closeSourceDoc()
+  const d = srcDoc = { id: info.id, version: info.version, zoom: 1, pages: [], marks: [], labels: [] }
+  const bar = el('div', 'srcBar'), page = el('input'), total = el('span'), out = icoBtn('ibtn', svgI('<path d="M3.5 8h9"/>')), fit = el('button', 'srcZoom', '100%'), inn = icoBtn('ibtn', ICO_PLUS)
+  const list = icoBtn('ibtn', ICO_COMMENT), more = icoBtn('ibtn', ICO_MORE)
+  d.panes = el('div', 'srcPages'); d.side = el('aside', 'srcMarks'); d.count = el('span'); d.total = total; d.pageField = page; d.fit = fit
+  page.type = 'text'; page.className = 'srcPageNo'; page.setAttribute('aria-label', t('sources.page')); page.value = '1'
+  for (const [b, key] of [[out, 'sources.zoomOut'], [fit, 'sources.fit'], [inn, 'sources.zoomIn'], [list, 'sources.marks'], [more, 'sources.actions']]) { b.type = 'button'; b.title = t(key); b.setAttribute('aria-label', b.title) }
+  list.classList.add('srcListBtn'); list.append(d.count)
+  d.side.setAttribute('aria-label', t('sources.marks'))
+  bar.append(page, total, el('span', 'srcGap'), out, fit, inn, el('span', 'srcGap'), list, more)
+  const body = el('div', 'srcBody')
+  body.append(d.panes, d.side)
+  srcFile.replaceChildren(bar, body)
+  d.panes.tabIndex = 0
+  d.panes.append(el('div', 'srcNote', t('sources.opening')))
+  const zoom = z => setSourceZoom(d, z)
+  out.onclick = () => zoom(d.zoom / 1.2); inn.onclick = () => zoom(d.zoom * 1.2); fit.onclick = () => zoom(1)
+  page.onfocus = () => page.select()
+  page.onkeydown = e => { if (e.key === 'Enter') { goSourcePage(d, page.value); d.panes.focus({ preventScroll: true }) } }
+  page.onblur = () => paintSourcePager(d, true)
+  list.onclick = () => showSourceMarks(d, d.side.hidden)
+  more.onclick = e => { e.stopPropagation(); window.showMenuAt(more, sourceTabMenu(info.id), 'right') }
+  d.panes.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(d.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)) } }, { passive: false })
+  d.panes.onscroll = () => { if (!srcFile.hidden) d.top = d.panes.scrollTop; paintSourcePager(d); hideSourceBar() }
+  mountSourceMarks(d)
+  try {
+    d.task = pdfjsLib.getDocument({ ...srcPdfOptions, url: srcUrl(info.id, '/pdf') })
+    d.pdf = await d.task.promise
+    const [first, labels, entries] = await Promise.all([d.pdf.getPage(1), d.pdf.getPageLabels().catch(() => null), srcProjectEntries().catch(() => [])])
+    if (d.closed) return
+    const entry = matchSourcePdfs(entries, srcPdfs || []), own = entries.find(e => entry.map.get(e)?.id === info.id)
+    d.entry = own || null
+    d.labels = srcPageLabels(d.pdf.numPages, labels, own?.pages)
+    layoutSourcePages(d, first.getViewport({ scale: 1 }))
+    await loadSourceMarks(d)
+    if (!d.closed) srcTryJump()
+  } catch (e) {
+    if (!d.closed) d.panes.replaceChildren(el('div', 'srcNote', t('sources.cannotOpen', { msg: e.name === 'PasswordException' ? t('sources.password') : e.message })))
+  }
+}
+
+// What a reader would cite: the numbers stored in the PDF, else the ones of the entry when its page range fits the length, else 1, 2, 3.
+function srcPageLabels(count, labels, range) {
+  const plain = Array.from({ length: count }, (_, i) => String(i + 1))
+  if (labels?.length === count && labels.every(Boolean) && labels.some((l, i) => l !== plain[i])) return labels
+  const m = /^\s*(\d+)\s*[-–—]+\s*(\d+)\s*$/.exec(range || '')
+  return m && +m[2] - +m[1] + 1 === count ? plain.map((_, i) => String(+m[1] + i)) : plain
+}
+function srcPageOf(labels, wanted) { // page number (1-based) of what a citation or the page field says
+  const text = String(wanted || '').trim()
+  const at = labels.findIndex(l => l.toLowerCase() === text.toLowerCase())
+  if (at >= 0) return at + 1
+  const n = parseInt(text, 10)
+  return n >= 1 && n <= labels.length ? n : 0
+}
+
+function layoutSourcePages(d, size) {
+  d.width = d.height = 0
+  d.panes.replaceChildren()
+  d.observer = new IntersectionObserver(rows => {
+    for (const { target, isIntersecting } of rows) {
+      const p = d.pages[target.dataset.page - 1]
+      p.near = isIntersecting
+      if (isIntersecting) renderSourcePage(d, p)
+      else dropSourcePage(p)
+    }
+  }, { root: d.panes, rootMargin: '700px 0px' })
+  for (let n = 1; n <= d.pdf.numPages; n++) {
+    const box = el('section', 'srcPage')
+    box.dataset.page = n
+    box.setAttribute('aria-label', t('nav.page', { n: d.labels[n - 1], total: d.pdf.numPages }))
+    d.pages.push({ n, box, w: size.width, h: size.height, known: n === 1 })
+    d.panes.append(box)
+  }
+  sizeSourcePages(d)
+  for (const p of d.pages) d.observer.observe(p.box)
+  let last = d.panes.clientWidth, timer = 0
+  d.resize = new ResizeObserver(() => {
+    if (srcFile.hidden || Math.abs(d.panes.clientWidth - last) < 2) return
+    clearTimeout(timer)
+    timer = setTimeout(() => { last = d.panes.clientWidth; if (last) setSourceZoom(d, d.zoom) }, 120)
+  })
+  d.resize.observe(d.panes)
+  paintSourcePager(d)
+}
+const srcScale = (d, p) => Math.min((Math.max(200, d.panes.clientWidth) - 24) / p.w, 2) * d.zoom
+function sizeSourcePages(d) {
+  for (const p of d.pages) { const s = srcScale(d, p); p.scale = s; p.box.style.width = p.w * s + 'px'; p.box.style.height = p.h * s + 'px' }
+}
+function dropSourcePage(p) { p.render?.cancel(); p.text?.cancel(); p.render = p.text = p.drawn = null; p.divs = null; delete p.box.dataset.ready; p.box.replaceChildren() }
+function setSourceZoom(d, z) {
+  if (!d.pages.length) return
+  const at = d.panes.scrollTop / (d.panes.scrollHeight || 1)
+  d.zoom = Math.min(5, Math.max(.4, z))
+  hideSourceBar()
+  sizeSourcePages(d)
+  d.panes.scrollTop = at * d.panes.scrollHeight
+  d.fit.textContent = Math.round(d.zoom * 100) + '%'
+  for (const p of d.pages) if (p.near) renderSourcePage(d, p)
+}
+
+async function sourcePageText(d, p) { // the page's text pieces; offsets of highlights count through them in this order
+  p.reading ||= d.pdf.getPage(p.n).then(async page => {
+    p.page = page
+    p.content = await page.getTextContent()
+    p.items = p.content.items.filter(i => i.str !== undefined)
+    p.starts = []
+    p.string = p.items.reduce((s, i) => { p.starts.push(s.length); return s + i.str }, '')
+  })
+  await p.reading
+}
+async function renderSourcePage(d, p) {
+  const scale = p.scale
+  if (p.drawn === scale) return
+  p.render?.cancel(); p.text?.cancel()
+  p.drawn = scale
+  try {
+    await sourcePageText(d, p)
+    if (d.closed || p.drawn !== scale) return
+    if (!p.known) { // pages of another size than the first one
+      p.known = true
+      const real = p.page.getViewport({ scale: 1 })
+      if (Math.abs(real.width - p.w) > 1 || Math.abs(real.height - p.h) > 1) { p.w = real.width; p.h = real.height; p.drawn = null; sizeSourcePages(d); return renderSourcePage(d, p) }
+    }
+    const viewport = p.page.getViewport({ scale }), ratio = Math.min(devicePixelRatio || 1, 2, Math.sqrt(12e6 / (viewport.width * viewport.height))) // a zoomed page must not eat a phone's memory
+    const canvas = el('canvas'), marks = el('div', 'srcInk'), layer = el('div', 'textLayer'), end = el('div', 'endOfContent')
+    canvas.width = Math.floor(viewport.width * ratio); canvas.height = Math.floor(viewport.height * ratio)
+    p.render = p.page.render({ canvasContext: canvas.getContext('2d'), viewport, transform: [ratio, 0, 0, ratio, 0, 0] })
+    await p.render.promise
+    layer.style.setProperty('--scale-factor', scale)
+    const divs = []
+    p.text = pdfjsLib.renderTextLayer({ textContentSource: p.content, container: layer, viewport, textDivs: divs })
+    await p.text.promise
+    if (d.closed || p.drawn !== scale) return
+    layer.append(end)
+    layer.onpointerdown = () => { end.classList.add('active'); addEventListener('pointerup', () => end.classList.remove('active'), { once: true }) } // a drag past the last word keeps the selection
+    p.divs = divs; p.ink = marks
+    p.box.replaceChildren(canvas, marks, layer)
+    p.box.dataset.ready = '1'
+    paintPageMarks(d, p)
+  } catch (e) {
+    if (p.drawn === scale) p.drawn = null
+    if (!d.closed && !/cancel/i.test(e.name + e.message)) console.warn('source-page', e)
+  }
+}
+
+function sourcePageAt(d) { // the page that fills the reading line, a third down
+  const line = d.panes.scrollTop + d.panes.clientHeight / 3
+  let n = 1
+  for (const p of d.pages) { if (p.box.offsetTop > line) break; n = p.n }
+  return n
+}
+function paintSourcePager(d, force) {
+  if (!d.pages.length || srcFile.hidden) return
+  if (force || document.activeElement !== d.pageField) d.pageField.value = d.labels[sourcePageAt(d) - 1]
+  const last = d.labels.at(-1)
+  d.total.textContent = '/ ' + last
+}
+function goSourcePage(d, wanted, offset = 0) {
+  const n = typeof wanted === 'number' ? wanted : srcPageOf(d.labels, wanted)
+  const p = d.pages[n - 1]
+  if (!p) return false
+  d.panes.scrollTop = p.box.offsetTop + offset - (offset ? d.panes.clientHeight / 3 : 8)
+  paintSourcePager(d, true)
+  return true
+}
+function srcTryJump() {
+  const d = srcDoc
+  if (!srcJump || !d?.pages.length || srcJump.id !== d.id || srcFile.hidden) return
+  const jump = srcJump
+  srcJump = null
+  if (jump.label) goSourcePage(d, jump.label)
+}
+
+function sourceTabMenu(id) {
+  const pdf = srcPdf(id)
+  if (!pdf) return []
+  const items = [{ label: t('sources.download'), run: () => downloadSourcePdf(id) }]
+  if (srcMayAttach()) items.push(
+    { label: t('sources.replace') + ' …', run: () => pickSourcePdf({ key: pdf.key, doi: pdf.doi, title: pdf.title }) },
+    { label: t('sources.moveTo'), run: async () => chooseSource(await srcProjectEntries(), e => assignSourcePdf(pdf, e)) },
+    { label: t('sources.removePdf'), danger: true, run: () => removeSourcePdf(pdf) })
+  return items
+}
+async function assignSourcePdf(pdf, entry) {
+  try {
+    await api('PATCH', srcUrl(pdf.id), srcFacts(entry))
+    await loadSourcePdfs()
+    if (srcDoc?.id === pdf.id) srcDoc.entry = entry
+    paintSources(true)
+  } catch (e) { toast(e.status === 409 ? t('sources.hasPdf') : srcPdfError(e)) }
+}
+function downloadSourcePdf(id) {
+  const a = el('a')
+  a.href = srcUrl(id, '/pdf'); a.download = srcTabName(id)
+  document.body.append(a); a.click(); a.remove()
+}

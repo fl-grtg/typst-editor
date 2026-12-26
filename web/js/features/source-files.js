@@ -1,0 +1,155 @@
+// PDFs of the project's sources: which entry one belongs to, adding, fetching, removing and dropping them.
+const srcSide = $('srcSide') // the panel, filled by sources.js
+const srcFile = el('div', 'sourceFile')
+srcFile.id = 'sourceFile'; srcFile.hidden = true
+$('editWrap').append(srcFile)
+let srcPdfs = null, srcPdfProject = '', srcPdfMax = 50 * 1048576, srcPdfSeq = 0
+const srcBusy = new Set() // keys whose PDF is on its way
+const srcUrl = (id = '', tail = '') => `/api/projects/${docProject}/source-pdfs${id ? '/' + id : ''}${tail}`
+function isSourceTab(k) { return !!k && k.startsWith('@source/') }
+const srcPdf = k => (srcPdfs || []).find(p => p.id === String(k).replace('@source/', ''))
+const srcTabName = k => (srcPdf(k)?.key || srcPdf(k)?.title || t('sources.paper')).replace(/\//g, '_') + '.pdf'
+
+async function loadSourcePdfs() {
+  if (!docProject || !srcProject) return
+  const project = docProject, seq = ++srcPdfSeq
+  const r = await api('GET', srcUrl())
+  if (project !== docProject || seq !== srcPdfSeq) return
+  srcPdfs = r.sources; srcPdfProject = project; srcPdfMax = r.max_bytes
+  tabSig = ''; paintTabs(false)
+}
+function forgetSourcePdfs() { srcPdfs = null; srcPdfProject = ''; ++srcPdfSeq; srcBusy.clear() }
+// By citation key; a PDF whose key is gone from the .bib files follows its DOI to the renamed entry.
+function matchSourcePdfs(entries, pdfs) {
+  const byKey = new Map(pdfs.filter(p => p.key).map(p => [p.key, p])), keys = new Set(entries.map(e => e.key)), used = new Set(), map = new Map()
+  for (const e of entries) if (byKey.has(e.key)) { map.set(e, byKey.get(e.key)); used.add(byKey.get(e.key)) }
+  for (const p of pdfs) {
+    if (used.has(p) || keys.has(p.key) || !p.doi) continue
+    const e = entries.find(e => !map.has(e) && e.doi && zoteroNormDoi(e.doi) === zoteroNormDoi(p.doi))
+    if (e) { map.set(e, p); used.add(p) }
+  }
+  return { map, rest: pdfs.filter(p => !used.has(p)) }
+}
+const srcFacts = e => ({ key: e.key, doi: zoteroNormDoi(e.doi) || (citeArxiv(e) ? '10.48550/arXiv.' + citeArxiv(e) : ''), title: srcPlain(e.title).slice(0, 500) })
+
+function srcPdfError(e) {
+  const code = e.detail?.code
+  return code === 'no_pdf' ? t('sources.noFreePdf') : code === 'not_pdf' ? t('sources.notPdf') : code === 'pdf_failed' ? t('sources.pdfSlow')
+    : code === 'too_large' ? t('sources.pdfTooLarge', { mb: Math.round(srcPdfMax / 1048576) }) : e.status === 413 ? t('sources.noSpace') : citeLookupError(e)
+}
+async function srcWithBusy(key, work) {
+  if (srcBusy.has(key)) return null
+  srcBusy.add(key); paintSources(true)
+  try { const saved = await work(); await loadSourcePdfs(); return saved } catch (e) { toast(srcPdfError(e)); return null } finally { srcBusy.delete(key); paintSources(true) }
+}
+async function uploadSourcePdf(file, facts, { replace = false, open = true } = {}) {
+  if (file.size > srcPdfMax) return toast(t('sources.pdfTooLarge', { mb: Math.round(srcPdfMax / 1048576) }))
+  if (!replace && facts.key && srcPdfs?.some(p => p.key === facts.key) && !await ask(t('sources.replaceAsk', { key: facts.key }), { noInput: true, ok: t('sources.replace') })) return
+  const saved = await srcWithBusy(facts.key, async () => {
+    const r = await fetch(srcUrl() + '?' + new URLSearchParams(facts), { method: 'PUT', body: file, headers: { 'Content-Type': 'application/pdf' } })
+    const j = await r.json().catch(() => null)
+    if (!r.ok) throw Object.assign(new Error(j?.detail?.message || j?.detail || r.statusText), { status: r.status, detail: j?.detail })
+    return j
+  })
+  if (saved && open) await openSourceTab(saved.id)
+}
+async function fetchSourcePdf(q, facts) {
+  toast(t('sources.fetching'), null, null, 2500)
+  const saved = await srcWithBusy(facts.key, () => api('POST', srcUrl('fetch'), { q, ...facts }))
+  if (saved) await openSourceTab(saved.id)
+  return saved
+}
+async function removeSourcePdf(pdf) {
+  if (!await ask(t('sources.removeAsk', { name: srcTabName(pdf.id) }), { noInput: true, ok: t('sources.removePdf'), danger: true })) return
+  try {
+    if (activeFile === '@source/' + pdf.id) await closeTab(activeFile)
+    await api('DELETE', srcUrl(pdf.id)); await loadSourcePdfs(); paintSources(true)
+  } catch (e) { toast(srcPdfError(e)) }
+}
+function pickSourcePdf(facts) {
+  const inp = el('input')
+  inp.type = 'file'; inp.accept = 'application/pdf,.pdf'
+  inp.onchange = () => { if (inp.files[0]) uploadSourcePdf(inp.files[0], facts) }
+  inp.click()
+}
+async function openSourceTab(id, jump = null) {
+  if (srcPdfProject !== docProject || !srcPdf(id)) await loadSourcePdfs()
+  if (!srcPdf(id)) return false
+  if (jump) srcJump = { id, ...jump }
+  autoCloseDrawer()
+  if (document.body.classList.contains('read')) setView(mobileLayout.matches ? 'editor' : 'split')
+  const key = '@source/' + id, same = activeFile === key
+  if (!await switchTab(key)) return false
+  if (same) paintSourceFile(key)
+  return true
+}
+
+// --- Which source is this PDF? ---
+function srcIdOfText(text) { // the first DOI or arXiv number printed on the first pages
+  const flat = text.replace(/\s+/g, ' '), arxiv = /arXiv:\s?(\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})/i.exec(flat)
+  if (arxiv) return '10.48550/arXiv.' + arxiv[1]
+  const doi = /\b10\.\d{4,9}\/[^\s"<>{}|\\^`]+/.exec(flat)
+  return doi ? doi[0].replace(/[.,;:'\])]+$/, m => m[0] === ')' && doi[0].includes('(') ? ')' : '') : ''
+}
+function srcGuess(entries, doi, text) {
+  const wanted = zoteroNormDoi(doi), arxiv = citeArxiv({ doi })
+  const page = zoteroNorm(text.slice(0, 6000))
+  return entries.find(e => wanted && zoteroNormDoi(e.doi) === wanted || arxiv && citeArxiv(e) === arxiv) ||
+    entries.filter(e => zoteroNorm(srcPlain(e.title)).length > 14 && page.includes(zoteroNorm(srcPlain(e.title)))).sort((a, b) => b.title.length - a.title.length)[0] || null
+}
+const srcPdfOptions = { isEvalSupported: false, enableXfa: false } // strangers' files: pdf.js 3.11 would run code hidden in a font otherwise (CVE-2024-4367)
+async function readPdfStart(file) {
+  const task = pdfjsLib.getDocument({ ...srcPdfOptions, data: new Uint8Array(await file.arrayBuffer()) })
+  try {
+    const pdf = await task.promise, info = (await pdf.getMetadata().catch(() => null))?.info || {}
+    let text = ''
+    for (let n = 1; n <= Math.min(2, pdf.numPages); n++) text += (await (await pdf.getPage(n)).getTextContent()).items.map(i => (i.str || '') + (i.hasEOL ? '\n' : '')).join('') + '\n'
+    const meta = Object.values(info).filter(v => typeof v === 'string').join('\n')
+    return { text, doi: srcIdOfText(meta) || srcIdOfText(text), title: String(info.Title || '').trim() }
+  } finally { task.destroy() }
+}
+async function placeSourcePdf(file) { // dropped on no source in particular: suggest the entry it belongs to
+  const [seen, entries] = await Promise.all([readPdfStart(file).catch(() => ({ text: '', doi: '', title: '' })), srcProjectEntries()])
+  const guess = srcGuess(entries, seen.doi, seen.text), later = { key: '', doi: seen.doi, title: (seen.title || file.name.replace(/\.pdf$/i, '')).slice(0, 500) }
+  const choices = []
+  if (guess) choices.push([srcPlain(guess.title) || '@' + guess.key, t('sources.attachTo', { key: guess.key }), () => uploadSourcePdf(file, srcFacts(guess))])
+  else if (seen.doi && srcMayAdd()) choices.push([t('sources.addNew'), seen.doi, async () => {
+    const res = await citeAdd(seen.doi, defaultCiteBibPath())
+    toast(res.message, null, null, 3500)
+    await uploadSourcePdf(file, { key: res.key, doi: seen.doi, title: later.title })
+  }])
+  if (entries.length) choices.push([t('sources.choose'), '', () => chooseSource(entries, e => uploadSourcePdf(file, srcFacts(e)))])
+  choices.push([t('sources.keepLoose'), t('sources.keepLooseHint'), () => uploadSourcePdf(file, later)])
+  const i = await askPick(t('sources.whichSource', { name: file.name }), choices.map(([title, desc]) => [title, desc]))
+  if (choices[i]) try { await choices[i][2]() } catch (e) { toast(citeLookupError(e)) }
+}
+function chooseSource(entries, run) {
+  navPick(t('sources.choose'), entries.map(e => ({ label: srcPlain(e.title) || '@' + e.key, group: t('sources.inProject'), detail: '@' + e.key, run: () => run(e) })), '', true)
+}
+{
+  const carries = e => e.dataTransfer?.types?.includes('Files')
+  const over = e => {
+    if (!carries(e)) return
+    e.preventDefault(); e.stopPropagation()
+    const ok = srcMayAttach(), row = ok && e.target.closest?.('.srcRow[data-key]')
+    e.dataTransfer.dropEffect = ok ? 'copy' : 'none'
+    for (const r of srcSide.querySelectorAll('.srcRow.drop')) r.classList.toggle('drop', r === row)
+    if (row) row.classList.add('drop')
+    srcSide.classList.toggle('dropping', ok && !row)
+  }
+  const clear = () => { srcSide.classList.remove('dropping'); for (const r of srcSide.querySelectorAll('.srcRow.drop')) r.classList.remove('drop') }
+  srcSide.addEventListener('dragenter', over, true)
+  srcSide.addEventListener('dragover', over, true)
+  srcSide.addEventListener('dragleave', e => { if (!srcSide.contains(e.relatedTarget)) clear() })
+  srcSide.addEventListener('drop', async e => {
+    if (!carries(e)) return
+    e.preventDefault(); e.stopPropagation()
+    const row = e.target.closest?.('.srcRow[data-key]'), entry = row && srcEntries?.find(x => x.key === row.dataset.key), files = [...e.dataTransfer.files]
+    clear()
+    if (!srcMayAttach()) return toast(t('projects.readonly'))
+    const pdfs = files.filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf')
+    if (!pdfs.length) return toast(t('sources.notPdf'))
+    if (entry && pdfs.length === 1) return uploadSourcePdf(pdfs[0], srcFacts(entry))
+    for (const file of pdfs) await placeSourcePdf(file)
+  }, true)
+}

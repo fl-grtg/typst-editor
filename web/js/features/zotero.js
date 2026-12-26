@@ -580,7 +580,10 @@ async function openCitePicker() {
   const tabId = el('button', 'citeTab', t('cite.tab'))
   tabId.type = 'button'; tabId.setAttribute('role', 'tab')
   tabId.disabled = tabZot.disabled
-  tabs.append(tabProj, tabZot, tabId)
+  const tabFind = el('button', 'citeTab', t('sources.find'))
+  tabFind.type = 'button'; tabFind.setAttribute('role', 'tab')
+  tabFind.disabled = tabZot.disabled
+  tabs.append(tabProj, tabFind, tabZot, tabId)
 
   const pane = el('div', 'citePane')
   body.append(tabs, pane)
@@ -602,7 +605,7 @@ async function openCitePicker() {
   const setPicking = on => {
     state.picking = on
     tabProj.disabled = on
-    tabZot.disabled = tabId.disabled = on || !!(window.changeSession || window.suggestionDraft)
+    tabZot.disabled = tabId.disabled = tabFind.disabled = on || !!(window.changeSession || window.suggestionDraft)
   }
   const state = { libVal: 'all:', bibPath: defaultCiteBibPath(), query: '', setPicking }
 
@@ -682,13 +685,17 @@ async function openCitePicker() {
     tabZot.setAttribute('aria-selected', String(mode === 'zotero'))
     tabId.classList.toggle('on', mode === 'lookup')
     tabId.setAttribute('aria-selected', String(mode === 'lookup'))
+    tabFind.classList.toggle('on', mode === 'find')
+    tabFind.setAttribute('aria-selected', String(mode === 'find'))
     if (mode === 'project') renderProjectPane()
+    else if (mode === 'find') mountCitePickerFind(pane, { state, isCurrent: isStillCurrent, isDismissed: () => dismissed, close: dlg.close, insertKey })
     else if (mode === 'lookup') mountCitePickerLookup(pane, { state, isCurrent: isStillCurrent, isDismissed: () => dismissed, close: dlg.close, insertKey })
     else renderZoteroPane()
   }
   tabProj.onclick = () => { if (!state.picking) switchMode('project') }
   tabZot.onclick = () => { if (!state.picking) switchMode('zotero') }
   tabId.onclick = () => { if (!state.picking) switchMode('lookup') }
+  tabFind.onclick = () => { if (!state.picking) switchMode('find') }
   switchMode(mode)
 }
 window.openCitePicker = openCitePicker

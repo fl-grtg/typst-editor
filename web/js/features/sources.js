@@ -1,11 +1,10 @@
 // Sources panel: the entries of the project's .bib files, and the paper search. The .bib files stay the only list.
-const srcSide = $('srcSide'), srcTabs = el('div', 'citeTabs'), srcListPane = el('div', 'srcPane'), srcFindPane = el('div', 'srcPane sbBody srcFind')
+const srcTabs = el('div', 'citeTabs'), srcListPane = el('div', 'srcPane'), srcFindPane = el('div', 'srcPane sbBody srcFind')
 const srcList = el('div', 'sbBody srcList')
 const srcFindState = {}
 const srcTexts = new Map() // path -> { version, text }
-let srcView = '', srcEntries = null, srcCited = {}, srcCitedAt = 0, srcTimer = 0, srcSeq = 0, srcSig = ''
+let srcView = '', srcEntries = null, srcCited = {}, srcCitedAt = 0, srcTimer = 0, srcSeq = 0, srcSig = '', srcMatches = { map: new Map(), rest: [] }
 
-const srcMayAdd = () => !!docId && !docResReadonly && !window.changeSession && !window.suggestionDraft // a proposal does not touch the live .bib, as in the cite picker
 
 async function srcProjectEntries() { // of every .bib file as it is now; an open one counts with its unsaved text
   if (!docId || !docProject) return []
@@ -24,8 +23,9 @@ async function srcProjectEntries() { // of every .bib file as it is now; an open
 }
 
 function syncSources(project, on) { // from syncWs(): the member's open project, and whether the panel is on screen
-  if (/\.typ$/i.test(tabName(activeFile)) && docId && !tplName) srcLastText = activeFile
+  if (docId && !tplName && /\.typ$/i.test(tabName(activeFile))) srcLastText = activeFile
   if (project !== srcProject) {
+    forgetSourcePdfs()
     srcProject = project
     srcSide.hidden = !project
     srcEntries = null; srcCited = {}; srcCitedAt = 0; srcSig = ''
@@ -36,6 +36,7 @@ function syncSources(project, on) { // from syncWs(): the member's open project,
   }
   const shown = on && !srcOn
   srcOn = on
+  if (project) refreshSourceMarks()
   if (!on || !project) return
   if (!srcView) srcShow('list')
   queueSources(shown ? 0 : 400)
@@ -50,7 +51,7 @@ async function loadSources() {
       srcCitedAt = Date.now()
       api('GET', `/api/projects/${project}/bib-usage`).then(r => { if (project === srcProject) { srcCited = r.usage || {}; paintSources() } }, () => {})
     }
-    const entries = await srcProjectEntries()
+    const [entries] = await Promise.all([srcProjectEntries(), loadSourcePdfs()])
     if (seq !== srcSeq || project !== srcProject) return
     srcEntries = entries
     paintSources()
@@ -74,11 +75,13 @@ async function openSourceEntry(entry) { // the entry in its .bib file
 }
 
 function srcRow(entry) {
-  const row = el('div', 'srcRow'), cited = srcCited[entry.key] || 0, more = icoBtn('srcMore', ICO_MORE)
+  const row = el('div', 'srcRow'), cited = srcCited[entry.key] || 0, more = icoBtn('srcMore', ICO_MORE), pdf = srcMatches.map.get(entry)
   row.dataset.key = entry.key
   row.append(el('div', 'srcTitle', srcPlain(entry.title) || '@' + entry.key))
   row.append(el('div', 'srcMeta', [srcPeople(entry), (/\d{4}/.exec(entry.year) || [''])[0]].filter(Boolean).join(' · ')))
   const facts = el('div', 'srcFacts')
+  if (srcBusy.has(entry.key)) facts.append(el('span', 'srcLoading', t('sources.pdfComing')))
+  else if (pdf) facts.append(srcPdfMark(pdf))
   facts.append(el('span', cited ? '' : 'srcNew', cited ? t(cited === 1 ? 'sources.citedOne' : 'sources.cited', { n: cited }) : t('sources.notCited')))
   row.append(facts, more)
   row.title = '@' + entry.key
@@ -86,30 +89,58 @@ function srcRow(entry) {
   const items = () => srcRowItems(entry)
   more.onclick = e => { e.stopPropagation(); window.showMenuAt(more, items(), 'left') }
   row.oncontextmenu = e => { e.preventDefault(); window.showMenuAt(more, items(), 'left') }
-  kb(row, () => openSourceEntry(entry))
+  const open = () => pdf ? openSourceTab(pdf.id).catch(e => toast(e.message)) : openSourceEntry(entry)
+  row.onclick = open; kb(row, open)
+  return row
+}
+function srcPdfMark(pdf) {
+  const mark = el('span', 'srcPdfMark')
+  mark.innerHTML = '<span class="ti" data-kind="pdf" aria-hidden="true"></span>'
+  mark.append('PDF' + (pdf.marks ? ' · ' + t(pdf.marks === 1 ? 'sources.marksOne' : 'sources.marksMany', { n: pdf.marks }) : ''))
+  return mark
+}
+function srcLooseRow(pdf) { // a PDF whose entry is gone, or that never had one
+  const row = el('div', 'srcRow'), more = icoBtn('srcMore', ICO_MORE), facts = el('div', 'srcFacts')
+  row.dataset.pdf = pdf.id
+  row.append(el('div', 'srcTitle', pdf.title || (pdf.key ? '@' + pdf.key : t('sources.paper'))))
+  facts.append(srcPdfMark(pdf))
+  row.append(facts, more)
+  more.title = t('sources.actions'); more.setAttribute('aria-label', more.title)
+  more.onclick = e => { e.stopPropagation(); window.showMenuAt(more, sourceTabMenu(pdf.id), 'left') }
+  const open = () => openSourceTab(pdf.id).catch(e => toast(e.message))
+  row.onclick = open; kb(row, open)
   return row
 }
 function srcRowItems(entry) {
-  return [
-    { label: t('sources.cite'), icon: ICO_PLUS, disabled: !srcMayCite(), run: () => srcCite(entry.key, entry.path).catch(e => toast(e.message)) },
-    { label: t('sources.showEntry'), icon: ICO_EDIT, run: () => openSourceEntry(entry) },
-  ]
+  const pdf = srcMatches.map.get(entry), facts = srcFacts(entry), items = []
+  if (pdf) items.push({ label: t('sources.openPdf'), icon: ICO_EYE, run: () => openSourceTab(pdf.id) })
+  items.push({ label: t('sources.cite'), icon: ICO_PLUS, disabled: !srcMayCite(), run: () => srcCite(entry.key, entry.path).catch(e => toast(e.message)) },
+    { label: t('sources.showEntry'), icon: ICO_EDIT, run: () => openSourceEntry(entry) })
+  if (!srcMayAttach()) return items
+  items.push({ sep: true })
+  if (pdf) items.push({ label: t('sources.replace') + ' …', run: () => pickSourcePdf(facts) }, { label: t('sources.removePdf'), danger: true, run: () => removeSourcePdf(pdf) })
+  else items.push({ label: t('sources.getFree'), icon: ICO_SHARE_IN, disabled: !facts.doi, run: () => fetchSourcePdf(facts.doi, facts) }, { label: t('sources.uploadPdf'), icon: ICO_LINK, run: () => pickSourcePdf(facts) })
+  return items
 }
 
-function paintSources() {
-  if (!srcEntries) return
+function paintSources(now = false) {
+  if (!srcEntries || !srcOn) return
   const q = srcQuery.value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean)
   srcClear.hidden = !srcQuery.value
-  const sig = JSON.stringify([q, srcEntries, srcCited, langCur])
-  if (sig === srcSig) return
+  srcMatches = matchSourcePdfs(srcEntries, srcPdfs || [])
+  if (srcDoc) srcDoc.entry = [...srcMatches.map].find(([, p]) => p.id === srcDoc.id)?.[0] || null
+  const sig = JSON.stringify([q, srcEntries, srcCited, srcPdfs, [...srcBusy], langCur, srcMayAttach()])
+  if (sig === srcSig && !now) return
   srcSig = sig
   const label = e => (srcPeople(e) || e.title || e.key).toLowerCase()
   const hits = srcEntries.filter(e => { const text = srcWords(e); return words.every(w => text.includes(w)) })
     .sort((a, b) => label(a).localeCompare(label(b)) || a.year.localeCompare(b.year))
   const top = srcList.scrollTop, focus = srcList.contains(document.activeElement) ? document.activeElement.closest('.srcRow')?.dataset.key : null
   srcList.replaceChildren(...hits.slice(0, 300).map(srcRow))
+  const loose = srcMatches.rest.filter(p => words.every(w => (p.title + ' ' + p.key).toLowerCase().includes(w)))
+  if (loose.length) srcList.append(el('h3', 'srcHead', t('sources.loose')), ...loose.map(srcLooseRow))
   if (hits.length > 300) srcList.append(el('div', 'histEmpty', t('sources.tooMany', { n: hits.length - 300 })))
-  if (!hits.length) {
+  if (!hits.length && !loose.length) {
     const empty = el('div', 'histEmpty', t(srcEntries.length ? 'sources.noMatch' : 'sources.empty'))
     if (!srcEntries.length) {
       const find = el('button', 'btn', t('sources.find'))
@@ -131,7 +162,7 @@ srcSearch.querySelector('label').htmlFor = 'srcQ'
 srcSearch.querySelector('label').dataset.i18n = 'sources.filter'; srcQuery.dataset.i18nPh = 'sources.filter'
 srcSearch.querySelector('label').textContent = srcQuery.placeholder = t('sources.filter')
 srcQuery.name = 'source-filter'; srcQuery.value = ''; srcQuery.disabled = false; srcClear.hidden = true
-srcQuery.oninput = paintSources
+srcQuery.oninput = () => paintSources()
 srcSearch.onsubmit = e => e.preventDefault()
 srcClear.onclick = () => { srcQuery.value = ''; paintSources(); srcQuery.focus() }
 srcListPane.append(srcSearch, srcList)
@@ -155,33 +186,18 @@ function srcShow(view, focus) {
   const find = mountPaperFind(srcFindPane, {
     state: srcFindState, controls: target.controls, canAdd: srcMayAdd, cite: srcMayCite() ? e => srcCite(e.key, e.path) : null,
     entries: async () => { const list = await srcProjectEntries(); target.paintFiles(); showTarget(); return list },
+    getPdf: (paper, entry) => fetchSourcePdf(paper.id, srcFacts(entry)), hasPdf: entry => !srcMayAttach() || !!matchSourcePdfs([entry], srcPdfs || []).map.size,
     add: async (paper, cite) => {
       const res = await citeAdd(paper.id, srcFindState.bibPath)
       queueSources(0)
-      if (cite) await srcCite(res.key, res.bib_path, res.message); else toast(res.message, null, null, 3500)
+      if (paper.free_pdf && !cite) srcOfferPdf(paper, res)
+      if (cite) await srcCite(res.key, res.bib_path, res.message); else if (!paper.free_pdf) toast(res.message, null, null, 3500)
     },
   })
   showTarget()
   if (focus && !mobileLayout.matches) find.focus()
 }
 
-// --- Writing into the text from beside it ---
-const srcMayCite = () => !!docId && docRole !== 'reviewer' && !openedTrashed && !window.suggestionDraft
-const srcCiteText = key => /^[A-Za-z0-9_:-]+(?:\.[A-Za-z0-9_:-]+)*$/.test(key) ? '@' + key : `#cite(label(${JSON.stringify(key)}))`
-// At the last cursor of the last open Typst text. The .bib joins the bibliography of the document when it is not there yet.
-async function srcInsert(text, bibPath) {
-  if (!/\.typ$/i.test(tabName(activeFile)) && !await switchTab(srcLastText)) return false
-  if (!/\.typ$/i.test(tabName(activeFile)) || !cm.state.facet(EditorView.editable)) { toast(t('projects.readonly')); return false }
-  const listed = mainBibliography(bibPath)
-  if (!listed && !await ask(t('zotero.addBibliography', { path: refTo(bibPath, docFolder) }), { noInput: true, ok: t('zotero.insertAnyway') })) return false
-  const at = cm.state.selection.main.to, before = cm.state.sliceDoc(Math.max(0, at - 1), at), after = cm.state.sliceDoc(at, at + 1)
-  const insert = (before && !/[\s([{"'“„]/.test(before) ? ' ' : '') + text + (after && !/[\s.,;:!?)\]}"'”]/.test(after) ? ' ' : '')
-  cm.dispatch({ changes: { from: at, insert }, selection: { anchor: at + insert.trimEnd().length }, scrollIntoView: true, userEvent: 'input' })
-  return true
-}
-async function srcCite(key, bibPath, done = '') {
-  if (!await srcInsert(srcCiteText(key), bibPath)) return
-  autoCloseDrawer()
-  cm.focus()
-  toast(done || t('sources.citedNow', { key }), null, null, 3500)
+function srcOfferPdf(paper, res) { // one click further: the free PDF of what was just added
+  toast(res.message, () => fetchSourcePdf(paper.id, { key: res.key, doi: paper.doi, title: paper.title.slice(0, 500) }), t('sources.getPdf'), 8000)
 }

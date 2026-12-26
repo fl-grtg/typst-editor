@@ -7,9 +7,11 @@ import httpx
 import server
 import uvicorn
 
-from backend.services import cite_lookup
+from backend.services import cite_lookup, source_fetch
 
 ARTICLE = json.loads((Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "cite" / "crossref-article.json").read_text(encoding="utf-8"))
+
+PAPER = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "sources" / "paper.pdf"
 
 
 def _paper(ident: str, doi: str, title: str, authors: list[str], year: int, cited: int, journal: str, abstract: str, pdf: str = "") -> dict:
@@ -39,7 +41,15 @@ async def fetch(url: str, accept: str) -> tuple[int, httpx.Headers, bytes]:
     return (200 if known else 404), httpx.Headers(), json.dumps(ARTICLE).encode() if known else b""
 
 
+async def get_pdf(url: str, dest: Path, limit: int) -> str:
+    if url != "https://papers.example/rain.pdf":
+        raise source_fetch.Unusable("HTTP 404")
+    dest.write_bytes(PAPER.read_bytes())
+    return ""
+
+
 cite_lookup._fetch = fetch
+source_fetch._get = get_pdf
 
 if __name__ == "__main__":
     uvicorn.run(server.app, host="127.0.0.1", port=int(sys.argv[1]), timeout_keep_alive=3600)

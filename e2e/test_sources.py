@@ -1,12 +1,24 @@
 """Sources: the project's entries and the paper search in the sidebar, papers as tabs, highlights and quotes."""
 import re
+from pathlib import Path
 
 import pytest
-from helpers import cite_server, doc_project, file_text, put_file, register, wait_doc_sync
+from helpers import cite_server, doc_project, file_text, open_project, put_file, register, register_api, wait_doc_sync
 from playwright.sync_api import expect
 
 TEXT = '= City water\n\nRain gardens help.\n\n#bibliography("refs.bib")\n'
 BIB = "@article{hill2019,\n  title = {Green {Roofs} at Work},\n  author = {Hill, Ann and Moor, Bo},\n  date = {2019},\n}\n"
+PDF = (Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "sources" / "paper.pdf").read_bytes()
+SELECT = """([page, from, to]) => {
+  const walk = document.createTreeWalker(document.querySelector(`.srcPage[data-page="${page}"] .textLayer`), NodeFilter.SHOW_TEXT), nodes = []
+  let node, text = ''
+  while ((node = walk.nextNode())) { nodes.push([text.length, node]); text += node.data }
+  const start = text.indexOf(from), end = text.indexOf(to, start) + to.length, range = document.createRange()
+  const put = (at, end) => { const [first, n] = nodes.filter(([o]) => end ? o < at : o <= at).at(-1); range[end ? 'setEnd' : 'setStart'](n, at - first) }
+  put(start); put(end, true)
+  range.startContainer.parentElement.scrollIntoView({ block: 'center' })
+  getSelection().removeAllRanges(); getSelection().addRange(range)
+}"""
 
 
 @pytest.fixture(scope="module")
@@ -55,3 +67,152 @@ def test_find_a_paper_add_and_cite_it(page):
     page.get_by_role("searchbox", name="Filter sources").fill("sample")
     expect(row).to_have_count(1)
     expect(row).to_contain_text(re.compile("Rain gardens in dense cities"))
+
+
+def _attach(page, project, key="hill2019"):
+    response = page.request.put(f"/api/projects/{project}/source-pdfs?key={key}", data=PDF)
+    assert response.ok, response.text()
+    return response.json()["id"]
+
+
+def _select(page, number, start, end):
+    ready = page.locator(f'.srcPage[data-page="{number}"][data-ready]')
+    ready.scroll_into_view_if_needed()
+    expect(ready.locator(".textLayer")).to_contain_text(start)
+    page.evaluate(SELECT, [number, start, end])
+    expect(page.locator(".srcMarkBar")).to_be_visible()
+
+
+def test_highlight_note_and_quote_from_the_paper(page):
+    _, project = _open(page, "src_paper")
+    _attach(page, project)
+    line = page.locator("#cm .cm-line", has_text="Rain gardens help.")
+    line.click()
+    page.keyboard.press("End")
+    page.locator('.sbRail [data-rail="sources"]').click()
+    page.locator(".srcRow", has_text="PDF").click()
+    expect(page.locator("#tabs .tabw.on")).to_contain_text("hill2019.pdf")
+    expect(page.locator("#preview")).to_be_visible()
+
+    _select(page, 1, "A planted roof", "the plants give")
+    page.get_by_role("button", name="Green", exact=True).click()
+    page.get_by_role("button", name="Highlights and notes").click()
+    card = page.locator(".srcCard")
+    expect(card).to_contain_text("slows the water down: the soil takes")  # lines joined with a space
+    expect(page.locator(".srcMark.green i").first).to_be_visible()
+    _select(page, 1, "Each roof", "outlet")
+    page.locator(".srcMarkBar").get_by_role("button", name="Note").click()
+    page.locator(".srcCard textarea").fill("Ask about the gauge <b>")
+    page.keyboard.press("Control+Enter")
+    expect(page.locator(".srcCardNote")).to_have_text("Ask about the gauge <b>")
+    expect(page.locator(".srcRow", has_text="PDF")).to_contain_text("2 highlights")
+
+    page.locator('.srcPage[data-page="2"]').scroll_into_view_if_needed()
+    _select(page, 2, "On average", "summer rain")
+    page.get_by_role("button", name="Quote in text").click()
+    expect(page.locator("#tabs .tabw.on")).to_contain_text("hill2019.pdf")  # reading goes on
+    page.get_by_role("button", name="Go there").click()
+    expect(line).to_have_text('Rain gardens help. "On average, the planted roofs held back 58 percent of the summer rain" @hill2019[p. 2]')
+
+    page.locator("#tabs .tab", has_text="hill2019.pdf").click()
+    page.get_by_role("button", name="Zoom in", exact=True).first.click()
+    expect(page.locator(".srcMark.green i").first).to_be_visible()  # drawn again at the new size
+    page.reload()
+    wait_doc_sync(page)
+    page.locator("#tabs .tab", has_text="hill2019.pdf").click()
+    expect(card).to_have_count(2)
+
+
+def test_highlights_are_private_until_shared(page, browser, base_url):
+    _, project = _open(page, "src_owner")
+    paper = _attach(page, project)
+    with browser.new_context(base_url=base_url, locale="en-US") as context:
+        guest = context.new_page()
+        register_api(guest, "src_reviewer")
+        assert page.request.post(f"/api/projects/{project}/members", data={"username": "src_reviewer", "role": "reviewer"}).ok
+        page.locator('.sbRail [data-rail="sources"]').click()
+        page.locator(".srcRow", has_text="PDF").click()
+        _select(page, 1, "Each roof", "outlet")
+        page.get_by_role("button", name="Yellow").click()
+        page.get_by_role("button", name="Highlights and notes").click()
+        share = page.get_by_role("switch", name="Share with project")
+        expect(share).not_to_be_checked()
+        marks = f"/api/projects/{project}/source-pdfs/{paper}/marks"
+        assert guest.request.get(marks).json()["marks"] == []
+        with page.expect_response(lambda r: r.request.method == "PATCH" and r.ok):
+            share.check()
+        guest.goto("/")
+        open_project(guest, "Paper")
+        wait_doc_sync(guest)
+        guest.locator('.sbRail [data-rail="sources"]').click()
+        guest.locator(".srcRow", has_text="PDF").click()
+        guest.get_by_role("button", name="Highlights and notes").click()
+        expect(guest.locator(".srcCard")).to_contain_text("src_owner")
+        expect(guest.get_by_role("switch", name="Share with project")).to_have_count(0)
+        _select(guest, 1, "We compared", "outflow")
+        expect(guest.get_by_role("button", name="Quote in text")).to_be_hidden()  # a reviewer does not write the text
+
+
+def test_ctrl_click_on_a_citation_opens_the_quoted_page(page):
+    _, project = _open(page, "src_click", TEXT.replace("help.", "help @hill2019[p. 3]."))
+    _attach(page, project)
+    page.locator("#cm .cm-line span", has_text="hill2019").first.click(modifiers=["Control"])
+    expect(page.locator("#tabs .tabw.on")).to_contain_text("hill2019.pdf")
+    expect(page.get_by_label("Page", exact=True)).to_have_value("3")
+
+
+def test_find_in_the_cite_dialog_and_get_the_free_pdf(page):
+    _, project = _open(page, "src_dialog")
+    page.locator("#cm .cm-line", has_text="Rain gardens help.").click()
+    page.keyboard.press("End")
+    page.keyboard.type(" ")
+    page.evaluate("window.openCitePicker()")
+    page.get_by_role("dialog").get_by_role("tab", name="Find").click()
+    page.keyboard.type("rain city")
+    page.keyboard.press("Enter")
+    page.locator(".paperCard", has_text="Rain gardens").get_by_role("button", name="Add and cite").click()
+    expect(page.locator("#cm .cm-content")).to_contain_text("Rain gardens help. @example2021")
+    assert "@article{example2021," in file_text(page.request, project, "refs.bib")
+    page.locator('.sbRail [data-rail="sources"]').click()
+    page.locator("#srcSide").get_by_role("tab", name="Find").click()
+    page.keyboard.type("rain city")
+    page.keyboard.press("Enter")
+    page.locator(".paperCard", has_text="Rain gardens").get_by_role("button", name="Get PDF").click()
+    expect(page.locator("#tabs .tabw.on")).to_contain_text("example2021.pdf")
+    expect(page.locator('.srcPage[data-page="1"][data-ready]')).to_be_visible()
+
+
+def test_a_dropped_pdf_finds_its_entry(page):
+    _, project = _open(page, "src_drop")
+    assert put_file(page.request, project, "more.bib", "@article{roofs, title = {Green Roofs at Work: Ten Summers of Runoff Data}}\n").ok
+    page.locator('.sbRail [data-rail="sources"]').click()
+    expect(page.locator(".srcRow")).to_have_count(2)
+    drop = """(target, bytes) => {
+      const data = new DataTransfer()
+      data.items.add(new File([new Uint8Array(bytes)], 'scan.pdf', { type: 'application/pdf' }))
+      for (const type of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }))
+    }"""
+    page.locator("#srcSide .srcPane:visible").evaluate(drop, list(PDF))
+    page.get_by_role("button", name="@roofs").click()
+    expect(page.locator("#tabs .tabw.on")).to_contain_text("roofs.pdf")
+    page.locator(".srcRow", has_text="Hill & Moor").evaluate(drop, list(PDF))
+    expect(page.locator("#tabs .tabw.on")).to_contain_text("hill2019.pdf")
+    expect(page.locator(".srcRow", has_text="PDF")).to_have_count(2)
+
+
+def test_phone_quotes_and_returns_to_the_text(page, browser, base_url):
+    with browser.new_context(base_url=base_url, locale="en-US", is_mobile=True, has_touch=True, viewport={"width": 390, "height": 844}) as context:
+        phone = context.new_page()
+        _, project = _open(phone, "src_phone")
+        _attach(phone, project)
+        phone.tap("#menuMore")
+        phone.get_by_role("menuitem", name="Sources").tap()
+        phone.locator(".srcRow", has_text="PDF").tap()
+        expect(phone.locator("#sourceFile")).to_be_visible()
+        box = phone.locator("#sourceFile").bounding_box()
+        assert box["width"] == 390
+        expect(phone.locator("#srcSide")).to_be_hidden()
+        _select(phone, 1, "Each roof", "outlet")
+        phone.get_by_role("button", name="Quote in text").tap()
+        expect(phone.locator("#sourceFile")).to_be_hidden()
+        expect(phone.locator("#cm .cm-content")).to_contain_text('Rain gardens help. "Each roof carries a gauge at the outlet" @hill2019[p. 1]')
