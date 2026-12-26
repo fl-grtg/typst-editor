@@ -131,7 +131,7 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
     marks = got; deck = deckRead(marks, pages().length)
     gridPaint(); repaint()
   }
-  addEventListener('resize', fit)
+  addEventListener('resize', () => { fit(); repaint() })
   function firstVisible() {
     const pv = $('preview')
     if (!pv) return 0
