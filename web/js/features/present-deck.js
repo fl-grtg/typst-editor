@@ -7,7 +7,23 @@ const DECK_NOTES = /<note>|pdfpc|@preview\// // nothing of this in the sources: 
 // preview, so the compiler answers most of this from its cache.
 const deckSource = main => '#include ' + JSON.stringify(main) + `
 #context {
-  let plain(c) = if type(c) == str { c } else if type(c) != content { repr(c) } else if c.func() == list.item { "\\n- " + plain(c.body) } else if c.func() == enum.item { "\\n+ " + plain(c.body) } else if c.func() == smartquote { if c.at("double", default: true) { "\\"" } else { "'" } } else if c.func() == parbreak { "\\n\\n" } else if c.func() == linebreak { "\\n" } else if c.has("text") { plain(c.text) } else if c.has("children") { c.children.map(plain).join("") } else if c.has("body") { plain(c.body) } else if c.has("base") { plain(c.base) } else if c.has("child") { plain(c.child) } else { " " }
+  let (nl, quote) = (10, 34).map(str.from-unicode)
+  let plain(c) = {
+    if type(c) == str { return c }
+    if type(c) != content { return repr(c) }
+    let f = c.func()
+    if f == list.item { nl + "-" + sym.space + plain(c.body) }
+    else if f == enum.item { nl + "+" + sym.space + plain(c.body) }
+    else if f == smartquote { if c.at("double", default: true) { quote } else { "'" } }
+    else if f == parbreak { nl + nl }
+    else if f == linebreak { nl }
+    else if c.has("text") { plain(c.text) }
+    else if c.has("children") { c.children.map(plain).join() }
+    else if c.has("body") { plain(c.body) }
+    else if c.has("base") { plain(c.base) }
+    else if c.has("child") { plain(c.child) }
+    else { " " }
+  }
   let marks = query(selector(<pdfpc>).or(<note>)).filter(m => m.func() == metadata)
   [#metadata(marks.map(m => {
     let mark = type(m.value) == dictionary and "t" in m.value

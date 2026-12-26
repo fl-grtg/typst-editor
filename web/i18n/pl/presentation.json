@@ -1,11 +1,1 @@
-{
-  "counter": "{page} z {pages}",
-  "enter": "Rozpocznij prezentację",
-  "exit": "Zakończ prezentację",
-  "fileStashFound": "Poprzednie niezapisane zmiany są nadal dostępne",
-  "next": "Następna strona",
-  "noPages": "Nie ma jeszcze czego wyświetlić. Poczekaj na podgląd.",
-  "prev": "Poprzednia strona",
-  "saveBlocked": "Nie udało się zapisać {name} ({msg}). Bieżąca karta pozostaje aktywna.",
-  "toolbar": "Pasek narzędzi prezentacji"
-}
+{"audience":"Otwórz okno widowni","audienceFull":"Pełny ekran dla widowni","audienceHint":"Przeciągnij to okno na projektor i naciśnij F, aby włączyć pełny ekran","audienceHow":"Kliknij okno widowni i naciśnij F, aby włączyć pełny ekran","back":"Wstecz","black":"Czarny ekran","blocked":"Przeglądarka zablokowała okno widowni. Zezwól na wyskakujące okna dla tej strony i spróbuj ponownie.","blue":"Niebieski","clear":"Wyczyść rysunek","counter":"{page} z {pages}","end":"Ostatni slajd","enter":"Rozpocznij prezentację","exit":"Zakończ prezentację","fileStashFound":"Poprzednie niezapisane zmiany są nadal dostępne","forward":"Dalej","fullscreen":"Pełny ekran","green":"Zielony","help":"Klawisze","isBlack":"Widownia widzi czarny ekran","isWhite":"Widownia widzi biały ekran","kClock":"Wstrzymaj czas","kEnds":"Pierwsza lub ostatnia strona","kHold":"Przytrzymaj L lub naciśnij slajd, aby wskazywać tylko przez ten czas.","laser":"Wskaźnik laserowy","next":"Następna strona","nextSlide":"Następny slajd","nextStep":"Następny krok","noNotes":"Brak notatek do tego slajdu. Aby dodać notatkę, wpisz w dokumencie {code}.","noPages":"Nie ma jeszcze czego wyświetlić. Poczekaj na podgląd.","notes":"Notatki","now":"Bieżący slajd","overview":"Wszystkie slajdy","pause":"Wstrzymaj czas","pen":"Pisak","presenter":"Widok prelegenta","prev":"Poprzednia strona","red":"Czerwony","remote":"Telefon jako pilot","remoteHow":"Zeskanuj kod lub otwórz link na telefonie, zalogowany jako {user}.","remoteLost":"Brak połączenia. Ponawianie …","remoteNone":"Brak trwającej prezentacji z pilotem dla {user}. Uruchom ją na komputerze i otwórz „Telefon jako pilot”.","remoteOn":"Telefon połączony","remoteTaken":"Pilota używa teraz inna karta","remoteWait":"Oczekiwanie na telefon …","reset":"Wyzeruj czas","resume":"Uruchom czas","saveBlocked":"Nie udało się zapisać {name} ({msg}). Bieżąca karta pozostaje aktywna.","slide":"Slajd {n} z {all}","space":"Spacja","step":"Krok {n} z {all}","steps":"Kroki: {n}","toolbar":"Pasek narzędzi prezentacji","undo":"Cofnij","white":"Biały ekran","yellow":"Żółty"}

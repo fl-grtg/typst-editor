@@ -1,7 +1,7 @@
 // --- Preview window: the one preview column moves into a popup and back ---
 // The real element moves (listeners and canvases stay attached), so follow, clicks and zoom
 // run on the same code as in the main window. $() finds it there through window.pvWinDoc.
-let pvWin = null // { win, col, home, view, obs }
+let pvWin = null // { win, col, home, view, obs, talk }; talk: it is the audience's window of a presentation
 window.pvWinDoc = null
 const PV_WIN_KEY = 'typst_pvwin'
 
@@ -44,11 +44,12 @@ function pvWinWatchDpr(win) { // moved to a screen with another pixel ratio
   win.matchMedia('(resolution: ' + (win.devicePixelRatio || 1) + 'dppx)').addEventListener('change', () => {
     if (pvWin?.win !== win) return
     pvQueueRescale(); pvWinWatchDpr(win)
+    if (pvWin.talk) window.Present.fit()
   }, { once: true })
 }
 function pvWinKey(ev) { // app shortcuts keep working while the preview window has the focus
-  if (!(ev.ctrlKey || ev.metaKey || ev.altKey) && !/^F\d{1,2}$/.test(ev.key)) return
-  const copy = new KeyboardEvent('keydown', {
+  if (!pvWin?.talk && !(ev.ctrlKey || ev.metaKey || ev.altKey) && !/^F\d{1,2}$/.test(ev.key)) return
+  const copy = new KeyboardEvent(ev.type, {
     key: ev.key, code: ev.code, ctrlKey: ev.ctrlKey, shiftKey: ev.shiftKey, altKey: ev.altKey, metaKey: ev.metaKey,
     repeat: ev.repeat, bubbles: true, cancelable: true,
   })
@@ -85,12 +86,12 @@ function pvWinToEditor() { // a click in the preview window jumped to the source
   if (!location.href.includes('#')) history.replaceState(history.state, '', location.href + '#')
   pvWin.win.open(location.href, window.name)
 }
-function pvWinOpen() {
-  if (pvWin) { pvWin.win.focus(); return }
-  if (mobileLayout.matches || (!docId && !tplName) || window.Present?.isOn()) return
-  const g = pvWinPlace(), col = $('rightCol'), pv = $('preview'), top = pv.scrollTop
+function pvWinOpen(talk) { // talk: { x, y, w, h } of the audience's window; false: the browser blocked it
+  if (pvWin) { pvWin.win.focus(); return true }
+  if (mobileLayout.matches || (!docId && !tplName) || (window.Present?.isOn() && !talk)) return false
+  const g = talk || pvWinPlace(), col = $('rightCol'), pv = $('preview'), top = pv.scrollTop
   const win = window.open('', '', 'popup,' + Object.entries({ width: g.w, height: g.h, left: g.x, top: g.y }).map(([k, v]) => k + '=' + Math.round(v)).join(','))
-  if (!win) { toast(t('preview.windowBlocked')); return }
+  if (!win) { if (!talk) toast(t('preview.windowBlocked')); return false }
   const doc = win.document
   doc.open(); doc.write('<!doctype html><meta charset="utf-8"><body>'); doc.close()
   const base = doc.createElement('base'); base.href = location.href; doc.head.append(base)
@@ -102,7 +103,7 @@ function pvWinOpen() {
   const home = document.createComment('preview')
   col.replaceWith(home)
   doc.body.append(col)
-  pvWin = { win, col, home, view, obs: new MutationObserver(pvWinMirror) }
+  pvWin = { win, col, home, view, obs: new MutationObserver(pvWinMirror), talk: !!talk }
   window.pvWinDoc = doc
   setView('editor')
   pvWinMirror()
@@ -110,17 +111,19 @@ function pvWinOpen() {
   pvWin.obs.observe($('title'), { childList: true, characterData: true, subtree: true })
   pvWinPaintBtn()
   pvWinSettle(top)
-  win.addEventListener('resize', () => { if (pvWin?.win === win) { pvWinSave(win); if (pvPageSize && pvZoomMode !== 'pct') { pvModeApply(); pvRelayout() } } })
+  win.addEventListener('resize', () => { if (talk) window.Present.fit(); else if (pvWin?.win === win) { pvWinSave(win); if (pvPageSize && pvZoomMode !== 'pct') { pvModeApply(); pvRelayout() } } })
   win.addEventListener('keydown', pvWinKey, true)
+  if (talk) win.addEventListener('keyup', pvWinKey, true)
   win.addEventListener('pagehide', () => { if (pvWin?.win === win) pvWinClose() }) // closed or reloaded: take the preview out before its document goes away
   pvWinWatchDpr(win)
   win.focus()
+  return true
 }
 function pvWinClose(view) { // back into the main window, in `view` or the one before the pop-out
   if (!pvWin) return
   const w = pvWin, pv = $('preview'), top = pv.scrollTop
   smoothStop(pv)
-  pvWinSave(w.win)
+  if (!w.talk) pvWinSave(w.win)
   w.obs.disconnect()
   w.home.replaceWith(w.col)
   pvWin = null
@@ -128,6 +131,7 @@ function pvWinClose(view) { // back into the main window, in `view` or the one b
   setView(view || w.view)
   pvWinPaintBtn()
   pvWinSettle(top)
+  if (w.talk) window.Present.fit() // closed by hand: the talk goes on here
   w.win.close()
   setTimeout(() => w.win.close()) // after a reload's pagehide too: no blank window stays behind
 }
@@ -135,6 +139,6 @@ function pvWinHold(m) { // view changes from code while popped out (another docu
   if (m !== 'editor') pvWin.view = m
   return 'editor'
 }
-window.pvWinOpen = pvWinOpen
+window.pvWinOpen = () => { pvWinOpen() }
 $('pvWinBtn').onclick = () => { if (pvWin) pvWinClose(); else pvWinOpen() }
 addEventListener('pagehide', () => { const w = pvWin?.win; pvWinClose(); w?.close() })

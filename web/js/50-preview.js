@@ -95,6 +95,10 @@ onmessage = function (e) {
     })
     return
   }
+  if (j.cmd === 'deck') { // slides and speaker notes of a presentation, from the files of the last compile
+    (T ? deckMarks(T, j.file, j.source) : Promise.resolve([])).catch(function () { return [] }).then(function (marks) { postMessage({ kind: 'deck', marks: marks }) })
+    return
+  }
   if (j.cmd === 'work' && !T && !initFailed) { queued.push(j); return } // first render before the compiler is up: wait for it instead of failing
   if (j.cmd !== 'work' || !T) { // pre-init work: fail the job (bare return would stall the pvTail queue forever)
     if (j.cmd === 'work' && j.id != null) postMessage({ kind: 'done', id: j.id, fail: 'init' })
@@ -326,7 +330,7 @@ const PV_RASTER_MAX_PX = 12e6, PV_RASTER_BUDGET_PX = 24e6, PV_RESCALE_MS = 100 /
 let pvScale = 2, pvPageSize = null, pvSlots = [], pvObs = null, pvRescaleT = 0 // virtual list: one slot per page, only visible ones rasterized
 function pvRasterScale(w, h) {
   const dpr = (window.pvWinDoc?.defaultView || window).devicePixelRatio || 1
-  const target = (pvZoom / 100) * dpr
+  const target = window.Present?.isOn() ? window.Present.scale(w, h) : (pvZoom / 100) * dpr
   const floor = dpr > 1 ? 2 : 1.5
   return Math.min(Math.max(floor, target), Math.sqrt(PV_RASTER_MAX_PX / Math.max(1, w * h)))
 }
@@ -397,7 +401,7 @@ function pvEnsureWorker() { // compile worker (Blob URL: no shell/backend change
   if (pvWorker || pvWorkerFail) return pvWorker
   let w = null, blobUrl = ''
   try {
-    blobUrl = URL.createObjectURL(new Blob([pkgLoader + '\n', PV_WORKER_SRC], { type: 'text/javascript' }))
+    blobUrl = URL.createObjectURL(new Blob([pkgLoader + '\n', deckMarks + '\n', PV_WORKER_SRC], { type: 'text/javascript' }))
     w = new Worker(blobUrl, { type: 'module' })
   } catch (e) { if (blobUrl) URL.revokeObjectURL(blobUrl); pvWorkerFail = true; return null } // no Worker (exotic browser): main-thread fallback below
   const dropWorker = () => { try { w.terminate() } catch (_) {} if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = '' } }
@@ -417,6 +421,7 @@ function pvEnsureWorker() { // compile worker (Blob URL: no shell/backend change
       return
     }
     if (m.kind === 'pkgFailed') { pvPkgAt = Date.now(); pkgRetryLater(); return }
+    if (m.kind === 'deck') { deckEnd?.(m.marks); return }
     if (m.kind === 'map') { paperMapped(m.id, m.map); return }
     if (m.kind !== 'done') return
     const j = pvJobs.get(m.id)
@@ -430,6 +435,7 @@ function pvEnsureWorker() { // compile worker (Blob URL: no shell/backend change
     if (pvEnsureWorker.crashes >= 3) pvWorkerFail = true
     dropWorker()
     pvWorker = null; pvWorkerOk = false; pvResetShadowState(); pvSentFontSig = '|'
+    deckEnd?.([])
     for (const [, j] of pvJobs) j.bad(new Error(t('preview.compileFailed')))
     pvJobs.clear()
     if (docId) render()

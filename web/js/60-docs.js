@@ -207,6 +207,8 @@ function watchSidebar() { // live sidebar: external list changes (MCP, other tab
       if (e.data === docId) loadComments().catch(() => {})
       if (projects.find(p => p.id === wsLast)?.documents.some(d => d.id === e.data)) queueProjectComments()
     })
+    es.addEventListener('talk', () => { phoneLoad() }) // the phone remote of a presentation
+    es.addEventListener('remote', e => remoteCommand(e.data))
     es.addEventListener('notification', () => { if (user) loadInbox().catch(() => {}) })
     es.addEventListener('member', e => { if (e.data === docId) { loadMembers(); sidebar() } })
     es.addEventListener('file', e => { if (e.data === docId) { filesDirty = true; queueRender(); queueSidebar() } })
