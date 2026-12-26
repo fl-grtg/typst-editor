@@ -1,11 +1,13 @@
-"""Startup maintenance: trash directory sweep."""
+"""Maintenance: trash directory sweep at startup, hourly removal of what may go."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import shutil
 import sqlite3
 
 from backend import db, deps
+from backend.services import lost_comments, sources
 
 log = logging.getLogger("typst.main")
 
@@ -94,3 +96,14 @@ def reap_trash_dirs() -> dict[str, int]:
     finally:
         con.close()
     return counts
+
+
+async def cleanup_loop() -> None:
+    while True:
+        await asyncio.sleep(3600)
+        for name, clean in (("lost comments", lost_comments.sweep), ("removed sources", sources.purge_removed)):
+            try:
+                if n := await asyncio.to_thread(clean):
+                    log.info("%s: %s deleted", name, n)
+            except Exception:
+                log.exception("%s: cleanup failed", name)

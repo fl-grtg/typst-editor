@@ -11,7 +11,7 @@
   for (const [id, key] of [['vEdit', 'shell.mobileEditor'], ['vSplit', 'shell.mobileSplit'], ['vRead', 'shell.mobilePreview']]) {
     $(id).append(mobileLabel(key))
   }
-  for (const [rail, key] of [['home', 'shell.railHome'], ['docs', 'shell.mobileProjects'], ['ws', 'shell.railWs'], ['review', 'shell.mobileReview'], ['modules', 'docs.secFiles'], ['trash', 'docs.trashSec']]) {
+  for (const [rail, key] of [['home', 'shell.railHome'], ['docs', 'shell.mobileProjects'], ['ws', 'shell.railWs'], ['review', 'shell.mobileReview'], ['sources', 'sources.title'], ['modules', 'docs.secFiles'], ['trash', 'docs.trashSec']]) {
     document.querySelector(`.sbRail [data-rail="${rail}"]`).append(mobileLabel(key))
   }
   const dock = $('mobileDock'), format = $('mobileFormat'), zoom = $('mobileZoom')
@@ -47,7 +47,7 @@
     expand(null)
     if (mobileLayout.matches && window.pvWinDoc) pvWinClose()
     $('pvWinBtn').hidden = mobileLayout.matches
-    for (const id of ['q', 'wsQ', 'modQ', 'reviewQ']) {
+    for (const id of ['q', 'wsQ', 'modQ', 'reviewQ', 'srcQ']) {
       const field = $(id)
       field.dataset.desktopPh ??= field.dataset.i18nPh
       field.dataset.i18nPh = mobileLayout.matches ? 'shell.find' : field.dataset.desktopPh

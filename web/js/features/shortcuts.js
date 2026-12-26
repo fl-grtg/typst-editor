@@ -91,6 +91,7 @@ const SC_ACTIONS = [
   { id: 'allProjects', cat: 'nav', label: 'shortcuts.allProjects', def: 'alt+shift+p', run: () => { if (!scAppOn()) return false; return scClick(document.querySelector('.sbRail>[data-rail="docs"]')) } },
   { id: 'currentProject', cat: 'nav', label: 'shortcuts.currentProject', def: 'alt+shift+o', run: () => { if (!scAppOn()) return false; return scClick(document.querySelector('.sbRail>[data-rail="ws"]')) } },
   { id: 'projectComments', cat: 'nav', label: 'comments.projectTitle', def: 'alt+shift+r', run: () => { if (!scAppOn()) return false; return scClick(document.querySelector('.sbRail>[data-rail="review"]')) } },
+  { id: 'sources', cat: 'nav', label: 'sources.title', def: 'alt+shift+q', run: () => { if (!scAppOn()) return false; return scClick(document.querySelector('.sbRail>[data-rail="sources"]')) } },
   { id: 'modules', cat: 'nav', label: 'shortcuts.modules', def: 'alt+shift+m', run: () => { if (!scAppOn()) return false; return scClick(document.querySelector('.sbRail>[data-rail="modules"]')) } },
   { id: 'trash', cat: 'nav', label: 'shortcuts.trash', def: 'alt+shift+t', run: () => { if (!scAppOn()) return false; return scClick(document.querySelector('.sbRail>[data-rail="trash"]')) } },
   { id: 'search', cat: 'nav', label: 'shortcuts.search', def: 'alt+shift+k', run: () => scAppOn() && scFocusSidebarSearch() },
@@ -406,6 +407,7 @@ const SC_TIPS = [
   ['.sbRail>[data-rail="toggle"],#navToggle', 'toggleSidebar'],
   ['.sbRail>[data-rail="ws"]', 'currentProject'],
   ['.sbRail>[data-rail="review"]', 'projectComments'],
+  ['.sbRail>[data-rail="sources"]', 'sources'],
   ['.sbRail>[data-rail="docs"]', 'allProjects'],
   ['.sbRail>[data-rail="modules"]', 'modules'],
   ['.sbRail>[data-rail="trash"]', 'trash'],
@@ -610,7 +612,7 @@ function scEditorTab(combo) { // fixed editor keys: completion first, indentatio
 }
 
 function scCloseLayer() {
-  if ($('reviewMenu')?.matches(':popover-open')) { $('reviewMenu').hidePopover(); $('reviewFilterBtn').focus(); return true }
+  for (const name of ['review', 'src']) if ($(name + 'Menu')?.matches(':popover-open')) { $(name + 'Menu').hidePopover(); $(name + 'FilterBtn').focus(); return true }
   if ($('keySecret')) return true // the one-time key dialog deliberately swallows Escape
   const search = $('setPop').querySelector('[data-shortcut-search]')
   if (search && document.activeElement === search && search.value) { // Esc clears the filter before closing settings

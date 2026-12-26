@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 from backend import config, db, deps, search, sync
 from backend.constants import FOLDER_MAX, MAX_TXT, MAX_TXT_LABEL, TITLE_MAX
 from backend.schemas import DocCreate, DocSave, TitleSet, TrashDelete, TrashSelection
-from backend.services import project_files, projects, resources
+from backend.services import project_files, projects, resources, sources
 from backend.services import quota as quota_svc
 from backend.services.locks import _drop_doc_locks, _named_lock
 from backend.services.sidebar import doc_users, emit_doc, notify_sidebar
@@ -40,7 +40,7 @@ def list_docs(req: Request, user: str = Depends(deps.me)) -> dict:
             "FROM docs d LEFT JOIN projects p ON p.id=d.project_id "
             "WHERE d.owner=? AND d.trashed=1 ORDER BY d.updated_at DESC", (user,)).fetchall()
         trash_items = con.execute(
-            "SELECT t.id, t.name AS title, t.created_at AS updated_at, t.kind, t.project_id, t.doc_id, t.folder, "
+            "SELECT t.id, t.name AS title, t.created_at AS updated_at, t.kind, t.project_id, t.doc_id, t.folder, t.kind='source' AND LENGTH(t.content)=0 AS pdf_only, "
             "t.trash_root, p.title AS project_title, p.archived, CASE WHEN p.archived THEN p.archive_batch ELSE t.trash_batch END AS trash_batch "
             "FROM trash_entries t LEFT JOIN projects p ON p.id=t.project_id "
             "WHERE t.owner=? ORDER BY t.created_at DESC", (user,)).fetchall()
@@ -411,7 +411,7 @@ def get_trash_entry(entry_id: str, req: Request, user: str = Depends(deps.me)) -
         if row:
             raw = bytes(row["content"] or b"")
             try:
-                text, binary = raw.decode("utf-8"), False
+                text, binary = raw.decode("utf-8"), row["kind"] == "source" and not raw  # only a PDF
             except UnicodeDecodeError:
                 text, binary = "", True
             return {
@@ -445,15 +445,16 @@ def get_trash_entry(entry_id: str, req: Request, user: str = Depends(deps.me)) -
 
 
 @router.post("/api/trash/{entry_id}/restore")
-def restore_trash_entry(entry_id: str, req: Request, user: str = Depends(deps.me)) -> dict:
+async def restore_trash_entry(entry_id: str, req: Request, user: str = Depends(deps.me)) -> dict:
     from backend.services import trash
 
     deps.limited(req, "restore")
-    return trash.restore(user, entry_id)
+    source = await sources.restore(user, entry_id)
+    return source if source else await asyncio.to_thread(trash.restore, user, entry_id)
 
 
 @router.post("/api/trash/restore")
-def restore_trash_entries(b: TrashSelection, req: Request, user: str = Depends(deps.me)) -> dict:
+async def restore_trash_entries(b: TrashSelection, req: Request, user: str = Depends(deps.me)) -> dict:
     """Restore a whole folder or project from the trash: every entry on its own, failures are reported, not fatal."""
     from backend.services import trash
 
@@ -461,12 +462,18 @@ def restore_trash_entries(b: TrashSelection, req: Request, user: str = Depends(d
     con = db.connect()
     try:
         documents = {r[0] for r in con.execute("SELECT id FROM docs WHERE owner=? AND trashed=1", (user,)) if r[0] in b.ids}
+        cited = {r[0] for r in con.execute("SELECT id FROM trash_entries WHERE owner=? AND kind='source'", (user,)) if r[0] in b.ids}
     finally:
         con.close()
     restored, failed = [], []
-    for entry_id in sorted(b.ids, key=lambda i: (i not in documents, i)):  # documents first: they bring an archived project back for its files
+    for entry_id in sorted(b.ids, key=lambda i: (i not in documents, i in cited, i)):  # documents first: they bring an archived project back for its files; sources go into those
         try:
-            _restore_doc(entry_id, user) if entry_id in documents else trash.restore(user, entry_id)
+            if entry_id in cited:
+                await sources.restore(user, entry_id)
+            elif entry_id in documents:
+                await asyncio.to_thread(_restore_doc, entry_id, user)
+            else:
+                await asyncio.to_thread(trash.restore, user, entry_id)
         except HTTPException as error:
             failed.append({"id": entry_id, "status": error.status_code, "detail": error.detail})
         else:
@@ -545,6 +552,7 @@ async def _purge_trash(user: str, ids: set[str] | None = None, delete_project: s
         projects.notify(project)
     for doc_id in {e["doc_id"] for e in entries if e["doc_id"]}:
         emit_doc(doc_id, "file")
+    await asyncio.to_thread(sources.purge_removed)
     return documents, [e["id"] for e in entries]
 
 
@@ -560,6 +568,7 @@ def delete_trash_entry(entry_id: str, req: Request, user: str = Depends(deps.me)
             if not row:
                 raise HTTPException(404, "Trash entry gone")
             con.execute("DELETE FROM trash_entries WHERE id=?", (entry_id,))
+    sources.purge_removed()
     quota_svc.invalidate_quota_cache(user)
     notify_sidebar(user)
     if row["project_id"]:

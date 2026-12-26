@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS comments (
     package_id TEXT NOT NULL DEFAULT '', -- non-empty: comment scoped to a change package, hidden in live doc
     anchor_quote TEXT,
     anchor_range TEXT,
+    lost_at TEXT NOT NULL DEFAULT '', -- when its passage was first missed; a day later the thread is deleted
     replaces_id TEXT,
     deleted INTEGER NOT NULL DEFAULT 0,
     resolve INTEGER, -- proposed comment change: done state to set, NULL = unchanged
@@ -340,3 +341,41 @@ CREATE TABLE IF NOT EXISTS zotero_links (
  PRIMARY KEY(project_id, path)
 );
 CREATE INDEX IF NOT EXISTS idx_zotero_links_project ON zotero_links(project_id);
+
+-- sources: PDFs of a project's sources (bytes in <files>/<project>/.sources/). The entries themselves stay in the .bib files.
+CREATE TABLE IF NOT EXISTS sources (
+ id TEXT PRIMARY KEY,
+ project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+ key TEXT NOT NULL DEFAULT '',      -- citation key of its entry, '' = none yet
+ doi TEXT NOT NULL DEFAULT '',      -- finds the entry again after its key was renamed
+ title TEXT NOT NULL DEFAULT '',
+ size INTEGER NOT NULL,
+ version TEXT NOT NULL,             -- part of the file name, new for every replacement
+ added_by TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ removed_at TEXT NOT NULL DEFAULT '' -- hidden since then; a day later it is deleted
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sources_key ON sources(project_id, key) WHERE key<>'' AND removed_at='';
+
+-- source_marks: highlights in a source PDF, with or without a note; every member of the project sees them.
+CREATE TABLE IF NOT EXISTS source_marks (
+ id TEXT PRIMARY KEY,
+ source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+ username TEXT NOT NULL,
+ page INTEGER NOT NULL,
+ label TEXT NOT NULL,               -- the page number a reader would cite
+ quote TEXT NOT NULL,
+ spots TEXT NOT NULL,               -- JSON [{page, start, end, text}]: offsets into the text of the page
+ note TEXT NOT NULL DEFAULT '',
+ quoted INTEGER NOT NULL DEFAULT 0, -- taken into the text of the project
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_source_marks ON source_marks(source_id);
+
+-- source_names: the names of sources whose .bib file mirrors a Zotero library; a sync would drop them there. Others have theirs in the .bib file.
+CREATE TABLE IF NOT EXISTS source_names (
+ project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+ key TEXT NOT NULL,                 -- citation key
+ name TEXT NOT NULL,
+ PRIMARY KEY (project_id, key)
+);

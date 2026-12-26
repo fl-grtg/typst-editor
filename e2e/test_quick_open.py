@@ -89,6 +89,7 @@ def test_commands_come_from_the_menus_with_their_shortcuts(page):
 
     page.locator('#menubar [data-menu="edit"]').click()
     page.locator("#menu button", has_text="Quick search").click()
+    expect(page.get_by_role("combobox", name="Quick search")).to_be_focused()
     page.keyboard.type("Measured")
     page.keyboard.press("ArrowUp")  # the last row: search the texts, as Ctrl+K did before
     page.keyboard.press("Enter")

@@ -817,12 +817,50 @@ def _migrate_v53(con: sqlite3.Connection) -> None:
         con.execute("ALTER TABLE comments ADD COLUMN occurrence INTEGER NOT NULL DEFAULT 0")
 
 
+def _migrate_v54(con: sqlite3.Connection) -> None:
+    if "lost_at" not in {r[1] for r in con.execute("PRAGMA table_info(comments)")}:
+        con.execute("ALTER TABLE comments ADD COLUMN lost_at TEXT NOT NULL DEFAULT ''")
+    # PDFs of a project's sources and the highlights and notes in them, see schema.sql.
+    con.execute("CREATE TABLE IF NOT EXISTS sources ( "
+                "id TEXT PRIMARY KEY, "
+                "project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, "
+                "key TEXT NOT NULL DEFAULT '', "
+                "doi TEXT NOT NULL DEFAULT '', "
+                "title TEXT NOT NULL DEFAULT '', "
+                "size INTEGER NOT NULL, "
+                "version TEXT NOT NULL, "
+                "added_by TEXT NOT NULL, "
+                "created_at TEXT NOT NULL, "
+                "removed_at TEXT NOT NULL DEFAULT '' "
+                ")")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sources_key ON sources(project_id, key) WHERE key<>'' AND removed_at=''")
+    con.execute("CREATE TABLE IF NOT EXISTS source_marks ( "
+                "id TEXT PRIMARY KEY, "
+                "source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE, "
+                "username TEXT NOT NULL, "
+                "page INTEGER NOT NULL, "
+                "label TEXT NOT NULL, "
+                "quote TEXT NOT NULL, "
+                "spots TEXT NOT NULL, "
+                "note TEXT NOT NULL DEFAULT '', "
+                "quoted INTEGER NOT NULL DEFAULT 0, "
+                "created_at TEXT NOT NULL "
+                ")")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_source_marks ON source_marks(source_id)")
+    con.execute("CREATE TABLE IF NOT EXISTS source_names ( "
+                "project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, "
+                "key TEXT NOT NULL, "
+                "name TEXT NOT NULL, "
+                "PRIMARY KEY (project_id, key) "
+                ")")
+
+
 _MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _migrate_v1, _migrate_v2, _migrate_v3, _migrate_v4,
     _migrate_v5, _migrate_v6, _migrate_v7, _migrate_v8, _migrate_v9, _migrate_v10,
     _migrate_v11, _migrate_v12, _migrate_v13, _migrate_v14, _migrate_v15, _migrate_v16, _migrate_v17, _migrate_v18, _migrate_v19, _migrate_v20, _migrate_v21, _migrate_v22, _migrate_v23, _migrate_v24, _migrate_v25, _migrate_v26, _migrate_v27, _migrate_v28, _migrate_v29, _migrate_v30, _migrate_v31, _migrate_v32, _migrate_v33, _migrate_v34, _migrate_v35, _migrate_v36,
     _migrate_v37, _migrate_v38, _migrate_v39, _migrate_v40, _migrate_v41, _migrate_v42, _migrate_v43, _migrate_v44, _migrate_v45, _migrate_v46,
-    _migrate_v47, _migrate_v48, _migrate_v49, _migrate_v50, _migrate_v51, _migrate_v52, _migrate_v53,
+    _migrate_v47, _migrate_v48, _migrate_v49, _migrate_v50, _migrate_v51, _migrate_v52, _migrate_v53, _migrate_v54,
 )
 
 

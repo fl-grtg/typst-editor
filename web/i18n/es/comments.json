@@ -74,7 +74,7 @@
   "draftCountMany": "{n} cambios",
   "previousThread": "Elemento anterior",
   "nextThread": "Elemento siguiente",
-  "detached": "No se pudo localizar el fragmento citado.",
+  "detached": "El fragmento citado ya no existe. El comentario se elimina después de un día.",
   "completedPackage": "Completada",
   "commentAfterSending": "Este texto solo existe en el borrador. Envía la sugerencia antes de iniciar una conversación sobre él.",
   "proposedEdit": "Editado en la propuesta",

@@ -162,6 +162,7 @@ $('dlPng').onclick = e => { e?.stopPropagation?.(); openExportDlg('png') }
 $('dlSvg').onclick = e => { e?.stopPropagation?.(); openExportDlg('svg') }
 $('dlTyp').onclick = () => {
   if (!docId && !tplName) return
+  if (docId && isSourceTab(activeFile)) return downloadSourcePdf(activeFile.slice(8))
   if (docId && activeFile && !TEXT_EXT.test(activeFile)) {
     const session = window.changeSession, proposed = session?.files.get(sessionKey(sessionCurrent()))
     if (proposed) {

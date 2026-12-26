@@ -62,7 +62,7 @@ test('the picker lets the server add the entry and cites what the server answers
   const posts = [], cited = []
   Object.assign(c, { el: () => ({ setAttribute() {}, append() {}, replaceChildren() {} }), zoteroCiteTarget: () => true, defaultCiteBibPath: () => 'a.bib', sidebarFresh: async () => {},
     api: async (...args) => { posts.push(args); return { key: 'lecun2015a', bib_path: 'other.bib', added: false } }, mountCiteLookup: (pane, opts) => { c.opts = opts } })
-  vm.runInContext(lookup.slice(lookup.indexOf('function mountCitePickerLookup')), c)
+  vm.runInContext(lookup.slice(lookup.indexOf('function citeTargetSelect')), c)
   c.mountCitePickerLookup({}, { state: { bibPath: 'a.bib' }, isCurrent: () => true, isDismissed: () => false, close() {}, insertKey: (...args) => cited.push(args) })
   await c.opts.add({ ...found, id: '10.1038/nature14539' })
   assert.deepEqual(JSON.parse(JSON.stringify(posts)), [['POST', '/api/projects/p1/cite', { q: '10.1038/nature14539', bib_path: 'a.bib' }]])

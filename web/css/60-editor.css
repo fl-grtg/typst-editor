@@ -49,7 +49,7 @@
 #cmWrap:has(.cm-tooltip-autocomplete) .cm-tooltip-hover { display: none; }
 body:has(#cmWrap .cm-tooltip-hover) > .typ-hover.err { display: none; }
 body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) { -webkit-user-select: none; user-select: none; }
-body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(:is(#pop, #pvCard), .mbox, .cm-tooltip-hover, .typ-hover) { display: none !important; }
+body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(:is(#pop, #pvCard, #srcCard), .mbox, .cm-tooltip-hover, .typ-hover) { display: none !important; }
 #cmWrap .citeOffer {
   position: absolute; z-index: 6; display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 3px 7px 3px 9px;
   border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--card); color: var(--text); box-shadow: var(--sh-pop);
@@ -105,6 +105,7 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(:is(#pop
 #cmWrap .cm-completionIcon-file { color: var(--faint); }
 .typ-hover { max-width: 280px; padding: 9px 12px; font: 12.5px/1.55 var(--ui); color: var(--text); white-space: pre-line; }
 .typ-hover.full { max-width: 320px; }
+.typ-hover.full > div + div { margin-top: 6px; }
 .typ-hover b { font-weight: 650; }
 .typ-hover.err {
   position: fixed; z-index: 90; width: max-content; max-width: min(380px, calc(100vw - 16px));
@@ -202,13 +203,21 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(:is(#pop
   background: linear-gradient(var(--panel), transparent); opacity: var(--fade, 0); transition: opacity .12s linear;
 }
 .bibList .bibInlineAdd { width: auto; margin: 6px 8px 10px; }
-.bibList input[type=search] { width: 100%; min-width: 0; min-height: 32px; margin: 0; padding: 6px 9px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--field); }
+.bibList input[type=search] { width: 100%; min-width: 0; min-height: 32px; margin: 0; padding: 6px 9px; border: 1px solid transparent; border-radius: var(--r-sm); background: var(--hover); }
+.bibList input[type=search]:focus { border-color: var(--acc); background: var(--field); }
 .bibEntries { display: grid; grid-auto-rows: max-content; overflow: auto; gap: 2px; padding: 0 8px 10px; }
 .bibList button.bibEntry { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'key usage' 'title type'; column-gap: 8px; row-gap: 2px; width: 100%; margin: 0; padding: 8px 9px; border: 0; border-radius: var(--r-sm); color: var(--sub); background: transparent; box-shadow: none; text-align: left; }
 .bibList button.bibEntry:hover { background: var(--hover); }
 .bibList button.bibEntry.on { background: var(--sel); color: var(--text); box-shadow: none; }
 .bibList button.bibEntry:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
 .bibList button.bibEntry:focus:not(:focus-visible) { outline: none; }
+.bibRow { position: relative; min-width: 0; }
+.bibRow[hidden] { display: none; }
+.bibRow .srcAct { position: absolute; top: calc(50% - 13px); right: 6px; opacity: 0; }
+.bibRow:is(:hover, :has(:focus-visible), :has([aria-expanded="true"])) .srcAct { opacity: 1; }
+.bibRow:has(.srcAct):is(:hover, :has(:focus-visible), :has([aria-expanded="true"])) :is(.bibEntryUsage, .bibEntryType) { visibility: hidden; }
+.touch-input .bibRow .srcAct { top: calc(50% - 19px); right: 0; opacity: 1; }
+.touch-input .bibRow:has(.srcAct) button.bibEntry { padding-right: 42px; }
 .bibEntryKey { grid-area: key; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12px var(--mono); color: var(--text); }
 .bibEntryUsage { grid-area: usage; justify-self: end; color: var(--sub); font: 500 10.5px var(--mono); line-height: 1.35; }
 .bibEntryUsage.zero { color: var(--faint); opacity: .58; }
@@ -280,7 +289,7 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(:is(#pop
 #suggestionToggle.on { color: var(--suggestion); background: color-mix(in srgb, var(--suggestion) 18%, transparent); }
 #tools #suggestionToggle.on:hover { color: var(--suggestion); background: color-mix(in srgb, var(--suggestion) 28%, transparent); }
 #tools #suggestionToggle.on:active { color: var(--suggestion); background: color-mix(in srgb, var(--suggestion) 36%, transparent); }
-:is(#pop, #pvCard) pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+:is(#pop, #pvCard, #srcCard) pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 #cmWrap .cm-draft-change { cursor: text; }
 .suggestionDeleted { text-decoration: line-through; text-decoration-color: rgba(149, 96, 213, .75); text-decoration-thickness: 1px; color: var(--sub); }

@@ -15,7 +15,7 @@ def archive(con: sqlite3.Connection, owner: str, kind: str, name: str, content: 
             project_id: str = "", doc_id: str = "", line: str = "", folder: str = "") -> str:
     """Insert one trash row and return its id (callers may need to undo
     their own insert, e.g. a failed FS delete that must keep the file)."""
-    if kind not in ("personal", "file", "folder"):
+    if kind not in ("personal", "file", "folder", "source"):
         raise ValueError(f"unknown trash kind: {kind!r}")
     entry_id = db.new_id("tr_")
     con.execute("INSERT INTO trash_entries (id,owner,kind,project_id,doc_id,name,content,line,folder,created_at)"
@@ -34,7 +34,7 @@ def restore(user: str, entry_id: str) -> dict:
             snap = con.execute("SELECT kind,project_id FROM trash_entries WHERE id=? AND (owner=? OR kind='folder')", (entry_id, user)).fetchone()
         finally:
             con.close()
-        if snap is None:
+        if snap is None or snap["kind"] == "source":  # sources.restore() edits the .bib file live
             raise HTTPException(404, "Trash entry gone")
         if snap["kind"] in ("file", "folder"):
             with project_files.lock(snap["project_id"]):

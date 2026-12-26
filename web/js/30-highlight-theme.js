@@ -209,6 +209,7 @@ function followEditorLink(e) {
   const url = pointLink(e.clientX, e.clientY)
   if (url) { e.preventDefault(); window.open(url, '_blank', 'noopener'); return }
   const p = cm.posAtCoords({ x: e.clientX, y: e.clientY })
+  if (p != null && openCitedSource(p)) { e.preventDefault(); return }
   if (p != null && window.navAvailable?.('definition') && (!activeFile || /\.typ$/i.test(activeFile))) {
     const node = CMV.syntaxTree(cm.state).resolveInner(p, -1)
     if (['Ident', 'RefMarker', 'Label', 'Str'].includes(node.name)) {

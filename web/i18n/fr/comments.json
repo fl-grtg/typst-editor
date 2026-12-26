@@ -74,7 +74,7 @@
   "draftCountMany": "{n} modifications",
   "previousThread": "Élément précédent",
   "nextThread": "Élément suivant",
-  "detached": "Impossible de retrouver le passage cité.",
+  "detached": "Le passage cité n’existe plus. Ce commentaire est supprimé après un jour.",
   "completedPackage": "Terminée",
   "commentAfterSending": "Ce texte n’existe que dans le brouillon. Envoyez la suggestion avant d’en discuter.",
   "proposedEdit": "Modifié dans la proposition",

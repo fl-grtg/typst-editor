@@ -1,6 +1,15 @@
 """Shared selectors/flows for the browser smoke tests (ids come from web/index.shell.html)."""
+import os
+import socket
+import subprocess
+import sys
 import time
+import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+from pathlib import Path
 
+import pytest
 from playwright.sync_api import Locator, Page, expect
 
 # The start of page n is on screen. The paper may begin a little above the pane:
@@ -247,3 +256,30 @@ def file_text(request, project: str, path: str) -> str:
 
 def doc_project(request, doc_id: str) -> str:
     return request.get(f"/api/docs/{doc_id}").json()["project_id"]
+
+
+@contextmanager
+def cite_server(data: Path) -> Iterator[str]:
+    """A server of its own for a test module: catalogue requests start on the server, and tests must not reach the real ones."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = {**os.environ, "DATA_DIR": str(data), "REGISTRATION": "open", "RATE_REGISTER_PER_HOUR": "1000", "RATE_CITE_PER_MIN": "1000"}
+    url = f"http://127.0.0.1:{port}"
+    with open(data / "server.log", "wb") as log:
+        proc = subprocess.Popen([sys.executable, str(Path(__file__).with_name("cite_server.py")), str(port), "stress" if os.environ.get("E2E_STRESS") == "1" else ""],
+                                cwd=Path(__file__).resolve().parents[1], env=env, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 60
+            while True:
+                try:
+                    urllib.request.urlopen(url + "/healthz", timeout=1).close()
+                    break
+                except OSError:
+                    assert time.monotonic() < deadline, (data / "server.log").read_text(errors="replace")[-2000:]
+                    with suppress(subprocess.TimeoutExpired):  # try again, or stop at once when the server gave up
+                        pytest.fail(f"server exited with {proc.wait(0.2)}: " + (data / "server.log").read_text(errors="replace")[-2000:])
+            yield url
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)

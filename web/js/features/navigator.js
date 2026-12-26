@@ -208,8 +208,9 @@ function navPick(title, items, initial = '', fuzzy = false) { // items: a list, 
   const paint = () => {
     const query = find ? input.value.trim() : input.value.toLowerCase().trim()
     list.replaceChildren(); selected = 0; rows = []; input.removeAttribute('aria-activedescendant')
+    const shown = find ? find(query) : navMatches(items, query, fuzzy), first = query ? 0 : Math.max(0, shown.findIndex(item => item.chosen))
     let group = ''
-    for (const item of find ? find(query) : navMatches(items, query, fuzzy)) {
+    for (const item of shown) {
       const groupKey = item.pinned ? item.group : item.project || item.group
       if ((!query || find) && item.group && groupKey !== group) {
         group = groupKey
@@ -241,7 +242,7 @@ function navPick(title, items, initial = '', fuzzy = false) { // items: a list, 
       list.append(row)
     }
     if (!rows.length) list.append(searchEmpty())
-    else choose(0)
+    else choose(first)
     list.scrollTop = 0
     fade()
   }
@@ -283,7 +284,7 @@ function fileItems() { // every document and file of every project, then the glo
 
 function commandItems() { // what can be done right now: shortcuts, menus, visible buttons and the settings
   const items = [], labels = new Set()
-  const rail = { home: 'home', allProjects: 'docs', currentProject: 'ws', projectComments: 'review', modules: 'modules', trash: 'trash', toggleTheme: 'theme' }
+  const rail = { home: 'home', allProjects: 'docs', currentProject: 'ws', projectComments: 'review', sources: 'sources', modules: 'modules', trash: 'trash', toggleTheme: 'theme' }
   function add(label, run, group = t('nav.actions'), kbd = '', icon = null, extra = null) {
     if (labels.has(label)) return
     labels.add(label); items.push({ label, run, group, kbd, icon, ...extra })

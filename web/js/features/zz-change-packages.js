@@ -1063,7 +1063,8 @@ renameProjectEntry = async (project, name, host) => {
   const s = window.changeSession
   if (!s || s.project !== project?.id) return sessionOriginalRenameEntry(project, name, host)
   if (s.original || s.busy) return
-  host = sidebarLiveHost(host, ['file', '', name].join(':'))
+  const key = ['file', '', name].join(':')
+  host = host ? sidebarLiveHost(host, key) : await sidebarRowOf(key, folderParent(name))
   const label = host?.querySelector('.t, #title')
   const dir = folderParent(name), base = folderBase(name)
   const next = label ? await sidebarInlineRename(host, label, base, { label: t('docs.renameDoc'), maxLen: 240, stem: true }) : await ask(t('projects.copyName'), { value: base, maxLen: 240, stem: true })
@@ -1091,7 +1092,8 @@ renameProjectDocument = async (document, host) => {
   const s = window.changeSession
   if (!s) return sessionOriginalRenameDocument(document, host)
   if (s.original || s.busy) return
-  host = sidebarLiveHost(host, ['document', document.id, ''].join(':'))
+  const key = ['document', document.id, ''].join(':')
+  host = host ? sidebarLiveHost(host, key) : await sidebarRowOf(key)
   const label = host?.querySelector('.t')
   const title = label ? await sidebarInlineRename(host, label, document.title, { label: t('docs.renameDoc'), maxLen: 100 }) : await ask(t('docs.renameDoc'), { value: document.title, maxLen: 100 })
   if (!title?.trim() || title.trim() === document.title || window.changeSession !== s) return

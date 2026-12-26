@@ -305,6 +305,7 @@ function toast(input, retry, label, ms, kind) {
   announceToast(toastAnnouncement(title, desc, action), alert)
   if (immediate) dismiss(false)
   else schedule()
+  return { close: () => dismiss(false, false) }
 }
 window.toast = toast // classic scripts (ui-layer) surface rejected menu actions through the same row
 window.toastUnexpectedError = msg => {

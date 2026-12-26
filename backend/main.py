@@ -41,6 +41,7 @@ from backend.routers import (
     readmode,
     share,
     snapshots,
+    sources,
     system,
     talks,
     templates,
@@ -62,10 +63,11 @@ from backend.services.locks import (  # noqa: F401
     _named_lock,
     _release_single_lock,
 )
-from backend.services.maintenance import reap_trash_dirs
+from backend.services.maintenance import cleanup_loop, reap_trash_dirs
 from backend.services.oidc import oidc_startup_check
 from backend.services.proxy import _proxy_peer_allowed, _proxy_startup_check, _proxy_trusted, client_ip  # noqa: F401
 from backend.services.sidebar import _SIDEBAR_Q  # noqa: F401
+from backend.services.sources import reap_files as reap_source_files
 
 log = logging.getLogger("typst.main")
 
@@ -135,17 +137,23 @@ async def _app_lifespan(app: FastAPI):
     except Exception as e:
         log.warning("trash sweep failed: %s", e)
     try:
+        log.info("source PDF sweep: %s removed", reap_source_files())
+    except Exception as e:
+        log.warning("source PDF sweep failed: %s", e)
+    try:
         log.info("git sweep: %s removed", project_git.reap())
     except Exception as e:
         log.warning("git sweep failed: %s", e)
     zotero_task = asyncio.create_task(zotero_svc.auto_sync_loop(), name="zotero-auto-sync")
+    clean_task = asyncio.create_task(cleanup_loop(), name="cleanup")
     sync.ensure_flusher()  # retries failed saves (quota, busy DB) even before any socket connects
     try:
         yield
     finally:
-        zotero_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await zotero_task
+        for task in (zotero_task, clean_task):
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
         try:
             await sync.stop_flusher()
             sync.flush_all()
@@ -236,6 +244,8 @@ async def request_size_guard(req: Request, call: Any):
         if req.method == "POST" and (req.url.path in ("/api/zip-preview", "/api/docs/import-zip")
                                      or re.fullmatch(r"/api/projects/[^/]+/import-zip", req.url.path)):
             limit = PROJECT_ZIP_MAX + 1024 * 1024  # multipart headers and document selection
+        if req.method == "PUT" and re.fullmatch(r"/api/projects/[^/]+/source-pdfs", req.url.path):
+            limit = config.load().MAX_SOURCE_PDF_BYTES
         if declared > limit:
             log.warning("request-size 413 %s", req.url.path)
             return JSONResponse({"detail": "Request body too large"}, status_code=413)
@@ -279,5 +289,6 @@ app.include_router(packages.router)
 app.include_router(package_index.router)
 app.include_router(zotero.router)
 app.include_router(cite_lookup.router)
+app.include_router(sources.router)
 app.include_router(system.router)
 app.include_router(frontend.router)

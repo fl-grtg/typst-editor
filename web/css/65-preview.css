@@ -101,7 +101,7 @@ body.present :is(.pvInk, .pvGrip), body.present :is(.pvBar, .pvTip, #pvCard) { d
 .pvGrip::before { content: ''; position: absolute; left: 15px; top: 10px; width: 14px; height: 14px; border-radius: 50%; background: #2f7bf6; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(15, 17, 22, .4); }
 .pvBar { position: absolute; z-index: 16; display: flex; gap: 2px; padding: 3px; background: var(--card); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--sh-pop); }
 .pvTip { position: absolute; z-index: 16; width: max-content; max-width: calc(100% - 12px); pointer-events: none; background: var(--card); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: var(--sh-pop); }
-.pvBar[hidden], .pvTip[hidden], #pvCard[hidden] { display: none; }
+.pvBar[hidden], .pvTip[hidden], #pvCard[hidden], #srcCard[hidden] { display: none; }
 .pvBar button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; font-size: 12.5px; font-weight: 500; white-space: nowrap; border: 0; }
 .pvBar button[hidden] { display: none; }
 @media (pointer: coarse) { .pvBar button { height: 42px; padding: 0 14px; font-size: 14px; } }

@@ -77,8 +77,8 @@ function renderMediaChips(files) {
 }
 $('mediaBtn').onclick = () => { mediaOpen = !mediaOpen; renderMediaChips(lastFiles) }
 // --- Tabs: the document text and the project files opened next to it ('' = the document text, else a project path) ---
-let tabName = k => k || '__doc__.typ'
-const tabKind = k => !k || k.startsWith('@doc/') ? 'typ' : ((/\.([a-z]+)$/i.exec(k) || [])[1] || '').toLowerCase() // extension-less: no badge, and never mistaken for editable typst
+let tabName = k => isSourceTab(k) ? srcTabName(k) : k || '__doc__.typ'
+const tabKind = k => isSourceTab(k) ? 'pdf' : !k || k.startsWith('@doc/') ? 'typ' : ((/\.([a-z]+)$/i.exec(k) || [])[1] || '').toLowerCase() // extension-less: no badge, and never mistaken for editable typst
 const tabPath = k => k ? '/' + tabName(k) : docMain() // compiler path of the tab's text (diagnostics carry it)
 const TEXT_EXT = /\.(typ|bib|csv|tsv|json|yaml|yml|toml|xml|txt|csl)$/i
 const fileExt = n => { const b = String(n || '').split('/').pop(), d = b.lastIndexOf('.'); return d > 0 ? b.slice(d + 1).toLowerCase() : '' }
@@ -106,11 +106,13 @@ function tabAbs(k) { // key relative to the open document -> stable key
   if (!k) return 'd:' + docId
   if (k.startsWith('@doc/')) return 'd:' + k.slice(5)
   if (k.startsWith('@proposal-doc/')) return 'x:' + k
+  if (isSourceTab(k)) return 's:' + k.slice(8)
   return 'f:' + k
 }
 function tabRel(a) {
   const v = a.slice(2)
   if (a.startsWith('d:')) return v === docId ? '' : '@doc/' + v
+  if (a.startsWith('s:')) return '@source/' + v
   return v
 }
 function tabStoreRead() { try { const o = JSON.parse(localStorage.getItem(OPEN_TABS_KEY) || '{}'); return o && typeof o === 'object' ? o : {} } catch (e) { return {} } }
@@ -145,6 +147,8 @@ function tabRemap(scope, fn) { // renamed or moved entries keep their tab: rewri
     try { localStorage.setItem(OPEN_TABS_KEY, JSON.stringify(all)) } catch (e) {}
     tabSig = ''
   }
+  const text = 'f:' + srcLastText, now = fn(text) // a quote still goes to the cursor in it
+  if (scope === docProject && now !== text) { tabState.set(now.slice(2), tabState.get(srcLastText)); srcLastText = now.slice(2) }
 }
 const tabRemapEntry = (scope, from, to) => tabRemap(scope, a => a === from ? to : a)
 function tabRemapPrefix(scope, from, to) { // folder rename: every tab below it follows
@@ -156,6 +160,7 @@ function tabRemapPrefix(scope, from, to) { // folder rename: every tab below it 
 function tabExists(a, entries) {
   if (a.startsWith('x:')) return !!window.changeSession
   const v = a.slice(2)
+  if (a.startsWith('s:')) return !!srcProject && (srcPdfProject !== docProject || !!srcPdf(v)) // the list may still be on its way
   if (a.startsWith('d:')) return !entries || entries.documents.some(d => d.id === v)
   return a.startsWith('f:') && [...(entries?.files || []), ...lastFiles].some(f => f.path === v)
 }
@@ -172,19 +177,19 @@ async function closeTab(k) { // closing only hides the tab; the file stays in th
     const i = items.indexOf(k), next = items[i - 1] ?? items[i + 1]
     if (next === undefined) { // last tab: back to the empty view
       if (!await flushTab() || !stashRooms()) return
-      openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; closeView(); return
+      openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; closeView(); closeSourceDoc(true); return
     }
     if (!await switchTab(next)) return
   }
-  openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; paintTabs(closingActive); paintErr()
+  openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; paintTabs(closingActive); paintErr(); closeSourceDoc(true)
 }
 async function closeOtherTabs(k) {
   if (k !== activeFile && !await switchTab(k)) return
-  openTabs = openTabs.filter(x => x === tabAbs(k)); tabStoreSave(); tabSig = ''; paintTabs(); paintErr()
+  openTabs = openTabs.filter(x => x === tabAbs(k)); tabStoreSave(); tabSig = ''; paintTabs(); paintErr(); closeSourceDoc(true)
 }
 async function closeAllTabs() {
   if (!await flushTab() || !stashRooms()) return
-  openTabs = []; tabStoreSave(); tabSig = ''; closeView()
+  openTabs = []; tabStoreSave(); tabSig = ''; closeView(); closeSourceDoc(true)
 }
 function tabRun(fn) { return () => Promise.resolve().then(fn).catch(e => toast(e.message)) }
 function tabMenuItems(k, name) {
@@ -192,7 +197,8 @@ function tabMenuItems(k, name) {
   const entry = projectTabEntry(k)
   const items = []
   const proposal = k.startsWith('@proposal-doc/')
-  if (p && !proposal && !openedTrashed) {
+  if (isSourceTab(k)) items.push(...sourceTabMenu(k.slice(8)))
+  else if (p && !proposal && !openedTrashed) {
     const doc = !entry.name ? p.documents?.find(d => d.id === entry.document) : null
     if (doc) { // document tab: title actions, exactly like the sidebar row
       if (projectEditable(p)) items.push({ label: t('docs.renameDoc'), run: tabRun(() => renameProjectDocument(doc)) })
@@ -244,6 +250,7 @@ function paintTabs(revealActive = true) {
     return
   }
   tabSig = sig
+  if (items.some(isSourceTab) && srcPdfProject !== docProject) Promise.all([loadSourcePdfs(), srcProjectEntries()]).catch(() => {}) // their names
   const fk = bar.contains(document.activeElement) && document.activeElement.dataset ? (document.activeElement.dataset.k ?? null) : null // repaint drops focus: give it back below
   bar.style.display = ''
   bar.setAttribute('role', 'tablist'); bar.setAttribute('aria-label', t('files.tabsAria'))
@@ -254,7 +261,7 @@ function paintTabs(revealActive = true) {
     const document = typeof projects !== 'undefined' && projects.find(p => p.id === docProject)?.documents?.find(d => d.id === entry.document)
     const proposed = window.changeSession?.files.get(['document', entry.document, ''].join(':'))
     const title = (!window.changeSession?.original && proposed?.target) || document?.title || (typeof docTitle !== 'undefined' && docTitle) || $('title').textContent
-    const on = k === activeFile, nm = main ? title.replace(/\.typ$/i, '') + '.typ' : entry.name
+    const on = k === activeFile, source = isSourceTab(k), nm = main ? title.replace(/\.typ$/i, '') + '.typ' : source ? srcTabName(k) : entry.name
     const staged = window.changeSession?.files.get(main ? ['document', entry.document, ''].join(':') : ['file', '', entry.name].join(':'))
     const deleted = staged?.action === 'delete'
     const w = el('span', 'tabw' + (on ? ' on' : ''))
@@ -262,13 +269,15 @@ function paintTabs(revealActive = true) {
     const b = el('button', 'tab')
     b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; b.dataset.k = k
     const ic = el('span', 'ti'); ic.dataset.kind = tabKind(k); ic.setAttribute('aria-hidden', 'true')
-    b.title = '/' + nm + (tabCanEdit(k) ? '' : ' · ' + t('projects.readonly'))
-    b.append(ic, nameSplitEl('tn', nm.split('/').pop()))
+    b.title = source ? nm : '/' + nm + (tabCanEdit(k) ? '' : ' · ' + t('projects.readonly'))
+    const label = nameSplitEl('tn', source ? '' : nm.split('/').pop())
+    if (source) label.firstChild.textContent = nm // a title: its dots and slashes mean nothing
+    b.append(ic, label)
     const ec = tabErrs(k)
     if (ec) { const e = el('span', 'te', String(ec)); e.title = t('files.tabErrors', { n: ec }); b.appendChild(e) }
     b.setAttribute('aria-label', t('files.editTab', { name: nm }) + (ec ? ' · ' + t('files.tabErrors', { n: ec }) : ''))
     b.onclick = () => switchTab(k)
-    b.ondblclick = tabRun(() => { if (canEdit) { const p = projects.find(p => p.id === docProject); if (main) return renameProjectDocument({ id: entry.document, title }); if (p) return renameProjectEntry(p, entry.name); toast(t('projects.contextGone')) } })
+    b.ondblclick = tabRun(() => { if (source && srcMayAttach()) return renameSource(null, srcPdf(k)); if (canEdit && !source) { const p = projects.find(p => p.id === docProject); if (main) return renameProjectDocument({ id: entry.document, title }); if (p) return renameProjectEntry(p, entry.name); toast(t('projects.contextGone')) } })
     w.appendChild(b)
     w.onauxclick = e => { if (e.button === 1) { e.preventDefault(); closeTab(k) } }
     w.oncontextmenu = e => { e.preventDefault(); tabMenu(k, nm, b) }
@@ -306,11 +315,14 @@ async function cycleTab(d) {
   const nk = items[(i + d + items.length) % items.length]
   if (await switchTab(nk)) focusTab(activeFile)
 }
-function tabSaveState(k) { try { const s = cm.state.selection.main; tabState.set(k, { a: s.anchor, h: s.head, top: cm.scrollDOM.scrollTop }) } catch (e) {} }
+const tabRoom = k => k ? liveTab(k) ? fileLive : null : ytext && { ydoc, ytext }
+function tabSaveState(k) { try { const s = cm.state.selection.main, room = tabRoom(k); tabState.set(k, { a: s.anchor, h: s.head, top: cm.scrollDOM.scrollTop, text: cm.state.doc, rel: room && room.ytext.length === cm.state.doc.length ? relPos(s.head, room.ytext) : null }) } catch (e) {} }
 function tabRestoreState(k) {
   const s = tabState.get(k), n = cm.state.doc.length
   if (!s) { cm.scrollDOM.scrollTop = 0; pvSelfWrite(cm.scrollDOM); return }
-  cm.dispatch({ selection: { anchor: Math.min(s.a, n), head: Math.min(s.h, n) } })
+  const room = tabRoom(k), at = s.rel && room ? absPos(s.rel, room.ydoc) : null // co-authors kept writing above the cursor meanwhile
+  const moved = (at ?? (s.text.eq(cm.state.doc) ? s.h : diffMap(s.text.toString(), getT())(s.h))) - s.h
+  cm.dispatch({ selection: { anchor: Math.max(0, Math.min(s.a + moved, n)), head: Math.max(0, Math.min(s.h + moved, n)) } })
   requestAnimationFrame(() => { cm.scrollDOM.scrollTop = s.top; pvSelfWrite(cm.scrollDOM) })
 }
 async function switchTab(name, nosave, preserveView = false) { // true = switched, false = blocked/stale (caller keeps focus where it is)
@@ -336,10 +348,10 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
   let text, room = null // the old tab keeps its room until this switch commits
   const file = lastFiles.find(f => f.path === name)
   if (!TEXT_EXT.test(name)) {
-    const kb = Math.round((file?.size || 0) / 1024)
+    const kb = Math.round((file?.size || srcPdf(name)?.size || 0) / 1024)
     text = FONT_EXT.test(name)
       ? t('files.fontInfo', { name, kb, family: projectFontByPath.get(name)?.join(', ') || t('files.fontUnknown'), usage: mediaInsert(name) })
-      : t('files.binaryInfo', { name, kb })
+      : t('files.binaryInfo', { name: tabName(name), kb })
   } else {
     room = canFileLive(name) ? await openFileLive(name) : null // null: offline or no room, the plain file with versioned saves
     if (!room) {
@@ -671,7 +683,11 @@ function updateFileView() {
   if (tab) pvFor.textContent = t('preview.forDoc', { title: (docTitle || $('title').textContent).replace(/\.typ$/i, '') + '.typ' })
   const filename = tplName || (activeFile ? tabName(activeFile) : (docTitle || 'document').replace(/\.typ$/i, '') + '.typ')
   const extension = fileExt(filename)
-  paintImageFile(filename)
+  const source = tab && isSourceTab(activeFile)
+  if (!source && $('sourceFile')) paintSourceFile('')
+  paintImageFile(source ? '' : filename)
+  if (source) paintSourceFile(activeFile)
+  $('tools').hidden = source // nothing to edit in a paper
   $('fontBtn').classList.toggle('type-hidden', $('cmWrap').hidden) // font slider belongs to the source view, not the rendered files
   $('dlTyp').dataset.extension = extension
   $('dlTyp').dataset.kind = file ? 'file' : 'document'
@@ -688,7 +704,7 @@ function updateFileView() {
       } else { $('title').classList.remove('nameSplit'); $('title').textContent = want }
     }
     const p = projects.find(x => x.id === docProject)
-    $('renBtn').style.display = activeFile ? (p && projectEditable(p) && !openedTrashed && !window.changeSession ? '' : 'none') : (docRole === 'owner' && !openedTrashed ? '' : 'none')
+    $('renBtn').style.display = activeFile ? (!source && p && projectEditable(p) && !openedTrashed && !window.changeSession ? '' : 'none') : (docRole === 'owner' && !openedTrashed ? '' : 'none')
     paintCrumb()
   }
   paintFileInfo()

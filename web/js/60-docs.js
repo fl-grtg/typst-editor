@@ -405,7 +405,7 @@ function reanchorSideMenu() { // an open row menu moves to the new row instead o
   if (window.reanchorSidebarMenu) window.reanchorSidebarMenu()
 }
 let wsShown = '', wsAt = '', wsLast = '', lastSideView = 'all' // project panel: the project it shows, the doc/file it last followed, the project a module or trash peek keeps, last open slot view
-let reviewProject = ''
+let reviewProject = '', srcProject = '', srcOn = false, srcLastText = '' // the two project panels; the last Typst text shown, where a quote or citation goes
 function syncWs() { // an open project gets its own panel: the slot shows either the open project, all projects, or nothing (rail only)
   const b = document.body.classList
   const mobile = mobileLayout.matches
@@ -415,7 +415,7 @@ function syncWs() { // an open project gets its own panel: the slot shows either
   const p = !mobile && project ? wsLast : ''
   const review = project && project.role !== 'guest' ? wsLast : ''
   syncProjectComments(review)
-  if ((!review || mobile) && b.contains('reviewon')) { b.remove('reviewon'); b.remove('wsoff') }
+  if ((!review || mobile) && (b.contains('reviewon') || b.contains('srcon'))) { b.remove('reviewon'); b.remove('srcon'); b.remove('wsoff') }
   const at = aside ? wsAt : p && p + '/' + docId + '/' + activeFile
   const sub = b.contains('modon') ? 'modules' : b.contains('trashon') ? 'trash' : ''
   if (at !== wsAt) {
@@ -424,10 +424,10 @@ function syncWs() { // an open project gets its own panel: the slot shows either
     if (!p && wsAt && !mobile && !b.contains('wsoff') && !sub) b.remove('noside') // back home from an open project panel: show all projects again
     wsAt = at
   }
-  const activeSub = !mobile && b.contains('noside') ? (b.contains('reviewon') ? 'review' : sub) : ''
+  const activeSub = !mobile && b.contains('noside') ? (b.contains('reviewon') ? 'review' : b.contains('srcon') ? 'sources' : sub) : ''
   if (mobile) {
     const side = $('side').dataset
-    if ((side.mtab === 'ws' && !project) || (side.mtab === 'review' && $('reviewSide').hidden)) side.mtab = 'all'
+    if ((side.mtab === 'ws' && !project) || ((side.mtab === 'review' || side.mtab === 'sources') && $('reviewSide').hidden)) side.mtab = 'all'
     wsShown = side.mtab === 'ws' && !b.contains('noside') ? wsLast : ''
   } else wsShown = p && b.contains('noside') && !b.contains('wsoff') && !activeSub ? p : ''
   b.toggle('ws', !!project); b.toggle('wson', !!wsShown)
@@ -438,7 +438,7 @@ function syncWs() { // an open project gets its own panel: the slot shows either
   if (document.querySelector) {
     document.querySelector('.sbRail [data-rail="docs"]')?.setAttribute('aria-pressed', String(view === 'all'))
     const current = document.querySelector('.sbRail [data-rail="ws"]')
-    for (const [button, available, name] of [[current, project, 'ws'], [$('reviewRail'), review, 'review']]) {
+    for (const [button, available, name] of [[current, project, 'ws'], [$('reviewRail'), review, 'review'], [$('srcRail'), review, 'sources']]) {
       button.disabled = mobile && !available
       button.setAttribute('aria-pressed', String(view === name))
       if (!mobile || project) button.removeAttribute('aria-description')
@@ -447,6 +447,7 @@ function syncWs() { // an open project gets its own panel: the slot shows either
     document.querySelector('.sbRail [data-rail="modules"]')?.setAttribute('aria-pressed', String(view === 'modules'))
     document.querySelector('.sbRail [data-rail="trash"]')?.setAttribute('aria-pressed', String(view === 'trash'))
   }
+  syncSources(review, view === 'sources')
   for (const id of ['wsQ', 'modQ']) { // one query: each panel shows its own hits of the same search
     if ($(id).value !== $('q').value) $(id).value = $('q').value
     $(id + 'Clear').hidden = !$(id).value
@@ -608,19 +609,24 @@ async function restoreTrashItems(items) {
   await sidebar()
   if (result.failed.length) toast(t('docs.trashRestoreFailed', { n: result.failed.length, msg: String(result.failed[0].detail || '') }))
   if (result.restored.length && docProject && items.some(x => x.kind === 'file' && x.project_id === docProject)) { filesDirty = true; await loadProjectFiles(true); queueRender() }
+  if (docProject && items.some(x => x.kind === 'source' && x.project_id === docProject)) srcAfterTrash(docProject)
 }
 function trashRow(x, label, items) {
-  const isEntry = x.kind === 'personal' || x.kind === 'file'
+  const isEntry = TRASH_KINDS.has(x.kind)
   const isCur = x.id === trashEntryId || (!isEntry && x.id === docId && !activeFile)
   const div = el('div', 'doc' + (label ? ' sub' : '') + (isCur ? ' cur' : ''))
   div.setAttribute('role', 'button')
-  div.appendChild(el('span', 't', label || x.title))
+  if (x.kind === 'source') { // the whole source, or only its PDF
+    const icon = x.pdf_only ? el('span', 'ti') : navGlyph(navIcons.citations)
+    icon.dataset.kind = x.pdf_only ? 'pdf' : 'source'
+    div.append(icon, el('span', 't', x.pdf_only ? x.title.replace(/\.pdf$/, '') : x.title), el('small', 'srcKind', t(x.pdf_only ? 'sources.trashPdf' : 'sources.trashSource')))
+  } else div.appendChild(el('span', 't', label || x.title))
   const restoreHint = t('docs.trashRestoreTo', { dest: trashRestoreDest(x) })
   div.title = x.title + t('docs.trashViewSuffix') + ' · ' + restoreHint
   const openTrash = () => openTrashEntry(x, items)
   div.onclick = openTrash; kb(div, openTrash)
   if (label) return div // preview a member; restore and permanent deletion belong to the whole group
-  sidebarDrag(div, { trashed: true, trashId: isEntry ? x.id : '', project: x.project_id || '', entry: { kind: x.kind || 'document', doc_id: x.doc_id || x.id, name: x.title } }, 'move')
+  if (x.kind !== 'source') sidebarDrag(div, { trashed: true, trashId: isEntry ? x.id : '', project: x.project_id || '', entry: { kind: x.kind || 'document', doc_id: x.doc_id || x.id, name: x.title } }, 'move')
   const back = icoBtn('mini', ICO_UNDO); back.title = restoreHint; back.setAttribute('aria-label', restoreHint)
   back.onclick = e => {
     e.stopPropagation()
@@ -628,6 +634,7 @@ function trashRow(x, label, items) {
     api('POST', trashEntryUrl(x) + '/restore').then(() => {
       if (epoch === openN && x.id === trashEntryId) isEntry ? closeView() : openDoc(x.id)
       sidebar()
+      if (x.kind === 'source') srcAfterTrash(x.project_id)
       if (epoch === openN && !isEntry && x.id === docId) openDoc(x.id)
     }).catch(e => toast(e.message))
   }
@@ -986,7 +993,7 @@ async function openTrashEntry(entry, items) { // read-only peek for trashed docs
   setView('split')
   $('title').textContent = data.name || entry.title; $('title').classList.remove('is-empty')
   $('tools').style.display = 'none'; $('pvTools').style.display = 'none'
-  const isEntry = entry.kind === 'personal' || entry.kind === 'file'
+  const isEntry = TRASH_KINDS.has(entry.kind)
   const restoreHint = items ? t('docs.trashRestoreAll') : t('docs.trashRestoreTo', { dest: trashRestoreDest(entry) })
   $('role').textContent = t('docs.trashBadge')
   const cb = $('crumb')

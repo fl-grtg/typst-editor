@@ -16,20 +16,22 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; background:
 #side { flex: none; display: flex; flex-direction: row; min-width: 0; background: var(--panel); border-right: 1px solid var(--line); }
 .sbRail { flex: none; width: var(--rail); padding: calc(12px + env(safe-area-inset-top)) 0 calc(10px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 4px; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; scrollbar-width: none; transition: border-color var(--side-t); }
 .sbRail::-webkit-scrollbar { display: none; }
-body.noside:not(.wson, .reviewon, .modon, .trashon) .sbRail { border-right-color: transparent; }
+body.noside:not(.wson, .reviewon, .srcon, .modon, .trashon) .sbRail { border-right-color: transparent; }
 .sbRail .mark { width: 32px; height: 32px; margin-bottom: 12px; background: transparent; border-radius: 9px; cursor: pointer; }
 .sbRail .mark:hover { background: transparent; filter: opacity(.85); }
 .sbRail button { width: 36px; height: 36px; flex: none; padding: 0; position: relative; }
 .sbRail button.drop-target { background: var(--acc-soft); color: var(--acc); }
 .sbRail .fill { flex: 1; }
-#reviewCount { position: absolute; right: 1px; top: 2px; min-width: 14px; padding: 0 3px; border-radius: 8px; background: var(--acc); color: var(--panel); box-shadow: 0 0 0 1.5px var(--panel); font: 650 9px/14px var(--ui); font-variant-numeric: tabular-nums; }
+#reviewCount { position: absolute; left: 18px; top: 2px; display: grid; place-items: center; box-sizing: border-box; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--acc); color: var(--panel); box-shadow: 0 0 0 1.5px var(--panel); font: 650 9.5px/1 var(--ui); text-box: trim-both cap alphabetic; }
+#reviewCount[hidden] { display: none; }
 #reviewRail[aria-pressed="true"] #reviewCount { box-shadow: 0 0 0 1.5px var(--active-bg); }
 body:not(.noside) .sbRail [data-rail="docs"],
 body.wson .sbRail [data-rail="ws"],
 body.reviewon .sbRail [data-rail="review"],
+body.srcon .sbRail [data-rail="sources"],
 body.modon .sbRail [data-rail="modules"],
 body.trashon .sbRail [data-rail="trash"] { background: var(--active-bg); color: var(--active-fg); }
-body:not(.ws) .sbRail [data-rail="ws"]:enabled, body:has(#reviewSide[hidden]) .sbRail [data-rail="review"]:enabled { opacity: .4; }
+body:not(.ws) .sbRail [data-rail="ws"]:enabled, body:has(#reviewSide[hidden]) .sbRail :is([data-rail="review"], [data-rail="sources"]):enabled { opacity: .4; }
 .sbRail button:disabled { opacity: .45; }
 .sbRail .avBtn { width: 28px; height: 28px; margin-top: 4px; border-radius: 50%; color: #fff !important; font: 700 9.5px/1 var(--ui); letter-spacing: -.02em; }
 .sbRail .avBtn::before { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
@@ -37,8 +39,8 @@ body:not(.ws) .sbRail [data-rail="ws"]:enabled, body:has(#reviewSide[hidden]) .s
 
 .sbSlot { position: relative; flex: none; width: calc(var(--sideW) - var(--rail)); min-width: 0; overflow: clip; transition: width var(--side-t); }
 body.sideDrag .sbSlot { transition: none; }
-body.noside:not(.wson, .reviewon, .modon, .trashon) .sbSlot { width: 0; }
-body.noside:not(.wson, .reviewon, .modon, .trashon) #sideSplit { display: none; }
+body.noside:not(.wson, .reviewon, .srcon, .modon, .trashon) .sbSlot { width: 0; }
+body.noside:not(.wson, .reviewon, .srcon, .modon, .trashon) #sideSplit { display: none; }
 
 .sbPanel, #wsSide, .sbSub {
   position: absolute; top: 0; bottom: 0; left: 0; width: calc(var(--sideW) - var(--rail));
@@ -49,10 +51,11 @@ body.noside:not(.wson, .reviewon, .modon, .trashon) #sideSplit { display: none; 
 body.noside .sbPanel,
 body:not(.wson) #wsSide,
 body:not(.reviewon) #reviewSide,
+body:not(.srcon) #srcSide,
 body:not(.modon) #modSide,
 body:not(.trashon) #trashSide { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .06s ease, visibility 0s .06s; }
-body.noside:is(.wson, .reviewon, .modon, .trashon) .sbPanel { transition: none; }
-body.noside:not(.wson, .reviewon, .modon, .trashon) :is(.sbPanel, #wsSide, .sbSub) { transition: opacity .16s ease, visibility 0s .2s; }
+body.noside:is(.wson, .reviewon, .srcon, .modon, .trashon) .sbPanel { transition: none; }
+body.noside:not(.wson, .reviewon, .srcon, .modon, .trashon) :is(.sbPanel, #wsSide, .sbSub) { transition: opacity .16s ease, visibility 0s .2s; }
 
 .sbHead { display: flex; align-items: center; gap: 10px; height: 32px; margin: 0 0 10px; padding: 0 8px; } /* the title on the rows' text line, like the project panel's */
 .sbHead .name { flex: 1; min-width: 0; font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
