@@ -20,7 +20,7 @@
   "pkgNewerTypst": "Vereist een nieuwere Typst",
   "settableParam": "Instelbaar met #set",
   "showSelector": "Selector voor show-regel",
-  "spell": "Spellingcontrole",
+  "spell": "Spellingcontrole", "spellGrammar": "Voor grammatica en komma’s is er deze browserextensie:",
   "spellAuto": "Standaardtaal van de browser",
   "spellEnglish": "Engels",
   "spellGerman": "Duits",

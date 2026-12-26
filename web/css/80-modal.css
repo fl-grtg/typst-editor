@@ -22,6 +22,7 @@
 .mBody .mIn { color: var(--text); font-size: 12.5px; overflow-wrap: anywhere; }
 .mBody .mChange code { color: var(--text); font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 12px; overflow-wrap: anywhere; }
 .mBody .mText { margin: 0 0 14px; }
+.spellNote { margin: -2px 0 8px; color: var(--sub); font-size: 12px; line-height: 1.45; }
 .mBody .mNote { margin: 12px 0 0; color: var(--faint); font-size: 12px; }
 .zipList { max-height: 44vh; overflow-y: auto; border: 1px solid var(--line-2); border-radius: var(--r-md); }
 .mBody .mCheck { display: flex; align-items: center; gap: 10px; padding: 9px 12px; color: var(--text); cursor: pointer; }

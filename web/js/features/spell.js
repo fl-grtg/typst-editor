@@ -61,7 +61,10 @@ function spellSettingsSec() { // account preference
   })
   sel.id = 'spellSel'
   row.append(lab, sel)
-  sec.append(row) // no hint: kept the UI quiet per user feedback (browser-dictionary limit stays in review notes)
+  const note = el('p', 'spellNote', t('editor.spellGrammar') + ' '), link = el('a', null, 'LanguageTool') // checks in the browser, the editor already works with it
+  link.href = 'https://languagetool.org/'; link.target = '_blank'; link.rel = 'noopener'
+  note.append(link)
+  sec.append(row, note)
   return sec
 }
 new MutationObserver(applySpell).observe($('title'), { childList: true, characterData: true, subtree: true })

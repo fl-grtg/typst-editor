@@ -20,7 +20,7 @@
   "pkgNewerTypst": "Wymaga nowszego Typst",
   "settableParam": "Można ustawić przez #set",
   "showSelector": "Selektor reguły show",
-  "spell": "Sprawdzanie pisowni",
+  "spell": "Sprawdzanie pisowni", "spellGrammar": "Do gramatyki i przecinków dodaj to rozszerzenie przeglądarki:",
   "spellAuto": "Domyślny język przeglądarki",
   "spellEnglish": "Angielski",
   "spellGerman": "Niemiecki",
