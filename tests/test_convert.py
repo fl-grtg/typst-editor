@@ -499,3 +499,9 @@ def test_the_endpoint_makes_a_project_that_compiles(c, monkeypatch):
     assert "#title()" in c.get(f"/api/docs/{doc}").json()["content"]
     if shutil.which("typst"):
         assert c.post(f"/api/docs/{doc}/export?format=pdf").content.startswith(b"%PDF")
+
+
+def test_brackets_behind_an_index_stay_outside_of_it(tmp_path):
+    """Typst reads p_w(i) as p with the index w(i)."""
+    text, _ = run("markdown", rb"$p_w(i) + x^n(t) + f_{ab}(x) + g(x)$", tmp_path)
+    assert r"p_w\(i\)" in text and r"x^n\(t\)" in text and "f_(a b)(x)" in text and "g(x)" in text

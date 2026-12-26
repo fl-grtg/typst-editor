@@ -17,8 +17,8 @@ local function tidy(s)
       out[#out + 1] = '\\' .. n
       if close[n] then
         local prev = ''
-        for k = #out - 1, math.max(1, #out - 4), -1 do prev = out[k] .. prev end
-        local free = not prev:match('[_%^/]%s*$') and not prev:match('[%a\128-\255%.][%a\128-\255%.]$')
+        for k = #out - 1, math.max(1, #out - 12), -1 do prev = out[k] .. prev end
+        local free = not prev:match('[_%^/]%s*[%w%.\128-\255]*$') and not prev:match('[%a\128-\255%.][%a\128-\255%.]$')
         stack[#stack + 1] = {want = close[n], at = #out, free = free, commas = {}}
       elseif top and top.want == n and top.at then
         if top.free then

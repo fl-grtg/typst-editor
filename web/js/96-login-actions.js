@@ -200,7 +200,7 @@ async function zipPreview(f, project = '') {
   const body = new FormData(); body.append('f', f)
   const response = await fetch('/api/zip-preview', { method: 'POST', body })
   if (!response.ok) throw new Error(expMsg(await response.text()))
-  const { entries, suggested, included_by: includedBy = {}, others = [], git = {} } = await response.json()
+  const { entries, suggested, included_by: includedBy = {}, others = [], git = {}, tex = [] } = await response.json()
   const box = el('div', 'mBody zipDocs')
   box.append(el('p', 'mText', t(entries.length ? 'docs.zipDocsNote' : 'docs.zipNoTyp')))
   const list = el('div', 'zipList')
@@ -222,7 +222,7 @@ async function zipPreview(f, project = '') {
   }
   if (!project && git.remote) box.append(el('p', 'mNote', t('docs.zipGitRemote', { remote: git.remote, branch: git.branch }))) // a new project keeps the ZIP's Git history and remote
   else if (!project && git.history) box.append(el('p', 'mNote', t('docs.zipGitHistory')))
-  return { box, text: git.history ? '' : importZipText(entries, others, f.size), count: entries.length + others.length, selected: () => checks.filter(c => c.checked).map(c => c.value) }
+  return { box, texts: git.history ? [] : importZipTexts(entries, others, f.size, tex), count: entries.length + others.length, selected: () => checks.filter(c => c.checked).map(c => c.value) }
 }
 async function zipDocuments(f, project = '', preview = null) { // ticked files become documents, the rest project files (null = cancelled)
   preview ||= await zipPreview(f, project)
@@ -248,7 +248,7 @@ async function importUpload(f) {
     if (importable(f.name)) { newProjectFromMenu('blank', f); return }
     if (/\.zip$/i.test(f.name)) {
       const preview = await zipPreview(f)
-      if (preview.text) { newProjectFromMenu('blank', f); return }
+      if (preview.texts.length) { newProjectFromMenu('blank', f); return }
       const documents = await zipDocuments(f, '', preview)
       if (documents == null) return
       const result = await importProjectZip(f, f.name, documents)
