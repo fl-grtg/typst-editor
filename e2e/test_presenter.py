@@ -263,3 +263,19 @@ def test_touch_swipes_and_points(browser, base_url):
         touch("touchEnd")
         expect(dot).to_be_hidden()
         assert phone.evaluate("window.Present.page()") == 2, "pointing is no swipe"
+
+
+def test_a_talk_that_ended_does_not_come_back_on_the_phone(page):
+    _deck(page, "e2e_talk7")
+    held = []
+    page.route("**/api/talk", lambda route: held.append(route) if route.request.method == "PUT" else route.continue_())
+    with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/talk")):
+        page.locator("#presentRemote").focus()
+        page.keyboard.press("Enter")
+    with page.expect_response(lambda r: r.request.method == "DELETE"):
+        page.evaluate("Present.exit()")
+        page.evaluate("Present.isOn() && Present.exit()")
+        expect(page.locator("#presentBar")).to_have_count(0)
+    with page.expect_response(lambda r: r.request.method == "DELETE"):  # the late update is taken back
+        held[0].continue_()
+    assert page.request.get("/api/talk").status == 404

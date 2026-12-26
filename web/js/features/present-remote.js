@@ -47,10 +47,11 @@ function remotePaint() {
   state.textContent = t(remoteOn ? 'presentation.remoteOn' : 'presentation.remoteWait')
   state.classList.toggle('on', remoteOn)
 }
+const remoteDrop = id => fetch('/api/talk/' + id, { method: 'DELETE', keepalive: true }).catch(() => {})
 function remoteStop() { // the talk ended, or another tab of this account presents now
   if (!remoteId) return
   clearInterval(remoteBeatT); clearTimeout(remoteT)
-  fetch('/api/talk/' + remoteId, { method: 'DELETE', keepalive: true }).catch(() => {})
+  remoteDrop(remoteId)
   remoteId = ''; remoteOn = false; remotePicOf = null
 }
 addEventListener('pagehide', remoteStop)
@@ -87,6 +88,7 @@ async function remoteSend(start) {
     const at = P.where()
     await api('PUT', '/api/talk', { id, doc_id: docId, start: start === true, title: docTitle.slice(0, 100), slide: at.slide, slides: at.slides, step: at.step, steps: at.steps,
       notes: P.notes().slice(0, 20_000), next: picture || '', next_step: at.step < at.steps, screen: P.blank(), clock_ms: Math.round(P.clock()), running: P.running() })
+    if (id !== remoteId) remoteDrop(id) // ended while this was on its way: it must not come back on the phone
   } catch (e) {
     if (id === remoteId && e.status === 409) { remoteStop(); toast(t('presentation.remoteTaken')) }
     else if (start === true) { remoteStop(); P.closeLayer(); toast(e.message) }
