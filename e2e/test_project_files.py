@@ -180,7 +180,7 @@ def test_a_zip_with_one_typ_file_still_asks_and_keeps_the_file_name(page):
 
 
 def test_word_file_is_converted_in_the_dialog(page):
-    """A failed conversion keeps the file, the summary comes once and stays in the menu, closing the dialog loses nothing."""
+    """A failed conversion keeps the file, a message leads to the summary, which stays in the menu, closing the dialog loses nothing."""
     register(page, "import_word")
     held = []
     page.evaluate("""() => {  // a damaged list of summaries, and no space for a new one
@@ -207,7 +207,10 @@ def test_word_file_is_converted_in_the_dialog(page):
     page.press("#mInp", "Enter")  # no second start
     wait_until(page, lambda: held, "the upload")
     held.pop().continue_()
-    summary = page.get_by_role("dialog", name="Import summary")
+    summary, notice = page.get_by_role("dialog", name="Import summary"), page.locator(".toast", has_text="“My thesis” was imported")
+    expect(notice).to_contain_text("6 places need a check")
+    expect(summary).to_be_hidden()  # the new document can be read at once
+    notice.get_by_role("button", name="Show").click()
     expect(summary.get_by_role("list", name="Left out").get_by_role("listitem")).to_have_text(["Comments 2", "Text in headers and footers"])
     expect(page.locator(".toast", has_text="draft")).to_have_count(0)
     expect(summary.get_by_role("list", name="Please check")).to_have_text("Equations kept as plain text 3")
@@ -228,7 +231,7 @@ def test_word_file_is_converted_in_the_dialog(page):
     held.pop().continue_()
     page.locator(".toast", has_text="“Notes” was imported").get_by_role("button", name="Open").click()
     expect(page.locator("#wsHead .fhd.project")).to_contain_text("Notes")
-    expect(page.locator("#modal")).to_be_hidden()  # nothing was lost: no summary
+    expect(page.locator(".toast", has_text="need")).to_have_count(0)  # nothing was lost
     assert not held
 
     archive = io.BytesIO()
