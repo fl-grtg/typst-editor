@@ -7,6 +7,7 @@
 }
 #toolBarWrap { position: relative; z-index: 20; flex: none; }
 #tools { container: toolbar / inline-size; overflow-x: auto; scrollbar-width: none; padding: 3px 8px; }
+#tools[hidden] { display: none; }
 #tools > :not(.tsp) { flex-shrink: 0; }
 @container toolbar (width < 510px) {
   #tools .fmt:has([data-fmt="heading"]) { display: none; }

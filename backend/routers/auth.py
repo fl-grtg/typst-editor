@@ -617,7 +617,6 @@ async def rename_me(b: NameChange, req: Request, user: str = Depends(deps.me)) -
             con.execute("UPDATE zotero_accounts SET username=? WHERE username=?", (new, user))
             con.execute("UPDATE zotero_links SET linked_by=? WHERE linked_by=?", (new, user))
             con.execute("UPDATE sources SET added_by=? WHERE added_by=?", (new, user))
-            con.execute("UPDATE source_marks SET username=? WHERE username=?", (new, user))
             con.execute("DELETE FROM users WHERE name=?", (user,))
     except sqlite3.OperationalError as e:
         log.warning("rename_me %s -> %s busy: %s", user, new, e)
@@ -753,8 +752,6 @@ async def delete_me(b: PwOnly, req: Request, res: Response, user: str = Depends(
             with db.tx() as con:
                 con.execute("DELETE FROM comments WHERE username=? AND parent_id IS NOT NULL", (user,))
                 con.execute("UPDATE comments SET username='[deleted]', author='' WHERE username=?", (user,))
-                con.execute("DELETE FROM source_marks WHERE username=? AND shared=0", (user,))  # nobody else ever saw these
-                con.execute("UPDATE source_marks SET username='[deleted]' WHERE username=?", (user,))
                 con.execute("UPDATE sources SET added_by='[deleted]' WHERE added_by=?", (user,))
                 con.execute("DELETE FROM users WHERE name=?", (user,))
             zotero_svc.abort_writes(user=user)

@@ -15,7 +15,7 @@ const srcTextLang = text => /#set\s+text\s*\([^)]*\blang:\s*"([a-z]{2,3})"/.exec
 function srcQuoteText(quote, key, labels, lang) { // short: "…" @key[p. 4]; long (over 40 words): a block quote
   const long = quote.split(/\s+/).length > 40
   const text = typstCellText(quote.replace(/‘‘|’’|''|["“”„‟«»]/g, '\u0001').replace(/'/g, '’')).replaceAll('\u0001', long ? '"' : "'") // Typst sets them for the language; single ones inside a quote in the text
-  const cite = srcCiteText(key, labels ? srcPageText(labels, lang) : '')
+  const cite = srcCiteText(key, srcPageText(labels, lang))
   return long ? `#quote(block: true, attribution: [${cite}])[${text}]` : `"${text}" ${cite}`
 }
 
@@ -64,17 +64,17 @@ async function srcCite(key, bibPath, done = '') {
   cm.focus()
   toast(cited.gone ? t('sources.textGone', { file: cited.gone }) : done || t('sources.citedNow', { key }), null, null, 3500)
 }
-async function quoteSource(d, quote, pages) { // pages: null when the text is not in the PDF any more
+async function quoteSource(d, quote, pages) {
   const doc = docId, from = activeFile, lang = srcTextLang(mainText())
   getSelection().removeAllRanges()
   try {
     const [entries] = await Promise.all([srcProjectEntries(true), loadSourcePdfs()]), entry = srcEntryOf(entries, d.id) // as they are now: key and file may have changed since the paper was opened
     if (docId !== doc) return
     if (!entry) return toast(t('sources.noEntry'))
-    const labels = pages && [pages[0], pages.at(-1)].map(n => d.labels[n - 1]), sure = !pages || pages.every(d.sure), text = srcQuoteText(quote, entry.key, labels, lang)
+    const labels = [pages[0], pages.at(-1)].map(n => d.labels[n - 1]), sure = pages.every(d.sure), text = srcQuoteText(quote, entry.key, labels, lang)
     const done = await srcInsert(text, entry.path, text.startsWith('#quote'))
     if (!done) { if (isSourceTab(from) && activeFile !== from) await switchTab(from); return }
-    const said = done.gone ? t('sources.textGone', { file: done.gone }) : t(!pages ? 'sources.noPage' : sure ? 'sources.quoted' : 'sources.checkPage'), undo = () => toast(said, () => srcUndo(done), t('sources.undo'), 8000)
+    const said = done.gone ? t('sources.textGone', { file: done.gone }) : t(sure ? 'sources.quoted' : 'sources.checkPage'), undo = () => toast(said, () => srcUndo(done), t('sources.undo'), 8000)
     if (!sure) { // the PDF does not say its page numbers: the number waits selected
       const page = srcPageText(labels, lang), at = done.from + text.lastIndexOf(page) + page.search(/\s/) + 1
       cm.dispatch({ selection: { anchor: at, head: done.from + text.lastIndexOf(page) + page.length } })

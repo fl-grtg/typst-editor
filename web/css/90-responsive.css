@@ -179,7 +179,7 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
     border: 0;
     & > :is(#tools, #keySwitch, #typstKeys, #moreTools) { display: none; }
   }
-  #toolBarWrap:has(#tools[style*="none"]) { display: none; }
+  #toolBarWrap:has(:is(#tools[style*="none"], #tools[hidden])) { display: none; }
   #tools { flex: 1; min-width: 0; gap: 0; padding: 1px 0; border-bottom: 0; overscroll-behavior-x: contain; }
   #tools .fmt { gap: 0; padding: 0; margin: 0; border: 0; }
   #tools button, #keySwitch, #hideKeyboard, #moreTools { flex: none; min-width: 44px; height: 44px; }

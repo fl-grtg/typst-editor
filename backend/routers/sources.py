@@ -1,11 +1,10 @@
-"""PDFs of a project's sources: upload, free download, reading, and the highlights in them."""
+"""PDFs of a project's sources: upload, free download and reading."""
 from __future__ import annotations
 
 import asyncio
-from typing import Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -13,7 +12,6 @@ from backend import deps
 from backend.services import cite_lookup, source_fetch, sources
 
 router = APIRouter(prefix="/api/projects/{project_id}/source-pdfs")
-Color = Literal["yellow", "green", "blue", "pink"]
 
 
 class Entry(BaseModel):
@@ -25,27 +23,6 @@ class Entry(BaseModel):
 class FetchReq(Entry):
     q: str = Field(min_length=1, max_length=500)  # DOI, arXiv ID or OpenAlex ID, never a URL to download
     source_id: str = Field("", max_length=64)  # the PDF to replace
-
-
-class Spot(BaseModel):
-    page: int = Field(ge=1, le=100_000)
-    start: int = Field(ge=0, le=10_000_000)
-    end: int = Field(ge=0, le=10_000_000)
-    text: str = Field(min_length=1, max_length=10_000)
-
-
-class NewMark(BaseModel):
-    quote: str = Field(min_length=1, max_length=10_000)
-    spots: list[Spot] = Field(min_length=1, max_length=100)
-    color: Color = "yellow"
-    note: str = Field("", max_length=5000)
-    shared: bool = False
-
-
-class MarkChange(BaseModel):
-    color: Color | None = None
-    note: str | None = Field(None, max_length=5000)
-    shared: bool | None = None
 
 
 @router.get("")
@@ -107,35 +84,3 @@ def pdf(project_id: str, source_id: str, req: Request, user: str = Depends(deps.
     path, name = sources.pdf_path(project_id, user, source_id)
     return FileResponse(path, media_type="application/pdf", headers={  # an attachment even when opened directly: never a page of this site
         "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
-
-
-@router.get("/{source_id}/marks")
-def marks(project_id: str, source_id: str, req: Request, user: str = Depends(deps.me)) -> dict:
-    deps.limited(req, "files_list")
-    return {"marks": sources.marks(project_id, user, source_id)}
-
-
-@router.post("/{source_id}/marks")
-def add_mark(project_id: str, source_id: str, b: NewMark, req: Request, user: str = Depends(deps.me)) -> dict:
-    deps.limited(req, "comments")
-    if any(s.end <= s.start for s in b.spots):
-        raise HTTPException(422, "Empty highlight")
-    if len(b.quote) + sum(len(s.text) for s in b.spots) > sources.MAX_MARK_TEXT:
-        raise HTTPException(413, "This highlight is too long")
-    return sources.add_mark(project_id, user, source_id, b.quote, [s.model_dump() for s in b.spots], b.color, b.note.strip(), b.shared)
-
-
-@router.patch("/{source_id}/marks/{mark_id}")
-def update_mark(project_id: str, source_id: str, mark_id: str, b: MarkChange, req: Request, user: str = Depends(deps.me)) -> dict:
-    deps.limited(req, "comments")
-    changes = b.model_dump(exclude_none=True)
-    if "note" in changes:
-        changes["note"] = changes["note"].strip()
-    return sources.update_mark(project_id, user, source_id, mark_id, changes)
-
-
-@router.delete("/{source_id}/marks/{mark_id}")
-def delete_mark(project_id: str, source_id: str, mark_id: str, req: Request, user: str = Depends(deps.me)) -> dict:
-    deps.limited(req, "comments")
-    sources.delete_mark(project_id, user, source_id, mark_id)
-    return {"ok": True}

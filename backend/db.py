@@ -818,7 +818,7 @@ def _migrate_v53(con: sqlite3.Connection) -> None:
 
 
 def _migrate_v54(con: sqlite3.Connection) -> None:
-    # PDFs of a project's sources and the highlights in them, see schema.sql.
+    # PDFs of a project's sources, see schema.sql.
     con.execute("CREATE TABLE IF NOT EXISTS sources ( "
                 "id TEXT PRIMARY KEY, "
                 "project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, "
@@ -831,19 +831,6 @@ def _migrate_v54(con: sqlite3.Connection) -> None:
                 "created_at TEXT NOT NULL "
                 ")")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sources_key ON sources(project_id, key) WHERE key<>''")
-    con.execute("CREATE TABLE IF NOT EXISTS source_marks ( "
-                "id TEXT PRIMARY KEY, "
-                "source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE, "
-                "username TEXT NOT NULL, "
-                "page INTEGER NOT NULL, "
-                "quote TEXT NOT NULL, "
-                "spots TEXT NOT NULL, "
-                "color TEXT NOT NULL DEFAULT 'yellow', "
-                "note TEXT NOT NULL DEFAULT '', "
-                "shared INTEGER NOT NULL DEFAULT 0, "
-                "created_at TEXT NOT NULL "
-                ")")
-    con.execute("CREATE INDEX IF NOT EXISTS idx_source_marks ON source_marks(source_id, username)")
 
 
 _MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (

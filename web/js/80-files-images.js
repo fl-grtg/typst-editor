@@ -684,6 +684,7 @@ function updateFileView() {
   if (!source && $('sourceFile')) paintSourceFile('')
   paintImageFile(source ? '' : filename)
   if (source) paintSourceFile(activeFile)
+  $('tools').hidden = source // nothing to edit in a paper
   $('fontBtn').classList.toggle('type-hidden', $('cmWrap').hidden) // font slider belongs to the source view, not the rendered files
   $('dlTyp').dataset.extension = extension
   $('dlTyp').dataset.kind = file ? 'file' : 'document'

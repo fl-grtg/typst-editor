@@ -354,18 +354,3 @@ CREATE TABLE IF NOT EXISTS sources (
  created_at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_sources_key ON sources(project_id, key) WHERE key<>'';
-
--- source_marks: highlights and notes in a source PDF, private to their author unless shared.
-CREATE TABLE IF NOT EXISTS source_marks (
- id TEXT PRIMARY KEY,
- source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
- username TEXT NOT NULL,
- page INTEGER NOT NULL,
- quote TEXT NOT NULL,
- spots TEXT NOT NULL,               -- JSON [{page, start, end, text}]: offsets into the text of the page
- color TEXT NOT NULL DEFAULT 'yellow',
- note TEXT NOT NULL DEFAULT '',
- shared INTEGER NOT NULL DEFAULT 0,
- created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_source_marks ON source_marks(source_id, username);

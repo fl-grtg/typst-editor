@@ -1,4 +1,4 @@
-"""PDFs of a project's sources and the highlights in them: storage, rights, privacy, clean-up, and the guarded free download."""
+"""PDFs of a project's sources: storage, rights, clean-up, and the guarded free download."""
 from __future__ import annotations
 
 import asyncio
@@ -14,11 +14,10 @@ import pytest
 from conftest import login, make_doc, project_of, register_user
 from fastapi import HTTPException
 
-from backend import db, deps
+from backend import deps
 from backend.services import cite_lookup, quota, source_fetch, sources
 
 PDF = b"%PDF-1.4\n" + b"x" * 3000
-SPOT = {"page": 2, "start": 5, "end": 12, "text": "a quote"}
 
 
 def setup_project(c, owner: str, *members: tuple[str, str]) -> str:
@@ -60,7 +59,7 @@ def test_upload_read_replace_and_remove(c):
     again = put(c, pid, doi="10.1000/A", data=PDF + b"more").json()
     assert again["id"] == source["id"] and again["version"] != source["version"]
     listed = c.get(f"/api/projects/{pid}/source-pdfs").json()
-    assert [(s["key"], s["size"], s["marks"]) for s in listed["sources"]] == [("a2020", len(PDF) + 4, 0)]
+    assert [(s["key"], s["size"]) for s in listed["sources"]] == [("a2020", len(PDF) + 4)]
     assert len(files(pid)) == 1
     assert c.delete(f"/api/projects/{pid}/source-pdfs/{source['id']}").status_code == 200
     assert files(pid) == [] and quota.user_bytes("own1") == before
@@ -70,32 +69,13 @@ def test_replace_names_the_pdf_whatever_its_key(c):
     pid = setup_project(c, "own1b")
     url = f"/api/projects/{pid}/source-pdfs"
     old, loose, other = (put(c, pid, key=key).json()["id"] for key in ("old1", "", "other"))
-    assert c.post(f"{url}/{old}/marks", json={"quote": "a quote", "spots": [SPOT]}).status_code == 200
     new = put(c, pid, key="new1", source_id=old, data=PDF + b"2").json()
     assert (new["id"], new["key"], new["size"]) == (old, "new1", len(PDF) + 1)
     assert put(c, pid, key="", source_id=loose).json()["id"] == loose
     assert put(c, pid, key="other", source_id=old).status_code == 409
     assert put(c, pid, key="z", source_id="s_none").status_code == 404
     listed = c.get(url).json()["sources"]
-    assert {s["id"]: s["marks"] for s in listed} == {old: 1, loose: 0, other: 0} and len(files(pid)) == 3
-
-
-def test_highlights_are_limited_and_count_as_storage(c, monkeypatch):
-    pid = setup_project(c, "own1c")
-    sid = put(c, pid).json()["id"]
-    url = f"/api/projects/{pid}/source-pdfs/{sid}/marks"
-    before = quota.user_bytes("own1c")
-    mark = c.post(url, json={"quote": "a quote", "spots": [SPOT], "note": "n" * 100}).json()
-    assert quota.user_bytes("own1c") - before > 107
-    long = {"quote": "q" * 9000, "spots": [{**SPOT, "text": "q" * 9000}] * 2}
-    assert c.post(url, json=long).status_code == 413
-    many = [{**SPOT, "page": n + 1} for n in range(100)]  # short pages, such as slides
-    assert c.delete(f"{url}/{c.post(url, json={'quote': 'slides', 'spots': many}).json()['id']}").status_code == 200
-    monkeypatch.setattr(sources, "MAX_MARKS", 1)
-    assert c.post(url, json={"quote": "q", "spots": [SPOT]}).status_code == 409
-    monkeypatch.setattr(quota, "quota_cap", lambda: quota.user_bytes("own1c") + 50)
-    assert c.patch(f"{url}/{mark['id']}", json={"note": "n" * 200}).status_code == 413
-    assert c.patch(f"{url}/{mark['id']}", json={"note": ""}).status_code == 200
+    assert {s["id"] for s in listed} == {old, loose, other} and len(files(pid)) == 3
 
 
 def test_only_pdfs_up_to_the_limit_and_quota(c, monkeypatch):
@@ -131,33 +111,9 @@ def test_rights_follow_the_project(c):
     assert c.delete(f"{url}/{sid}").status_code == 403
     assert c.patch(f"{url}/{sid}", json={"key": "z"}).status_code == 403
     assert c.post(f"{url}/fetch", json={"q": "10.1000/a", "key": "z"}).status_code == 403
-    assert c.post(f"{url}/{sid}/marks", json={"quote": "a quote", "spots": [SPOT]}).status_code == 200
     login(c, "out4")
-    for r in (c.get(url), c.get(f"{url}/{sid}/pdf"), c.get(f"{url}/{sid}/marks"), c.post(f"{url}/{sid}/marks", json={"quote": "q", "spots": [SPOT]}), put(c, pid)):
+    for r in (c.get(url), c.get(f"{url}/{sid}/pdf"), put(c, pid)):
         assert r.status_code == 404
-
-
-def test_marks_are_private_until_shared(c):
-    pid = setup_project(c, "own5", ("rev5", "reviewer"))
-    sid = put(c, pid).json()["id"]
-    url = f"/api/projects/{pid}/source-pdfs/{sid}/marks"
-    login(c, "rev5")
-    mark = c.post(url, json={"quote": "a quote", "spots": [SPOT], "color": "green", "note": " look "}).json()
-    assert (mark["shared"], mark["mine"], mark["note"], mark["spots"]) == (False, True, "look", [SPOT])
-    login(c, "own5")
-    assert c.get(url).json()["marks"] == []
-    assert c.get(f"/api/projects/{pid}/source-pdfs").json()["sources"][0]["marks"] == 0
-    assert c.patch(f"{url}/{mark['id']}", json={"note": "x"}).status_code == 404
-    assert c.delete(f"{url}/{mark['id']}").status_code == 404
-    login(c, "rev5")
-    assert c.patch(f"{url}/{mark['id']}", json={"shared": True}).json()["shared"] is True
-    login(c, "own5")
-    [seen] = c.get(url).json()["marks"]
-    assert (seen["username"], seen["mine"], seen["color"]) == ("rev5", False, "green")
-    assert c.patch(f"{url}/{mark['id']}", json={"note": "x"}).status_code == 403
-    assert c.delete(f"{url}/{mark['id']}").status_code == 200  # the project owner may tidy up shared ones
-    assert c.post(url, json={"quote": "q", "spots": [{**SPOT, "end": 5}]}).status_code == 422
-    assert c.post(url, json={"quote": "q", "spots": [SPOT], "color": "url(x)"}).status_code == 400
 
 
 def test_a_pdf_moves_to_another_entry(c):
@@ -171,23 +127,14 @@ def test_a_pdf_moves_to_another_entry(c):
 
 
 def test_account_rename_and_deletion(c):
-    pid = setup_project(c, "own7", ("rev7", "reviewer"))
-    sid = put(c, pid).json()["id"]
-    url = f"/api/projects/{pid}/source-pdfs/{sid}/marks"
-    login(c, "rev7")
-    c.post(url, json={"quote": "mine", "spots": [SPOT]})
-    c.post(url, json={"quote": "ours", "spots": [SPOT], "shared": True})
-    r = c.post("/api/me/name", json={"name": "rev7b", "password": "pass1234"})
-    assert r.status_code == 200, r.text
-    assert [m["mine"] for m in c.get(url).json()["marks"]] == [True, True]
-    assert c.post("/api/me/delete", json={"password": "pass1234", "confirm": "rev7b"}).status_code == 200
+    pid = setup_project(c, "own7", ("ed7", "editor"))
+    login(c, "ed7")
+    put(c, pid)
+    assert c.post("/api/me/name", json={"name": "ed7b", "password": "pass1234"}).status_code == 200
+    assert c.get(f"/api/projects/{pid}/source-pdfs").json()["sources"][0]["added_by"] == "ed7b"
+    assert c.post("/api/me/delete", json={"password": "pass1234", "confirm": "ed7b"}).status_code == 200
     login(c, "own7")
-    assert [(m["quote"], m["username"]) for m in c.get(url).json()["marks"]] == [("ours", "[deleted]")]
-    con = db.connect()
-    try:
-        assert con.execute("SELECT COUNT(*) FROM source_marks").fetchone()[0] == 1
-    finally:
-        con.close()
+    assert c.get(f"/api/projects/{pid}/source-pdfs").json()["sources"][0]["added_by"] == "[deleted]"
 
 
 def test_trash_keeps_pdfs_and_deletion_removes_them(c):

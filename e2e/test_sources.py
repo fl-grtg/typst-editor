@@ -1,4 +1,4 @@
-"""Sources: the project's entries and the paper search in the sidebar, papers as tabs, highlights and quotes."""
+"""Sources: the project's entries and the paper search in the sidebar, papers as tabs, and quotes."""
 import re
 from pathlib import Path
 
@@ -55,7 +55,9 @@ def test_find_a_paper_add_and_cite_it(page):
     expect(row).to_have_count(1)
     expect(row).to_contain_text("Green Roofs at Work")
     expect(row).to_contain_text("Hill & Moor · 2019")
-    expect(row).to_contain_text("Not cited yet")
+    group = page.locator("#srcSide .reviewGroup")
+    expect(group).to_have_count(1)
+    expect(group.locator("summary")).to_contain_text("Not cited yet")
     page.get_by_role("tab", name="Find").click()
     page.keyboard.type("rain city")
     page.keyboard.press("Enter")
@@ -73,6 +75,14 @@ def test_find_a_paper_add_and_cite_it(page):
     text = file_text(page.request, project, "refs.bib")
     assert text.startswith(BIB) and "@article{example2021," in text
     page.get_by_role("tab", name="In project").click()
+    expect(group).to_have_count(2)
+    expect(group.first).to_contain_text("Cited1Rain gardens in dense cities")
+    group.last.locator("summary").click()
+    page.get_by_role("searchbox", name="Filter sources").fill("roofs")
+    expect(row).to_be_hidden()  # a closed group stays closed
+    group.locator("summary").click()
+    expect(row).to_be_visible()
+    page.get_by_role("searchbox", name="Filter sources").fill("")
     expect(row).to_have_count(2)
     page.get_by_role("searchbox", name="Filter sources").fill("sample")
     expect(row).to_have_count(1)
@@ -87,13 +97,13 @@ def _attach(page, project, key="hill2019"):
 
 def _select(page, number, start, end):
     ready = page.locator(f'.srcPage[data-page="{number}"][data-ready]')
-    ready.scroll_into_view_if_needed()
+    page.locator(f'.srcPage[data-page="{number}"]').scroll_into_view_if_needed()  # it is drawn once it is near
     expect(ready.locator(".textLayer")).to_contain_text(start)
     page.evaluate(SELECT, [number, start, end])
-    expect(page.locator(".srcMarkBar")).to_be_visible()
+    expect(page.locator(".srcQuoteBar")).to_be_visible()
 
 
-def test_highlight_note_and_quote_from_the_paper(page):
+def test_quote_from_the_paper(page):
     _, project = _open(page, "src_paper")
     _attach(page, project)
     line = page.locator("#cm .cm-line", has_text="Rain gardens help.")
@@ -104,33 +114,14 @@ def test_highlight_note_and_quote_from_the_paper(page):
     expect(page.locator("#tabs .tabw.on")).to_contain_text("hill2019.pdf")
     expect(page.locator("#preview")).to_be_visible()
 
-    _select(page, 1, "A planted roof", "the plants give")
-    page.get_by_role("button", name="Green", exact=True).click()
-    page.get_by_role("button", name="Highlights and notes").click()
-    card = page.locator(".srcCard")
-    expect(card).to_contain_text("slows the water down: the soil takes")  # lines joined with a space
-    expect(page.locator(".srcMark.green i").first).to_be_visible()
-    _select(page, 1, "Each roof", "outlet")
-    page.locator(".srcMarkBar").get_by_role("button", name="Note").click()
-    page.locator(".srcCard textarea").fill("Ask about the gauge <b>")
-    page.keyboard.press("Control+Enter")
-    expect(page.locator(".srcCardNote")).to_have_text("Ask about the gauge <b>")
-    expect(page.locator(".srcRow", has_text="PDF")).to_contain_text("2 highlights")
-
+    expect(page.locator(".srcRow.on")).to_have_count(1)
+    expect(page.locator("#tools")).to_be_hidden()
     page.locator('.srcPage[data-page="2"]').scroll_into_view_if_needed()
     _select(page, 2, "On average", "summer rain")
-    page.get_by_role("button", name="Quote in text").click()
+    page.get_by_role("button", name="Quote", exact=True).click()
     expect(page.locator("#tabs .tabw.on")).to_contain_text("hill2019.pdf")  # reading goes on
     page.get_by_role("button", name="Go there").click()
     expect(line).to_have_text('Rain gardens help. "On average, the planted roofs held back 58 percent of the summer rain" @hill2019[p. 2]')
-
-    page.locator("#tabs .tab", has_text="hill2019.pdf").click()
-    page.get_by_role("button", name="Zoom in", exact=True).first.click()
-    expect(page.locator(".srcMark.green i").first).to_be_visible()  # drawn again at the new size
-    page.reload()
-    wait_doc_sync(page)
-    page.locator("#tabs .tab", has_text="hill2019.pdf").click()
-    expect(card).to_have_count(2)
 
 
 def _open_paper(page):
@@ -164,7 +155,7 @@ def test_quote_follows_the_cursor_in_a_chapter_and_can_be_undone(page):
     _open_paper(page)
     _write(page, project, "ch.typ", "A line from a co-author.\n" + chapter)
     _select(page, 1, "Each roof", "outlet")
-    page.get_by_role("button", name="Quote in text").click()
+    page.get_by_role("button", name="Quote", exact=True).click()
     page.get_by_role("button", name="Go there").click()
     line = text.locator(".cm-line", has_text="Rain falls")
     expect(line).to_have_text('Rain falls on the city. "Each roof carries a gauge at the outlet" @hill2019[p. 1]')
@@ -176,7 +167,7 @@ def test_quote_follows_the_cursor_in_a_chapter_and_can_be_undone(page):
     delete = f"/api/projects/{project}/files/ch.typ?version="  # the undo may still be on its way into the file
     wait_until(page, lambda: page.request.delete(delete + _version(page, project, "ch.typ")).ok, "chapter deleted")
     _select(page, 1, "Each roof", "outlet")
-    page.get_by_role("button", name="Quote in text").click()  # the chapter is gone: the document takes it
+    page.get_by_role("button", name="Quote", exact=True).click()  # the chapter is gone: the document takes it
     expect(page.locator("#toast")).to_contain_text("ch.typ is no longer there")
     page.get_by_role("button", name="Go there").click()
     expect(page.locator("#tabs .tabw.on")).to_contain_text("Paper")
@@ -196,14 +187,14 @@ def test_quote_uses_the_key_and_file_of_now(page):
         "path": "refs.bib", "target": "lit.bib", "version": _version(page, project, "refs.bib"), "fix_refs": True})
     assert moved.ok, moved.text()
     _select(page, 1, "Each roof", "outlet")
-    page.get_by_role("button", name="Quote in text").click()
+    page.get_by_role("button", name="Quote", exact=True).click()
     page.get_by_role("button", name="Go there").click()
     text = page.locator("#cm .cm-content")
     expect(text).to_contain_text('at the outlet" @new1[p. 1]')
     expect(text).to_contain_text('#bibliography("lit.bib")')
 
 
-def test_replace_keeps_the_highlights_of_a_renamed_entry(page):
+def test_replace_follows_a_renamed_entry(page):
     _, project = _open(page, "src_replace")
     _write(page, project, "refs.bib", _bib("new1"))
     source = page.request.put(f"/api/projects/{project}/source-pdfs?key=old1&doi=10.1/rain", data=PDF).json()["id"]
@@ -218,34 +209,21 @@ def test_replace_keeps_the_highlights_of_a_renamed_entry(page):
     expect(page.locator("#tabs .tabw.on")).to_contain_text("new1.pdf")
 
 
-def test_highlights_are_private_until_shared(page, browser, base_url):
+def test_a_reviewer_reads_but_does_not_quote(page, browser, base_url):
     _, project = _open(page, "src_owner")
-    paper = _attach(page, project)
+    _attach(page, project)
     with browser.new_context(base_url=base_url, locale="en-US") as context:
         guest = context.new_page()
         register_api(guest, "src_reviewer")
         assert page.request.post(f"/api/projects/{project}/members", data={"username": "src_reviewer", "role": "reviewer"}).ok
-        page.locator('.sbRail [data-rail="sources"]').click()
-        page.locator(".srcRow", has_text="PDF").click()
-        _select(page, 1, "Each roof", "outlet")
-        page.get_by_role("button", name="Yellow").click()
-        page.get_by_role("button", name="Highlights and notes").click()
-        share = page.get_by_role("switch", name="Share with project")
-        expect(share).not_to_be_checked()
-        marks = f"/api/projects/{project}/source-pdfs/{paper}/marks"
-        assert guest.request.get(marks).json()["marks"] == []
-        with page.expect_response(lambda r: r.request.method == "PATCH" and r.ok):
-            share.check()
         guest.goto("/")
         open_project(guest, "Paper")
         wait_doc_sync(guest)
-        guest.locator('.sbRail [data-rail="sources"]').click()
-        guest.locator(".srcRow", has_text="PDF").click()
-        guest.get_by_role("button", name="Highlights and notes").click()
-        expect(guest.locator(".srcCard")).to_contain_text("src_owner")
-        expect(guest.get_by_role("switch", name="Share with project")).to_have_count(0)
-        _select(guest, 1, "We compared", "outflow")
-        expect(guest.get_by_role("button", name="Quote in text")).to_be_hidden()  # a reviewer does not write the text
+        _open_paper(guest)
+        guest.evaluate(SELECT, [1, "We compared", "outflow"])
+        guest.locator(".srcRow").locator(".srcMore").click()
+        expect(guest.get_by_role("menuitem", name="Cite")).to_be_disabled()
+        expect(guest.locator(".srcQuoteBar:visible")).to_have_count(0)
 
 
 def test_ctrl_click_on_a_citation_opens_the_quoted_page(page):
@@ -308,7 +286,7 @@ def test_phone_quotes_and_returns_to_the_text(page, browser, base_url):
         assert box["width"] == 390
         expect(phone.locator("#srcSide")).to_be_hidden()
         _select(phone, 1, "Each roof", "outlet")
-        phone.get_by_role("button", name="Quote in text").tap()
+        phone.get_by_role("button", name="Quote", exact=True).tap()
         expect(phone.locator("#sourceFile")).to_be_hidden()
         expect(phone.locator("#cm .cm-content")).to_contain_text('Rain gardens help. "Each roof carries a gauge at the outlet" @hill2019[p. 1]')
 
@@ -334,8 +312,8 @@ def test_a_paper_without_page_numbers_and_a_selection_over_many_pages(page, brow
       const text = document.querySelector('.srcPage[data-page="8"] .textLayer span').firstChild
       getSelection().extend(text, 4)
     }""")
-    expect(page.locator(".srcMarkBar")).to_be_visible()
-    page.get_by_role("button", name="Quote in text").click()
+    expect(page.locator(".srcQuoteBar")).to_be_visible()
+    page.get_by_role("button", name="Quote", exact=True).click()
     expect(page.locator("#toast")).to_contain_text("Check the page number")
     page.get_by_role("button", name="Go there").click()
     text = page.locator("#cm .cm-content")
@@ -346,43 +324,19 @@ def test_a_paper_without_page_numbers_and_a_selection_over_many_pages(page, brow
 
     page.locator("#tabs .tab", has_text="hill2019.pdf").click()  # the cursor stays in the page number
     _select(page, 2, "Rain", "two")
-    page.get_by_role("button", name="Quote in text").click()
+    page.get_by_role("button", name="Quote", exact=True).click()
     page.get_by_role("button", name="Go there").last.click()
-    expect(text).to_contain_text('@hill2019[pp. 41–48] "Rain on day two" @hill2019[p. 2]')
-
-
-def test_an_old_highlight_is_cited_where_its_text_is_now(page, browser):
-    _, project = _open(page, "src_moved")
-    url = f"/api/projects/{project}/source-pdfs"
-    source = page.request.put(f"{url}?key=hill2019", data=_plain(browser, "one", "two")).json()["id"]
-    _open_paper(page)
-    _select(page, 1, "Rain", "one")
-    page.get_by_role("button", name="Green", exact=True).click()
-    expect(page.locator(".srcMark i").first).to_be_visible()
-    text, card = page.locator("#cm .cm-content"), page.locator(".srcCard")
-    for words, cited in ((("cover", "zero", "one"), '"Rain on day one" @hill2019[p. 3]'), (("cover", "zero"), '"Rain on day one" @hill2019')):
-        assert page.request.put(f"{url}?key=hill2019&source_id={source}", data=_plain(browser, *words)).ok
-        page.reload()
-        wait_doc_sync(page)
-        _open_paper(page)
-        expect(card).to_be_visible()
-        card.get_by_role("button", name="Highlight actions").click()
-        page.get_by_role("menuitem", name="Quote in text").click()
-        if words[-1] == "zero":
-            expect(page.locator("#toast")).to_contain_text("Quote added without a page")
-        page.get_by_role("button", name="Go there").click()
-        expect(text).to_contain_text(cited)
-    assert text.inner_text().count("[p. ") == 1
+    expect(text).to_contain_text('seven of the walk Rain] "Rain on day two" @hill2019[p. 2]')  # behind the block quote, not in it
 
 
 def test_go_there_does_nothing_in_another_document(page):
     _, project = _open(page, "src_left")
     _attach(page, project)
-    assert page.request.post("/api/docs/create", data={"title": "Other", "content": "= Other", "project_id": project}).ok
+    assert page.request.post(f"/api/projects/{project}/docs", data={"title": "Other", "content": "= Other"}).ok
     _open_paper(page)
     page.locator('.sbRail [data-rail="ws"]').click()
     _select(page, 1, "Each roof", "outlet")
-    page.get_by_role("button", name="Quote in text").click()
+    page.get_by_role("button", name="Quote", exact=True).click()
     page.locator("#toast .toast").hover()  # keeps the message
     page.locator("#wsFiles .doc .t", has_text="Other").first.dispatch_event("click")
     expect(page.locator("#cm .cm-content")).to_have_text("= Other")
@@ -412,6 +366,6 @@ def test_the_paper_fits_at_a_large_interface_size(page):
     _attach(page, project)
     _open_paper(page)
     _select(page, 1, "Each roof", "outlet")
-    pane, bar = page.locator("#sourceFile").bounding_box(), page.locator(".srcMarkBar").bounding_box()
+    pane, bar = page.locator("#sourceFile").bounding_box(), page.locator(".srcQuoteBar").bounding_box()
     assert pane["x"] <= bar["x"] and bar["x"] + bar["width"] <= pane["x"] + pane["width"]
     assert page.locator(".srcPages").evaluate("e => e.scrollWidth <= e.clientWidth")

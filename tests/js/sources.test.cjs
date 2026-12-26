@@ -43,7 +43,7 @@ function setupText() {
   const c = vm.createContext({ zoteroNorm: s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), zoteroNormDoi: s => String(s || '').toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, ''), srcPlain: s => String(s || '') })
   vm.runInContext(slice(read('paste-table.js'), 'function typstCellText', '\n}') + '\n}\n' + slice(read('cite-lookup.js'), 'const citeArxiv', 'async function citeProjectTexts') +
     slice(read('source-cite.js'), 'const srcPlainKey', 'const srcTouched') + slice(read('source-cite.js'), 'function srcCiteAt', 'function openCitedSource') +
-    slice(read('source-marks.js'), 'const SRC_HYPHEN_FIRST', 'function srcPicked') + slice(read('source-pdf.js'), 'function srcPageLabels', 'function layoutSourcePages') +
+    slice(read('source-select.js'), 'const SRC_HYPHEN_FIRST', 'function srcPicked') + slice(read('source-pdf.js'), 'function srcPageLabels', 'function layoutSourcePages') +
     slice(read('source-files.js'), 'function matchSourcePdfs', 'const srcFacts') + slice(read('source-files.js'), 'function srcIdOfText', 'const srcPdfOptions') +
     ';Object.assign(globalThis, { srcQuoteClean, srcTextLang, srcCountedLabels })', c)
   return c
@@ -95,14 +95,6 @@ test('line ends of a PDF become spaces and split words are mended', () => {
   clean('1990–/2000', '1990–2000')
   clean('rain –/and snow', 'rain – and snow')
   assert.equal(c.srcQuoteClean('at https://example.org/rain-\ngarden/\nplan now\nor 10.1234/ab-\ncd.\nThe end'), 'at https://example.org/rain-garden/plan now or 10.1234/ab-cd. The end')
-})
-
-test('a highlight finds its text again after the PDF was replaced', () => {
-  const c = setupText()
-  const at = (string, spot) => c.srcLocate(string, spot)?.join()
-  assert.equal(at('one rain two', { start: 4, end: 8, text: 'rain' }), '4,8')
-  assert.equal(at('new one rain two rain', { start: 6, end: 10, text: 'rain' }), '8,12') // the nearest
-  assert.equal(at('gone', { start: 4, end: 8, text: 'rain' }), undefined)
 })
 
 test('pages carry the numbers a reader would cite', () => {

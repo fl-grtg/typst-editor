@@ -4,7 +4,7 @@ const srcList = el('div', 'sbBody srcList')
 const srcFindState = {}
 const srcTexts = new Map() // path -> { version, text }
 let srcView = '', srcEntries = null, srcCited = {}, srcCitedAt = 0, srcTimer = 0, srcSeq = 0, srcSig = '', srcMatches = { map: new Map(), rest: [] }
-
+const srcFolded = new Set() // closed groups
 
 async function srcProjectEntries(fresh = false) { // of every .bib file as it is now; an open one counts with its unsaved text
   if (!docId || !docProject) return []
@@ -37,9 +37,9 @@ function syncSources(project, on) { // from syncWs(): the member's open project,
   }
   const shown = on && !srcOn
   srcOn = on
-  if (project) refreshSourceMarks()
   if (!on || !project) return
   if (!srcView) srcShow('list')
+  paintSources() // the paper on screen is marked in the list
   queueSources(shown ? 0 : 400)
 }
 function queueSources(wait = 400) { clearTimeout(srcTimer); srcTimer = setTimeout(loadSources, wait) }
@@ -48,11 +48,12 @@ async function loadSources() {
   if (!srcOn || !srcProject || !docId) return
   const project = srcProject, seq = ++srcSeq
   try {
+    let usage = null
     if (Date.now() - srcCitedAt > 10000) {
       srcCitedAt = Date.now()
-      api('GET', `/api/projects/${project}/bib-usage`).then(r => { if (project === srcProject) { srcCited = r.usage || {}; paintSources() } }, () => {})
+      usage = api('GET', `/api/projects/${project}/bib-usage`).then(r => { if (project === srcProject) { srcCited = r.usage || {}; paintSources() } }, () => {})
     }
-    const [entries] = await Promise.all([srcProjectEntries(), loadSourcePdfs()])
+    const [entries] = await Promise.all([srcProjectEntries(), loadSourcePdfs(), srcEntries ? null : usage]) // the first list is grouped right from the start
     if (seq !== srcSeq || project !== srcProject) return
     srcEntries = entries
     paintSources()
@@ -76,15 +77,15 @@ async function openSourceEntry(entry) { // the entry in its .bib file
 }
 
 function srcRow(entry) {
-  const row = el('div', 'srcRow'), cited = srcCited[entry.key] || 0, more = icoBtn('srcMore', ICO_MORE), pdf = srcMatches.map.get(entry)
+  const row = el('div', 'srcRow'), more = icoBtn('srcMore', ICO_MORE), pdf = srcMatches.map.get(entry)
   row.dataset.key = entry.key
   row.append(el('div', 'srcTitle', srcPlain(entry.title) || '@' + entry.key))
-  row.append(el('div', 'srcMeta', [srcPeople(entry), (/\d{4}/.exec(entry.year) || [''])[0]].filter(Boolean).join(' · ')))
-  const facts = el('div', 'srcFacts')
-  if (srcBusy.has(entry.key)) facts.append(el('span', 'srcLoading', t('sources.pdfComing')))
-  else if (pdf) facts.append(srcPdfMark(pdf))
-  facts.append(el('span', cited ? '' : 'srcNew', cited ? t(cited === 1 ? 'sources.citedOne' : 'sources.cited', { n: cited }) : t('sources.notCited')))
-  row.append(facts, more)
+  const meta = el('div', 'srcMeta')
+  meta.append(el('span', 'srcBy', [srcPeople(entry), (/\d{4}/.exec(entry.year) || [''])[0]].filter(Boolean).join(' · ')))
+  if (srcBusy.has(entry.key)) meta.append(el('span', '', t('sources.pdfComing')))
+  else if (pdf) meta.append(el('span', '', 'PDF'))
+  row.append(meta, more)
+  row.classList.toggle('on', !!pdf && activeFile === '@source/' + pdf.id)
   row.title = '@' + entry.key
   more.title = t('sources.actions'); more.setAttribute('aria-label', more.title)
   const items = () => srcRowItems(entry)
@@ -94,18 +95,13 @@ function srcRow(entry) {
   row.onclick = open; kb(row, open)
   return row
 }
-function srcPdfMark(pdf) {
-  const mark = el('span', 'srcPdfMark')
-  mark.innerHTML = '<span class="ti" data-kind="pdf" aria-hidden="true"></span>'
-  mark.append('PDF' + (pdf.marks ? ' · ' + t(pdf.marks === 1 ? 'sources.marksOne' : 'sources.marksMany', { n: pdf.marks }) : ''))
-  return mark
-}
 function srcLooseRow(pdf) { // a PDF whose entry is gone, or that never had one
-  const row = el('div', 'srcRow'), more = icoBtn('srcMore', ICO_MORE), facts = el('div', 'srcFacts')
+  const row = el('div', 'srcRow'), more = icoBtn('srcMore', ICO_MORE), meta = el('div', 'srcMeta')
   row.dataset.pdf = pdf.id
   row.append(el('div', 'srcTitle', pdf.title || (pdf.key ? '@' + pdf.key : t('sources.paper'))))
-  facts.append(srcPdfMark(pdf))
-  row.append(facts, more)
+  meta.append(el('span', 'srcBy'), el('span', '', 'PDF'))
+  row.append(meta, more)
+  row.classList.toggle('on', activeFile === '@source/' + pdf.id)
   more.title = t('sources.actions'); more.setAttribute('aria-label', more.title)
   more.onclick = e => { e.stopPropagation(); window.showMenuAt(more, sourceTabMenu(pdf.id), 'left') }
   const open = () => openSourceTab(pdf.id).catch(e => toast(e.message))
@@ -124,21 +120,36 @@ function srcRowItems(entry) {
   return items
 }
 
+function srcGroup(name, label, rows, count = rows.length) { // folds like the files in the comments panel
+  const group = el('details', 'reviewGroup'), head = el('summary', 'reviewFile')
+  group.open = !srcFolded.has(name)
+  group.ontoggle = () => { if (group.isConnected) srcFolded[group.open ? 'delete' : 'add'](name) }
+  head.append(navGlyph(ICO_NEXT), el('span', 'reviewPath', label), el('small', null, count))
+  group.append(head, ...rows)
+  return group
+}
 function paintSources(now = false) {
   if (!srcEntries || !srcOn) return
   const q = srcQuery.value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean)
   srcClear.hidden = !srcQuery.value
   srcMatches = matchSourcePdfs(srcEntries, srcPdfs || [])
-  const sig = JSON.stringify([q, srcEntries, srcCited, srcPdfs, [...srcBusy], langCur, srcMayAttach()])
+  const sig = JSON.stringify([q, srcEntries, srcCited, srcPdfs, [...srcBusy], langCur, srcMayAttach(), isSourceTab(activeFile) && activeFile])
   if (sig === srcSig && !now) return
   srcSig = sig
   const label = e => (srcPeople(e) || e.title || e.key).toLowerCase()
   const hits = srcEntries.filter(e => { const text = srcWords(e); return words.every(w => text.includes(w)) })
     .sort((a, b) => label(a).localeCompare(label(b)) || a.year.localeCompare(b.year))
   const top = srcList.scrollTop, focus = srcList.contains(document.activeElement) ? document.activeElement.closest('.srcRow')?.dataset.key : null
-  srcList.replaceChildren(...hits.slice(0, 300).map(srcRow))
+  srcList.replaceChildren()
+  let room = 300
+  for (const [name, key, group] of [['cited', 'sources.cited', hits.filter(e => srcCited[e.key])], ['new', 'sources.notCited', hits.filter(e => !srcCited[e.key])]]) {
+    if (!group.length) continue
+    const rows = group.slice(0, room)
+    room -= rows.length
+    srcList.append(srcGroup(name, t(key), rows.map(srcRow), group.length))
+  }
   const loose = srcMatches.rest.filter(p => words.every(w => (p.title + ' ' + p.key).toLowerCase().includes(w)))
-  if (loose.length) srcList.append(el('h3', 'srcHead', t('sources.loose')), ...loose.map(srcLooseRow))
+  if (loose.length) srcList.append(srcGroup('loose', t('sources.loose'), loose.map(srcLooseRow)))
   if (hits.length > 300) srcList.append(el('div', 'histEmpty', t('sources.tooMany', { n: hits.length - 300 })))
   if (!hits.length && !loose.length) {
     const empty = el('div', 'histEmpty', t(srcEntries.length ? 'sources.noMatch' : 'sources.empty'))
