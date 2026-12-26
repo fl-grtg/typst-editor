@@ -5,7 +5,7 @@ let gridPdf = null, gridThumbs = new Map() // pictures of the overview belong to
 
 function viewOpen() {
   const box = viewBox = el('section')
-  box.id = 'presenter'
+  box.id = 'presenter'; box.tabIndex = -1
   box.setAttribute('aria-label', t('presentation.presenter'))
   const top = el('div', 'pnTop'), side = el('div', 'pnSide')
   const place = el('div', 'pnPlace'), day = el('time', 'pnDay'), run = el('span', 'pnRun')

@@ -19,7 +19,8 @@ body.pvwin.present #pvTools { display: none !important; }
 body.pvwin.present:hover #presentHint { display: block; position: absolute; left: 50%; top: 16px; transform: translateX(-50%); max-width: calc(100% - 32px); margin: 0; padding: 8px 14px; border-radius: var(--r-md); background: var(--ink); color: var(--on-ink); font-size: 13px; text-align: center; pointer-events: none; }
 html:fullscreen body.pvwin.present #presentHint { display: none; }
 
-/* Bar */
+/* Bar: above the presenter view and the overview */
+#presentBar { z-index: calc(var(--z-modal) + 1); }
 #presentBar > i { width: 1px; height: 20px; margin: 0 4px; background: var(--line-2); }
 #presentBar button[aria-pressed="true"], #presentBar button[aria-expanded="true"] { background: var(--active-bg); color: var(--active-fg); }
 #presentCount small { display: block; font-size: 11px; font-weight: 500; color: var(--sub); }
@@ -32,6 +33,7 @@ html:fullscreen body.pvwin.present #presentHint { display: none; }
 
 /* Presenter view */
 #presenter { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 14px 22px; padding: 14px 22px 78px; background: var(--bg); color: var(--text); }
+#presenter:focus { outline: none; }
 .pnTop { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-height: 40px; font-variant-numeric: tabular-nums; }
 .pnPlace { font-size: 17px; font-weight: 600; }
 .pnGap { flex: 1; }

@@ -205,7 +205,7 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
     layer = null
     l.close()
     $(LAYERS[l.name].button)?.removeAttribute('aria-expanded')
-    if (inside) (presenter ? $('presentNotes') : $('preview'))?.focus({ preventScroll: true })
+    if (inside) (presenter ? viewBox : $('preview'))?.focus({ preventScroll: true })
     return true
   }
   document.addEventListener('pointerdown', e => { if (layer && layer.name !== 'overview' && !layer.box.contains(e.target) && !e.target.closest('#presentBar,#toast')) closeLayer() }, true)
@@ -221,7 +221,7 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
     document.body.classList.toggle('presenter', v)
     if (v) {
       viewOpen(); fit(); repaint()
-      $('presentNotes').focus({ preventScroll: true })
+      viewBox.focus({ preventScroll: true })
       await audience()
     } else {
       if (pvWin?.talk) pvWinClose()
