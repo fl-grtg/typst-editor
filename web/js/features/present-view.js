@@ -16,8 +16,11 @@ function viewOpen() {
   const show = el('button', 'pnShow')
   show.id = 'presentAudience'; show.type = 'button'
   show.onclick = () => window.Present.audience()
-  top.append(place, show, el('span', 'pnGap'), day, run, pause, reset)
-  const now = viewPane('presentNow', 'presentation.now'), next = viewPane('presentNextSlide', 'presentation.nextSlide')
+  const times = el('div', 'pnTimes')
+  times.append(day, run, pause, reset, show)
+  top.append(place, el('span', 'pnTitle', docTitle), times)
+  const now = viewPane('presentNow'), next = viewPane('presentNextSlide', 'presentation.nextSlide')
+  now.pane.setAttribute('role', 'group'); now.pane.setAttribute('aria-label', t('presentation.now'))
   now.stage = inkStage(); now.frame.append(now.stage.box, el('span', 'pnBlank'))
   const notes = el('div', 'pnNotes')
   notes.id = 'presentNotes'; notes.tabIndex = 0
@@ -29,11 +32,11 @@ function viewOpen() {
   viewTick = setInterval(viewClock, 500)
 }
 function viewPane(id, key) {
-  const pane = el('div', 'pnPane'), head = el('h2', '', t(key)), room = el('div', 'pnRoom'), frame = el('div', 'pnFrame'), canvas = el('canvas')
+  const pane = el('div', 'pnPane'), head = key && el('h2', '', t(key)), room = el('div', 'pnRoom'), frame = el('div', 'pnFrame'), canvas = el('canvas')
   pane.id = id
   canvas.width = canvas.height = 0
   canvas.setAttribute('role', 'img')
-  frame.append(canvas); room.append(frame); pane.append(head, room)
+  frame.append(canvas); room.append(frame); pane.append(...head ? [head] : [], room)
   return { pane, head, room, frame, canvas }
 }
 function viewClose() {
@@ -76,6 +79,7 @@ function viewPaint() {
   now.frame.lastChild.textContent = P.blank() ? t(P.blank() === 'black' ? 'presentation.isBlack' : 'presentation.isWhite') : ''
   next.head.textContent = t(!more ? 'presentation.end' : at.step < at.steps ? 'presentation.nextStep' : 'presentation.nextSlide')
   next.room.hidden = !more
+  next.room.style.setProperty('--next', P.ratio(k + 1))
   const text = P.notes()
   if (notes.dataset.text !== text || !notes.firstChild) {
     notes.dataset.text = text

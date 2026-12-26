@@ -55,6 +55,8 @@ def test_presenter_view_and_audience_stay_in_step(page):
     _deck(page, "e2e_talk1")
     popup = _audience(page)
     popup.wait_for_function(SHOWN, arg=1)
+    popup.set_viewport_size({"width": 1600, "height": 1000})  # taller than this window: the slide fills it all the same
+    popup.wait_for_function("() => { const r = document.querySelector('#preview .pvPage:not([hidden])').getBoundingClientRect(); return Math.abs(r.width - 1600) < 2 && Math.abs(r.top - (1000 - r.bottom)) < 2 }")
     expect(page.locator("#presentPlace")).to_have_text("Slide 1 of 3 · Step 1 of 2")
     expect(page.locator("#presentNotes")).to_have_text("Greet everyone")
     expect(page.locator("#presentNow canvas")).to_have_attribute("data-page", "1")

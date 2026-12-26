@@ -1,5 +1,6 @@
 /* Presenting (js/features/presentation.js, present-*.js). The slide itself: 65-preview.css.
    In the audience's window <body> also has .pvwin. */
+body.pvwin.present #rightCol { height: 100%; } /* not --visible-height: that is the main window's */
 body.pvwin.present #preview { padding: 0; }
 body.pvwin.present #pvTools { display: none !important; }
 
@@ -20,7 +21,7 @@ body.pvwin.present:hover #presentHint { display: block; position: absolute; left
 html:fullscreen body.pvwin.present #presentHint { display: none; }
 
 /* Bar: above the presenter view and the overview */
-#presentBar { z-index: calc(var(--z-modal) + 1); }
+#presentBar { left: var(--talk-x, 50%); z-index: calc(var(--z-modal) + 1); }
 #presentBar > i { width: 1px; height: 20px; margin: 0 4px; background: var(--line-2); }
 #presentBar button[aria-pressed="true"], #presentBar button[aria-expanded="true"] { background: var(--active-bg); color: var(--active-fg); }
 #presentCount small { display: block; font-size: 11px; font-weight: 500; color: var(--sub); }
@@ -31,51 +32,63 @@ html:fullscreen body.pvwin.present #presentHint { display: none; }
 #presentBar #presentPens [data-color][aria-pressed="true"] { background: none; }
 #presentPens [data-color][aria-pressed="true"]::before { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--pen); }
 
-/* Presenter view */
-#presenter { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 14px 22px; padding: 14px 22px 78px; background: var(--bg); color: var(--text); }
+/* Presenter view: built like the editor, with its top bar, the preview's ground and a side panel */
+body.presenter { --pn-side: clamp(300px, 32vw, 560px); --talk-x: calc((100% - var(--pn-side)) / 2); } /* bar and cards over the slide */
+#presenter { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; grid-template-columns: minmax(0, 1fr) var(--pn-side); grid-template-rows: var(--bar) minmax(0, 1fr); background: var(--bg); color: var(--text); }
 #presenter:focus { outline: none; }
-.pnTop { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-height: 40px; font-variant-numeric: tabular-nums; }
-.pnPlace { font-size: 17px; font-weight: 600; }
-.pnGap { flex: 1; }
-.pnDay { font-size: 17px; color: var(--sub); margin-right: 14px; }
-.pnRun { font-size: 28px; font-weight: 650; letter-spacing: -.01em; }
-.pnTop button { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; height: 36px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); }
-.pnTop button:hover { background: var(--hover); }
-.pnTop .pnShow { margin-left: 10px; padding: 0 14px; font-size: 13px; font-weight: 600; background: var(--card); border: 1px solid var(--line-2); }
-#presenter h2, #remote h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--sub); }
+.pnTop { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: center; gap: 12px; min-width: 0; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pnPlace { font-size: 13.5px; font-weight: 600; }
+.pnTitle { overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; font-weight: 600; }
+.pnTimes { grid-column: 3; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.pnDay { font-size: 13.5px; color: var(--sub); }
+.pnRun { margin: 0 4px 0 14px; font-size: 21px; font-weight: 650; letter-spacing: -.01em; }
+.pnTop button { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--sub); }
+.pnTop button:hover { background: var(--hover); color: var(--text); }
+.pnTop button:active { background: var(--press); }
+.pnTop .pnShow { margin-left: 8px; padding: 0 10px; font-size: 13px; font-weight: 600; color: var(--text); background: var(--card); border: 1px solid var(--line-2); }
+#remote h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--sub); }
+#presenter h2 { flex: none; margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--sub); }
 .pnPane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .pnRoom { flex: 1; min-height: 0; }
 .pnRoom[hidden] { display: none; }
-.pnFrame { position: relative; background: #fff; border-radius: 3px; box-shadow: 0 0 0 1px var(--line-2), var(--sh-1); overflow: hidden; }
+#presentNow { padding: 16px 16px 72px; background: var(--pv); }
+#presentNow .pnRoom { display: flex; align-items: center; justify-content: center; }
+.pnFrame { position: relative; flex: none; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
 .pnFrame canvas { display: block; width: 100%; height: 100%; }
 .pnBlank { display: none; }
 .pnFrame[data-blank]:not([data-blank=""]) canvas { opacity: .25; }
 .pnFrame[data-blank]:not([data-blank=""]) .pnBlank { display: block; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 14px; border-radius: var(--r-md); background: var(--ink); color: var(--on-ink); font-size: 14px; font-weight: 600; white-space: nowrap; pointer-events: none; }
-.pnSide { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-#presentNextSlide { flex: 0 1 42%; margin-bottom: 18px; }
-.pnNotes { flex: 1; min-height: 0; overflow: auto; font-size: 19px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: var(--r-xs); }
-.pnNotes.none { font-size: 14px; color: var(--sub); }
+.pnSide { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
+#presentNextSlide { flex: none; padding: 14px 16px 16px; border-bottom: 1px solid var(--line); }
+#presentNextSlide .pnRoom { flex: none; height: min(38vh, calc((var(--pn-side) - 32px) * var(--next, .5625))); }
+.pnSide > h2 { padding: 14px 16px 0; }
+.pnNotes { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 16px; font-size: 19px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.pnNotes.none { font-size: 13px; color: var(--sub); }
 .pnNotes:focus { outline: none; }
-.pnNotes:focus-visible { box-shadow: 0 0 0 2px var(--line-2); }
+.pnNotes:focus-visible { box-shadow: inset 0 0 0 2px var(--line-2); }
 body.presenter #presentBar { opacity: 1; pointer-events: auto; }
 @media (max-width: 860px) { /* narrow window: one column, the next slide gives way to the notes */
-  #presenter { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1.2fr) minmax(0, 1fr); }
-  #presentNextSlide { display: none; }
+  #presenter { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--bar) minmax(0, 1.2fr) minmax(0, 1fr); }
+  .pnSide { border-left: 0; border-top: 1px solid var(--line); }
+  #presentNow { padding-bottom: 16px; }
+  .pnNotes { padding-bottom: 72px; }
+  #presentNextSlide, .pnTitle { display: none; }
+  body.presenter { --talk-x: 50%; }
 }
 
 /* Overview */
-#presentGrid { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); align-content: start; gap: 18px; padding: 24px 24px 84px; overflow: auto; background: var(--bg); }
+#presentGrid { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); align-content: start; gap: 18px; padding: 24px 24px 84px; overflow: auto; background: var(--pv); }
 #presentGrid button { display: block; min-width: 0; padding: 6px; border: 0; border-radius: var(--r-md); background: none; color: var(--sub); text-align: left; content-visibility: auto; contain-intrinsic-size: auto 160px; }
 #presentGrid button:hover { background: var(--hover); }
 #presentGrid button:focus-visible { outline: 2px solid var(--acc); outline-offset: 0; }
 #presentGrid [aria-current] { background: var(--sel); color: var(--text); }
-.pgPic { display: block; background: #fff; border-radius: 3px; box-shadow: 0 0 0 1px var(--line-2); overflow: hidden; }
+.pgPic { display: block; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
 .pgPic canvas { display: block; width: 100%; height: 100%; }
 .pgNum { display: flex; justify-content: space-between; margin: 6px 2px 0; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pgNum small { font-weight: 500; }
 
 /* Cards over the bar: keys, phone */
-.talkCard { position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: calc(var(--z-modal) + 1); max-width: calc(100vw - 24px); max-height: calc(100dvh - 100px); overflow: auto; padding: 16px 20px 18px; border-radius: var(--r-lg); background: var(--card); color: var(--text); box-shadow: var(--sh-modal); }
+.talkCard { position: fixed; left: var(--talk-x, 50%); bottom: calc(76px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: calc(var(--z-modal) + 1); max-width: calc(100vw - 24px); max-height: calc(100dvh - 100px); overflow: auto; padding: 16px 20px 18px; border-radius: var(--r-lg); background: var(--card); color: var(--text); box-shadow: var(--sh-modal); }
 .talkCard:focus { outline: none; }
 .talkCard h2 { margin: 0 0 12px; font-size: 15px; }
 .talkCard p { margin: 12px 0 0; font-size: 13px; color: var(--sub); }
