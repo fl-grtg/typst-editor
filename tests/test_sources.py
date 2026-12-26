@@ -6,7 +6,6 @@ import json
 import os
 import socket
 import time
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +15,7 @@ from conftest import login, make_doc, project_of, register_user
 from fastapi import HTTPException
 
 from backend import db, deps
-from backend.services import cite_lookup, quota, source_fetch, sources, zotero_bib
+from backend.services import cite_lookup, project_files, quota, source_fetch, sources, zotero_bib
 
 PDF = b"%PDF-1.4\n" + b"x" * 3000
 
@@ -33,6 +32,12 @@ def setup_project(c, owner: str, *members: tuple[str, str]) -> str:
 
 def put(c, pid: str, key: str = "a2020", data: bytes = PDF, **params: str) -> httpx.Response:
     return c.put(f"/api/projects/{pid}/source-pdfs", params={"key": key, **params}, content=data)
+
+
+def drop(c, pid: str, source_id: str = "", **entry: str) -> str:
+    r = c.post(f"/api/projects/{pid}/source-pdfs/remove", json={"source_id": source_id, "name": "Roofs", **entry})
+    assert r.status_code == 200, r.text
+    return r.json()["trash_id"]
 
 
 def files(pid: str) -> list[str]:
@@ -62,8 +67,9 @@ def test_upload_read_replace_and_remove(c):
     listed = c.get(f"/api/projects/{pid}/source-pdfs").json()
     assert [(s["key"], s["size"]) for s in listed["sources"]] == [("a2020", len(PDF) + 4)]
     assert len(files(pid)) == 1
-    assert c.delete(f"/api/projects/{pid}/source-pdfs/{source['id']}").status_code == 200
-    assert sources.purge_removed(datetime.now(UTC) + timedelta(days=2)) == 1
+    drop(c, pid, source["id"])
+    assert len(files(pid)) == 1 and quota.user_bytes("own1") > before  # in the trash
+    assert c.delete("/api/trash").status_code == 200
     assert files(pid) == [] and quota.user_bytes("own1") == before
 
 
@@ -110,7 +116,7 @@ def test_rights_follow_the_project(c):
     login(c, "rev4")
     assert c.get(f"{url}/{sid}/pdf").status_code == 200
     assert put(c, pid, key="c").status_code == 403
-    assert c.delete(f"{url}/{sid}").status_code == 403
+    assert c.post(f"{url}/remove", json={"source_id": sid, "name": "x"}).status_code == 403
     assert c.patch(f"{url}/{sid}", json={"key": "z"}).status_code == 403
     assert c.post(f"{url}/fetch", json={"q": "10.1000/a", "key": "z"}).status_code == 403
     login(c, "out4")
@@ -201,8 +207,7 @@ def test_highlights_are_limited_count_as_storage_and_go_with_the_pdf(c, monkeypa
     monkeypatch.setattr(quota, "quota_cap", lambda: quota.user_bytes("own1c") + 50)
     assert c.patch(f"{url}/{made['id']}", json={"note": "n" * 200}).status_code == 413
     assert c.patch(f"{url}/{made['id']}", json={"note": ""}).status_code == 200
-    assert c.delete(f"/api/projects/{pid}/source-pdfs/{sid}").status_code == 200
-    assert sources.purge_removed(datetime.now(UTC) + timedelta(days=2)) == 1
+    assert c.delete("/api/trash/" + drop(c, pid, sid)).status_code == 200
     con = db.connect()
     try:
         assert con.execute("SELECT COUNT(*) FROM source_marks WHERE source_id=?", (sid,)).fetchone()[0] == 0
@@ -348,35 +353,40 @@ def test_fetch_stores_the_free_pdf_of_an_arxiv_paper(c, net):
     assert len(files(pid)) == 1  # the one it had stays
 
 
-def test_a_removed_source_comes_back_whole(c):
+def test_a_removed_source_goes_to_the_trash_and_comes_back_whole(c):
     pid = setup_project(c, "own9z", ("ed9z", "editor"), ("rev9z", "reviewer"))
     url, bib = f"/api/projects/{pid}/source-pdfs", f"/api/projects/{pid}/files/refs.bib"
     text = "@book{a, year={2001}}\n\n@book{b, year={2002}}\n\n@book{c, year={2003}}"
     assert c.put(bib, content=text.encode()).status_code == 200
     login(c, "ed9z")
-    sid = c.put(url, params={"key": "b"}, content=PDF).json()["id"]
-    cut = c.post(url + "/entries/cut", json={"path": "refs.bib", "key": "b"}).json()
-    assert c.get(bib).text == text.replace("@book{b, year={2002}}\n\n", "") and cut["following"] == "c"
-    assert c.post(url + "/entries/cut", json={"path": "refs.bib", "key": "b"}).status_code == 404
-    assert c.delete(f"{url}/{sid}").status_code == 200
+    sid = put(c, pid, key="b").json()["id"]
+    gone = drop(c, pid, sid, path="refs.bib", key="b")
+    assert c.get(bib).text == text.replace("@book{b, year={2002}}\n\n", "")
     assert c.get(url).json()["sources"] == [] and c.get(f"{url}/{sid}/pdf").status_code == 404
-    for _ in range(2):  # a second undo changes nothing
-        assert c.post(url + "/entries/put", json={"path": "refs.bib", **cut}).status_code == 200
-        assert c.post(f"{url}/{sid}/restore").status_code == 200
-        assert c.get(bib).text == text
-    assert [s["key"] for s in c.get(url).json()["sources"]] == ["b"] and c.get(f"{url}/{sid}/pdf").content == PDF
-    login(c, "rev9z")
-    assert c.post(url + "/entries/cut", json={"path": "refs.bib", "key": "b"}).status_code == 403
-    assert c.post(url + "/entries/put", json={"path": "refs.bib", **cut}).status_code == 403
-    login(c, "ed9z")
-    assert c.delete(f"{url}/{sid}").status_code == 200
-    other = c.put(url, params={"key": "b"}, content=PDF).json()["id"]
-    assert other != sid and c.post(f"{url}/{sid}/restore").status_code == 200  # its entry has another PDF now
-    assert sorted(s["key"] for s in c.get(url).json()["sources"]) == ["", "b"]
-    assert c.delete(f"{url}/{sid}").status_code == 200
+    entry = c.get("/api/docs").json()["trash"][0]
+    assert (entry["id"], entry["kind"], entry["title"], entry["project_id"]) == (gone, "source", "Roofs", pid)
+    assert c.get(f"/api/trash/{gone}").json()["content"].startswith("@book{b,")
     assert sources.purge_removed() == 0
-    assert sources.purge_removed(datetime.now(UTC) + timedelta(days=2)) == 1
-    assert c.post(f"{url}/{sid}/restore").status_code == 404
+    login(c, "own9z")
+    assert c.post(f"/api/trash/{gone}/restore").status_code == 404  # in the trash of who removed it
+    login(c, "ed9z")
+    assert c.post(f"/api/trash/{gone}/restore").json()["kind"] == "source"
+    assert c.post(f"/api/trash/{gone}/restore").status_code == 404
+    assert c.get(bib).text == text and c.get("/api/docs").json()["trash"] == []
+    assert [s["key"] for s in c.get(url).json()["sources"]] == ["b"] and c.get(f"{url}/{sid}/pdf").content == PDF
+    refused = [({"path": "refs.bib", "key": "none"}, 404), ({"path": "other.bib", "key": "b"}, 404), ({}, 422), ({"source_id": "s_none"}, 404)]
+    assert all(c.post(url + "/remove", json={"name": "x", **body}).status_code == status for body, status in refused)
+    login(c, "rev9z")
+    assert c.post(url + "/remove", json={"path": "refs.bib", "key": "b", "name": "x"}).status_code == 403
+    login(c, "ed9z")
+    gone = drop(c, pid, sid)
+    assert c.get("/api/docs").json()["trash"][0]["title"] == "Roofs.pdf" and c.get(f"/api/trash/{gone}").json()["binary"]
+    assert put(c, pid, key="b").json()["id"] != sid
+    assert c.post("/api/trash/restore", json={"ids": [gone]}).json()["restored"] == [gone]  # its entry has another PDF now
+    assert sorted(s["key"] for s in c.get(url).json()["sources"]) == ["", "b"]
+    gone = drop(c, pid, path="refs.bib", key="b")
+    assert c.delete(bib, params={"version": project_files.version(c.get(bib).content)}).status_code == 200
+    assert c.post(f"/api/trash/{gone}/restore").status_code == 404 and c.get("/api/docs").json()["trash"]  # kept until its file is back
 
 
 def test_a_cut_entry_at_the_end_comes_back():

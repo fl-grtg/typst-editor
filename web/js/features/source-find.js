@@ -14,117 +14,95 @@ const PAPER_SORTS = { '': 'sources.sortBest', cited: 'sources.sortCited', new: '
 const PAPER_LANGS = ['en', 'de', 'fr', 'es', 'it', 'nl', 'pl', 'pt', 'zh', 'ja']
 const paperNumber = n => n.toLocaleString(document.documentElement.lang || undefined)
 const paperLang = code => new Intl.DisplayNames([document.documentElement.lang || 'en'], { type: 'language' }).of(code)
-function paperYears({ from, to }) { return from && to ? from === to ? String(from) : from + '–' + to : from ? t('sources.since', { year: from }) : to ? t('sources.until', { year: to }) : '' }
 const paperNarrowed = f => !!(f.from || f.to || f.kinds?.length || f.author || f.cited || f.lang || f.titleOnly || f.free)
 const paperAsk = f => new URLSearchParams(Object.entries({ q: f.q, year_from: f.from, year_to: f.to, type: f.kinds?.join(','), author: f.author, cited: f.cited, language: f.lang, title: f.titleOnly, free: f.free, sort: f.sort }).filter(([, v]) => v))
 
-// The row of filters. Each opens a small menu; a change counts once that menu closes.
+// The filters beside the results, all in sight. A finished change searches again.
 function mountPaperFilters(state, changed) {
-  const bar = el('div', 'paperChips'), paints = [], sig = () => paperAsk({ ...state, q: '' }).toString()
-  const paint = () => paints.forEach(run => run())
+  const rail = el('div', 'galRail'), head = el('div', 'galCap', t('comments.filters')), clear = el('button', 'paperClear', t('sources.clearFilters')), box = el('div', 'paperFilters'), paints = []
+  const paint = () => { for (const run of paints) run(); clear.hidden = !paperNarrowed(state) }
   const done = () => { paint(); changed() }
-  const chip = (text, on) => {
-    const b = el('button', 'paperChip'), label = el('span')
-    b.type = 'button'; b.append(label)
-    paints.push(() => { label.textContent = text(); b.classList.toggle('on', on()) })
-    return b
-  }
-  const menu = (name, text, on, fill) => {
-    const b = chip(() => text() || t(name), on), pop = el('div', 'panelMenu')
-    let before = ''
-    b.append(navGlyph(ICO_NEXT)); b.setAttribute('aria-haspopup', 'dialog')
-    pop.classList.add('paperPop'); pop.popover = 'auto'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', t(name))
-    b.popoverTargetElement = pop
-    pop.onsubmit = e => { e.preventDefault(); pop.hidePopover() }
-    pop.addEventListener('beforetoggle', e => {
-      const open = e.newState === 'open', at = b.getBoundingClientRect()
-      b.setAttribute('aria-expanded', String(open))
-      if (!open) return
-      before = sig()
-      pop.replaceChildren(...fill(pop))
-      pop.style.left = Math.max(8, Math.min(at.left, innerWidth - uiPx(236) - 8)) + 'px'; pop.style.top = at.bottom + uiPx(5) + 'px'
-    })
-    pop.addEventListener('toggle', e => {
-      if (e.newState === 'open') return (pop.querySelector('input') || pop.querySelector('[aria-pressed="true"]') || pop.querySelector('button')).focus()
-      if (sig() !== before) done()
-    })
-    bar.append(b, pop)
-    return b
-  }
-  const option = (label, on, run) => {
-    const b = el('button', 'reviewOption'), check = el('span', 'reviewCheck')
-    b.type = 'button'; check.innerHTML = ICO_CHECK
-    b.append(el('span', 'reviewName', label), check)
-    b.setAttribute('aria-pressed', String(on)); b.onclick = () => run(b)
-    return b
-  }
-  const single = (pop, rows, now, set) => rows.map(([value, label]) => option(label, value === now, () => { set(value); pop.hidePopover() }))
-  const field = (label, value, set, number = true) => {
+  const row = (label, ...inputs) => { const r = el('div', 'paperFilter'); if (label) r.append(el('span', null, t(label)))
+    r.append(...inputs); box.append(r); return r }
+  const field = (key, name, hint, number = true) => { // key: in state
     const inp = el('input')
-    inp.type = number ? 'number' : 'text'; inp.value = value || ''; inp.placeholder = label; inp.setAttribute('aria-label', label)
+    inp.type = number ? 'number' : 'text'; inp.placeholder = t(hint); inp.setAttribute('aria-label', t(name) + (hint === name ? '' : ': ' + inp.placeholder))
     if (number) inp.min = 0; else inp.maxLength = 100
-    inp.oninput = () => set(number ? Math.max(0, Math.min(1e7, Math.floor(+inp.value) || 0)) : inp.value.trim())
+    inp.onchange = () => {
+      const value = number ? Math.max(0, Math.min(key === 'cited' ? 1e7 : 2200, Math.floor(+inp.value) || 0)) : inp.value.trim()
+      if (value !== (state[key] || (number ? 0 : ''))) { state[key] = value; done() }
+    }
+    paints.push(() => { inp.value = state[key] || '' })
     return inp
   }
-  const fields = (...inputs) => { const form = el('form', 'paperFields'); form.append(...inputs); if (inputs.length > 1) inputs[0].after(el('span', null, '–')); const go = el('button'); go.hidden = true; form.append(go); return form }
-  const thisYear = new Date().getFullYear()
-
-  menu('sources.year', () => paperYears(state), () => !!(state.from || state.to), pop => {
-    const set = (from, to) => { state.from = from; state.to = to }
-    return [...single(pop, [[0, t('sources.anyYear')], ...[2, 5, 10].map(n => [thisYear - n, t('sources.lastYears', { n })])], state.to ? -1 : state.from || 0, year => set(year, 0)),
-      fields(field(t('sources.fromYear'), state.from, v => { state.from = Math.min(v, 2200) }), field(t('sources.toYear'), state.to, v => { state.to = Math.min(v, 2200) }))]
-  })
-  menu('sources.kind', () => state.kinds?.length ? t(PAPER_KINDS[state.kinds[0]]) + (state.kinds.length > 1 ? ' +' + (state.kinds.length - 1) : '') : '', () => !!state.kinds?.length, () => Object.entries(PAPER_KINDS).map(([kind, label]) => option(t(label), !!state.kinds?.includes(kind), b => {
-    const on = !state.kinds?.includes(kind)
-    state.kinds = Object.keys(PAPER_KINDS).filter(k => k === kind ? on : state.kinds?.includes(k))
-    b.setAttribute('aria-pressed', String(on))
-  })))
-  menu('sources.author', () => state.author, () => !!state.author, () => [fields(field(t('sources.authorPh'), state.author, v => { state.author = v }, false))])
-  menu('sources.citations', () => state.cited ? '≥ ' + paperNumber(state.cited) : '', () => !!state.cited, pop => [
-    ...single(pop, [[0, t('sources.anyNumber')], ...[10, 100, 1000].map(n => [n, t('sources.atLeast', { n: paperNumber(n) })])], state.cited || 0, n => { state.cited = n }),
-    fields(field(t('sources.ownNumber'), state.cited, v => { state.cited = v }))])
-  menu('sources.language', () => state.lang && paperLang(state.lang), () => !!state.lang, pop => single(pop, [['', t('sources.anyLanguage')], ...PAPER_LANGS.map(code => [code, paperLang(code)])], state.lang || '', code => { state.lang = code }))
-  for (const [name, label, hint] of [['titleOnly', 'sources.titleOnly', 'sources.titleOnlyHint'], ['free', 'sources.onlyFree', 'sources.onlyFreeHint']]) {
-    const b = chip(() => t(label), () => !!state[name])
-    b.title = t(hint)
-    paints.push(() => b.setAttribute('aria-pressed', String(!!state[name])))
-    b.onclick = () => { state[name] = !state[name]; done() }
-    bar.append(b)
+  const list = (key, name, rows) => {
+    const sel = el('select')
+    sel.setAttribute('aria-label', t(name))
+    sel.append(...rows.map(([value, label]) => { const o = el('option', null, label); o.value = value; return o }))
+    sel.onchange = () => { state[key] = sel.value; done() }
+    paints.push(() => { sel.value = state[key] || ''; sel.classList.toggle('set', !!sel.value) })
+    return sel
   }
-  const clear = el('button', 'paperClear', t('sources.clearFilters'))
+  const check = (label, on, set, hint) => {
+    const l = el('label', 'paperCheck'), inp = el('input')
+    inp.type = 'checkbox'; inp.onchange = () => { set(inp.checked); done() }
+    paints.push(() => { inp.checked = on() })
+    if (hint) l.title = t(hint)
+    l.append(inp, t(label))
+    return l
+  }
+  row('sources.year', field('from', 'sources.year', 'sources.fromYear'), field('to', 'sources.year', 'sources.toYear'))
+  row('sources.author', field('author', 'sources.author', 'sources.authorPh', false))
+  row('').append(check('sources.titleOnly', () => !!state.titleOnly, on => { state.titleOnly = on }, 'sources.titleOnlyHint'), check('sources.onlyFree', () => !!state.free, on => { state.free = on }, 'sources.onlyFreeHint'))
+  row('sources.citations', field('cited', 'sources.citations', 'sources.leastPh'))
+  row('sources.language', list('lang', 'sources.language', [['', t('sources.anyLanguage')], ...PAPER_LANGS.map(code => [code, paperLang(code)])]))
+  row('sources.kind').append(...Object.entries(PAPER_KINDS).map(([kind, label]) => check(label, () => !!state.kinds?.includes(kind), on => { state.kinds = Object.keys(PAPER_KINDS).filter(k => k === kind ? on : state.kinds?.includes(k)) })))
   clear.type = 'button'
   clear.onclick = () => { Object.assign(state, { from: 0, to: 0, kinds: [], author: '', cited: 0, lang: '', titleOnly: false, free: false }); done() }
-  paints.push(() => { clear.hidden = !paperNarrowed(state) })
-  bar.append(clear)
-  menu('sources.sort', () => t(PAPER_SORTS[state.sort || '']) || t('sources.sort'), () => false, pop => single(pop, Object.entries(PAPER_SORTS).map(([value, label]) => [value, t(label)]), state.sort || '', value => { state.sort = value })).classList.add('paperSort')
+  head.append(clear); rail.append(head, box)
+  const sort = list('sort', 'sources.sort', Object.entries(PAPER_SORTS).map(([value, label]) => [value, t(label)]))
+  sort.classList.add('paperSort')
   paint()
-  return bar
+  return { rail, sort }
 }
 
 // entries(): of the project's .bib files, fresh. add(paper) and cite(entry) may reject: the message lands at the paper.
 // Without cite the pane stays open and add() shows the paper elsewhere at once; coming(paper): it is still on its way.
-function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () => false, add, cite }) {
+function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () => false, add, cite, close, upload }) {
   pane.replaceChildren()
   pane.classList.add('paperPane')
-  const form = el('form', 'paperHead'), inp = el('input'), go = icoBtn('srcAct', ICO_NEXT), body = el('div', 'paperBody'), out = el('div', 'paperList'), side = el('div', 'paperSide'), foot = el('div', 'paperFoot'), total = el('span')
+  const form = el('form', 'paperHead'), inp = el('input'), go = el('button', 'btn', t('sources.search')), bar = el('div', 'paperBar'), total = el('span'), tune = el('button', 'btn', t('comments.filters')), out = el('div', 'paperList'), foot = el('div', 'paperFoot'), pick = el('button', 'btn')
   inp.type = 'search'; inp.value = state.q || ''; inp.placeholder = t('sources.findPh'); inp.maxLength = 300; inp.autocomplete = 'off'; inp.enterKeyHint = 'search'
   inp.setAttribute('aria-label', inp.placeholder)
-  go.type = 'submit'; go.title = t('sources.search'); go.setAttribute('aria-label', go.title)
-  form.append(navGlyph(navIcons.search), inp, go)
+  go.type = 'submit'; form.append(inp, go)
+  const tuned = () => { const n = ['from', 'to', 'author', 'cited', 'lang', 'titleOnly', 'free'].filter(key => state[key]).length + (state.kinds?.length || 0); tune.textContent = t('comments.filters') + (n ? ' · ' + n : '') }
+  const filters = mountPaperFilters(state, () => { tuned(); if (state.papers || inp.value.trim() || state.author) start() })
+  tuned(); tune.type = 'button'; tune.classList.add('paperTune'); tune.setAttribute('aria-expanded', 'false')
+  tune.onclick = () => tune.setAttribute('aria-expanded', String(pane.classList.toggle('tuning')))
   out.setAttribute('aria-live', 'polite'); total.setAttribute('role', 'status')
-  body.append(out, side); foot.append(total)
+  bar.append(tune, total, filters.sort)
+  if (upload) {
+    const b = icoBtn('galRow', welcomeIcon(wIco('upload'), 16)), box = el('div', 'galFoot')
+    b.type = 'button'; b.append(t('sources.uploadPdf')); b.onclick = upload; box.append(b); filters.rail.append(box)
+  }
+  pick.type = 'button'; pick.classList.add('primary')
   if (controls) foot.append(controls)
-  const filters = mountPaperFilters(state, () => { if (state.papers || inp.value.trim() || state.author) start(); else inp.focus() })
-  pane.append(form, filters, body, foot)
+  if (close) { const b = el('button', 'btn', t('common.close')); b.type = 'button'; b.onclick = close; foot.append(b) }
+  foot.append(pick)
+  pane.append(filters.rail, form, bar, out, foot)
 
-  let known = [], seq = 0, wide = null, failed = null, moved = false
-  const cardOf = id => [...out.querySelectorAll('.paperCard')].find(card => card.dataset.id === id)
-  const act = paper => { // what its buttons do now: { label, icon, run }
-    const entry = paperEntry(known, paper), has = entry || coming(paper)
-    if (cite && entry) return { label: t('sources.cite'), icon: SRC_QUOTE_ICON, entry, run: () => cite(entry) }
-    if (has) return { label: t('sources.inProject'), icon: ICO_CHECK, entry }
-    if (!canAdd()) return null
-    return { label: t(cite ? 'sources.addCite' : 'sources.add'), icon: ICO_PLUS, run: () => cite ? add(paper).then(refresh) : add(paper) }
+  let known = [], seq = 0, failed = null, moved = false
+  const paperOf = id => state.papers?.find(p => p.id === id), cardOf = id => [...out.querySelectorAll('.paperCard')].find(card => card.dataset.id === id)
+  const act = paper => { // what the button does with it now: { label, run }
+    const entry = paperEntry(known, paper)
+    if (cite && entry) return { label: t('sources.cite'), run: () => cite(entry) }
+    if (entry || coming(paper)) return { label: t('sources.inProject') }
+    return canAdd() ? { label: t(cite ? 'sources.addCite' : 'sources.addSource'), run: () => cite ? add(paper).then(refresh) : add(paper) } : null
+  }
+  const paintPick = () => {
+    const paper = paperOf(state.open), action = paper && act(paper)
+    pick.textContent = action?.label || t(cite ? 'sources.addCite' : 'sources.addSource')
+    pick.disabled = !action?.run || !!state.picking
   }
   const run = async paper => {
     const action = act(paper)
@@ -136,76 +114,67 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () =>
       if (pane.isConnected) { if (!cite) await refresh().catch(() => {}); paint() }
     }
   }
+  pick.onclick = () => { const paper = paperOf(state.open); if (paper) run(paper) }
   const detail = paper => {
-    const box = el('div', 'paperDetail'), action = act(paper), row = el('div', 'paperActions'), names = paper.authors.join(', ') + (paper.more_authors ? ' …' : '')
-    box.append(el('div', 'paperName', paper.title))
-    if (names) box.append(el('div', 'paperNames', names))
-    box.append(el('div', 'paperMeta', [paper.container, paper.year, PAPER_KINDS[paper.type] && t(PAPER_KINDS[paper.type]), paper.cited > 0 && t('sources.citedBy', { n: paperNumber(paper.cited) }), paper.free_pdf && t('sources.freePdf')].filter(Boolean).join(' · ')))
-    if (action) {
-      const b = el('button', 'btn' + (action.run ? ' primary' : ''))
-      b.type = 'button'; b.disabled = !action.run || !!state.picking; b.innerHTML = action.icon; b.append(action.label); b.onclick = () => run(paper)
-      row.append(b)
-    }
+    const box = el('div', 'paperDetail')
+    box.append(el('div', null, [paper.authors.join(', ') + (paper.more_authors ? ' …' : ''), PAPER_KINDS[paper.type] && t(PAPER_KINDS[paper.type])].filter(Boolean).join(' · ')))
     if (paper.doi) {
-      const link = el('a', 'btn', 'DOI')
-      link.href = 'https://doi.org/' + encodeURI(paper.doi); link.target = '_blank'; link.rel = 'noopener noreferrer'; link.title = paper.doi
-      link.append(navGlyph(ICO_LINK)); row.append(link)
+      const link = el('a', null, paper.doi)
+      link.href = 'https://doi.org/' + encodeURI(paper.doi); link.target = '_blank'; link.rel = 'noopener noreferrer'
+      box.append(link)
     }
-    if (row.childElementCount) box.append(row)
-    if (failed?.id === paper.id) box.append(el('span', 'zoteroErr', failed.text))
     box.append(el('p', 'paperAbstract', paper.abstract || t('sources.noAbstract')))
     return box
   }
-  const select = (id, scroll = false) => {
+  const select = (id, scroll = false) => { // the one that was clicked stays under the pointer
+    const shown = !scroll && cardOf(id || state.open), before = shown && shown.offsetTop - out.scrollTop
     state.open = id
-    const paper = state.papers?.find(p => p.id === id)
     for (const card of out.querySelectorAll('.paperCard')) {
       const on = card.dataset.id === id
-      card.classList.toggle('on', on); card.firstChild.setAttribute(wide ? 'aria-current' : 'aria-expanded', String(on))
+      card.classList.toggle('on', on); card.firstChild.setAttribute('aria-expanded', String(on))
       card.querySelector('.paperDetail')?.remove()
-      if (on && !wide) card.append(detail(paper))
+      if (on) card.firstChild.after(detail(paperOf(id)))
       if (on && scroll) card.scrollIntoView({ block: 'nearest' })
     }
-    side.replaceChildren(...wide && paper ? [detail(paper)] : [])
-    side.scrollTop = 0
+    if (shown) out.scrollTop = shown.offsetTop - before
+    paintPick()
   }
   const card = paper => {
-    const box = el('article', 'paperCard'), text = el('div', 'paperText'), action = act(paper)
+    const box = el('article', 'paperCard'), text = el('div', 'paperText'), action = act(paper), title = el('div', 'paperTitle')
     box.dataset.id = paper.id
-    text.append(el('div', 'paperTitle', paper.title), el('div', 'paperMeta', [paperBy(paper), paper.cited > 1 && t('sources.citedBy', { n: paperNumber(paper.cited) }), paper.container].filter(Boolean).join(' · ')))
-    const open = () => { if (!getSelection().isCollapsed) return; moved = true; select(wide || state.open !== paper.id ? paper.id : '') }
-    text.onclick = open; kb(text, open)
+    title.append(el('span', null, paper.title))
+    if (action && !action.run || cite && paperEntry(known, paper)) { const has = el('span', 'paperHas'); has.innerHTML = ICO_CHECK; has.title = t('sources.inProject'); has.append(has.title); title.append(has) }
+    text.append(title, el('div', 'paperMeta', [paperBy(paper), paper.cited > 1 && t('sources.citedBy', { n: paperNumber(paper.cited) }), paper.free_pdf && t('sources.freePdf'), paper.container].filter(Boolean).join(' · ')))
+    const open = () => { if (!getSelection().isCollapsed) return; moved = true; select(state.open === paper.id ? '' : paper.id) }
+    text.onclick = e => { if (e.detail < 2) open() }; kb(text, open)
+    text.ondblclick = () => { getSelection().removeAllRanges(); run(paper) }
     box.append(text)
-    if (action) {
-      const b = icoBtn('srcAct', action.icon)
-      b.type = 'button'; b.classList.add('paperPlus'); b.title = action.label; b.setAttribute('aria-label', action.label); b.disabled = !action.run || !!state.picking
-      b.onclick = () => { if (wide) select(paper.id); run(paper) }
-      box.append(b)
-    }
-    if (failed?.id === paper.id && !(state.open === paper.id)) box.append(el('span', 'zoteroErr', failed.text))
+    if (failed?.id === paper.id) box.append(el('span', 'zoteroErr', failed.text))
     return box
   }
+  const idle = (...lines) => { const box = el('div', 'paperIdle'); box.append(navGlyph(navIcons.search), ...lines); return box }
   const paint = () => {
     const papers = state.papers, held = out.contains(document.activeElement) && document.activeElement.closest('.paperCard')?.dataset.id, top = out.scrollTop
-    pane.classList.toggle('found', !!papers); body.classList.remove('busy')
+    out.classList.remove('busy'); out.classList.toggle('empty', !papers?.length)
     total.textContent = papers?.length ? t(state.total === 1 ? 'sources.oneHit' : 'sources.hits', { n: paperNumber(state.total || papers.length) }) : ''
-    if (!papers) { side.replaceChildren(); return out.replaceChildren(el('div', 'citeHint', t('sources.findPrivacy'))) }
+    filters.sort.hidden = !papers?.length
+    if (!papers) { paintPick(); return out.replaceChildren(idle(el('b', null, t('sources.findIdle')), el('span', null, t('sources.findPrivacy')))) }
     out.replaceChildren(...papers.map(card))
-    if (!papers.length) out.append(el('div', 'citeEmpty', t('sources.noPapers')))
+    if (!papers.length) out.append(idle(el('span', null, t('sources.noPapers'))))
     if (state.more) {
       const more = el('button', 'btn paperMore', t('sources.more'))
       more.type = 'button'; more.onclick = () => search(state.page + 1, more)
       out.append(more)
     }
-    select(papers.some(p => p.id === state.open) ? state.open : wide && papers[0]?.id || '')
+    select(paperOf(state.open) ? state.open : '')
     out.scrollTop = top
     if (held) cardOf(held)?.firstChild.focus({ preventScroll: true })
   }
   const refresh = async () => { known = await entries(); if (pane.contains(out)) paint() }
   const search = async (page, button = go) => {
     const my = ++seq
-    button.disabled = true; body.classList.add('busy')
-    if (page === 1) { pane.classList.add('found'); if (!state.papers?.length) { side.replaceChildren(); out.replaceChildren(el('div', 'citeEmpty', t('sources.searching'))) } }
+    button.disabled = true; out.classList.add('busy')
+    if (page === 1 && !state.papers?.length) out.replaceChildren(idle(el('span', null, t('sources.searching'))))
     const ask = paperAsk(state)
     ask.set('page', page)
     try {
@@ -213,7 +182,7 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () =>
       if (my !== seq) return
       known = now
       const shown = page === 1 ? [] : state.papers
-      if (page === 1) { state.open = ''; out.scrollTop = 0; moved = false; state.asked = state.q }
+      if (page === 1) { moved = found.papers.length === 1; state.open = moved ? found.papers[0].id : ''; out.scrollTop = 0; state.asked = state.q }
       Object.assign(state, { page, more: found.more, total: found.total, papers: [...shown, ...found.papers.filter(p => !shown.some(x => x.id === p.id))] })
       paint()
     } catch (e) {
@@ -221,8 +190,8 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () =>
       const note = el('div', 'citeNote'), again = el('button', 'btn', t('common.retry'))
       again.type = 'button'; again.onclick = () => { note.remove(); search(page) }
       note.append(el('span', 'zoteroErr', e.detail?.code === 'invalid' ? t('sources.findPh') : citeLookupError(e)), again)
-      body.classList.remove('busy')
-      if (page === 1) { state.papers = null; total.textContent = ''; side.replaceChildren(); out.replaceChildren(note) } else out.append(note)
+      out.classList.remove('busy')
+      if (page === 1) { state.papers = null; paint(); out.replaceChildren(note) } else out.append(note)
     } finally { if (my === seq || button !== go) button.disabled = false; if (my === seq) go.disabled = false }
   }
   const start = () => {
@@ -232,28 +201,22 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, coming = () =>
   }
   form.onsubmit = e => { // a paper chosen with the arrow keys is taken, else it searches
     e.preventDefault()
-    const chosen = moved && state.asked === inp.value.trim() && state.papers?.find(p => p.id === state.open)
+    const chosen = e.submitter !== go && moved && state.asked === inp.value.trim() && paperOf(state.open)
     if (chosen) run(chosen); else start()
   }
   inp.oninput = () => { state.q = inp.value; moved = false }
   pane.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target === inp && !e.isComposing && moved && !go.disabled) { e.preventDefault(); return form.requestSubmit() } // without a submitter: see above
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], papers = state.papers
     if (!step || !papers?.length || e.target !== inp && !out.contains(e.target)) return
     e.preventDefault()
-    const at = papers.findIndex(p => p.id === state.open)
-    if (!moved && at === 0 && step > 0) { moved = true; return cardOf(state.open).classList.add('picked') } // the first one is shown, not chosen yet
     moved = true
-    select(papers[Math.max(0, Math.min(papers.length - 1, at + step))].id, true)
+    select(papers[Math.max(0, Math.min(papers.length - 1, papers.findIndex(p => p.id === state.open) + step))].id, true)
     if (e.target !== inp) cardOf(state.open).firstChild.focus({ preventScroll: true })
   })
-  new ResizeObserver(() => {
-    const now = pane.clientWidth >= uiPx(620)
-    if (!pane.clientWidth || now === wide) return
-    wide = now; pane.classList.toggle('wide', wide); paint()
-  }).observe(pane)
   paint()
   if (state.papers) refresh().catch(() => {})
-  return { focus: () => { inp.focus(); inp.select() }, start, refresh, head: form }
+  return { focus: () => { inp.focus(); inp.select() }, start, refresh }
 }
 function mountCitePickerFind(pane, { state, isCurrent, isDismissed, close, insertKey }) {
   const target = citeTargetSelect(state)

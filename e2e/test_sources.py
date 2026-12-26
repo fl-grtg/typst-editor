@@ -11,6 +11,7 @@ from helpers import (
     put_file,
     register,
     register_api,
+    trash_panel,
     wait_doc_sync,
     wait_until,
 )
@@ -67,11 +68,14 @@ def test_find_a_paper_add_and_cite_it(page):
     expect(papers).to_have_count(3)
     found, held = papers.filter(has_text="Rain gardens"), []
     page.route("**/cite", lambda route: held.append(route))
-    found.get_by_role("button", name="Add", exact=True).click()
+    found.locator(".paperTitle").click()
+    dialog = page.get_by_role("dialog", name="Add a source")
+    dialog.get_by_role("button", name="Add a source", exact=True).click()
     expect(row.first).to_have_attribute("aria-busy", "true")  # on top of the list before the server has it
     expect(search).to_have_value("")
     held.pop().continue_()
-    expect(found.get_by_role("button", name="In project")).to_be_visible()
+    expect(found.locator(".paperHas")).to_be_visible()
+    expect(dialog.get_by_role("button", name="In project", exact=True)).to_be_disabled()
     expect(row.first).to_have_attribute("data-key", "example2021")
     page.keyboard.press("Escape")
     added = page.locator('.srcRow[data-key][title*="Rain gardens"]')
@@ -82,7 +86,6 @@ def test_find_a_paper_add_and_cite_it(page):
     text = file_text(page.request, project, "refs.bib")
     assert text.startswith(BIB) and "@article{example2021," in text
     page.locator("#srcAdd").click()
-    page.get_by_role("menuitem", name="Search by topic, DOI or ISBN").click()
     expect(page.locator(".paperHead input")).to_be_focused()
     page.keyboard.type("https://doi.org/10.1038/nature14539")
     page.keyboard.press("Enter")
@@ -347,7 +350,8 @@ def test_find_in_the_cite_dialog_and_get_the_free_pdf(page):
     page.get_by_role("dialog").get_by_role("tab", name="Find").click()
     page.keyboard.type("rain city")
     page.keyboard.press("Enter")
-    page.locator(".paperCard", has_text="Rain gardens").get_by_role("button", name="Add and cite").click()
+    page.locator(".paperCard", has_text="Rain gardens").locator(".paperTitle").click()
+    page.get_by_role("button", name="Add and cite").click()
     expect(page.locator("#cm .cm-content")).to_contain_text("Rain gardens help. @example2021")
     assert "@article{example2021," in file_text(page.request, project, "refs.bib")
     page.locator('.sbRail [data-rail="sources"]').click()
@@ -528,35 +532,46 @@ def test_a_source_folds_gets_a_name_and_a_pdf(page):
     page.get_by_role("button", name="Undo", exact=True).last.click()
     expect(page.locator(PDF_ROW)).to_have_attribute("aria-expanded", "false")  # its highlight is back
     assert "hill2019" in page.request.get(f"/api/projects/{project}/files/refs.bib").text()
+    page.locator(PDF_ROW).click(button="right")
+    page.locator("#menu").get_by_text("Show entry").click()
+    entry = page.locator(".bibRow", has_text="hill2019")
+    entry.hover()
+    entry.get_by_role("button", name="Source actions").click()  # the same menu in the .bib file
+    page.locator("#menu").get_by_text("Remove source").click()
+    expect(entry).to_have_count(0)
+    expect(page.locator(PDF_ROW)).to_have_count(0)
+    page.reload()  # without Undo it is in the trash
+    trash_panel(page)
+    gone = page.locator("#trash .doc")
+    gone.hover()
+    gone.get_by_role("button", name=re.compile("Restore")).click()
+    expect(gone).to_have_count(0)
+    page.locator('.sbRail [data-rail="sources"]').click()
+    expect(page.locator(PDF_ROW)).to_have_attribute("aria-expanded", "false")
 
 
 def test_the_paper_search_narrows_by_filters(page):
     _open(page, "src_filters")
     page.locator('.sbRail [data-rail="sources"]').click()
     page.locator("#srcAdd").click()
-    page.get_by_role("menuitem", name="Search by topic, DOI or ISBN").click()
     dialog, papers = page.get_by_role("dialog", name="Add a source"), page.locator(".paperFind .paperCard")
     expect(page.locator(".paperHead input")).to_be_focused()
     page.keyboard.type("city")
     page.keyboard.press("Enter")
     expect(papers).to_have_count(3)
-    dialog.get_by_role("button", name="Year", exact=True).click()
-    page.get_by_role("spinbutton", name="From").fill("2016")
+    dialog.get_by_role("spinbutton", name="Year: From").fill("2016")
     with page.expect_request(lambda r: "year_from=2016" in r.url and "year_to=2020" in r.url):
-        page.get_by_role("spinbutton", name="To").fill("2020")
+        dialog.get_by_role("spinbutton", name="Year: To").fill("2020")
         page.keyboard.press("Enter")
     expect(papers).to_have_count(1)
-    expect(page.locator(".paperSide")).to_contain_text("Shade lowers the surface temperature")
-    dialog.get_by_role("button", name="Type", exact=True).click()
-    page.get_by_role("button", name="Review article").click()
-    page.get_by_role("button", name="Thesis").click()
+    expect(papers.locator(".paperDetail")).to_contain_text("Shade lowers the surface temperature")
+    dialog.get_by_role("checkbox", name="Review article").check()
     with page.expect_request(lambda r: "type=review%2Cdissertation" in r.url):
-        page.keyboard.press("Escape")  # closes the menu, not the dialog
-    expect(dialog.get_by_role("button", name="Review article +1")).to_be_visible()
+        dialog.get_by_role("checkbox", name="Thesis").check()
     dialog.get_by_role("button", name="Clear", exact=True).click()
     expect(papers).to_have_count(3)
     dialog.get_by_role("searchbox").click()
     page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowDown")
     page.keyboard.press("Enter")  # adds the chosen one
-    expect(papers.nth(1).get_by_role("button", name="In project")).to_be_visible()
+    expect(papers.nth(1).locator(".paperHas")).to_be_visible()

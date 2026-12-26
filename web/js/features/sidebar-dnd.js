@@ -81,7 +81,7 @@ function sidebarDropTarget(row, target) {
     } catch (error) { toast(error.message) }
   }
 }
-const TRASH_KINDS = new Set(['personal', 'file'])
+const TRASH_KINDS = new Set(['personal', 'file', 'source'])
 function trashEntryUrl(entry) { return (TRASH_KINDS.has(entry.kind) ? '/api/trash/' : '/api/docs/') + entry.id }
 async function trashSidebarEntry(data) {
   if (data.items) return sideSelTrash(sideSelResolve(data.items))

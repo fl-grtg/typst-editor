@@ -13,14 +13,13 @@ import re
 import secrets
 import sqlite3
 import time
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException
 
 from backend import config, db, deps, sync
-from backend.services import projects, quota, zotero_bib
+from backend.services import projects, quota, trash, zotero_bib
 from backend.services.docfiles import store
 from backend.services.sidebar import notify_sidebar
 
@@ -28,7 +27,6 @@ FOLDER = ".sources"
 MAX_SOURCES = 2000  # per project
 MAX_MARKS = 3000  # per project: they all travel with the list
 MAX_MARK_TEXT = 20_000  # characters of one highlight: its quote and the same text by page
-KEEP_REMOVED = timedelta(days=1)  # so long a removal can be undone
 KEEP_UNKNOWN = 30 * 86400  # seconds: with an older database restored, the PDFs it does not know may still be wanted
 ORPHAN = ".orphan"
 
@@ -157,39 +155,101 @@ def _titled(project_id: str, key: str, title: str) -> None:  # the PDF shows it 
         con.execute("UPDATE sources SET title=? WHERE project_id=? AND key=? AND removed_at=''", (title, project_id, key))
 
 
-def _require_bib(project_id: str, user: str, path: str) -> None:
-    con = db.connect()
-    try:
-        projects.require(con, project_id, user, edit=True)
-        if not path.lower().endswith(".bib") or not con.execute("SELECT 1 FROM project_files WHERE project_id=? AND path=?", (project_id, path)).fetchone():
-            raise HTTPException(404, "File not found")
-        if con.execute("SELECT 1 FROM zotero_links WHERE project_id=? AND path=?", (project_id, path)).fetchone():
-            raise HTTPException(409, "This file follows a Zotero library. Remove the entry there.")
-    finally:
-        con.close()
+def _require_bib(con: sqlite3.Connection, project_id: str, path: str) -> None:
+    if not path.lower().endswith(".bib") or not con.execute("SELECT 1 FROM project_files WHERE project_id=? AND path=?", (project_id, path)).fetchone():
+        raise HTTPException(404, f"{path} is not in the project")
+    if con.execute("SELECT 1 FROM zotero_links WHERE project_id=? AND path=?", (project_id, path)).fetchone():
+        raise HTTPException(409, "This file follows a Zotero library. Remove the entry there.")
 
 
-async def cut_entry(project_id: str, user: str, path: str, key: str) -> dict[str, str]:
-    """Take the entry `key` out of the .bib file `path`; the answer is what put_entry() needs to bring it back."""
-    await asyncio.to_thread(_require_bib, project_id, user, path)
-    gone: dict[str, str] = {}
+async def remove(project_id: str, user: str, path: str, key: str, source_id: str, name: str) -> str:
+    """Put a source into the user's trash: its entry in the .bib file `path`, its PDF with all highlights, or both."""
+    def check() -> None:
+        con = db.connect()
+        try:
+            projects.require(con, project_id, user, edit=True, note=False)
+            if key:
+                _require_bib(con, project_id, path)
+            if source_id:
+                _get(con, project_id, source_id)
+        finally:
+            con.close()
+
+    def file_away(entry: str, following: str) -> str:
+        with db.tx() as con:
+            projects.require(con, project_id, user, edit=True)
+            if source_id:
+                _get(con, project_id, source_id)
+                con.execute("UPDATE sources SET removed_at=? WHERE id=?", (db.now_iso(), source_id))
+            _wake(con, project_id)
+            place = json.dumps({"path": path, "following": following})
+            return trash.archive(con, user, "source", name if key else name + ".pdf", entry.encode(), project_id, source_id, place)
+
+    await asyncio.to_thread(check)
+    entry = following = ""
 
     def cut(text: str) -> str:
+        nonlocal entry, following
         found = zotero_bib.cut_entry(text, key)
         if found is None:
             raise HTTPException(404, "Entry not found")
-        gone.update(entry=found[1], following=found[2])
-        return found[0]
+        rest, entry, following = found
+        return rest
 
-    await sync.edit_doc(f"{sync.FILE_ROOM}{project_id}/{path}", cut)
+    if key:
+        await sync.edit_doc(f"{sync.FILE_ROOM}{project_id}/{path}", cut)
+    try:
+        trash_id = await asyncio.to_thread(file_away, entry, following)
+    except Exception:
+        if entry:
+            await _put_entry(project_id, path, entry, following)
+        raise
+    quota.invalidate_quota_cache(user)
+    notify_sidebar(user)
     projects.notify(project_id)
-    return gone
+    return trash_id
 
 
-async def put_entry(project_id: str, user: str, path: str, entry: str, following: str) -> None:
-    await asyncio.to_thread(_require_bib, project_id, user, path)
+async def _put_entry(project_id: str, path: str, entry: str, following: str) -> None:
     await sync.edit_doc(f"{sync.FILE_ROOM}{project_id}/{path}", lambda text: zotero_bib.put_entry(text, entry, following))
+
+
+async def restore(user: str, trash_id: str) -> dict[str, str] | None:
+    """Bring a source back from the trash; None: the trash holds no such source."""
+    def look() -> tuple[str, str, str, dict[str, str]] | None:
+        con = db.connect()
+        try:
+            row = con.execute("SELECT * FROM trash_entries WHERE id=? AND owner=? AND kind='source'", (trash_id, user)).fetchone()
+            if not row:
+                return None
+            projects.require(con, row["project_id"], user, edit=True)
+            place, entry = json.loads(row["line"]), bytes(row["content"]).decode()
+            if entry:
+                _require_bib(con, row["project_id"], place["path"])
+            return row["project_id"], row["name"], entry, place
+        finally:
+            con.close()
+
+    def finish(project_id: str) -> None:
+        with db.tx() as con:
+            row = con.execute("DELETE FROM trash_entries WHERE id=? RETURNING doc_id", (trash_id,)).fetchone()
+            pdf = row and con.execute("SELECT * FROM sources WHERE id=? AND project_id=?", (row[0], project_id)).fetchone()
+            if pdf:
+                taken = pdf["key"] and con.execute("SELECT 1 FROM sources WHERE project_id=? AND key=? AND id<>? AND removed_at=''", (project_id, pdf["key"], pdf["id"])).fetchone()
+                con.execute("UPDATE sources SET removed_at='', key=? WHERE id=?", ("" if taken else pdf["key"], pdf["id"]))
+            _wake(con, project_id)
+
+    found = await asyncio.to_thread(look)
+    if found is None:
+        return None
+    project_id, name, entry, place = found
+    if entry:
+        await _put_entry(project_id, place["path"], entry, place["following"])
+    await asyncio.to_thread(finish, project_id)
+    quota.invalidate_quota_cache(user)
+    notify_sidebar(user)
     projects.notify(project_id)
+    return {"kind": "source", "name": name, "project_id": project_id, "doc_id": ""}
 
 
 def _name_apart(project_id: str, user: str, path: str, key: str, name: str) -> bool:
@@ -210,30 +270,11 @@ def _name_apart(project_id: str, user: str, path: str, key: str, name: str) -> b
     return bool(linked)
 
 
-def remove(project_id: str, user: str, source_id: str) -> None:
-    """Hide a PDF with its highlights; restore() brings both back until purge_removed()."""
+def purge_removed() -> int:
+    """Delete the PDFs whose trash entry is gone."""
     with db.tx() as con:
-        projects.require(con, project_id, user, edit=True, note=False)
-        _get(con, project_id, source_id)
-        con.execute("UPDATE sources SET removed_at=? WHERE id=?", (db.now_iso(), source_id))
-        _wake(con, project_id)
-
-
-def restore(project_id: str, user: str, source_id: str) -> None:
-    with db.tx() as con:
-        projects.require(con, project_id, user, edit=True, note=False)
-        row = con.execute("SELECT * FROM sources WHERE id=? AND project_id=?", (source_id, project_id)).fetchone()
-        if not row:
-            raise HTTPException(404, "PDF not found")
-        taken = row["key"] and con.execute("SELECT 1 FROM sources WHERE project_id=? AND key=? AND id<>? AND removed_at=''", (project_id, row["key"], source_id)).fetchone()
-        con.execute("UPDATE sources SET removed_at='', key=? WHERE id=?", ("" if taken else row["key"], source_id))
-        _wake(con, project_id)
-
-
-def purge_removed(now: datetime | None = None) -> int:
-    limit = ((now or datetime.now(UTC)) - KEEP_REMOVED).isoformat()
-    with db.tx() as con:
-        rows = con.execute("DELETE FROM sources WHERE removed_at<>'' AND removed_at<? RETURNING id, project_id, version", (limit,)).fetchall()  # the marks go too
+        rows = con.execute("DELETE FROM sources WHERE removed_at<>'' AND NOT EXISTS (SELECT 1 FROM trash_entries t WHERE t.kind='source' AND t.doc_id=sources.id) "
+                           "RETURNING id, project_id, version").fetchall()  # the marks go too
         owners = {_owner(con, r["project_id"]) for r in rows}
     for r in rows:
         store.delete(r["project_id"], _name(r["id"], r["version"]))

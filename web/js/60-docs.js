@@ -609,9 +609,10 @@ async function restoreTrashItems(items) {
   await sidebar()
   if (result.failed.length) toast(t('docs.trashRestoreFailed', { n: result.failed.length, msg: String(result.failed[0].detail || '') }))
   if (result.restored.length && docProject && items.some(x => x.kind === 'file' && x.project_id === docProject)) { filesDirty = true; await loadProjectFiles(true); queueRender() }
+  if (docProject && items.some(x => x.kind === 'source' && x.project_id === docProject)) srcAfterTrash(docProject)
 }
 function trashRow(x, label, items) {
-  const isEntry = x.kind === 'personal' || x.kind === 'file'
+  const isEntry = TRASH_KINDS.has(x.kind)
   const isCur = x.id === trashEntryId || (!isEntry && x.id === docId && !activeFile)
   const div = el('div', 'doc' + (label ? ' sub' : '') + (isCur ? ' cur' : ''))
   div.setAttribute('role', 'button')
@@ -621,7 +622,7 @@ function trashRow(x, label, items) {
   const openTrash = () => openTrashEntry(x, items)
   div.onclick = openTrash; kb(div, openTrash)
   if (label) return div // preview a member; restore and permanent deletion belong to the whole group
-  sidebarDrag(div, { trashed: true, trashId: isEntry ? x.id : '', project: x.project_id || '', entry: { kind: x.kind || 'document', doc_id: x.doc_id || x.id, name: x.title } }, 'move')
+  if (x.kind !== 'source') sidebarDrag(div, { trashed: true, trashId: isEntry ? x.id : '', project: x.project_id || '', entry: { kind: x.kind || 'document', doc_id: x.doc_id || x.id, name: x.title } }, 'move')
   const back = icoBtn('mini', ICO_UNDO); back.title = restoreHint; back.setAttribute('aria-label', restoreHint)
   back.onclick = e => {
     e.stopPropagation()
@@ -629,6 +630,7 @@ function trashRow(x, label, items) {
     api('POST', trashEntryUrl(x) + '/restore').then(() => {
       if (epoch === openN && x.id === trashEntryId) isEntry ? closeView() : openDoc(x.id)
       sidebar()
+      if (x.kind === 'source') srcAfterTrash(x.project_id)
       if (epoch === openN && !isEntry && x.id === docId) openDoc(x.id)
     }).catch(e => toast(e.message))
   }
@@ -987,7 +989,7 @@ async function openTrashEntry(entry, items) { // read-only peek for trashed docs
   setView('split')
   $('title').textContent = data.name || entry.title; $('title').classList.remove('is-empty')
   $('tools').style.display = 'none'; $('pvTools').style.display = 'none'
-  const isEntry = entry.kind === 'personal' || entry.kind === 'file'
+  const isEntry = TRASH_KINDS.has(entry.kind)
   const restoreHint = items ? t('docs.trashRestoreAll') : t('docs.trashRestoreTo', { dest: trashRestoreDest(entry) })
   $('role').textContent = t('docs.trashBadge')
   const cb = $('crumb')

@@ -326,7 +326,7 @@ test('empty trash sends one bulk request for twelve entries and never opens a do
   const c = vm.createContext({ $: id => { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id) },
     el: node, icoBtn: node, t: key => key, kb: () => {}, sidebarDropTarget: () => {}, sidebarDrag: () => {},
     secShut: new Set(), docId: 'active', activeFile: '', ICO_UNDO: '', ICO_TRASH: '', ICO_MORE: '',
-    searchOn: () => false, searchFilters: {}, searchFold: new Set(), searchEmpty: node,
+    TRASH_KINDS: new Set(), searchOn: () => false, searchFilters: {}, searchFold: new Set(), searchEmpty: node,
     searchMatch: () => false, searchContent: () => 0, searchTextEl: (cls, text) => node(cls, text),
     searchHitBadge: () => {}, searchFindQ: () => '', findWith: () => {},
     ask: async () => true, sidebar: async () => {}, reanchorSideMenu: () => {}, closeView: () => assert.fail('active document must stay open'),

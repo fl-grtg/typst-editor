@@ -27,7 +27,7 @@ from fastapi import HTTPException, Request
 
 from backend import db, deps, search, sync
 from backend.constants import MAX_TXT, MAX_TXT_LABEL, TITLE_MAX
-from backend.services import agents, apikeys, file_rooms, project_files, projects, quota, resources, trash
+from backend.services import agents, apikeys, file_rooms, project_files, projects, quota, resources, sources, trash
 from backend.services import change_packages as packages
 from backend.services import snapshots as snapsvc
 from backend.services.docfiles import file_type
@@ -840,6 +840,8 @@ async def move(ctx: Ctx, path: str, to: str, fix_refs: bool = True, package: str
     kind = node["kind"]
     if kind == "trash_item":
         need_write({"role": ctx.cap})
+        if source := await sources.restore(ctx.user, node["id"]):
+            return {"restored": node["id"], **source}
         return await asyncio.to_thread(_restore, ctx, node)
     dest = _dest(ctx, node, to)
     if dest.get("fenced"):

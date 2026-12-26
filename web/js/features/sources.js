@@ -302,14 +302,11 @@ function openPaperSearch(q = '') {
   files.hidden = true
   const dlg = openZoteroModal(t('sources.addSource'), body), project = docProject
   dlg.overlay.classList.add('paperFind')
-  const shut = dlg.card.querySelector('.zoteroClose')
-  shut.classList.add('srcAct'); dlg.card.firstChild.hidden = true // the search field is the head; the title still names the dialog
-  const pane = mountPaperFind(body, { state, controls: files, entries, canAdd: srcMayAdd, coming: paper => srcComing.has(paper.id), add: paper => {
+  const pane = mountPaperFind(body, { state, controls: files, entries, canAdd: srcMayAdd, close: dlg.close, upload: srcMayAttach() ? () => { dlg.close(); pickSourcePdf() } : null, coming: paper => srcComing.has(paper.id), add: paper => {
     if (docProject !== project) { dlg.close(); return Promise.resolve() }
     if (state.papers.length === 1) dlg.close() // asked for this one, by its DOI
     return addFoundSource(paper, state.bibPath)
   } })
-  pane.head.append(shut)
   pane.focus()
   if (q && !state.papers) pane.start()
 }
@@ -319,8 +316,5 @@ $('srcQClear').onclick = () => { srcQuery.value = ''; paintSources(); srcQuery.f
 $('srcSearch').onsubmit = e => e.preventDefault()
 $('srcAdd').onclick = e => {
   e.stopPropagation()
-  const items = []
-  if (srcMayAdd()) items.push({ label: t('sources.addSearch') + ' …', icon: navIcons.search, run: () => openPaperSearch() })
-  if (srcMayAttach()) items.push({ label: t('sources.uploadPdf') + ' …', icon: ICO_PUT, run: () => pickSourcePdf() })
-  window.showMenuAt($('srcAdd'), items, 'left')
+  if (srcMayAdd()) openPaperSearch(); else pickSourcePdf()
 }

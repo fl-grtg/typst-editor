@@ -31,15 +31,11 @@ class Name(BaseModel):
     name: str = Field("", max_length=500)
 
 
-class EntryRef(BaseModel):
-    path: str = Field(min_length=1, max_length=500)
-    key: str = Field(min_length=1, max_length=200)
-
-
-class CutEntry(BaseModel):
-    path: str = Field(min_length=1, max_length=500)
-    entry: str = Field(min_length=1, max_length=200_000)
-    following: str = Field("", max_length=200)  # the key it stood before
+class Removal(BaseModel):  # an entry (path and key), its PDF (source_id), or both
+    path: str = Field("", max_length=500)
+    key: str = Field("", max_length=200)
+    source_id: str = Field("", max_length=64)
+    name: str = Field(min_length=1, max_length=500)
 
 
 class Spot(BaseModel):
@@ -109,37 +105,18 @@ async def rename(project_id: str, b: Name, req: Request, user: str = Depends(dep
     return {"ok": True}
 
 
-@router.post("/entries/cut")
-async def cut_entry(project_id: str, b: EntryRef, req: Request, user: str = Depends(deps.me)) -> dict:
+@router.post("/remove")
+async def remove(project_id: str, b: Removal, req: Request, user: str = Depends(deps.me)) -> dict:
     deps.limited(req, "files")
-    return await sources.cut_entry(project_id, user, b.path, b.key)
-
-
-@router.post("/entries/put")
-async def put_entry(project_id: str, b: CutEntry, req: Request, user: str = Depends(deps.me)) -> dict:
-    deps.limited(req, "files")
-    await sources.put_entry(project_id, user, b.path, b.entry, b.following)
-    return {"ok": True}
-
-
-@router.post("/{source_id}/restore")
-def restore(project_id: str, source_id: str, req: Request, user: str = Depends(deps.me)) -> dict:
-    deps.limited(req, "files")
-    sources.restore(project_id, user, source_id)
-    return {"ok": True}
+    if not (b.key and b.path or b.source_id):
+        raise HTTPException(422, "Nothing to remove")
+    return {"trash_id": await sources.remove(project_id, user, b.path, b.key, b.source_id, b.name)}
 
 
 @router.patch("/{source_id}")
 def assign(project_id: str, source_id: str, b: Entry, req: Request, user: str = Depends(deps.me)) -> dict:
     deps.limited(req, "files")
     return sources.assign(project_id, user, source_id, b.key, b.doi, b.title)
-
-
-@router.delete("/{source_id}")
-def remove(project_id: str, source_id: str, req: Request, user: str = Depends(deps.me)) -> dict:
-    deps.limited(req, "files")
-    sources.remove(project_id, user, source_id)
-    return {"ok": True}
 
 
 @router.get("/{source_id}/pdf")

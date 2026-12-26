@@ -382,11 +382,18 @@ function paintBib() {
     const title = bibField(entry, 'title')?.value || entry.type
     b.append(el('span', 'bibEntryKey', entry.key || '@' + entry.type), usage, el('span', 'bibEntryTitle', title), type)
     if (!b.title) b.title = `${entry.key}\n${title}`
-    b.onclick = () => { bibSelected = i; bibSource = null; paintBib() }; entryList.append(b)
+    b.onclick = () => { bibSelected = i; bibSource = null; paintBib() }
+    const row = el('div', 'bibRow'), more = icoBtn('srcAct', ICO_MORE)
+    row.append(b); entryList.append(row)
+    if (!editable) return
+    more.type = 'button'; more.title = t('sources.actions'); more.setAttribute('aria-label', more.title); more.setAttribute('aria-haspopup', 'menu')
+    more.onclick = async event => { event.stopPropagation(); const items = await bibEntryMenu(entry); if (more.isConnected) window.showMenuAt(more, items, 'left') }
+    b.oncontextmenu = event => { event.preventDefault(); more.click() }
+    row.append(more)
   })
   const paintFilter = () => {
     let visible = 0
-    entryList.querySelectorAll('button').forEach(b => { b.hidden = !b.textContent.toLowerCase().includes(bibQuery.toLowerCase()); if (!b.hidden) visible++ })
+    entryList.querySelectorAll('.bibRow').forEach(row => { row.hidden = !row.textContent.toLowerCase().includes(bibQuery.toLowerCase()); if (!row.hidden) visible++ })
     noMatches.hidden = visible > 0 || !entries.length
   }
   search.oninput = () => { bibQuery = search.value; paintFilter() }
@@ -708,14 +715,29 @@ function paintBib() {
   })
   formInner.append(fieldControls, fieldPrompt, mainFields, extraFields)
   const remove = el('button', 'btn', t('editor.deleteEntry')); remove.disabled = !editable
-  remove.onclick = async () => {
-    const identity = bibIdentity, key = entry.key
-    if (!await ask(t('editor.deleteEntry') + ': ' + key, { noInput: true, danger: true, ok: t('common.delete') })) return
-    if (identity !== bibIdentity) return
-    const latest = parseBib(getT()).find(e => e.key === key)
-    if (latest) { bibPending.delete(latest.key); replaceBib(latest.from, latest.to, '') }
-  }
+  remove.onclick = () => deleteBibEntry(entry)
   const footer = el('div', 'bibFooter'); footer.append(remove); formInner.append(footer)
+}
+async function bibSourceOf(entry) { // { found, pdf } when it is a source of the open project
+  if (tplName || !entry.key) return {}
+  try {
+    if (srcProject && srcPdfProject !== docProject) await loadSourcePdfs()
+    const all = await srcProjectEntries(), found = all.find(e => e.path === activeFile && e.key === entry.key)
+    return { found, pdf: found && matchSourcePdfs(all, srcPdfs || []).map.get(found) }
+  } catch { return {} }
+}
+async function bibEntryMenu(entry) { // what the list of sources offers for it
+  const { found, pdf } = await bibSourceOf(entry), items = found ? srcMenuItems(found, pdf, true).filter(item => item.label !== t('sources.showEntry')) : []
+  return items.length ? items : [{ label: t('editor.deleteEntry'), icon: ICO_TRASH, danger: true, run: () => deleteBibEntry(entry) }]
+}
+async function deleteBibEntry(entry) { // a source goes to the trash with its PDF; other entries have none, so this asks
+  const identity = bibIdentity, key = entry.key, { found, pdf } = await bibSourceOf(entry)
+  if (identity !== bibIdentity) return
+  if (found && srcMayAdd() && !srcOfZotero(found)) return removeSource(found, pdf)
+  if (!await ask(t('editor.deleteEntry') + ': ' + key, { noInput: true, danger: true, ok: t('common.delete') })) return
+  if (identity !== bibIdentity) return
+  const latest = parseBib(getT()).find(e => e.key === key)
+  if (latest) { bibPending.delete(latest.key); replaceBib(latest.from, latest.to, '') }
 }
 function paintFileExtras() {
   const name = tplName || tabName(activeFile), ext = name.split('.').pop().toLowerCase()

@@ -137,8 +137,7 @@ function layoutSourcePages(d, size) {
     if (!width || width === last) return placeSourceCard()
     last = width
     hideSourceBar()
-    keepSourcePlace(d, 0, () => sizeSourcePages(d))
-    placeSourceCard()
+    keepSourceView(d, 0)
     clearTimeout(timer)
     timer = setTimeout(() => { if (!d.closed) for (const p of d.pages) if (p.near) renderSourcePage(d, p) }, 150)
   })
@@ -157,14 +156,19 @@ function keepSourcePlace(d, line, change) { // the text at this height of the vi
   panes.scrollTop = top && p.box.offsetTop + part * p.box.offsetHeight - line
   panes.scrollLeft = across * panes.scrollWidth - panes.clientWidth / 2
 }
+function keepSourceView(d, line) { // and the highlight whose card is open stays wholly in view
+  const id = srcCard?.d === d && srcCard.id, view = d.panes.getBoundingClientRect(), seen = id && srcInksOf(d, id).some(r => r.bottom > view.top && r.top < view.bottom)
+  keepSourcePlace(d, line, () => sizeSourcePages(d))
+  if (seen) showWholeMark(d, id)
+  placeSourceCard()
+}
 const srcSelected = p => { const sel = getSelection(); return !sel.isCollapsed && sel.getRangeAt(0).intersectsNode(p.box) } // its text must stay while it is being picked
 function dropSourcePage(p) { p.render?.cancel(); p.text?.cancel(); p.render = p.text = p.drawn = null; p.divs = p.ink = null; delete p.box.dataset.ready; p.box.replaceChildren() }
 function setSourceZoom(d, z) {
   if (!d.pages.length) return
   d.zoom = Math.min(5, Math.max(.4, z))
   hideSourceBar()
-  keepSourcePlace(d, d.panes.clientHeight / 2, () => sizeSourcePages(d))
-  placeSourceCard()
+  keepSourceView(d, d.panes.clientHeight / 2)
   d.fit.textContent = Math.round(d.zoom * 100) + '%'
   paintSourcePager(d)
   for (const p of d.pages) if (p.near) renderSourcePage(d, p)
@@ -181,9 +185,12 @@ async function sourcePageText(d, p) { // the page's text pieces; offsets of high
   })
   await p.reading
 }
-async function renderSourcePage(d, p) {
+function renderSourcePage(d, p) { // resolves once the page is there, also for the second one who asks
+  if (p.drawn !== p.scale) p.work = drawSourcePage(d, p)
+  return p.work
+}
+async function drawSourcePage(d, p) {
   const scale = p.scale
-  if (p.drawn === scale) return
   p.render?.cancel(); p.text?.cancel()
   p.drawn = scale
   try {
@@ -192,7 +199,7 @@ async function renderSourcePage(d, p) {
     if (!p.known) { // pages of another size than the first one
       p.known = true
       const real = p.page.getViewport({ scale: 1 })
-      if (Math.abs(real.width - p.w) > 1 || Math.abs(real.height - p.h) > 1) { p.w = real.width; p.h = real.height; p.drawn = null; sizeSourcePages(d); return renderSourcePage(d, p) }
+      if (Math.abs(real.width - p.w) > 1 || Math.abs(real.height - p.h) > 1) { p.w = real.width; p.h = real.height; p.drawn = null; keepSourceView(d, 0); return renderSourcePage(d, p) }
     }
     const viewport = p.page.getViewport({ scale }), ratio = Math.min((devicePixelRatio || 1) < 2 ? 2 * (devicePixelRatio || 1) : 2, Math.sqrt(12e6 / (viewport.width * viewport.height))) // twice as fine on a coarse screen, else small letters clot; a zoomed page must not eat a phone's memory
     const canvas = el('canvas'), ink = el('div', 'srcInk'), layer = el('div', 'textLayer'), end = el('div', 'endOfContent')

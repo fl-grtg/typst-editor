@@ -210,6 +210,13 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(:is(#pop
 .bibList button.bibEntry.on { background: var(--sel); color: var(--text); box-shadow: none; }
 .bibList button.bibEntry:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
 .bibList button.bibEntry:focus:not(:focus-visible) { outline: none; }
+.bibRow { position: relative; min-width: 0; }
+.bibRow[hidden] { display: none; }
+.bibRow .srcAct { position: absolute; top: calc(50% - 13px); right: 6px; opacity: 0; }
+.bibRow:is(:hover, :has(:focus-visible), :has([aria-expanded="true"])) .srcAct { opacity: 1; }
+.bibRow:has(.srcAct):is(:hover, :has(:focus-visible), :has([aria-expanded="true"])) :is(.bibEntryUsage, .bibEntryType) { visibility: hidden; }
+.touch-input .bibRow .srcAct { top: calc(50% - 19px); right: 0; opacity: 1; }
+.touch-input .bibRow:has(.srcAct) button.bibEntry { padding-right: 42px; }
 .bibEntryKey { grid-area: key; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12px var(--mono); color: var(--text); }
 .bibEntryUsage { grid-area: usage; justify-self: end; color: var(--sub); font: 500 10.5px var(--mono); line-height: 1.35; }
 .bibEntryUsage.zero { color: var(--faint); opacity: .58; }
