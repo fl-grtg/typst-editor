@@ -49,6 +49,7 @@ test('without a query the last used things come first, without the open file and
   const items = [item('files', 'open.typ', { open: true }), item('files', 'a.typ'), item('files', 'b.typ'), item('files', 'away.typ', { away: true }), item('files', 'never.typ', { away: true }), item('commands', 'Export'), item('commands', 'Undo')]
   const rows = c.quickFind(items, '', ['open.typ', 'Export', 'away.typ', 'b.typ'])
   assert.deepEqual(Array.from(rows, x => [x.kind, x.label]), [['recent', 'Export'], ['recent', 'away.typ'], ['recent', 'b.typ'], ['files', 'a.typ']])
+  assert.deepEqual(find(items, 'never'), ['never.typ']) // files of other projects only when asked for
   assert.equal(find(items, 'typ', ['b.typ'])[0], 'b.typ')
 })
 

@@ -260,7 +260,7 @@ function navPick(title, items, initial = '', fuzzy = false) { // items: a list, 
     choose(e.key === 'ArrowDown' ? (selected + 1) % rows.length : selected <= 0 ? rows.length - 1 : selected - 1)
     rows[selected].scrollIntoView({ block: 'nearest' })
   }
-  paint(); dialog.showModal(); input.select()
+  paint(); dialog.showModal(); input.setSelectionRange(find ? initial.length : 0, input.value.length) // typing goes on behind a prefix
   return { dialog, input, refresh() { if (selected < 1) paint() } } // rows that arrive late must not move the chosen one
 }
 
@@ -280,19 +280,18 @@ function fileItems() { // every document and file of every project, then the glo
   for (const m of myTpl) items.push({ label: m.name, key: 'module:' + m.name, group: t('shortcuts.modules'), file: true, icon: navIcons.document, rank: -1, run: () => openTpl(m.name) })
   return items.sort((a, b) => b.rank - a.rank)
 }
-function quickFiles() { navPick(t('nav.files'), fileItems(), '', true) }
 
 function commandItems() { // what can be done right now: shortcuts, menus, visible buttons and the settings
   const items = [], labels = new Set()
   const rail = { home: 'home', allProjects: 'docs', currentProject: 'ws', projectComments: 'review', modules: 'modules', trash: 'trash', toggleTheme: 'theme' }
   function add(label, run, group = t('nav.actions'), kbd = '', icon = null, extra = null) {
-    if (labels.has(label) || label === t('nav.commands')) return
+    if (labels.has(label)) return
     labels.add(label); items.push({ label, run, group, kbd, icon, ...extra })
   }
   for (const a of SC_ACTIONS) {
     if (a.id === 'save' && !window.canSaveNow()) continue
     const editor = a.cat === 'editor' || a.cat === 'edit'
-    if (a.id === 'commands' || (editor && !$('cm').getClientRects().length)) continue
+    if (['quick', 'commands', 'files'].includes(a.id) || (editor && !$('cm').getClientRects().length)) continue
     if (!editor || a.id.startsWith('find')) {
       if (a.when && !a.when()) continue
     } else if (cm.state.readOnly && !['toggleFold', 'foldAll', 'unfoldAll'].includes(a.id)) continue
@@ -334,4 +333,3 @@ function commandItems() { // what can be done right now: shortcuts, menus, visib
   }
   return items
 }
-function commandPalette() { navPick(t('nav.commands'), commandItems(), '', true) }

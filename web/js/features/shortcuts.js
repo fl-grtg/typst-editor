@@ -77,8 +77,8 @@ window.navAvailable = id => {
 }
 const SC_ACTIONS = [
   { id: 'quick', cat: 'nav', label: 'quick.title', def: 'mod+k', when: () => window.navAvailable('quick'), run: () => quickOpen() },
-  { id: 'commands', cat: 'nav', label: 'nav.commands', def: 'mod+shift+p', when: () => window.navAvailable('commands'), run: () => commandPalette() },
-  { id: 'files', cat: 'nav', label: 'nav.files', def: 'mod+p', when: () => window.navAvailable('files'), run: () => quickFiles() },
+  { id: 'commands', cat: 'nav', label: 'nav.commands', def: 'mod+shift+p', when: () => window.navAvailable('commands'), run: () => quickOpen('>') },
+  { id: 'files', cat: 'nav', label: 'nav.files', def: 'mod+p', when: () => window.navAvailable('files'), run: () => quickOpen() },
   { id: 'docSymbols', cat: 'nav', label: 'nav.docSymbols', def: 'mod+shift+o', when: () => window.navAvailable('docSymbols'), run: () => projectTools('docSymbols') },
   { id: 'projectSymbols', cat: 'nav', label: 'nav.projectSymbols', def: 'alt+shift+y', when: () => window.navAvailable('symbols'), run: () => projectTools('symbols') },
   { id: 'replace', cat: 'nav', label: 'nav.replace', def: 'mod+shift+f', when: () => window.navAvailable('replace'), run: () => $('wsSearch').contains(document.activeElement) ? scClick('wsQDetails') : projectTools('replace') },

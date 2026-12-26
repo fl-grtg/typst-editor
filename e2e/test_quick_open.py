@@ -87,7 +87,7 @@ def test_commands_come_from_the_menus_with_their_shortcuts(page):
     expect(page.locator("#uiSizeSet")).to_be_visible()
     page.keyboard.press("Escape")
 
-    page.locator('#menubar [data-menu="view"]').click()
+    page.locator('#menubar [data-menu="edit"]').click()
     page.locator("#menu button", has_text="Quick search").click()
     page.keyboard.type("Measured")
     page.keyboard.press("ArrowUp")  # the last row: search the texts, as Ctrl+K did before

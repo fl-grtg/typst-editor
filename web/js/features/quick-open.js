@@ -55,7 +55,7 @@ function quickFind(items, query, recent = []) { // rows in the order they are sh
     const rest = pool.filter(item => !seen.includes(item) && !item.open && !item.away && item.kind !== 'commands' && item.kind !== 'sources')
     return [...seen.map(item => ({ ...item, kind: 'recent' })), ...QUICK_KINDS.flatMap(kind => rest.filter(item => item.kind === kind).slice(0, 5))]
   }
-  const scores = pool.map(item => item.away ? 0 : quickScore(item, words))
+  const scores = pool.map(item => quickScore(item, words))
   const least = scores.some(score => score > 60) ? 30 : 0 // with a real match, skipped letters are only noise
   const groups = new Map()
   for (const [i, item] of pool.entries()) {
@@ -84,7 +84,7 @@ function quickFileItems() {
   return fileItems().map(({ label, detail, project, key, run, icon }) => {
     const away = !!docProject && !!project && project.id !== docProject // still listed when it was open lately
     const where = [project?.id !== docProject && (project ? project.title !== label && project.title : t('shortcuts.modules')), detail].filter(Boolean).join(' / ')
-    return quickItem('files', label, { key, run, icon, away, open: key === here, detail: where, more: where + '/' + label, boost: project ? 0 : -5, file: true })
+    return quickItem('files', label, { key, run, icon, away, open: key === here, detail: where, more: where + '/' + label, boost: away ? -20 : project ? 0 : -5, file: true })
   })
 }
 function quickHeadings(path, text, detail) {
@@ -133,7 +133,7 @@ function quickProjects() { // pinned ones first, then the last edited
   }))
 }
 function quickCommands() {
-  return commandItems().filter(c => c.id !== 'quick').map(c => quickItem('commands', c.label, {
+  return commandItems().map(c => quickItem('commands', c.label, {
     key: 'command:' + c.label, icon: c.icon, kbd: c.kbd, detail: c.group === t('nav.actions') ? '' : c.group,
     run: () => { if (!c.danger) quickSeen('command:' + c.label); return c.run() }, // Enter on the first row must never delete anything
   }))
@@ -146,7 +146,7 @@ function quickTextSearch(query) { // what Ctrl+K did before: the sidebar searche
   } }
 }
 
-function quickOpen() {
+function quickOpen(prefix = '') { // '>': the command palette
   const recent = quickRecent(), typ = !!docId && !tplName && /\.typ$/i.test(tabName(activeFile))
   const items = [...quickFileItems(), ...(typ ? quickHeadings(activeFile, getT(), '') : []), ...quickCommands(), ...quickProjects()]
   const heads = { recent: t('quick.recent'), files: t('docs.sfFiles'), headings: t('nav.symHeadings'), sources: t('quick.sources'), commands: t('quick.commands'), projects: t('shell.mobileProjects') }
@@ -156,7 +156,7 @@ function quickOpen() {
     if (query && inProject && !more) more = [...quickOtherHeadings(), ...quickSources(bibs)] // read on the first letter, not before
     const rows = quickFind(query && more ? [...items, ...more] : items, query, recent).map(item => ({ ...item, group: heads[item.kind] }))
     return query && !QUICK_PREFIX[query[0]] ? [...rows, quickTextSearch(query)] : rows
-  })
+  }, prefix)
   pick.dialog.classList.add('quickOpen')
   pick.input.placeholder = t('quick.placeholder')
   const foot = el('div', 'navFoot'), tip = (key, label) => { foot.append(el('kbd', null, key), el('small', null, label)) }
