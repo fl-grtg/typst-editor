@@ -20,5 +20,6 @@
   "unsupported": "Il registro di questo DOI non è supportato. Aggiungi la voce a mano.",
   "unavailable": "Il catalogo non risponde in questo momento. Riprova tra poco.",
   "offline": "Nessuna connessione. Controlla la connessione a internet e riprova.",
-  "tooMany": "Troppe ricerche. Attendi un minuto e riprova."
+  "tooMany": "Troppe ricerche. Attendi un minuto e riprova.",
+  "offer": "Inserisci come citazione"
 }

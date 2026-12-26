@@ -20,7 +20,7 @@
   "pkgNewerTypst": "Nécessite un Typst plus récent",
   "settableParam": "Réglable avec #set",
   "showSelector": "Sélecteur de règle show",
-  "spell": "Vérification orthographique",
+  "spell": "Vérification orthographique", "spellGrammar": "Pour la grammaire et les virgules, ajoutez cette extension du navigateur :",
   "spellAuto": "Langue du navigateur",
   "spellEnglish": "Anglais",
   "spellGerman": "Allemand",

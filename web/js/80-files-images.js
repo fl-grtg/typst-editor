@@ -364,6 +364,7 @@ async function switchTab(name, nosave, preserveView = false) { // true = switche
   closeFileLive(); fileLive = room
   if (room) text = room.shadow = room.ytext.toString() // peers may have typed since the sync
   activeFile = name; tabDirty = false; setT(text, preserveView)
+  globalThis.quickSeen?.(`file:${docProject}:${name}`)
   if (liveTab(name)) {
     // Opening a live tab is not an edit: keep the preview input if the room agrees.
     const cached = fileCache.get(name)

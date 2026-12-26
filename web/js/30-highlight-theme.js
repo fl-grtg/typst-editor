@@ -59,6 +59,8 @@ const CM_REGISTRY_KEYS = new Set(['Mod-/', 'Alt-ArrowUp', 'Alt-ArrowDown', 'Shif
 const cmDefaultKeymap = defaultKeymap.filter(b => !CM_REGISTRY_KEYS.has(b.key) && !CM_REGISTRY_KEYS.has(b.mac)) // the registry owns these: rebinding or clearing must really win
 const cmBaseSetup = [highlightSpecialChars(), cmHistory(), drawSelection(), syntaxHighlighting(defaultHighlightStyle, { fallback: true }), keymap.of([...cmDefaultKeymap, ...historyKeymap])]
 const cmExtensions = [keymap.of([ // first: highest priority before the base defaults
+      { key: 'Enter', run: () => pasteOfferTake() }, // the offer at a pasted DOI
+      { key: 'Escape', run: () => pasteOfferEnd() },
       { key: 'ArrowDown', run: v => { if (currentCompletions(v.state).length) return moveCompletionSelection(true)(v); return false } }, // creator call: (forward)(view), else cursor moves along
       { key: 'ArrowUp', run: v => { if (currentCompletions(v.state).length) return moveCompletionSelection(false)(v); return false } },
       { key: 'PageDown', run: moveCompletionSelection(true, 'page') },
@@ -100,7 +102,7 @@ const cmExtensions = [keymap.of([ // first: highest priority before the base def
     markField, lineNumbers(), foldGutter({ markerDOM: open => { const s = document.createElement('span'); s.className = 'foldMk ' + (open ? 'fold-open' : 'fold-closed'); s.title = open ? t('editor.fold') : t('editor.unfold'); s.innerHTML = open ? '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6l4.5 4.5L12.5 6"/></svg>' : '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>'; return s } }), // F10 fold lane right of numbers: hover-revealed chevrons, folded stays visible
     EditorView.theme({ '&': { height: '100%' }, '.cm-scroller': { overflow: 'auto' }, '.cm-content': { padding: '12px 0' } }),
     EditorView.updateListener.of(u => {
-      if (window.__booted) finishPendingTab(u)
+      if (window.__booted) { finishPendingTab(u); pasteOfferUpdate(u) }
       if (u.docChanged || u.selectionSet) completeArgument(u)
       if (u.docChanged) fmtSync() // undo/redo buttons follow the history stack
       if (u.docChanged && !applying) onEdit((p, end) => u.changes.mapPos(p, end ? -1 : 1), u.changes, u.startState.doc.length) // start sticks right, end sticks left: typing before/after stays out, edits inside grow

@@ -1181,6 +1181,7 @@ async function openDoc(id, opts) {
     if (!opts?.keepMenu) hidePops()
     docId = id; docRole = d.role; tplName = ''; docProject = d.project_id || ''; docFolder = d.folder || ''
     try { sessionStorage.setItem(LAST_DOC_KEY, JSON.stringify({ user, id })) } catch (e) {}
+    globalThis.quickSeen?.(id)
     scrollRestore = scrollRead(id)
     if (scrollRestore) scrollRestore.epoch = n
     openedTrashed = !!d.trashed

@@ -20,5 +20,6 @@
   "unsupported": "Rejestr tego DOI nie jest obsługiwany. Dodaj wpis ręcznie.",
   "unavailable": "Katalog teraz nie odpowiada. Spróbuj ponownie za chwilę.",
   "offline": "Brak połączenia. Sprawdź połączenie z internetem i spróbuj ponownie.",
-  "tooMany": "Zbyt wiele wyszukiwań. Poczekaj minutę i spróbuj ponownie."
+  "tooMany": "Zbyt wiele wyszukiwań. Poczekaj minutę i spróbuj ponownie.",
+  "offer": "Wstaw jako cytowanie"
 }

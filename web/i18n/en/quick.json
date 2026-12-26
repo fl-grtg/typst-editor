@@ -1,0 +1,8 @@
+{
+  "title": "Quick search",
+  "placeholder": "Files, headings, sources, commands…",
+  "recent": "Recent",
+  "sources": "Sources",
+  "commands": "Commands",
+  "inFiles": "Search inside all files for “{query}”"
+}

@@ -130,7 +130,7 @@ function srcRowItems(entry) {
 function srcGroup(name, label, rows, count = rows.length) { // folds like the files in the comments panel
   const group = el('details', 'reviewGroup'), head = el('summary', 'reviewFile')
   group.open = !srcFolded.has(name)
-  group.ontoggle = () => { if (group.isConnected) srcFolded[group.open ? 'delete' : 'add'](name) }
+  head.onclick = () => { srcFolded[group.open ? 'add' : 'delete'](name) } // before it folds: the toggle event comes late, the list may be painted anew by then
   head.append(navGlyph(ICO_NEXT), el('span', 'reviewPath', label), el('small', null, count))
   group.append(head, ...rows)
   return group

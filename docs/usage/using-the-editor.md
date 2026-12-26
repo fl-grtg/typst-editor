@@ -18,7 +18,7 @@ Use Ctrl+Space for suggestions, including imported functions and their named arg
 
 Choose **New project** to start blank or from a template. **More templates** searches the templates of Typst Universe and shows author and license before you create the project. To start from your own work, choose **Upload a file** or drop a `.typ` file or project ZIP anywhere on the dialog. For a ZIP, select which Typst files should open as documents. The rest stay in the project as files.
 
-The same dialog imports a Word file (`.docx`) or a Markdown file (`.md`) and converts it to an editable Typst document. To include the pictures of a Markdown file, choose a ZIP with the file and its pictures. Headings, lists, tables, pictures, equations, footnotes, links and citations are kept. Fonts, colors, margins and page layout are not. If something was left out or needs a check, a short summary lists it after the import. You can open it again in the same browser with **Import summary** in the **File** menu. A Word or Markdown file chosen with **Upload file** in the **File** menu is always converted into a new project. To keep it unchanged, drop it on a project or folder in the sidebar: files dropped there are never converted. A ZIP with Git history is not converted either, it becomes a project that keeps the history.
+The same dialog imports a Word file (`.docx`) or a Markdown file (`.md`) and converts it to an editable Typst document. To include the pictures of a Markdown file, choose a ZIP with the file and its pictures. Headings, lists, tables, pictures, equations, footnotes, links and citations are kept. Fonts, colors, margins and page layout are not. If something was left out or needs a check, a message says so after the import, and **Show** lists the places. The same list is under **Import summary** in the **File** menu of the same browser. A Word or Markdown file chosen with **Upload file** in the **File** menu is always converted into a new project. To keep it unchanged, drop it on a project or folder in the sidebar: files dropped there are never converted. A ZIP with Git history is not converted either, it becomes a project that keeps the history.
 
 **Remove** returns to the previous template without losing a project name you typed.
 
@@ -43,6 +43,12 @@ Packages from the Typst package registry (`#import "@preview/..."`) are loaded t
 
 Reloading the page reopens the document you had open. A new browser tab starts on the start page.
 
+### Quick search
+
+**Ctrl+K** (Cmd+K on macOS), or **Quick search** in the **Edit** menu, opens one field that finds files, projects, the headings of the open document, the sources in the `.bib` files of the project, and the commands and settings that are available right now. Letters may be skipped: `mthds` finds `methods.typ`. Choose with the arrow keys and Enter; Esc goes back to where you were. Before you type, it lists what you used last in this browser. Start with `>` to see only commands (Ctrl+Shift+P opens the field this way), with `@` to see only headings.
+
+The last row searches inside all files. Headings of other files appear once the editor has read these files, for example for the completion list. The search box in the sidebar has the shortcut Alt+Shift+K. If you gave Ctrl+K to another action, it stays there.
+
 ### Search
 
 The search box at the top of the sidebar matches names and file contents. A number next to a row counts the hits inside it; clicking the row opens it with the first hit selected. The filter icon next to the box chooses where to search: projects, modules, shared projects, trash, the outline of the open document and file contents.
@@ -50,6 +56,10 @@ The search box at the top of the sidebar matches names and file contents. A numb
 ### Tables from a spreadsheet
 
 Copy cells in Excel, LibreOffice Calc or Google Sheets and paste them into a Typst file: they become a `#table` with merged cells, line breaks and bold text. Columns of numbers are aligned right. Tables from Word, web pages and mails are pasted as text. Press Ctrl+Z once to get the plain text instead, or paste with Ctrl+Shift+V (Cmd+Shift+V on macOS). In formulas, comments, strings and raw text, and for more than 10,000 cells, the text is pasted as it is.
+
+### Links
+
+Select a word and paste a web link: the word becomes a `#link` with that address. Press Ctrl+Z once to get the plain address instead.
 
 ### Selecting several entries
 
@@ -124,6 +134,8 @@ The PDFs belong to the project and count towards the storage of its owner. They 
 
 No reference manager needed: open a `.bib` file and use the plus with the small **DOI** in its toolbar, or the **DOI / ISBN** tab when you insert a citation. Paste a DOI, an arXiv ID, an ISBN or a link to doi.org or arXiv, check the entry, and add it.
 
+You can also paste the identifier or its link straight into the text of a `.typ` file. It is pasted as it is, with the offer **Insert as citation** below it. Enter or a click looks it up, adds the entry to the project's `.bib` and puts the citation in place of the pasted text. A source that is already in the project is only cited. Typing on or Esc removes the offer, and nothing is looked up before you accept. Ctrl+Z brings the pasted text back; the entry stays in the `.bib`. In code, formulas, raw text, strings and comments, and while you work on a proposal, there is no offer. An ISBN-10 needs its hyphens or the word ISBN in front, because without them it looks like a phone number.
+
 - Entries already in the file are recognized by DOI, arXiv ID or ISBN, and a taken citation key gets a letter (`lecun2015a`).
 - For a preprint with a known journal version, the dialog offers the published version.
 - The server asks Crossref, DataCite, Open Library and doi.org (with the registries behind it) and sends only the identifier. Its outgoing connections need direct access to these hosts; an HTTP proxy is not used.
@@ -151,7 +163,7 @@ No reference manager needed: open a `.bib` file and use the plus with the small 
 
 ## Account settings
 
-Under **Settings > Appearance > Language**, choose Deutsch, English, Español, Français, Italiano, Nederlands or Polski. The editor starts in your browser language if supported, otherwise in English. Changes take effect immediately and are remembered in this browser. The spell-check language is a separate account setting that uses your browser's dictionaries.
+Under **Settings > Appearance > Language**, choose Deutsch, English, Español, Français, Italiano, Nederlands or Polski. The editor starts in your browser language if supported, otherwise in English. Changes take effect immediately and are remembered in this browser. The spell-check language is a separate account setting that uses your browser's dictionaries. For grammar and commas, install the browser extension [LanguageTool](https://languagetool.org/). It works in the editor; by default it sends the text to the servers of LanguageTool. With the spell check set to **Off** the extension stays off too.
 
 In the settings you can change your password (if you forgot it, your administrator can set a new one, see [Installation](../self-hosting/installation.md#forgotten-passwords)), upload an avatar, manage API keys for agents (see [Agents and MCP](agents-and-mcp.md)) and adjust editor preferences such as the spell-check language.
 
