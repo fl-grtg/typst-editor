@@ -67,6 +67,7 @@ async function uploadSourcePdf(file, facts, entry = null) { // facts.source_id: 
     return j
   })
   if (saved) await openSourceTab(saved.id)
+  return saved?.id
 }
 async function fetchSourcePdf(q, facts) {
   toast(t('sources.fetching'), null, null, 2500)
@@ -184,20 +185,21 @@ async function readPdfStart(file) {
     return { text, doi: srcIdOfText(meta) || srcIdOfText(text), title: String(info.Title || '').trim() }
   } finally { task.destroy() }
 }
-async function placeSourcePdf(file) { // dropped on no source in particular: suggest the entry it belongs to
+async function placeSourcePdf(file) { // on no source in particular: it goes to the entry it belongs to, or stands alone. The message leads to another one
   const [seen, entries] = await Promise.all([readPdfStart(file).catch(() => ({ text: '', doi: '', title: '' })), srcProjectEntries()])
-  const guess = srcGuess(entries, seen.doi, seen.text), later = { key: '', doi: seen.doi, title: (seen.title || file.name.replace(/\.pdf$/i, '')).slice(0, 500) }
-  const choices = []
-  if (guess) choices.push([srcPlain(guess.title) || '@' + guess.key, t('sources.attachTo', { key: guess.key }), () => uploadSourcePdf(file, srcFacts(guess), guess)])
-  else if (seen.doi && srcMayAdd()) choices.push([t('sources.addNew'), seen.doi, async () => {
+  if (srcPdfProject !== docProject) await loadSourcePdfs()
+  const guess = srcGuess(entries, seen.doi, seen.text), free = guess && !srcKeyTaken(guess.key) && !matchSourcePdfs(entries, srcPdfs || []).map.has(guess)
+  const loose = { key: '', doi: seen.doi, title: (seen.title || file.name.replace(/\.pdf$/i, '')).slice(0, 500) }
+  let facts = free ? srcFacts(guess) : loose, name = free ? srcNameOf(guess) : loose.title
+  if (!guess && seen.doi && srcMayAdd()) try {
     const res = await citeAdd(seen.doi, defaultCiteBibPath())
-    toast(res.message, null, null, 3500)
-    await uploadSourcePdf(file, { key: res.key, doi: seen.doi, title: later.title })
-  }])
-  if (entries.length) choices.push([t('sources.choose'), '', () => chooseSource(entries, e => uploadSourcePdf(file, srcFacts(e), e))])
-  choices.push([t('sources.keepLoose'), t('sources.keepLooseHint'), () => uploadSourcePdf(file, later)])
-  const i = await askPick(t('sources.whichSource', { name: file.name }), choices.map(([title, desc]) => [title, desc]))
-  if (choices[i]) try { await choices[i][2]() } catch (e) { toast(citeLookupError(e)) }
+    if (!srcKeyTaken(res.key)) facts = { ...loose, key: res.key }
+    queueSources(0)
+  } catch { /* nobody knows this DOI: it stays without an entry */ }
+  const id = await uploadSourcePdf(file, facts, free ? guess : null)
+  if (!id) return
+  const other = async () => { const pdf = srcPdf(id); if (pdf) chooseSource(await srcProjectEntries(), e => assignSourcePdf(pdf, e)) }
+  toast({ title: t('sources.pdfAdded'), description: facts.key ? srcTabName(id) || name : t('sources.pdfLoose', { name }), duration: 8000, action: entries.length ? { label: t(facts.key ? 'sources.otherSource' : 'sources.choose'), onClick: other } : null })
 }
 async function dropSourcePdfs(files, entry = null) {
   const pdfs = files.filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf')

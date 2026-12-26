@@ -29,7 +29,7 @@ async def search(req: Request, q: str = Query("", max_length=300), year_from: in
                  type: str = Query("", max_length=100), author: str = Query("", max_length=100), cited: int = Query(0, ge=0, le=10**7),
                  language: str = Query("", pattern="^([a-z]{2})?$"), title: bool = False, free: bool = False, sort: str = Query("", pattern="^(cited|new)?$"),
                  page: int = Query(1, ge=1, le=paper_search.MAX_PAGE), user: str = Depends(deps.me)) -> dict:
-    deps.limited(req, "cite", user)
+    deps.limited(req, "papers", user)  # it searches while one types
     kinds = tuple(t for t in type.split(",") if t in paper_search.TYPES)
     return await paper_search.search(q, paper_search.Filters(year_from, year_to, kinds, author, cited, language, title, free, sort), page)
 

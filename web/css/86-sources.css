@@ -55,33 +55,37 @@ aside .srcRow .renameInput { height: 22px; min-height: 22px; margin: -2px 0; lin
 .paperFind .zoteroCard:has(.fresh) { height: auto; }
 .paperFind .mTop { flex: none; margin: 0; padding: 16px 14px 4px 22px; }
 .paperFind .mBody { flex: 1; margin: 0; }
-.paperPane { display: grid; min-height: 0; grid-template: "head" auto "bar" auto "list" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); }
-.paperPane .galRail { display: none; grid-area: list; border: 1px solid var(--line); border-radius: var(--r-md); }
-.paperPane.tuning:not(.fresh) .galRail { display: flex; }
-.paperStart { grid-area: list; display: none; gap: 18px; padding: 8px 22px 22px; color: var(--faint); font-size: 12px; }
+.paperPane { display: grid; min-height: 0; grid-template: "head" auto "list" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); }
+.paperStart { grid-area: list; display: none; gap: 18px; padding: 0 22px 22px; color: var(--faint); font-size: 12px; }
 .fresh .paperStart { display: grid; align-content: start; }
-.fresh :is(.paperBar, .paperList, .paperFoot) { display: none; }
+.fresh :is(.paperList, .paperFoot) { display: none; }
 .paperStart .galDrop { padding: 20px 16px; }
 .paperStart .galIco { margin-bottom: 8px; }
-.paperPane .galCap { display: flex; align-items: center; justify-content: space-between; min-height: 26px; }
+.paperPop { width: min(312px, 100vw - 16px); padding: 10px 12px 12px; }
+.paperTop { display: flex; align-items: center; justify-content: space-between; min-height: 28px; font-size: 13px; font-weight: 600; }
 .paperClear { min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--acc); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .paperClear:hover { text-decoration: underline; }
-.paperFilters { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 8px; }
-.paperFilter { display: flex; flex-wrap: wrap; gap: 0 6px; margin-bottom: 10px; }
-.paperFilter > span { flex: 0 0 100%; margin-bottom: 5px; color: var(--text); font-size: 12px; font-weight: 600; }
-.paperFilter :is(input:not([type="checkbox"]), select) { flex: 1; width: 0; min-width: 0; height: 30px; min-height: 0; padding: 0 9px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background-color: var(--field); color: var(--text); font-size: 12.5px; }
+.paperFilters { display: grid; gap: 7px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 4px; }
+.paperFilter { display: grid; grid-template-columns: 84px repeat(2, minmax(0, 1fr)); align-items: center; gap: 0 6px; }
+.paperFilter > span { color: var(--sub); font-size: 12.5px; }
+.paperFilter > :is(input, select):last-child:nth-child(2) { grid-column: 2 / -1; }
+.paperFilter:has(.paperCheck) { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: 7px; border-top: 1px solid var(--line); }
+.paperFilter:has(.paperCheck) > span { grid-column: 1 / -1; }
+.paperFilter :is(input:not([type="checkbox"]), select) { width: 100%; min-width: 0; height: 30px; min-height: 0; padding: 0 9px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background-color: var(--field); color: var(--text); font-size: 12.5px; }
 .paperFilter input[type="number"] { appearance: textfield; }
 .paperFilter input::-webkit-inner-spin-button { display: none; }
-.paperCheck { flex: 0 0 100%; display: flex; align-items: center; gap: 8px; min-height: 23px; color: var(--sub); font-size: 12.5px; cursor: pointer; }
+.paperCheck { display: flex; align-items: center; gap: 8px; min-height: 23px; color: var(--sub); font-size: 12.5px; cursor: pointer; }
 .paperCheck:hover { color: var(--text); }
 .paperCheck input { flex: none; margin: 0; }
-.paperHead { grid-area: head; display: flex; gap: 8px; padding: 10px 22px 0; }
-.paperHead input { flex: 1; min-width: 0; min-height: 36px; padding: 7px 11px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--field); color: var(--text); font-size: 13.5px; }
+.paperHead { grid-area: head; position: relative; display: flex; gap: 6px; padding: 10px 22px 12px; }
+.paperHead > .navIcon { position: absolute; left: 34px; top: 20px; display: grid; color: var(--faint); pointer-events: none; }
+.paperHead > .navIcon svg { width: 15px; height: 15px; }
+.paperHead input { flex: 1; min-width: 0; min-height: 36px; padding: 7px 11px 7px 34px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--field); color: var(--text); font-size: 13.5px; }
 .paperHead input::-webkit-search-cancel-button { display: none; }
-.paperBar { grid-area: bar; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 22px 0; color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums; }
-.paperBar > span { white-space: nowrap; }
-.paperSort { width: auto; margin-left: auto; min-height: 28px; padding-block: 2px; border-color: transparent; background-color: transparent; color: var(--sub); font-size: 12px; }
-.paperTune { min-height: 28px; padding: 3px 10px; }
+.paperTune { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-height: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; box-shadow: none; color: var(--sub); }
+.paperTune:is(:hover, [aria-expanded="true"], .has-filters) { background: var(--hover); color: var(--text); }
+.paperTune.has-filters .funnel { fill: currentColor; }
+.paperTotal { margin-right: auto; color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums; }
 .paperList { grid-area: list; position: relative; display: flex; flex-direction: column; margin: 0 22px; border: 1px solid var(--line); border-radius: var(--r-md); overflow-y: auto; overscroll-behavior: contain; }
 .paperList.empty { background: var(--hover); }
 .paperList.busy > * { opacity: .5; }
@@ -111,33 +115,23 @@ aside .srcRow .renameInput { height: 22px; min-height: 22px; margin: -2px 0; lin
 .paperFoot { grid-area: foot; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 14px 22px 18px; }
 .paperFoot .btn { min-height: 34px; padding: 6px 14px; font-size: 13px; }
 .paperFoot .btn.primary { border-color: transparent; background: var(--ink); color: var(--on-ink); box-shadow: none; font-weight: 600; }
-.paperFoot .citeControls { margin-right: auto; }
 .paperFoot .citeControls[hidden] { display: none; }
 .citePane.paperPane { height: 460px; }
-.citePane .paperHead, .citePane .paperBar { padding-inline: 0; }
-.citePane .paperHead { padding-top: 0; }
+.citePane .paperHead { padding: 0 0 4px; }
+.citePane .paperHead > .navIcon { left: 12px; top: 10px; }
 .citePane .paperList { margin-inline: 0; }
 .citePane .paperFoot { padding: 12px 0 0; }
-.citePane .paperStart { padding: 8px 0 0; }
-.citePane .galRail { padding: 10px 6px 2px; }
-.citePane .paperFilters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
-.citePane.tuning .paperList { display: none; }
-@media (min-width: 701px) {
-  .paperFind .tuning:not(.fresh) { grid-template: "head head" auto "bar bar" auto "rail list" minmax(0, 1fr) "foot foot" auto / 214px minmax(0, 1fr); }
-  .paperFind .galRail { grid-area: rail; margin-left: 22px; }
-  .paperFind .tuning .paperList { margin-left: 12px; }
-}
-@media (max-width: 700px) { /* the filters cover the results */
+.citePane .paperStart { padding: 0; }
+@media (max-width: 700px) {
   .paperFind .zoteroCard:not(:has(.fresh)) { height: 100%; }
-  .paperFind .galRail { margin-inline: 14px; }
-  .paperFind .tuning .paperList { display: none; }
-  .paperFind .galCap { display: flex; }
-  .paperHead, .paperBar, .paperFind .paperStart { padding-inline: 14px; }
-  .paperList { margin-inline: 14px; }
-  .paperFoot { padding: 12px 14px; }
+  .paperFind :is(.paperHead, .paperStart) { padding-inline: 14px; }
+  .paperFind .paperHead > .navIcon { left: 26px; }
+  .paperFind .paperList { margin-inline: 14px; }
+  .paperFind .paperFoot { padding: 12px 14px; }
 }
 @media (max-height: 600px) { .paperIdle { padding: 8px; } .paperIdle .navIcon { display: none; } }
-.touch-input .paperPane :is(.paperHead input, .btn, .paperSort, .paperFilter :is(input:not([type="checkbox"]), select)) { min-height: 40px; font-size: 16px; }
+.touch-input .paperPane :is(.paperHead > input, .btn, .paperTune, .paperFilter :is(input:not([type="checkbox"]), select)) { min-height: 40px; font-size: 16px; }
+.touch-input .paperTune { width: 40px; }
 .touch-input .paperCheck { min-height: 38px; }
 .touch-input .srcActs { top: 50%; transform: translateY(-50%); opacity: 1; }
 .touch-input .srcActs .srcCite { display: none; }

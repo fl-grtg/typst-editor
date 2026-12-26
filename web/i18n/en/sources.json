@@ -34,12 +34,7 @@
   "replace": "Replace PDF",
   "fetching": "Getting the free PDF…",
   "removePdf": "Remove PDF",
-  "attachTo": "Attach the PDF to @{key}",
-  "addNew": "Add as a new source",
   "choose": "Choose a source",
-  "keepLoose": "Keep without an entry",
-  "keepLooseHint": "You can assign it later.",
-  "whichSource": "Which source is {name}?",
   "pdfComing": "Loading PDF…",
   "openPdf": "Open PDF",
   "getFree": "Get free PDF",
@@ -133,5 +128,8 @@
   "dropPdf": "or drop it here",
   "pdfOnly": "“{name}” stays in the list",
   "trashPdf": "Only PDF",
-  "trashSource": "Source"
+  "trashSource": "Source",
+  "pdfAdded": "PDF added",
+  "pdfLoose": "“{name}” has no entry yet",
+  "otherSource": "Other source"
 }

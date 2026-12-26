@@ -34,12 +34,7 @@
   "replace": "PDF ersetzen",
   "fetching": "Freies PDF wird geholt …",
   "removePdf": "PDF entfernen",
-  "attachTo": "PDF zu @{key} legen",
-  "addNew": "Als neue Quelle hinzufügen",
   "choose": "Quelle auswählen",
-  "keepLoose": "Ohne Eintrag behalten",
-  "keepLooseHint": "Du kannst es später zuordnen.",
-  "whichSource": "Zu welcher Quelle gehört {name}?",
   "pdfComing": "PDF lädt …",
   "openPdf": "PDF öffnen",
   "getFree": "Freies PDF holen",
@@ -133,5 +128,8 @@
   "dropPdf": "oder hierher ziehen",
   "pdfOnly": "„{name}“ bleibt in der Liste",
   "trashPdf": "Nur PDF",
-  "trashSource": "Quelle"
+  "trashSource": "Quelle",
+  "pdfAdded": "PDF hinzugefügt",
+  "pdfLoose": "„{name}“ hat noch keinen Eintrag",
+  "otherSource": "Andere Quelle"
 }

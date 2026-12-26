@@ -34,12 +34,7 @@
   "replace": "Reemplazar PDF",
   "fetching": "Obteniendo el PDF gratuito…",
   "removePdf": "Quitar PDF",
-  "attachTo": "Adjuntar el PDF a @{key}",
-  "addNew": "Añadir como fuente nueva",
   "choose": "Elegir una fuente",
-  "keepLoose": "Guardar sin entrada",
-  "keepLooseHint": "Puedes asignarlo más tarde.",
-  "whichSource": "¿A qué fuente pertenece {name}?",
   "pdfComing": "Cargando PDF…",
   "openPdf": "Abrir PDF",
   "getFree": "Obtener PDF gratuito",
@@ -133,5 +128,8 @@
   "dropPdf": "o suéltalo aquí",
   "pdfOnly": "«{name}» sigue en la lista",
   "trashPdf": "Solo PDF",
-  "trashSource": "Fuente"
+  "trashSource": "Fuente",
+  "pdfAdded": "PDF añadido",
+  "pdfLoose": "«{name}» aún no tiene entrada",
+  "otherSource": "Otra fuente"
 }

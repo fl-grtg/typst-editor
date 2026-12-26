@@ -34,12 +34,7 @@
   "replace": "PDF vervangen",
   "fetching": "Gratis PDF ophalen…",
   "removePdf": "PDF verwijderen",
-  "attachTo": "PDF aan @{key} koppelen",
-  "addNew": "Als nieuwe bron toevoegen",
   "choose": "Kies een bron",
-  "keepLoose": "Zonder vermelding bewaren",
-  "keepLooseHint": "Je kunt het later koppelen.",
-  "whichSource": "Bij welke bron hoort {name}?",
   "pdfComing": "PDF laden…",
   "openPdf": "PDF openen",
   "getFree": "Gratis PDF ophalen",
@@ -133,5 +128,8 @@
   "dropPdf": "of sleep het hierheen",
   "pdfOnly": "‘{name}’ blijft in de lijst",
   "trashPdf": "Alleen pdf",
-  "trashSource": "Bron"
+  "trashSource": "Bron",
+  "pdfAdded": "PDF toegevoegd",
+  "pdfLoose": "‘{name}’ heeft nog geen item",
+  "otherSource": "Andere bron"
 }

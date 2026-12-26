@@ -376,11 +376,14 @@ def test_a_dropped_pdf_finds_its_entry(page):
       for (const type of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }))
     }"""
     page.locator("#srcList").evaluate(drop, list(PDF))
-    page.get_by_role("button", name="@roofs").click()
+    expect(page.locator("#toast .toastTitle", has_text="PDF added")).to_be_visible()  # to the entry with its title, without a question
     expect(page.locator("#tabs .tabw.on")).to_contain_text("Green Roofs at Work: Ten Summers")
     page.locator('.srcRow[data-key="hill2019"]').evaluate(drop, list(PDF))
     expect(page.locator("#tabs .tabw.on")).to_contain_text(TAB)
     expect(page.locator(PDF_ROW)).to_have_count(2)
+    page.locator("#srcList").evaluate(drop, list(PDF))  # both have one: it stands alone, and the message leads to an entry
+    expect(page.locator("#toast .toastDesc", has_text="has no entry yet")).to_be_visible()
+    expect(page.locator(".srcRow")).to_have_count(3)
 
 
 def test_phone_quotes_and_returns_to_the_text(page, browser, base_url):
@@ -577,11 +580,10 @@ def test_the_paper_search_narrows_by_filters(page):
     dialog, papers = page.get_by_role("dialog", name="Add a source"), page.locator(".paperFind .paperCard")
     expect(page.locator(".paperHead input")).to_be_focused()
     expect(dialog.get_by_role("button", name="Upload PDF")).to_be_visible()  # before a search: this and the field
-    expect(dialog.get_by_role("button", name="Filters")).to_be_hidden()
-    page.keyboard.type("city")
-    page.keyboard.press("Enter")
+    expect(dialog.get_by_role("button", name="Search", exact=True)).to_have_count(0)
+    page.keyboard.type("city")  # it searches when the typing rests
     expect(papers).to_have_count(3)
-    dialog.get_by_role("button", name="Filters").click()
+    dialog.get_by_role("button", name="Search filters").click()
     dialog.get_by_role("spinbutton", name="Year: From").fill("2016")
     with page.expect_request(lambda r: "year_from=2016" in r.url and "year_to=2020" in r.url):
         dialog.get_by_role("spinbutton", name="Year: To").fill("2020")
