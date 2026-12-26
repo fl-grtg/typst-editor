@@ -121,12 +121,12 @@ function panelFilter(name, { find, none, labels, options, selected, counts, face
   clear.onclick = () => { search.value = ''; render(); search.focus() }
   reset.onclick = () => { for (const set of Object.values(selected)) set.clear(); changed(); search.focus() }
   button.insertAdjacentHTML('afterbegin', ICO_SLIDERS)
+  menu.onbeforetoggle = e => { if (e.newState === 'open') search.value = '' } // the toggle event comes late: somebody may have typed by then
   menu.ontoggle = e => {
     const on = e.newState === 'open'
     button.setAttribute('aria-expanded', String(on))
     if (!on) return
     const r = button.getBoundingClientRect()
-    search.value = ''
     render()
     menu.style.left = Math.max(8, Math.min(r.right + 6, innerWidth - menu.offsetWidth - 8)) + 'px'
     const bottom = innerHeight - menu.offsetHeight - 8

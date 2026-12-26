@@ -92,6 +92,9 @@
 body .srcQuoteBar { flex-wrap: wrap; width: max-content; max-width: calc(100% - 12px); }
 .srcQuoteBar button { background: none; box-shadow: none; }
 .srcQuoteBar button:hover { background: var(--hover); }
+html:not(.touch-input) .srcQuoteBar { gap: 1px; padding: 2px; border-radius: 9px; }
+html:not(.touch-input) .srcQuoteBar button { height: 25px; min-height: 0; gap: 5px; padding: 0 7px; border-radius: 7px; font-size: 12px; }
+html:not(.touch-input) .srcQuoteBar svg { width: 13px; height: 13px; }
 .srcQuoteBar svg { width: 15px; height: 15px; }
 .touch-input .srcBar button { min-width: 40px; height: 40px; }
 .touch-input .srcQuoteBar button { gap: 5px; padding: 0 9px; font-size: 13px; }
