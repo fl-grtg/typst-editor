@@ -57,24 +57,24 @@ async function srcUndo(done) { // switching tabs starts a new undo history, so t
   cm.dispatch({ changes: { from: at, to }, selection: { anchor: at }, userEvent: 'delete' })
   cm.focus()
 }
-async function srcCite(key, bibPath, done = '') {
+async function srcCite(key, bibPath) {
   const cited = await srcInsert(srcCiteText(key), bibPath)
   if (!cited) return
   autoCloseDrawer()
   cm.focus()
-  toast(cited.gone ? t('sources.textGone', { file: cited.gone }) : done || t('sources.citedNow', { key }), null, null, 3500)
+  toast(cited.gone ? t('sources.textGone', { file: cited.gone }) : t('sources.citedNow', { key }), null, null, 3500)
 }
-async function quoteSource(d, quote, pages) {
+async function quoteSource(d, quote, pages) { // quote: '' for a citation without its words
   const doc = docId, from = activeFile, lang = srcTextLang(mainText())
   getSelection().removeAllRanges()
   try {
     const [entries] = await Promise.all([srcProjectEntries(true), loadSourcePdfs()]), entry = srcEntryOf(entries, d.id) // as they are now: key and file may have changed since the paper was opened
     if (docId !== doc) return
     if (!entry) return toast(t('sources.noEntry'))
-    const labels = [pages[0], pages.at(-1)].map(n => d.labels[n - 1]), sure = pages.every(d.sure), text = srcQuoteText(quote, entry.key, labels, lang)
+    const labels = [pages[0], pages.at(-1)].map(n => d.labels[n - 1]), sure = pages.every(d.sure), text = quote ? srcQuoteText(quote, entry.key, labels, lang) : srcCiteText(entry.key, srcPageText(labels, lang))
     const done = await srcInsert(text, entry.path, text.startsWith('#quote'))
     if (!done) { if (isSourceTab(from) && activeFile !== from) await switchTab(from); return }
-    const said = done.gone ? t('sources.textGone', { file: done.gone }) : t(sure ? 'sources.quoted' : 'sources.checkPage'), undo = () => toast(said, () => srcUndo(done), t('sources.undo'), 8000)
+    const said = done.gone ? t('sources.textGone', { file: done.gone }) : sure ? quote ? t('sources.quoted') : t('sources.citedNow', { key: entry.key }) : t('sources.checkPage'), undo = () => toast(said, () => srcUndo(done), t('sources.undo'), 8000)
     if (!sure) { // the PDF does not say its page numbers: the number waits selected
       const page = srcPageText(labels, lang), at = done.from + text.lastIndexOf(page) + page.search(/\s/) + 1
       cm.dispatch({ selection: { anchor: at, head: done.from + text.lastIndexOf(page) + page.length } })

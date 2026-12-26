@@ -54,7 +54,7 @@ def test_find_a_paper_add_and_cite_it(page):
     row = page.locator(".srcRow")
     expect(row).to_have_count(1)
     expect(row).to_contain_text("Green Roofs at Work")
-    expect(row).to_contain_text("Hill & Moor · 2019")
+    expect(row).to_contain_text("Hill & Moor 2019")
     group = page.locator("#srcSide .reviewGroup")
     expect(group).to_have_count(1)
     expect(group.locator("summary")).to_contain_text("Not cited yet")
@@ -69,14 +69,18 @@ def test_find_a_paper_add_and_cite_it(page):
     page.locator("#cm .cm-line", has_text="Rain gardens help.").click()
     page.keyboard.press("End")
     page.keyboard.press("ArrowLeft")
-    cards.get_by_role("button", name="Add and cite").click()
+    cards.get_by_role("button", name="Add", exact=True).click()
+    cards.get_by_role("button", name="Cite", exact=True).click()
     expect(page.locator("#cm .cm-content")).to_contain_text("Rain gardens help @example2021.")
     expect(cards).to_contain_text("In project")
     text = file_text(page.request, project, "refs.bib")
     assert text.startswith(BIB) and "@article{example2021," in text
+    page.get_by_label("Topic, title, DOI or ISBN").fill("https://doi.org/10.1038/nature14539")
+    page.keyboard.press("Enter")
+    expect(cards.locator(".paperTitle")).to_have_text("Deep learning")
     page.get_by_role("tab", name="In project").click()
     expect(group).to_have_count(2)
-    expect(group.first).to_contain_text("Cited1Rain gardens in dense cities")
+    expect(group.first).to_contain_text("Cited1Example")
     group.last.locator("summary").click()
     page.get_by_role("searchbox", name="Filter sources").fill("roofs")
     expect(row).to_be_hidden()  # a closed group stays closed
@@ -122,6 +126,17 @@ def test_quote_from_the_paper(page):
     expect(page.locator("#tabs .tabw.on")).to_contain_text("hill2019.pdf")  # reading goes on
     page.get_by_role("button", name="Go there").click()
     expect(line).to_have_text('Rain gardens help. "On average, the planted roofs held back 58 percent of the summer rain" @hill2019[p. 2]')
+
+    page.locator("#tabs .tab", has_text="hill2019.pdf").click()
+    _select(page, 2, "On average", "summer rain")
+    page.get_by_role("button", name="Cite page").click()  # in the writer's own words
+    expect(page.get_by_text("Cited @hill2019 in the text.").first).to_be_visible()  # said once the paper is on screen again
+    page.locator("#tabs .tab", has_text="Paper").click()
+    expect(line).to_contain_text("summer rain\" @hill2019[p. 2] @hill2019[p. 2]")
+    row = page.locator(".srcRow", has_text="Hill & Moor")
+    row.hover()
+    row.get_by_role("button", name="Cite", exact=True).click()
+    expect(line).to_contain_text("@hill2019[p. 2] @hill2019[p. 2] @hill2019")
 
 
 def _open_paper(page):
@@ -199,7 +214,7 @@ def test_replace_follows_a_renamed_entry(page):
     _write(page, project, "refs.bib", _bib("new1"))
     source = page.request.put(f"/api/projects/{project}/source-pdfs?key=old1&doi=10.1/rain", data=PDF).json()["id"]
     page.locator('.sbRail [data-rail="sources"]').click()
-    page.locator(".srcRow", has_text="PDF").locator(".srcMore").click()
+    page.locator(".srcRow", has_text="PDF").get_by_role("button", name="Source actions").click()
     with page.expect_file_chooser() as chooser:
         page.get_by_role("menuitem", name="Replace PDF").click()
     with page.expect_response(lambda r: r.request.method == "PUT" and "source-pdfs" in r.url) as stored:
@@ -221,7 +236,7 @@ def test_a_reviewer_reads_but_does_not_quote(page, browser, base_url):
         wait_doc_sync(guest)
         _open_paper(guest)
         guest.evaluate(SELECT, [1, "We compared", "outflow"])
-        guest.locator(".srcRow").locator(".srcMore").click()
+        guest.locator(".srcRow").get_by_role("button", name="Source actions").click()
         expect(guest.get_by_role("menuitem", name="Cite")).to_be_disabled()
         expect(guest.locator(".srcQuoteBar:visible")).to_have_count(0)
 
@@ -355,7 +370,7 @@ def test_one_key_in_two_files_keeps_the_pdf_of_its_own_entry(page):
     expect(page.locator(".srcRow", has_text="Green Roofs")).to_contain_text("PDF")
     other = page.locator(".srcRow", has_text="Snow Loads")
     expect(other).not_to_contain_text("PDF")
-    other.locator(".srcMore").click()
+    other.get_by_role("button", name="Source actions").click()
     expect(page.get_by_role("menuitem", name="Get free PDF")).to_be_disabled()
     expect(page.get_by_role("menuitem", name="Upload PDF")).to_be_disabled()
 
@@ -369,3 +384,15 @@ def test_the_paper_fits_at_a_large_interface_size(page):
     pane, bar = page.locator("#sourceFile").bounding_box(), page.locator(".srcQuoteBar").bounding_box()
     assert pane["x"] <= bar["x"] and bar["x"] + bar["width"] <= pane["x"] + pane["width"]
     assert page.locator(".srcPages").evaluate("e => e.scrollWidth <= e.clientWidth")
+
+
+def test_a_source_without_a_pdf_opens_its_menu(page):
+    _, project = _open(page, "src_menu")
+    bib = "@article{hill2019, title={Green Roofs}, year={2019}}\n@book{lake2016, title={Sponge City}, year={2016}}\n"
+    assert page.request.put(f"/api/projects/{project}/files/refs.bib?force=true", data=bib).ok
+    _attach(page, project)
+    _open_paper(page)
+    _select(page, 1, "A planted roof", "water down")
+    page.locator(".srcRow", has_text="Sponge City").click()
+    expect(page.get_by_role("menuitem", name="Upload PDF")).to_be_visible()
+    expect(page.locator(".srcQuoteBar")).to_be_hidden()

@@ -5,7 +5,7 @@ function paperEntry(entries, paper) { // the project entry of a found paper
   return entries.find(e => doi && doi === zoteroNormDoi(e.doi) || arxiv && arxiv === citeArxiv(e)) ||
     entries.find(e => !(doi && e.doi) && title && title === zoteroNorm(e.title) && (!paper.year || !e.year || e.year.includes(paper.year))) || null
 }
-// entries(): of the project's .bib files, fresh. add(paper, cite) and cite(entry) may reject: the message lands on the card.
+// entries(): of the project's .bib files, fresh. add(paper) and cite(entry) may reject: the message lands on the card.
 function mountPaperFind(pane, { state, entries, controls, canAdd, add, cite, getPdf, hasPdf }) {
   pane.replaceChildren()
   const form = el('form', 'citeLookup'), inp = el('input', 'citeSearch'), go = el('button', 'btn', t('sources.search'))
@@ -28,7 +28,7 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, add, cite, get
     const box = el('article', 'paperCard'), entry = paperEntry(known, paper)
     box.append(el('div', 'paperTitle', paper.title))
     if (paper.authors.length) box.append(el('div', 'paperMeta', paper.authors.join(', ') + (paper.more_authors ? ', …' : '')))
-    const facts = [paper.year, paper.container, t('sources.citedBy', { n: paper.cited.toLocaleString(document.documentElement.lang || undefined) })].filter(Boolean)
+    const facts = [paper.year, paper.container, paper.cited && t('sources.citedBy', { n: paper.cited.toLocaleString(document.documentElement.lang || undefined) })].filter(Boolean)
     box.append(el('div', 'paperMeta', facts.join(' · ')))
     if (paper.abstract) {
       const more = el('details', 'paperAbstract')
@@ -54,8 +54,7 @@ function mountPaperFind(pane, { state, entries, controls, canAdd, add, cite, get
       if (cite) run(el('button', 'btn', t('sources.cite')), () => cite(entry))
       if (paper.free_pdf && getPdf && !hasPdf(entry)) run(el('button', 'btn', t('sources.getPdf')), () => getPdf(paper, entry).then(refresh))
     } else if (canAdd()) {
-      if (!add.citeOnly) run(el('button', 'btn', t('sources.add')), () => add(paper, false).then(refresh))
-      if (cite) run(el('button', 'btn', t('sources.addCite')), () => add(paper, true).then(refresh))
+      run(el('button', 'btn', t(add.cites ? 'sources.addCite' : 'sources.add')), () => add(paper).then(refresh))
     }
     if (paper.free_pdf && !entry) row.append(el('span', 'paperFree', t('sources.freePdf')))
     if (row.childElementCount) box.append(row)
@@ -128,6 +127,6 @@ function mountCitePickerFind(pane, { state, isCurrent, isDismissed, close, inser
       if (isDismissed()) return // closed while it was saved: the entry stays, the text is left alone
       close()
       await insertKey(res.key, res.bib_path, res.message)
-    }, { citeOnly: true }),
+    }, { cites: true }),
   }).focus()
 }

@@ -46,13 +46,14 @@ let srcBarAt = 0
 srcQuoteBar.hidden = true
 srcQuoteBar.setAttribute('role', 'toolbar'); srcQuoteBar.setAttribute('aria-label', t('sources.selection'))
 srcQuoteBar.onpointerdown = srcQuoteBar.onmousedown = e => e.preventDefault() // keeps the selection
-{
-  const quote = el('button'), label = el('span', null, t('sources.quote'))
-  quote.type = 'button'; label.dataset.i18n = 'sources.quote'
-  quote.innerHTML = svgI('<path d="M6.6 4.4C4.4 5 3.2 6.5 3.2 8.8v2.8h3.6V8.2H4.9c.1-1.1.7-1.9 1.9-2.3zM12.8 4.4c-2.2.6-3.4 2.1-3.4 4.4v2.8H13V8.2h-1.9c.1-1.1.7-1.9 1.9-2.3z"/>')
-  quote.append(label)
-  quote.onclick = () => { const d = srcDoc, picked = d?.picked; hideSourceBar(); if (picked) quoteSource(d, picked.quote, picked.pages) }
-  srcQuoteBar.append(quote)
+const SRC_QUOTE_ICON = svgI('<path d="M6.6 4.4C4.4 5 3.2 6.5 3.2 8.8v2.8h3.6V8.2H4.9c.1-1.1.7-1.9 1.9-2.3zM12.8 4.4c-2.2.6-3.4 2.1-3.4 4.4v2.8H13V8.2h-1.9c.1-1.1.7-1.9 1.9-2.3z"/>')
+for (const [key, icon, words] of [['sources.quote', SRC_QUOTE_ICON, true], ['sources.citePage', navIcons.citations, false]]) { // the words themselves, or only where they are from
+  const button = el('button'), label = el('span', null, t(key))
+  button.type = 'button'; label.dataset.i18n = key
+  button.innerHTML = icon
+  button.append(label)
+  button.onclick = () => { const d = srcDoc, picked = d?.picked; hideSourceBar(); if (picked) quoteSource(d, words ? picked.quote : '', picked.pages) }
+  srcQuoteBar.append(button)
 }
 function hideSourceBar() { srcQuoteBar.hidden = true }
 async function showSourceBar() {
@@ -80,6 +81,7 @@ srcFile.addEventListener('pointerdown', e => { if (!srcQuoteBar.contains(e.targe
 addEventListener('pointerup', () => { if (srcPressed) { srcPressed = false; setTimeout(showSourceBar, 0) } })
 document.addEventListener('selectionchange', () => {
   clearTimeout(srcBarAt)
+  if (getSelection().isCollapsed) hideSourceBar()
   if (srcFile.hidden || srcPressed) return
   srcBarAt = setTimeout(() => { if (!srcPressed) showSourceBar() }, 200)
 })

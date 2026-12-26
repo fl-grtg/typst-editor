@@ -8,6 +8,8 @@ from collections import OrderedDict
 from typing import Any
 from urllib.parse import urlencode
 
+from fastapi import HTTPException
+
 from backend.services import cite_entry, cite_lookup
 
 PAGE_SIZE, MAX_PAGE = 20, 10
@@ -45,7 +47,21 @@ def _paper(work: dict[str, Any]) -> dict[str, Any] | None:
             "free_pdf": bool(_dict(work.get("best_oa_location")).get("pdf_url"))}
 
 
+async def _known(q: str) -> dict[str, Any] | None:
+    """The one paper or book of a DOI, arXiv ID or ISBN, from the registry; None when the text is a topic."""
+    try:
+        cite_lookup.identify(q)
+    except HTTPException:
+        return None
+    found = await cite_lookup.lookup(q)
+    names = [c["name"] for c in found["creators"]]
+    return {"id": found["doi"] or q.strip(), "doi": found["doi"], "title": found["title"], "authors": names[:MAX_AUTHORS], "more_authors": len(names) > MAX_AUTHORS,
+            "year": found["year"], "container": found["container"], "cited": 0, "abstract": "", "free_pdf": False}
+
+
 async def search(q: str, since: int = 0, free_pdf: bool = False, page: int = 1) -> dict[str, Any]:
+    if known := await _known(q):
+        return {"papers": [known], "more": False}
     words = " ".join(re.sub(r"[^\w\s\"'-]", " ", q).split())  # commas and colons would be read as filter syntax
     if not re.search(r"\w", words):
         raise cite_lookup._error(400, "invalid", "Enter at least one search word")

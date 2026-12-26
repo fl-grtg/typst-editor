@@ -79,20 +79,27 @@ async function openSourceEntry(entry) { // the entry in its .bib file
 function srcRow(entry) {
   const row = el('div', 'srcRow'), more = icoBtn('srcMore', ICO_MORE), pdf = srcMatches.map.get(entry)
   row.dataset.key = entry.key
-  row.append(el('div', 'srcTitle', srcPlain(entry.title) || '@' + entry.key))
+  const title = srcPlain(entry.title) || '@' + entry.key, by = [srcPeople(entry), (/\d{4}/.exec(entry.year) || [''])[0]].filter(Boolean).join(' ') // sorted and remembered by author and year
+  row.append(el('div', 'srcTitle', by || title))
   const meta = el('div', 'srcMeta')
-  meta.append(el('span', 'srcBy', [srcPeople(entry), (/\d{4}/.exec(entry.year) || [''])[0]].filter(Boolean).join(' · ')))
+  meta.append(el('span', 'srcBy', by ? title : ''))
   if (srcBusy.has(entry.key)) meta.append(el('span', '', t('sources.pdfComing')))
   else if (pdf) meta.append(el('span', '', 'PDF'))
   row.append(meta, more)
   row.classList.toggle('on', !!pdf && activeFile === '@source/' + pdf.id)
   row.title = '@' + entry.key
   more.title = t('sources.actions'); more.setAttribute('aria-label', more.title)
-  const items = () => srcRowItems(entry)
-  more.onclick = e => { e.stopPropagation(); window.showMenuAt(more, items(), 'left') }
-  row.oncontextmenu = e => { e.preventDefault(); window.showMenuAt(more, items(), 'left') }
-  const open = () => pdf ? openSourceTab(pdf.id).catch(e => toast(e.message)) : openSourceEntry(entry)
-  row.onclick = open; kb(row, open)
+  const menu = () => window.showMenuAt(more, srcRowItems(entry), 'left')
+  more.onclick = e => { e.stopPropagation(); menu() }
+  row.oncontextmenu = e => { e.preventDefault(); menu() }
+  if (srcMayCite()) {
+    const cite = icoBtn('srcMore', SRC_QUOTE_ICON); cite.classList.add('srcCite')
+    cite.title = t('sources.cite'); cite.setAttribute('aria-label', cite.title)
+    cite.onclick = e => { e.stopPropagation(); srcCite(entry.key, entry.path).catch(e => toast(e.message)) }
+    row.insertBefore(cite, more)
+  }
+  const open = () => pdf ? openSourceTab(pdf.id).catch(e => toast(e.message)) : menu() // nothing to read yet: what can be done with it
+  row.onclick = e => { e.stopPropagation(); open() }; kb(row, open) // the click would close the menu again
   return row
 }
 function srcLooseRow(pdf) { // a PDF whose entry is gone, or that never had one
@@ -133,7 +140,7 @@ function paintSources(now = false) {
   const q = srcQuery.value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean)
   srcClear.hidden = !srcQuery.value
   srcMatches = matchSourcePdfs(srcEntries, srcPdfs || [])
-  const sig = JSON.stringify([q, srcEntries, srcCited, srcPdfs, [...srcBusy], langCur, srcMayAttach(), isSourceTab(activeFile) && activeFile])
+  const sig = JSON.stringify([q, srcEntries, srcCited, srcPdfs, [...srcBusy], langCur, srcMayAttach(), srcMayCite(), isSourceTab(activeFile) && activeFile])
   if (sig === srcSig && !now) return
   srcSig = sig
   const label = e => (srcPeople(e) || e.title || e.key).toLowerCase()
@@ -200,18 +207,8 @@ function srcShow(view, focus) {
     state: srcFindState, controls: target.controls, canAdd: srcMayAdd, cite: srcMayCite() ? e => srcCite(e.key, e.path) : null,
     entries: async () => { const list = await srcProjectEntries(); target.paintFiles(); showTarget(); return list },
     getPdf: (paper, entry) => fetchSourcePdf(paper.id, srcFacts(entry)), hasPdf: entry => !srcMayAttach() || !!matchSourcePdfs([entry], srcPdfs || []).map.size,
-    add: async (paper, cite) => {
-      const res = await citeAdd(paper.id, srcFindState.bibPath)
-      queueSources(0)
-      if (paper.free_pdf && !cite) srcOfferPdf(paper, res)
-      if (cite) await srcCite(res.key, res.bib_path, res.message); else if (!paper.free_pdf) toast(res.message, null, null, 3500)
-    },
+    add: async paper => { await citeAdd(paper.id, srcFindState.bibPath); queueSources(0) }, // its card then offers to cite it and to get the PDF
   })
   showTarget()
   if (focus && !mobileLayout.matches) find.focus()
-}
-
-function srcOfferPdf(paper, res) { // one click further: the free PDF of what was just added
-  const project = docProject
-  toast(res.message, () => docProject === project && fetchSourcePdf(paper.id, { key: res.key, doi: paper.doi, title: paper.title.slice(0, 500) }), t('sources.getPdf'), 8000)
 }

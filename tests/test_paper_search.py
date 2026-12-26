@@ -61,6 +61,17 @@ def test_search_returns_plain_text_and_sends_only_words_and_filters(c, web):
     assert len(asked) == 1  # the same search again comes from the cache
 
 
+def test_a_doi_finds_its_one_paper_in_the_registry(web):
+    answers, asked = web
+    answers["api.crossref.org/works/10.1000%2Fab"] = (200, {"message": {"type": "journal-article", "title": ["Better"], "DOI": "10.1000/ab", "author": [{"given": "Ada", "family": "Example"}]}})
+    found = asyncio.run(paper_search.search("https://doi.org/10.1000/ab"))
+    assert [(p["id"], p["title"], p["authors"], p["free_pdf"]) for p in found["papers"]] == [("10.1000/ab", "Better", ["Ada Example"], False)] and not found["more"]
+    assert not any("openalex" in url for url in asked)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(paper_search.search("10.1000/unknown"))
+    assert exc.value.status_code == 404
+
+
 def test_search_needs_a_user_and_words(c, web):
     assert c.get("/api/papers/search", params={"q": "soil"}).status_code == 401
     register_user(c, "searcher2")

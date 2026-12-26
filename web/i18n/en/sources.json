@@ -14,11 +14,11 @@
   "showEntry": "Show entry",
   "search": "Search",
   "searching": "Searching…",
-  "findPh": "Topic or title",
+  "findPh": "Topic, title, DOI or ISBN",
   "since": "Since year",
   "freePdf": "Free PDF",
   "findHint": "Search for research papers on a topic.",
-  "findPrivacy": "Only the search words and filters are sent, to the public catalogue OpenAlex.",
+  "findPrivacy": "Only what you search for is sent, to public catalogues such as OpenAlex and Crossref.",
   "citedBy": "{n} citations",
   "abstract": "Abstract",
   "add": "Add",
@@ -66,9 +66,10 @@
   "goThere": "Go there",
   "noEntry": "Its entry was not found in the .bib files.",
   "tooLong": "This selection is too long. Select at most 8,000 characters.",
-  "checkPage": "Quote added. Check the page number.",
+  "checkPage": "Added. Check the page number.",
   "undo": "Undo",
   "undoLate": "The quote was changed since. Remove it by hand.",
   "textGone": "{file} is no longer there. It was added to the main document.",
-  "keyTaken": "Two entries use the key @{key}. The PDF belongs to the other one."
+  "keyTaken": "Two entries use the key @{key}. The PDF belongs to the other one.",
+  "citePage": "Cite page"
 }
