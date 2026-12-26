@@ -541,8 +541,9 @@ function typstSymbolAt(state, node, pos) { // what the name at the cursor means,
 function symbolHover(state, pos) {
   const { doc } = state
   if (doc.length > TYPST_INDEX_MAX) return null
-  const node = CMV.syntaxTree(state).resolveInner(pos, -1)
-  if (!['Ident', 'MathIdent', 'RefMarker', 'Label', 'Str'].includes(node.name)) return null
+  const tree = CMV.syntaxTree(state), names = ['Ident', 'MathIdent', 'RefMarker', 'Label', 'Str']
+  const node = [-1, 1].map(side => tree.resolveInner(pos, side)).find(n => names.includes(n.name)) // the left half of a word's first letter counts as before it
+  if (!node) return null
   const isImportStr = node.name === 'Str' && /^(ModuleImport|ModuleInclude)$/.test(node.parent?.name || '')
   if (node.name === 'Str' && !isImportStr) return null
   const text = doc.toString()
