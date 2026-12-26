@@ -3,12 +3,13 @@ const srcSide = $('srcSide') // the panel, filled by sources.js
 const srcFile = el('div', 'sourceFile')
 srcFile.id = 'sourceFile'; srcFile.hidden = true
 $('editWrap').append(srcFile)
+let srcNames = {} // key -> the name its members gave a source
 let srcPdfs = null, srcPdfProject = '', srcPdfMax = 50 * 1048576, srcPdfSeq = 0, srcPdfRev = 0, srcPdfSig = '' // rev counts every change
 const srcBusy = new Set() // keys whose PDF is on its way
 const srcUrl = (id = '', tail = '') => `/api/projects/${docProject}/source-pdfs${id ? '/' + id : ''}${tail}`
 function isSourceTab(k) { return !!k && k.startsWith('@source/') }
 const srcPdf = k => (srcPdfs || []).find(p => p.id === String(k).replace('@source/', ''))
-const srcTabName = k => (srcPdf(k)?.key || srcPdf(k)?.title || t('sources.paper')).replace(/\//g, '_') + '.pdf'
+const srcTabName = k => (srcNames[srcPdf(k)?.key] || srcPdf(k)?.key || srcPdf(k)?.title || t('sources.paper')).replace(/\//g, '_') + '.pdf'
 
 async function loadSourcePdfs() {
   if (!docProject || !srcProject) return
@@ -16,13 +17,13 @@ async function loadSourcePdfs() {
   const r = await api('GET', srcUrl())
   if (project !== docProject || seq !== srcPdfSeq) return
   srcPdfProject = project; srcPdfMax = r.max_bytes
-  const sig = project + JSON.stringify(r.sources)
+  const sig = project + JSON.stringify([r.sources, r.names])
   if (sig === srcPdfSig && srcPdfs) return
-  srcPdfSig = sig; srcPdfs = r.sources; srcPdfRev++
+  srcPdfSig = sig; srcPdfs = r.sources; srcNames = r.names || {}; srcPdfRev++
   paintSourceMarks()
   tabSig = ''; paintTabs(false)
 }
-function forgetSourcePdfs() { closeSourceDoc(); srcPdfs = null; srcPdfProject = ''; ++srcPdfSeq; srcBusy.clear() }
+function forgetSourcePdfs() { closeSourceDoc(); srcPdfs = null; srcNames = {}; srcPdfProject = ''; ++srcPdfSeq; srcBusy.clear() }
 // By citation key; a PDF whose key is gone from the .bib files follows its DOI to the renamed entry.
 function matchSourcePdfs(entries, pdfs) {
   const keys = new Set(entries.map(e => e.key)), used = new Set(), map = new Map()

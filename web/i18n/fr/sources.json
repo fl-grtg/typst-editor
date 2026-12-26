@@ -100,5 +100,8 @@
   "markGone": "Ce passage ne figure plus dans le PDF.",
   "pageShort": "p. {n}",
   "removeMarksAsk": "Supprimer définitivement {name} avec tous ses surlignages et notes ? L’entrée est conservée.",
-  "used": "Utilisation"
+  "used": "Utilisation",
+  "all": "Toutes ({n})",
+  "shown": "{n} sur {all}",
+  "addPdf": "Ajouter un PDF"
 }

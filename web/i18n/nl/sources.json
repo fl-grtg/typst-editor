@@ -100,5 +100,8 @@
   "markGone": "Deze passage staat niet meer in de pdf.",
   "pageShort": "p. {n}",
   "removeMarksAsk": "{name} met alle markeringen en notities definitief verwijderen? De vermelding blijft.",
-  "used": "Gebruik"
+  "used": "Gebruik",
+  "all": "Alle {n}",
+  "shown": "{n} van {all}",
+  "addPdf": "Pdf toevoegen"
 }

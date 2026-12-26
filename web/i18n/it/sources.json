@@ -100,5 +100,8 @@
   "markGone": "Questo passaggio non è più nel PDF.",
   "pageShort": "p. {n}",
   "removeMarksAsk": "Rimuovere definitivamente {name} con tutte le evidenziazioni e le note? La voce resta.",
-  "used": "Uso"
+  "used": "Uso",
+  "all": "Tutte ({n})",
+  "shown": "{n} di {all}",
+  "addPdf": "Aggiungi un PDF"
 }

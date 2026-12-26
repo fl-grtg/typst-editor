@@ -2,7 +2,8 @@
 const srcList = $('srcList'), srcQuery = $('srcQ')
 const srcTexts = new Map() // path -> { version, text }
 const srcPicks = { used: new Set(), content: new Set(), people: new Set() }, srcOptions = { used: [], content: [], people: [] }, srcCounts = { used: new Map(), content: new Map(), people: new Map() }
-const srcOpen = new Set() // unfolded sources
+const srcOpen = new Set(), srcShut = new Set() // sources unfolded by hand, and folded ones among those a search or filter unfolds
+let srcAsked = '' // that search and filter
 let srcFound = null // the catalogue search: { q, papers, page, more, busy, error, open }
 let srcEntries = null, srcCited = {}, srcCitedAt = 0, srcTimer = 0, srcSeq = 0, srcSig = '', srcMatches = { map: new Map(), rest: [] }
 
@@ -31,7 +32,7 @@ function syncSources(project, on) { // from syncWs(): the member's open project,
     srcSide.hidden = !project
     srcEntries = null; srcCited = {}; srcCitedAt = 0; srcSig = ''
     srcTexts.clear()
-    srcOpen.clear(); for (const set of Object.values(srcPicks)) set.clear()
+    srcOpen.clear(); srcShut.clear(); for (const set of Object.values(srcPicks)) set.clear()
     srcFound = null
     srcQuery.value = ''
     $('srcMenu').hidePopover()
@@ -81,11 +82,13 @@ async function openSourceEntry(entry) { // the entry in its .bib file
 const srcMarkWords = m => (m.quote + ' ' + m.note).toLowerCase()
 function srcItems() {
   return [...srcEntries.map(entry => {
-    const pdf = srcMatches.map.get(entry), title = srcPlain(entry.title) || '@' + entry.key, by = [srcPeople(entry), (/\d{4}/.exec(entry.year) || [''])[0]].filter(Boolean).join(' ')
-    return { entry, pdf, id: pdf?.id || entry.path + '|' + entry.key, name: by || title, title: by ? title : '', words: srcWords(entry), cited: !!srcCited[entry.key], year: entry.year }
+    const pdf = srcMatches.map.get(entry), title = srcPlain(entry.title) || '@' + entry.key, own = srcNames[entry.key] || '', by = [srcPeople(entry), (/\d{4}/.exec(entry.year) || [''])[0]].filter(Boolean).join(' ')
+    return { entry, pdf, id: pdf?.id || entry.path + '|' + entry.key, own, by, name: own || by || title, title: own || by ? title : '', words: srcWords(entry) + ' ' + own.toLowerCase(), cited: !!srcCited[entry.key], year: entry.year }
   }), ...srcMatches.rest.map(pdf => ({ pdf, id: pdf.id, name: pdf.title || (pdf.key ? '@' + pdf.key : t('sources.paper')), title: t('sources.looseOne'), words: (pdf.title + ' ' + pdf.key).toLowerCase(), cited: false, year: '' }))]
     .sort((a, b) => a.name.localeCompare(b.name) || a.year.localeCompare(b.year))
 }
+const ICO_GET = svgI('<path d="M8 2.5v7.5M4.8 7L8 10.2 11.2 7M3 13.2h10"/>'), ICO_PUT = svgI('<path d="M8 10.5V3M4.8 6L8 2.8 11.2 6M3 13.2h10"/>')
+const SRC_GET_ICON = svgI('<path d="M9 1.8H4.6a1.1 1.1 0 0 0-1.1 1.1v10.2a1.1 1.1 0 0 0 1.1 1.1h6.8a1.1 1.1 0 0 0 1.1-1.1V5.3z"/><path d="M8 7.2v4M6 9.2h4"/>')
 const SRC_CONTENT = { notes: m => !!m.note, marks: m => !m.note }
 function srcFilter(items, words) { // what the search and the filter leave, with the counts of the menu
   const { used, content, people } = srcPicks, add = (counts, key) => counts.set(key, (counts.get(key) || 0) + 1)
@@ -124,21 +127,25 @@ function srcButton(icon, label, run, extra = '') {
   b.onclick = e => { e.stopPropagation(); run(b) }
   return b
 }
-function srcRow(item) { // a click folds it: its notes, or without a PDF the ways to get one
+function srcRow(item) { // a click folds its notes; without any it opens the PDF, or else the entry. The icon always opens the PDF
   const { entry, pdf, marks } = item, row = el('div', 'srcRow'), top = el('div', 'srcTop'), acts = el('div', 'srcActs')
   if (entry) row.dataset.key = entry.key
   row.dataset.item = item.id
-  row.title = [entry && '@' + entry.key, item.title].filter(Boolean).join('\n')
-  const read = () => openSourceTab(pdf.id).catch(e => toast(e.message)), folds = marks.length > 0 || !pdf, open = folds && !!(marks.length && item.unfold || srcOpen.has(item.id))
+  row.title = [entry && '@' + entry.key, item.own && item.by, item.title].filter(Boolean).join('\n')
+  const read = () => openSourceTab(pdf.id).catch(e => toast(e.message)), folds = marks.length > 0, open = folds && (item.unfold ? !srcShut.has(item.id) : srcOpen.has(item.id))
   if (pdf) {
     const icon = srcButton('<span class="ti" data-kind="pdf" aria-hidden="true"></span>', t('sources.openPdf'), read, ' srcPdf')
     icon.classList.add('srcIcon'); row.append(icon)
-  } else { const icon = el('span', 'srcIcon'); icon.innerHTML = navIcons.citations; row.append(icon) }
+  } else {
+    const ways = srcMayAttach() ? srcPdfWays(entry).filter(i => !i.disabled) : [], icon = ways.length ? srcButton(navIcons.citations + SRC_GET_ICON, t('sources.addPdf'), b => ways.length > 1 ? window.showMenuAt(b, ways) : ways[0].run(), ' srcGet') : el('span')
+    icon.classList.add('srcIcon'); row.append(icon)
+    if (!ways.length) icon.innerHTML = navIcons.citations
+  }
   top.append(el('b', null, item.name))
   if (marks.length) top.append(el('small', null, marks.length))
   row.append(top, el('div', 'srcSub', entry && srcBusy.has(entry.key) ? t('sources.pdfComing') : item.title))
   row.classList.toggle('on', !!pdf && activeFile === '@source/' + pdf.id)
-  const more = srcButton(ICO_MORE, t('sources.actions'), b => window.showMenuAt(b, entry ? srcRowItems(entry) : sourceTabMenu(pdf.id), 'left'))
+  const more = srcButton(ICO_MORE, t('sources.actions'), b => window.showMenuAt(b, srcRowItems(item, row), 'left'))
   if (entry && srcMayCite()) acts.append(srcButton(SRC_QUOTE_ICON, t('sources.cite'), () => srcCite(entry.key, entry.path).catch(e => toast(e.message)), ' srcCite'))
   acts.append(more)
   row.append(acts)
@@ -150,22 +157,13 @@ function srcRow(item) { // a click folds it: its notes, or without a PDF the way
   }
   row.oncontextmenu = e => { e.preventDefault(); more.click() }
   const go = () => {
-    if (!folds || item.unfold && pdf) return read()
-    if (!srcOpen.delete(item.id)) { srcOpen.add(item.id); if (pdf) read() }
+    if (!folds) return pdf ? read() : openSourceEntry(entry)
+    const set = item.unfold ? srcShut : srcOpen
+    if (!set.delete(item.id)) set.add(item.id)
     paintSources(true)
   }
   row.onclick = e => { e.stopPropagation(); window.closeMenu?.(); go() }; kb(row, go)
-  return [row, ...!open ? [] : marks.length ? marks.map(m => srcMarkRow(pdf.id, m)) : srcGetRows(entry)]
-}
-function srcGetRows(entry) { // under a source without a PDF
-  return srcRowItems(entry).filter(i => i.label && !i.quote && !i.disabled).map(({ label, icon, run }) => {
-    const row = el('button', 'srcSubRow srcGet')
-    row.type = 'button'
-    row.innerHTML = icon
-    row.append(el('span', 'srcMarkText', label))
-    row.onclick = e => { e.stopPropagation(); run() }
-    return row
-  })
+  return [row, ...!open ? [] : marks.map(m => srcMarkRow(pdf.id, m))]
 }
 const SRC_KIND_ICONS = { 'is-note': ICO_COMMENT, 'is-mark': SRC_MARK_ICON, 'is-quoted': SRC_QUOTE_ICON }
 function srcMarkRow(id, mark) {
@@ -195,20 +193,34 @@ function srcMarkRow(id, mark) {
 function showSourceMarkRow() { // the one whose card is open
   for (const row of srcList.querySelectorAll('.srcMarkRow')) row.classList.toggle('on', srcCard?.id === row.dataset.mark)
 }
-function srcRowItems(entry) {
-  const pdf = srcMatches.map.get(entry), facts = srcFacts(entry), items = []
+function srcPdfWays(entry) { // how a source without a PDF gets one
+  const facts = srcFacts(entry), taken = srcKeyTaken(entry.key)
+  return [{ label: t('sources.getFree'), icon: ICO_GET, disabled: !facts.doi || taken, run: () => fetchSourcePdf(facts.doi, facts) }, { label: t('sources.uploadPdf') + ' …', icon: ICO_PUT, disabled: taken, run: () => pickSourcePdf(facts) }]
+}
+function srcRowItems(item, row) {
+  const { entry, pdf } = item, items = []
   if (pdf) items.push({ label: t('sources.openPdf'), icon: ICO_EYE, run: () => openSourceTab(pdf.id) })
-  items.push({ label: t('sources.cite'), quote: true, icon: SRC_QUOTE_ICON, disabled: !srcMayCite(), run: () => srcCite(entry.key, entry.path).catch(e => toast(e.message)) },
-    { label: t('sources.showEntry'), icon: ICO_EDIT, run: () => openSourceEntry(entry) })
-  if (!srcMayAttach()) return items
-  items.push({ sep: true })
-  if (pdf) items.push({ label: t('sources.replace') + ' …', icon: ICO_LINK, run: () => pickSourcePdf({ ...facts, source_id: pdf.id }) }, { label: t('sources.removePdf'), icon: ICO_TRASH, danger: true, run: () => removeSourcePdf(pdf) })
-  else items.push({ label: t('sources.getFree'), icon: ICO_SHARE_IN, disabled: !facts.doi || srcKeyTaken(entry.key), run: () => fetchSourcePdf(facts.doi, facts) }, { label: t('sources.uploadPdf'), icon: ICO_LINK, disabled: srcKeyTaken(entry.key), run: () => pickSourcePdf(facts) })
-  return items
+  if (entry) items.push({ label: t('sources.cite'), quote: true, icon: SRC_QUOTE_ICON, disabled: !srcMayCite(), run: () => srcCite(entry.key, entry.path).catch(e => toast(e.message)) },
+    { label: t('sources.showEntry'), icon: navIcons.citations, run: () => openSourceEntry(entry) })
+  if (srcMayAttach()) items.push({ label: t('shell.rename'), icon: ICO_EDIT, run: () => renameSource(item, row) }, { sep: true }, ...!entry ? [] : !pdf ? srcPdfWays(entry)
+    : [{ label: t('sources.replace') + ' …', icon: ICO_PUT, run: () => pickSourcePdf({ ...srcFacts(entry), source_id: pdf.id }) }, { label: t('sources.removePdf'), icon: ICO_TRASH, danger: true, run: () => removeSourcePdf(pdf) }])
+  return entry ? items : [...items, ...sourceTabMenu(pdf.id)]
+}
+async function renameSource(item, row) { // for everyone in the project; an emptied name is author and year again
+  const { id, entry, pdf } = item
+  row = [...srcList.querySelectorAll('.srcRow')].find(r => r.dataset.item === id) || row // painted anew while the menu was open
+  const label = row.querySelector('.srcTop b'), name = await sidebarInlineRename(row, label, item.name, { label: t('shell.rename'), maxLen: 200, empty: !!entry })
+  try {
+    if (name !== null) {
+      if (entry) { await api('PUT', srcUrl('names'), { key: entry.key, name: name === item.by ? '' : name }) } else await api('PATCH', srcUrl(pdf.id), { key: pdf.key, doi: pdf.doi, title: name })
+      await loadSourcePdfs()
+    }
+  } catch (e) { toast(e.message) }
+  paintSources(true)
 }
 
 function paintSources(now = false) {
-  if (!srcEntries || !srcOn) return
+  if (!srcEntries || !srcOn || srcList.querySelector('.renameInput')) return // renameSource() paints when it is done
   const q = srcQuery.value.trim(), words = q.toLowerCase().split(/\s+/).filter(Boolean)
   $('srcQClear').hidden = !srcQuery.value
   $('srcAdd').hidden = !srcMayAdd() && !srcMayAttach()
@@ -221,7 +233,10 @@ function paintSources(now = false) {
   srcOptions.content = [['notes', 'sources.withNotes'], ['marks', 'sources.withMarks'], ['pdf', 'sources.withPdf'], ['noPdf', 'sources.withoutPdf']].map(([key, label]) => ({ key, label: t(label) }))
   srcOptions.people = [...new Set((srcPdfs || []).flatMap(p => p.marks.map(m => m.username)))].sort((a, b) => a.localeCompare(b)).map(key => ({ key, label: key }))
   for (const name of srcPicks.people) if (!srcOptions.people.some(o => o.key === name)) srcPicks.people.delete(name)
-  const hits = srcFilter(srcItems(), words)
+  const asked = JSON.stringify([q, Object.values(srcPicks).map(s => [...s])])
+  if (asked !== srcAsked) { srcAsked = asked; srcShut.clear() }
+  const all = srcItems(), hits = srcFilter(all, words)
+  $('srcShown').textContent = !all.length ? '' : hits.length < all.length ? t('sources.shown', { n: hits.length, all: all.length }) : t('sources.all', { n: all.length })
   srcFilters.render(); srcFilters.update()
 
   const held = document.activeElement, at = srcList.contains(held) ? held.closest('[data-item],[data-mark]') : null, top = srcList.scrollTop
@@ -307,6 +322,6 @@ $('srcAdd').onclick = e => {
   e.stopPropagation()
   const items = []
   if (srcMayAdd()) items.push({ label: t('sources.addSearch'), icon: navIcons.search, run: () => { srcQuery.focus(); toast(t('sources.addHint'), null, null, 4000) } })
-  if (srcMayAttach()) items.push({ label: t('sources.uploadPdf') + ' …', icon: ICO_LINK, run: () => pickSourcePdf() })
+  if (srcMayAttach()) items.push({ label: t('sources.uploadPdf') + ' …', icon: ICO_PUT, run: () => pickSourcePdf() })
   window.showMenuAt($('srcAdd'), items, 'left')
 }

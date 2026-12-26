@@ -100,5 +100,8 @@
   "markGone": "Diese Stelle steht nicht mehr im PDF.",
   "pageShort": "S. {n}",
   "removeMarksAsk": "{name} mit allen Markierungen und Notizen endgültig entfernen? Der Eintrag bleibt.",
-  "used": "Verwendung"
+  "used": "Verwendung",
+  "all": "Alle {n}",
+  "shown": "{n} von {all}",
+  "addPdf": "PDF hinzufügen"
 }

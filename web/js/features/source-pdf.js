@@ -1,5 +1,6 @@
 // A source's PDF as a tab beside the text: pages with selectable text, zoom, and room for highlights (source-marks.js).
 let srcDoc = null // the open viewer: { id, version, pdf, pages, labels, zoom, ... }; it survives a look at another tab
+const srcSeen = new Map() // id -> { page, label, last, size }: where a paper was left, and its page field
 let srcJump = null // { id, label | mark } to go to once the pages are there
 
 function paintSourceFile(key) { // from updateFileView(): key of the source tab on screen, '' for any other tab
@@ -36,9 +37,12 @@ async function openSourceDoc(info) {
   const bar = el('div', 'srcBar'), page = el('input'), total = el('span'), out = icoBtn('ibtn', svgI('<path d="M3.5 8h9"/>')), fit = el('button', 'srcZoom', '100%'), inn = icoBtn('ibtn', ICO_PLUS)
   const more = icoBtn('ibtn', ICO_MORE)
   d.panes = el('div', 'srcPages'); d.total = total; d.pageField = page; d.fit = fit
-  page.type = 'text'; page.className = 'srcPageNo'; page.setAttribute('aria-label', t('sources.page')); page.value = '1'
+  page.type = 'text'; page.className = 'srcPageNo'; page.setAttribute('aria-label', t('sources.page'))
   for (const [b, key] of [[out, 'sources.zoomOut'], [fit, 'sources.fit'], [inn, 'sources.zoomIn'], [more, 'sources.actions']]) { b.type = 'button'; b.title = t(key); b.setAttribute('aria-label', b.title) }
-  bar.append(page, total, el('span', 'srcGap'), out, fit, inn, el('span', 'srcGap'), more)
+  const pager = el('label', 'srcPager'), sizes = el('div', 'srcSizes')
+  pager.append(page, total); sizes.append(out, fit, inn); bar.append(pager, sizes, more)
+  const seen = srcSeen.get(info.id) // its numbers are there from the start, so the bar stands still while the PDF loads
+  page.value = seen?.label || ''; total.textContent = seen ? '/ ' + seen.last : ''; page.style.width = `calc(${seen?.size || 1}ch + 10px)`
   srcFile.replaceChildren(bar, d.panes, srcCardBox)
   mountSourceMarks(d)
   d.panes.tabIndex = 0
@@ -64,6 +68,7 @@ async function openSourceDoc(info) {
     }
     if (d.closed) return
     layoutSourcePages(d, first.getViewport({ scale: 1 }))
+    if (seen?.page > 1 && srcJump?.id !== d.id) goSourcePage(d, seen.page)
     srcTryJump()
   } catch (e) {
     d.failed = true
@@ -207,7 +212,9 @@ function paintSourcePager(d, force) {
   if (!d.pages.length || srcFile.hidden) return
   if (force || document.activeElement !== d.pageField) d.pageField.value = d.labels[sourcePageAt(d) - 1]
   const last = d.labels.at(-1)
-  d.total.textContent = '/ ' + last
+  d.total.textContent = '/ ' + last; d.size ||= d.labels.reduce((n, l) => Math.max(n, l.length), 1); d.pageField.style.width = `calc(${d.size}ch + 10px)`
+  const page = sourcePageAt(d)
+  srcSeen.set(d.id, { page, label: d.labels[page - 1], last, size: d.size })
 }
 function goSourcePage(d, wanted, offset = 0) { // wanted: a page as printed, or its number counted from 1; offset: a line on it
   const n = typeof wanted === 'number' ? wanted : srcPageOf(d.labels, wanted), p = d.pages[n - 1]

@@ -844,6 +844,12 @@ def _migrate_v54(con: sqlite3.Connection) -> None:
                 "created_at TEXT NOT NULL "
                 ")")
     con.execute("CREATE INDEX IF NOT EXISTS idx_source_marks ON source_marks(source_id)")
+    con.execute("CREATE TABLE IF NOT EXISTS source_names ( "
+                "project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, "
+                "key TEXT NOT NULL, "
+                "name TEXT NOT NULL, "
+                "PRIMARY KEY (project_id, key) "
+                ")")
 
 
 _MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (

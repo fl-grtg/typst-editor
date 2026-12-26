@@ -67,7 +67,8 @@ def list_all(project_id: str, user: str) -> dict[str, Any]:
         marks: dict[str, list[dict[str, Any]]] = {}
         for r in con.execute("SELECT m.* FROM source_marks m JOIN sources s ON s.id=m.source_id WHERE s.project_id=? ORDER BY m.page, m.created_at", (project_id,)):
             marks.setdefault(r["source_id"], []).append(_mark(r))
-        return {"sources": [{**_payload(r), "marks": marks.get(r["id"], [])} for r in rows], "max_bytes": max_bytes()}
+        names = dict(con.execute("SELECT key, name FROM source_names WHERE project_id=?", (project_id,)).fetchall())
+        return {"sources": [{**_payload(r), "marks": marks.get(r["id"], [])} for r in rows], "names": names, "max_bytes": max_bytes()}
     finally:
         con.close()
 
@@ -126,6 +127,19 @@ def assign(project_id: str, user: str, source_id: str, key: str, doi: str, title
         con.execute("UPDATE sources SET key=?, doi=?, title=? WHERE id=?", (key, doi, title, source_id))
         _wake(con, project_id)
         return _payload(_get(con, project_id, source_id))
+
+
+def rename(project_id: str, user: str, key: str, name: str) -> None:
+    """Set the name the panel shows for the entry `key`; an empty one brings back author and year."""
+    with db.tx() as con:
+        projects.require(con, project_id, user, edit=True, note=False)
+        if not name:
+            con.execute("DELETE FROM source_names WHERE project_id=? AND key=?", (project_id, key))
+        elif con.execute("SELECT COUNT(*) FROM source_names WHERE project_id=? AND key<>?", (project_id, key)).fetchone()[0] >= MAX_SOURCES:
+            raise HTTPException(409, "Too many named sources in this project")
+        else:
+            con.execute("INSERT INTO source_names (project_id,key,name) VALUES (?,?,?) ON CONFLICT(project_id,key) DO UPDATE SET name=excluded.name", (project_id, key, name))
+        _wake(con, project_id)
 
 
 def remove(project_id: str, user: str, source_id: str) -> None:

@@ -100,5 +100,8 @@
   "markGone": "This passage is not in the PDF any more.",
   "pageShort": "p. {n}",
   "removeMarksAsk": "Remove {name} with all its highlights and notes for good? The entry stays.",
-  "used": "Use"
+  "used": "Use",
+  "all": "All {n}",
+  "shown": "{n} of {all}",
+  "addPdf": "Add a PDF"
 }

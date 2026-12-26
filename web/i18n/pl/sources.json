@@ -100,5 +100,8 @@
   "markGone": "Tego fragmentu nie ma już w pliku PDF.",
   "pageShort": "s. {n}",
   "removeMarksAsk": "Trwale usunąć {name} ze wszystkimi zaznaczeniami i notatkami? Wpis pozostanie.",
-  "used": "Użycie"
+  "used": "Użycie",
+  "all": "Wszystkie ({n})",
+  "shown": "{n} z {all}",
+  "addPdf": "Dodaj PDF"
 }

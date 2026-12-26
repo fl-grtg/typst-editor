@@ -123,7 +123,7 @@ function sidebarInlineRename(host, label, value, opts = {}) { // rename in place
         const target = label.hasAttribute('tabindex') ? label : host
         try { target.focus({ preventScroll: true }) } catch (e) {}
       }
-      resolve(save && next && next !== value ? next : null)
+      resolve(save && (next || opts.empty) && next !== value ? next : null)
       if (deferred && !document.querySelector('aside input.renameInput')) {
         window.__sidebarDeferred = false
         setTimeout(() => sidebar(), 0)

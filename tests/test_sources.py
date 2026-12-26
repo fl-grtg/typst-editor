@@ -116,6 +116,20 @@ def test_rights_follow_the_project(c):
         assert r.status_code == 404
 
 
+def test_a_source_gets_a_name_with_or_without_a_pdf(c):
+    pid = setup_project(c, "own4b", ("ed4b", "editor"), ("rev4b", "reviewer"))
+    url = f"/api/projects/{pid}/source-pdfs"
+    login(c, "ed4b")
+    assert c.put(f"{url}/names", json={"key": "a", "name": " Handbook "}).status_code == 200
+    assert c.put(f"{url}/names", json={"key": "a", "name": "The handbook"}).status_code == 200
+    login(c, "rev4b")
+    assert c.get(url).json()["names"] == {"a": "The handbook"}
+    assert c.put(f"{url}/names", json={"key": "a", "name": "x"}).status_code == 403
+    login(c, "own4b")
+    assert c.put(f"{url}/names", json={"key": "a", "name": ""}).status_code == 200
+    assert c.get(url).json()["names"] == {}
+
+
 SPOT = {"page": 2, "start": 5, "end": 12, "text": "a quote"}
 
 

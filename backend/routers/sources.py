@@ -25,6 +25,11 @@ class FetchReq(Entry):
     source_id: str = Field("", max_length=64)  # the PDF to replace
 
 
+class Name(BaseModel):
+    key: str = Field(min_length=1, max_length=200)
+    name: str = Field("", max_length=200)
+
+
 class Spot(BaseModel):
     page: int = Field(ge=1, le=100_000)
     start: int = Field(ge=0, le=10_000_000)
@@ -83,6 +88,13 @@ async def fetch(project_id: str, b: FetchReq, req: Request, user: str = Depends(
         return await asyncio.to_thread(sources.adopt, project_id, user, tmp, b.key, b.doi, b.title, b.source_id)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+@router.put("/names")
+def rename(project_id: str, b: Name, req: Request, user: str = Depends(deps.me)) -> dict:
+    deps.limited(req, "files")
+    sources.rename(project_id, user, b.key, b.name.strip())
+    return {"ok": True}
 
 
 @router.patch("/{source_id}")

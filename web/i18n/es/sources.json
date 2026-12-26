@@ -100,5 +100,8 @@
   "markGone": "Este pasaje ya no está en el PDF.",
   "pageShort": "p. {n}",
   "removeMarksAsk": "¿Eliminar {name} con todos sus resaltados y notas definitivamente? La entrada se conserva.",
-  "used": "Uso"
+  "used": "Uso",
+  "all": "Todas ({n})",
+  "shown": "{n} de {all}",
+  "addPdf": "Añadir un PDF"
 }

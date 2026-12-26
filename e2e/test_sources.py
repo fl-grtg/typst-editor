@@ -79,7 +79,7 @@ def test_find_a_paper_add_and_cite_it(page):
 
     search.fill("")
     expect(row).to_have_count(2)
-    page.get_by_role("button", name="Filter sources").click()
+    page.locator("#srcFilterBtn").click()
     page.get_by_role("dialog", name="Filter sources").get_by_role("button", name="Not cited yet").click()
     page.keyboard.press("Escape")
     expect(row).to_have_count(1)
@@ -142,7 +142,7 @@ def test_quote_from_the_paper(page):
 
 def _open_paper(page):
     page.locator('.sbRail [data-rail="sources"]').click()
-    page.locator(PDF_ROW).click()
+    page.locator(".srcPdf").click()
     expect(page.locator('.srcPage[data-page="1"][data-ready]')).to_be_visible()
 
 
@@ -287,7 +287,7 @@ def test_notes_are_found_filtered_and_edited(page, browser, base_url):
     page.get_by_role("dialog", name="Note").get_by_role("button", name="Save").click()
     expect(rows.first).to_contain_text("Chapter two or three")
 
-    page.get_by_role("button", name="Filter sources").click()
+    page.locator("#srcFilterBtn").click()
     menu = page.get_by_role("dialog", name="Filter sources")
     menu.get_by_role("searchbox").fill("mate")
     expect(menu.locator(".reviewOption")).to_have_count(1)
@@ -296,7 +296,11 @@ def test_notes_are_found_filtered_and_edited(page, browser, base_url):
     expect(menu).to_be_hidden()
     expect(rows).to_have_count(1)
     expect(rows).to_contain_text("Too short")
-    page.get_by_role("button", name="Filter sources").click()
+    page.locator(PDF_ROW).click()  # folds under a filter too
+    expect(rows).to_have_count(0)
+    page.locator(PDF_ROW).click()
+    expect(rows).to_have_count(1)
+    page.locator("#srcFilterBtn").click()
     menu.get_by_role("button", name="Clear filters").click()
     page.keyboard.press("Escape")
     page.get_by_role("searchbox", name="Search sources").fill("three")
@@ -448,21 +452,28 @@ def test_the_paper_fits_at_a_large_interface_size(page):
     assert page.locator(".srcPages").evaluate("e => e.scrollWidth <= e.clientWidth")
 
 
-def test_a_source_folds_and_offers_a_pdf_when_it_has_none(page):
+def test_a_source_folds_gets_a_name_and_a_pdf(page):
     _, project = _open(page, "src_menu")
-    bib = "@article{hill2019, title={Green Roofs}, year={2019}}\n@book{lake2016, title={Sponge City}, year={2016}}\n"
+    bib = "@article{hill2019, title={Green Roofs}, year={2019}}\n@book{lake2016, title={Sponge City}, year={2016}, doi={10.1234/lake}}\n"
     assert page.request.put(f"/api/projects/{project}/files/refs.bib?force=true", data=bib).ok
     _attach(page, project)
     _open_paper(page)
-    _select(page, 1, "A planted roof", "water down")
     bare = page.locator(".srcRow", has_text="Sponge City")
-    bare.click()
-    upload = page.get_by_role("button", name="Upload PDF")
-    expect(upload).to_be_visible()
-    expect(page.locator("#menu")).to_be_hidden()
-    expect(page.locator(".srcQuoteBar")).to_be_hidden()
-    bare.click()
-    expect(upload).to_have_count(0)
+    bare.hover()
+    bare.get_by_role("button", name="Add a PDF").click()
+    expect(page.locator("#menu").get_by_text("Upload PDF")).to_be_visible()
+    expect(page.locator("#menu").get_by_text("Get free PDF")).to_be_visible()
+    page.keyboard.press("Escape")
+    bare.click(button="right")
+    page.locator("#menu").get_by_text("Rename").click()
+    page.get_by_role("textbox", name="Rename").fill("Handbook")
+    page.keyboard.press("Enter")
+    expect(bare.locator("b")).to_have_text("Handbook")
+    bare.click(button="right")
+    page.locator("#menu").get_by_text("Rename").click()
+    page.get_by_role("textbox", name="Rename").fill("")  # author and year again
+    page.keyboard.press("Enter")
+    expect(bare.locator("b")).to_have_text("2016")
     _select(page, 1, "A planted roof", "water down")
     page.get_by_role("button", name="Highlight", exact=True).click()
     expect(page.locator(".srcMarkRow")).to_have_count(1)
