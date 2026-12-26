@@ -115,6 +115,7 @@
     }
   }
   function fontItems() { return [fontItem()] }
+  function quickItem(o) { return it(t('quick.title'), function () { scRun('quick') }, Object.assign({ kbd: scKey('quick', M + 'K'), on: window.navAvailable('quick') }, o)) }
   var DEF = {
     insert: function () {
       return insertItems().concat([
@@ -154,6 +155,7 @@
     view: function () {
       var modes = viewModeItems(), previews = previewItems()
       return [
+        quickItem(), SEP,
         it(t('menu.viewMode'), null, { submenu: viewModeItems, on: modes.some(function (d) { return !d.sep && d.on !== false }) }),
         it(t('menu.preview'), null, { submenu: previewItems, on: previews.some(function (d) { return !d.sep && d.on !== false }) }),
         SEP,
@@ -211,7 +213,8 @@
       if (shown('histBtn')) list.push(it(t('shell.versionControl'), function () { click('histBtn') }, { icon: $('histBtn').querySelector('svg').outerHTML }))
       if (shown('dlTyp')) list.push(it(t('menu.export'), null, { submenu: exportItems, icon: $('exportBtn').querySelector('svg').outerHTML }))
       if (list.length) list = [{ quick: list }, SEP]
-      list.push(it(t('menu.find'), function () { scRun('find') }, { icon: document.querySelector('.qIco').outerHTML }))
+      list.push(quickItem({ icon: document.querySelector('.qIco').outerHTML }))
+      list.push(it(t('menu.find'), function () { scRun('find') }, { icon: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h12l-3-3M14 11H2l3 3"/></svg>' }))
       list.push(it(t('nav.files'), function () { scRun('files') }, { icon: document.querySelector('[data-rail="ws"] svg').outerHTML }), SEP)
     }
     list.push(it(t('shell.menuFile'), null, { icon: $('fmtDoc').querySelector('svg').outerHTML, submenu: function () {

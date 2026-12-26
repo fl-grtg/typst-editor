@@ -43,6 +43,12 @@ Packages from the Typst package registry (`#import "@preview/..."`) are loaded t
 
 Reloading the page reopens the document you had open. A new browser tab starts on the start page.
 
+### Quick search
+
+**Ctrl+K** (Cmd+K on macOS), or **Quick search** in the **View** menu, opens one field that finds the files and other projects, the headings of the open document, the sources in the `.bib` files of the project, and the commands and settings that are available right now. Letters may be skipped: `mthds` finds `methods.typ`. Choose with the arrow keys and Enter; Esc goes back to where you were. Before you type, it lists what you used last in this browser. Start with `>` to see only commands, with `@` to see only headings.
+
+The last row searches inside all files. Headings of other files appear once the editor has read these files, for example for the completion list. The search box in the sidebar has the shortcut Alt+Shift+K. If you gave Ctrl+K to another action, it stays there.
+
 ### Search
 
 The search box at the top of the sidebar matches names and file contents. A number next to a row counts the hits inside it; clicking the row opens it with the first hit selected. The filter icon next to the box chooses where to search: projects, modules, shared projects, trash, the outline of the open document and file contents.

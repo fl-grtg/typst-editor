@@ -134,6 +134,7 @@ function navDialog(title) {
 }
 
 const navIcons = {
+  heading: svgI('<path d="M4 3v10M12 3v10M4 8h8"/>'),
   search: svgI('<circle cx="7" cy="7" r="4.8"/><path d="m10.5 10.5 3.5 3.5"/>'),
   files: svgI('<path d="M2 4h5l1.5 2H14v7H2z"/>'),
   definition: svgI('<path d="M2 13V8a3 3 0 0 1 3-3h8M10 2l3 3-3 3"/>'),
@@ -186,35 +187,38 @@ function navMatches(items, query, fuzzy) {
   // Stable ties retain pin and current-project priority.
   return matches.sort((a, b) => b.score - a.score).map(m => m.item)
 }
-function navPick(title, items, initial = '', fuzzy = false) {
+function navPick(title, items, initial = '', fuzzy = false) { // items: a list, or a function that finds and groups them for a query
   const { dialog, list, head, fade } = navDialog(title)
   dialog.classList.add('navPicker')
-  const input = el('input')
+  const input = el('input'), find = typeof items === 'function' && items
+  list.id = 'navChoices'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', title)
+  input.setAttribute('role', 'combobox'); input.setAttribute('aria-expanded', 'true'); input.setAttribute('aria-controls', list.id); input.setAttribute('aria-autocomplete', 'list')
   input.placeholder = title; input.setAttribute('aria-label', title); input.value = initial
   input.autocomplete = 'off'; input.autofocus = true
   input.setAttribute('aria-description', `↑ ↓ ${t('nav.navigate')}, Enter ${t('nav.select')}, Esc ${t('common.close')}`)
   head.prepend(navField(navIcons.search, input))
   let selected = -1, rows = []
   const choose = i => {
-    rows[selected]?.classList.remove('selected')
+    rows[selected]?.classList.remove('selected'); rows[selected]?.setAttribute('aria-selected', 'false')
     selected = i
     if (i < 0) { input.removeAttribute('aria-activedescendant'); return }
-    rows[i].classList.add('selected')
+    rows[i].classList.add('selected'); rows[i].setAttribute('aria-selected', 'true')
     input.setAttribute('aria-activedescendant', rows[i].id)
   }
   const paint = () => {
-    const query = input.value.toLowerCase().trim()
+    const query = find ? input.value.trim() : input.value.toLowerCase().trim()
     list.replaceChildren(); selected = 0; rows = []; input.removeAttribute('aria-activedescendant')
     let group = ''
-    for (const item of navMatches(items, query, fuzzy)) {
+    for (const item of find ? find(query) : navMatches(items, query, fuzzy)) {
       const groupKey = item.pinned ? item.group : item.project || item.group
-      if (!query && item.group && groupKey !== group) {
+      if ((!query || find) && item.group && groupKey !== group) {
         group = groupKey
-        const heading = el('div', 'navGroup', item.group)
+        const heading = el('div', 'navGroup', item.group); heading.setAttribute('role', 'presentation')
         if (item.project && !item.pinned) heading.prepend(navGlyph(projectIcon(item.project)))
         list.append(heading)
       }
-      const row = el('button', 'navRow')
+      const row = el('button', 'navRow'); row.type = 'button'; row.setAttribute('role', 'option'); row.setAttribute('aria-selected', 'false')
+      if (item.divide) row.classList.add('divide')
       const text = el('span', 'navTitle')
       text.append(item.file ? nameSplitEl('', item.label) : el('span', null, item.label))
       const showProject = item.project && (query || item.pinned)
@@ -257,13 +261,14 @@ function navPick(title, items, initial = '', fuzzy = false) {
     rows[selected].scrollIntoView({ block: 'nearest' })
   }
   paint(); dialog.showModal(); input.select()
+  return { dialog, input, refresh() { if (selected < 1) paint() } } // rows that arrive late must not move the chosen one
 }
 
-function quickFiles() {
+function fileItems() { // every document and file of every project, then the global modules
   const pins = pinnedIds(), items = []
   for (const p of projects) {
     const { documents, files } = projectEntries(p)
-    const add = (label, run, id) => items.push({ label: label.split('/').pop(), run, project: p, group: pins.has(id) ? t('nav.pinned') : p.title,
+    const add = (label, run, id) => items.push({ label: label.split('/').pop(), run, project: p, key: id, group: pins.has(id) ? t('nav.pinned') : p.title,
       detail: folderParent(label), pinned: pins.has(id), file: true, icon: navIcons.document,
       rank: (pins.has(id) ? 4 : 0) + (p.id === docProject ? 2 : 0) + Number(pins.has(p.id)) })
     for (const d of documents) add([d.folder, d.title].filter(Boolean).join('/'), async () => {
@@ -272,16 +277,17 @@ function quickFiles() {
     }, d.id)
     for (const f of files) add(f.path, () => openProjectEntry(p, fileHost(p), f.path), `file:${p.id}:${f.path}`)
   }
-  for (const m of myTpl) items.push({ label: m.name, group: t('shortcuts.modules'), file: true, icon: navIcons.document, rank: -1, run: () => openTpl(m.name) })
-  navPick(t('nav.files'), items.sort((a, b) => b.rank - a.rank), '', true)
+  for (const m of myTpl) items.push({ label: m.name, key: 'module:' + m.name, group: t('shortcuts.modules'), file: true, icon: navIcons.document, rank: -1, run: () => openTpl(m.name) })
+  return items.sort((a, b) => b.rank - a.rank)
 }
+function quickFiles() { navPick(t('nav.files'), fileItems(), '', true) }
 
-function commandPalette() {
+function commandItems() { // what can be done right now: shortcuts, menus, visible buttons and the settings
   const items = [], labels = new Set()
   const rail = { home: 'home', allProjects: 'docs', currentProject: 'ws', projectComments: 'review', modules: 'modules', trash: 'trash', toggleTheme: 'theme' }
-  function add(label, run, group = t('nav.actions'), kbd = '', icon = null) {
+  function add(label, run, group = t('nav.actions'), kbd = '', icon = null, extra = null) {
     if (labels.has(label) || label === t('nav.commands')) return
-    labels.add(label); items.push({ label, run, group, kbd, icon })
+    labels.add(label); items.push({ label, run, group, kbd, icon, ...extra })
   }
   for (const a of SC_ACTIONS) {
     if (a.id === 'save' && !window.canSaveNow()) continue
@@ -294,14 +300,14 @@ function commandPalette() {
     add(t(a.label), () => {
       if (editor) cm.focus()
       if (!a.when || a.when()) a.run()
-    }, t(SC_CATS.find(cat => cat.id === a.cat).label), window.scKeyLabel(a.id), icon || navIcons[a.id] || navIcons[a.cat])
+    }, t(SC_CATS.find(cat => cat.id === a.cat).label), window.scKeyLabel(a.id), icon || navIcons[a.id] || navIcons[a.cat], { id: a.id })
   }
   function menu(entries, group = '') {
     for (const item of entries) {
       if (item.head) group = item.head
       if (item.on === false || item.disabled || !item.label) continue
       if (item.submenu) menu(item.submenu(), item.label)
-      else if (item.run || item.href) add(item.label, item.run || (() => window.open(item.href, '_blank', 'noopener')), group || undefined, item.kbd, item.icon)
+      else if (item.run || item.href) add(item.label, item.run || (() => window.open(item.href, '_blank', 'noopener')), group || undefined, item.kbd, item.icon, { danger: item.danger })
     }
   }
   menu(window.commandMenu())
@@ -321,5 +327,11 @@ function commandPalette() {
   }
   if (scShown('undoBtn')) add(t('shortcuts.undo'), () => scClick('undoBtn'))
   if (scShown('redoBtn')) add(t('shortcuts.redo'), () => scClick('redoBtn'))
-  navPick(t('nav.commands'), items, '', true)
+  for (const [id, key] of SETTINGS_CATS) {
+    const icon = svgI(settingsIcons[id] || settingsIcons.editor), section = t(key), title = t('settings.title')
+    add(title + ': ' + section, () => window.openSettingsCategory(id), title, '', icon)
+    for (const name of SETTINGS_IN[id] || []) add(title + ': ' + t(name), () => window.openSettingsCategory(id), title + ' / ' + section, '', icon)
+  }
+  return items
 }
+function commandPalette() { navPick(t('nav.commands'), commandItems(), '', true) }

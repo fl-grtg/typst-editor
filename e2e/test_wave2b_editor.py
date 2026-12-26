@@ -165,7 +165,7 @@ def test_11_shortcut_settings_conflict_reset(page):
     save = pop.locator('[data-shortcut-row="save"]')
     categories = page.evaluate("() => Object.fromEntries([...document.querySelectorAll('[data-shortcut-row]')].map(r => [r.dataset.shortcutRow, r.closest('.grp').querySelector('h4').textContent]))")
     assert categories == {
-        "commands": "Navigation", "files": "Navigation", "replace": "Navigation", "definition": "Navigation", "rename": "Navigation", "citations": "Navigation",
+        "quick": "Navigation", "commands": "Navigation", "files": "Navigation", "replace": "Navigation", "definition": "Navigation", "rename": "Navigation", "citations": "Navigation",
         "docSymbols": "Navigation", "projectSymbols": "Navigation", "references": "Navigation", "renderPerf": "Preview",
         "home": "Navigation", "allProjects": "Navigation", "currentProject": "Navigation", "projectComments": "Navigation", "modules": "Navigation", "trash": "Navigation",
         "search": "Navigation", "nextTab": "Navigation", "prevTab": "Navigation", "settings": "Navigation", "openHelp": "Navigation", "closeLayer": "Navigation",
@@ -756,13 +756,13 @@ def test_14_shortcut_registry_runs_app_actions(page):
     page.keyboard.press("Alt+Shift+V")
     expect(page.locator("#vSplit")).to_have_attribute("aria-pressed", "true")
 
-    # Ctrl+K focuses the project search when that panel is open, and opens the full search from the collapsed rail.
-    page.keyboard.press("Control+K")
+    # Alt+Shift+K focuses the project search when that panel is open, and opens the full search from the collapsed rail.
+    page.keyboard.press("Alt+Shift+K")
     assert page.evaluate("() => document.activeElement && document.activeElement.id") == "wsQ"
     assert page.evaluate("() => document.getElementById('wsQ').selectionStart === 0 && document.getElementById('wsQ').selectionEnd === document.getElementById('wsQ').value.length")
     page.keyboard.press("Alt+Shift+S")
     expect(page.locator("#navToggle")).to_have_attribute("aria-pressed", "false")
-    page.keyboard.press("Control+K")
+    page.keyboard.press("Alt+Shift+K")
     expect(page.locator("#side .sbPanel")).to_be_visible()
     expect(page.locator("#navToggle")).to_have_attribute("aria-pressed", "true")
     page.wait_for_function("document.activeElement && document.activeElement.id === 'q'")
