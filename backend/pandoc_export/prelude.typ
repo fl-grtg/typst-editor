@@ -106,9 +106,15 @@
   show math.equation: set text(costs: (widow: 99%))
   show h: on-html(it => if text.costs.widow == 99% { it } else { [ ] })
   show ref.where(form: "page"): on-html(it => html.elem("span", attrs: (class: mark + "page"), ref(it.target, supplement: it.supplement)))
-  // With a note inside a note Typst's HTML has no contents: the notes stay at the heading.
-  let bare(it) = if it.func() == footnote { none } else if it.has("children") { it.children.map(bare).join() } else { it }
-  show outline.entry: on-html(it => if uses(it.inner(), (footnote,)) { link(it.element.location(), { it.prefix(); [ ]; bare(it.inner()) }) } else { it })
+  // Typst's HTML has no contents with a note inside a note or a citation that is a note: both stay at the heading.
+  let noting() = query(bibliography).any(it => type(it.style) != str or it.style.contains(regex("note|modern-humanities|\\.csl$")))
+  let bare(it, funcs) = if it.func() in funcs { if it.func() == ref and query(it.target) != () { it } } else if it.has("children") {
+    it.children.map(x => bare(x, funcs)).join()
+  } else if uses(it, funcs) { text-of(it, except: funcs) } else { it }
+  show outline.entry: on-html(it => {
+    let funcs = (footnote, ..if noting() { (cite, ref) })
+    if uses(it.inner(), funcs) { link(it.element.location(), { it.prefix(); [ ]; bare(it.inner(), funcs) }) } else { it }
+  })
   let around = state(mark + "around", ()) // the numbers of the lists around this one
   show enum: on-html(it => {
     let n = if it.start != auto { it.start } else if it.reversed { it.children.len() } else { 1 }
@@ -142,7 +148,7 @@
   show block: canvas
   show box: canvas
   show figure: on-html(it => { note(it); if it.kind in (table, raw) or uses(it.body, (table, raw)) or not uses(it.body, (..layouts, ..shapes.filter(x => x != place))) { it } else {
-    html.elem("figure", { picture(it.body); it.caption })
+    html.elem("figure", { picture(if it.body.func() == place { it.body.body } else { it.body }); it.caption }) // place has no size
   }})
   show table: on-html(it => {
     let n = if type(it.columns) == array { it.columns.len() } else { 0 }

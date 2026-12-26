@@ -122,6 +122,13 @@ local function drop(list, n)
   end
 end
 
+-- Remove what stands before the last bytes of the text, counted as flat() shows it: a "~" there is two bytes in the list.
+local function keep_last(list, full, bytes)
+  local n = 0
+  while n < #full and #flat(full:sub(n + 1)) > bytes do n = n + 1 end
+  drop(list, n)
+end
+
 local function inlines_of(b)
   if b.t == 'Span' then return b.content end
   if b.t == 'Div' then
@@ -319,12 +326,25 @@ end
 
 -- The content of a heading without the number Typst wrote before it.
 -- Pandoc writes titles without a number into the contents as they are: formulas break the bookmarks of the PDF then.
+local function plainly(m)  -- a formula as text, for the bookmarks. Pandoc's message about it would count as a lost formula.
+  local text
+  pandoc.log.silence(function() text = pandoc.write(pandoc.Pandoc{pandoc.Plain{m}}, 'plain') end)
+  return pandoc.Str((text:gsub('%s+$', '')))
+end
 local function listed(h)
   h.content = moving(h.content):walk{Note = function(n) return pandoc.Note{pandoc.Plain(pandoc.utils.blocks_to_inlines(n.content, {pandoc.LineBreak()}))} end}
-  if h.level > #LEVELS or not h.classes:includes('unnumbered') or h.classes:includes('unlisted') then return h end
+  if h.level > #LEVELS or h.classes:includes('unlisted') then return h end
+  if not h.classes:includes('unnumbered') then
+    local noted = false; h.content:walk{Note = function() noted = true end}
+    -- Pandoc writes the title a second time then, without the note, and leaves formulas there as they are.
+    if noted then h.content = signs(h.content):walk{traverse = 'topdown', Note = function(n) return n, false end, Math = function(m)
+      return raw('\\texorpdfstring{' .. escaped{m} .. '}{' .. escaped{plainly(m)} .. '}')
+    end} end
+    return h
+  end
   local function none() return {} end
   local title = h.content:walk{Note = none, Image = none, Span = function(s) return s.content end, Link = function(l) return l.content end}
-  local plain = escaped{pandoc.Str(str(title:walk{RawInline = none, Math = function(m) return pandoc.Str((pandoc.write(pandoc.Pandoc{pandoc.Plain{m}}, 'plain'):gsub('%s+$', ''))) end}))}
+  local plain = escaped{pandoc.Str(str(title:walk{RawInline = none, Math = plainly}))}
   local full = latex(title)
   h.classes:insert('unlisted')
   return {h, rawblock('\\addcontentsline{toc}{' .. LEVELS[h.level] .. '}{' .. (full == plain and full or '\\texorpdfstring{' .. full .. '}{' .. plain .. '}') .. '}')}
@@ -333,7 +353,7 @@ end
 local function title_of(entry, list)
   local text = flat(str(list))
   if entry.number ~= '' and text:sub(1, #entry.number) == entry.number then
-    list = list:clone(); drop(list, #entry.number)
+    list = list:clone(); keep_last(list, str(list), #flat(text:sub(#entry.number + 1)))
     if tex then record(entry.number) end
   end
   return list
@@ -358,7 +378,7 @@ local function restore(entry, block, after)
       list = list:walk{Image = function() return {} end}  -- decoration
       local own = bare(text:sub(1, before)) == bare(entry.number):lower()  -- the number and nothing else
       record(passed); record(flat(full):sub(1, before))
-      if tex or #passed > 0 or own then drop(list, #full - #wanted) end
+      if tex or #passed > 0 or own then keep_last(list, full, #wanted) end
       if #passed > 0 or own then list = numbered_title(entry, list) end
       return header(entry, list:map(function(x) return x.t == 'LineBreak' and pandoc.Space() or x end)), n
     end
@@ -594,12 +614,19 @@ local function note(s)
   return sign
 end
 
+-- In a merged cell LaTeX takes the "&" of an address for the next cell.
+local function cell_link(l)
+  if not l.target:match('^%a[%w%-%._~:/?#@!&\'()*+,;=%%]*$') or not l.target:match('&') then return end
+  return pandoc.Inlines{raw('\\href{' .. l.target:gsub('[&#%%_]', '\\%0') .. '}{')} .. l.content .. {raw('}')}
+end
+
 local targets = {}
 local function link(l)
   local id = l.target:match('^#(.+)$')
   if not id then
     -- Web and mail addresses only: a click in Word could start other programs.
-    if l.target:match('^https?://') or l.target:match('^mailto:') or l.target:match('^tel:') then return pandoc.Link(l.content, l.target) end
+    local scheme = l.target:match('^%a+:'); scheme = scheme and scheme:lower()
+    if scheme == 'mailto:' or scheme == 'tel:' or (scheme == 'https:' or scheme == 'http:') and l.target:match('^%a+://') then return pandoc.Link(l.content, l.target) end
     return l.content
   end
   if not targets[safe(id)] then return l.content end
@@ -714,7 +741,10 @@ local function document_title(b, after)
     rest = nil
   else authors = nil end
   local out
-  if tex then out = pandoc.Blocks{rawblock('\\title{' .. latex(list) .. '}\\author{' .. (authors and latex(authors) or '') .. '}\\date{}\\maketitle')}
+  if tex then
+    -- no marker and no picture: their packages are only there for the text
+    list = list:walk{Image = function() return {} end, Span = function(s) if s.classes:includes('mark') then return s.content end end}
+    out = pandoc.Blocks{rawblock('\\title{' .. latex(list) .. '}\\author{' .. (authors and latex(authors) or '') .. '}\\date{}\\maketitle')}
   else
     out = pandoc.Blocks{styled('Title', list)}
     if authors then out:insert(styled('Author', authors)) end
@@ -860,6 +890,7 @@ function Pandoc(d)
   end}
   blocks = blocks:walk{Link = link}
   if tex then
+    blocks = blocks:walk{Table = function(t) return t:walk{Link = cell_link} end}
     blocks = signs(lines(blocks:walk{Header = listed}):walk{Inlines = join_cites, CodeBlock = function(b) if b.text:match('\\end%s*{%s*verbatim') then return code_lines(b) end end})
     local start = pandoc.Blocks{}
     for _, kind in ipairs{'figure', 'table'} do

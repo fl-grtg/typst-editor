@@ -524,8 +524,8 @@ def _polish(data: bytes, about: dict[str, str]) -> bytes:
     return out.getvalue()
 
 
-# Letters in formulas that LaTeX's fonts do not have either
-OTHER_SCRIPT_RE = re.compile("[\u0370-\u1cff\u2600-\u27bf\u2e80-\ud7ff\uf900-\ufdff\ufe70-\ufeff\U0001f000-\U0001faff\U00020000-\U0003ffff]")
+# Letters and signs in formulas that LaTeX's fonts do not have either
+OTHER_SCRIPT_RE = re.compile(r"\\pitchfork(?![A-Za-z])|" f"(?![{''.join(GREEK)}])" "[\u219c\u219d\u21a8\u21af\u21b8\u21b9\u21de-\u21e5\u21ea-\u21f2\u21f4\u21f7-\u21ff\u221b\u221c\u22b0\u22b1\u22d4\u22f2-\u22ff\u29f5\u0370-\u1cff\u2600-\u27bf\u2e80-\ud7ff\uf900-\ufdff\ufe70-\ufeff\U0001f000-\U0001faff\U00020000-\U0003ffff]")
 
 
 def _tex(data: bytes, images: list[str], root: Path, bibliography: str, issues: Counter[str]) -> tuple[bytes, str]:

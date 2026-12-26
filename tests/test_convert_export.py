@@ -379,7 +379,7 @@ $Delta bold(alpha) bold("Wort") "μm"$""".replace(" # % & ", " \\# % \\& "))
 def test_signs_that_the_font_of_latex_does_not_have():
     text, out = tex("≤ ℝ x₂ ⅓ ₁ α `code`")
     assert out["issues"] == {} and all(part in text for part in [r"\(\leq\)", r"\(\alpha\)", r"\(\mathbb{R}\)", r"x\({}_{\text{2}}\)", r"\(\tfrac{1}{3}\)"])
-    for main in ("ʃ", "漢", "`≤`"):
+    for main in ("ʃ", "漢", "`≤`", "Widerspruch ↯", "$a pitchfork b$".replace("pitchfork", "\u22d4")):
         assert tex(main)[1]["issues"] == {"script": 1}
 
 
@@ -402,6 +402,44 @@ B#footnote[Nzwei]<z> und @z. """ + "Wort#footnote[Siehe dort.] " * 9)
                  "[]Ein langer Text als Nummer 1 Punkt", r"\item[{\href{", r"{\(\begin{pmatrix}", r"1 \cr 2", "Platz\n\\caption{Bild}", r"und \textsuperscript{3}"]:
         assert part in text, (part, text)
     assert "{Versteckt" not in text and r"\ul{" not in text
+
+
+def test_headings_of_a_template_keep_every_letter():
+    main = """#set heading(numbering: "1.")
+#show heading: it => block(it.body)
+= Über~uns
+= Grundlagen z.~B. Wasser
+== Tiefe~Ebene
+"""
+    text, out = tex(main)
+    assert out["issues"] == {} and all(part in text for part in [r"\section{Über~uns}", r"\section{Grundlagen z.~B. Wasser}", r"\subsection{Tiefe~Ebene}"])
+    text, out = word(main)
+    assert out["issues"] == {} and "Über\u00a0uns" in convert_check.of_docx(out["data"])[0]
+    assert word('#set heading(numbering: n => "§\\u{a0}" + str(n))\n= Titel')[0].count("§") == 1
+
+
+def test_signs_in_headings_with_a_note():
+    text, out = tex("""#set heading(numbering: "1.")
+#outline()
+= Die $beta$-Strahlung und ≤#footnote[Fußnote $alpha$]
+""")
+    assert r"\section[Die \texorpdfstring{\(\beta\)}{β}-Strahlung und \texorpdfstring{\(\leq\)}{≤}]{" in text and out["issues"] == {} and r"\footnote{Fußnote \(\alpha\)}" in text
+    text, out = tex("= Summe $sum_(i=0)^n x_i$")  # as text for the bookmark it is no lost formula
+    assert out["issues"] == {}
+
+
+def test_links_in_merged_cells():
+    text, out = tex("""#table(columns: 2, table.cell(colspan: 2)[#link("https://a.b/?a=1&b=2#x_y")[W]], [c], [d])
+#link("HTTPS://example.org/a")[Groß] #link("run:a.exe")[Nein]
+""")
+    assert r"\href{https://a.b/?a=1\&b=2\#x\_y}{W}" in text and r"\href{HTTPS://example.org/a}{Groß}" in text and "run:" not in text
+
+
+def test_shapes_in_a_placed_figure_become_a_picture():
+    text, _ = tex("#figure(place(center, rect(width: 4cm)[Worte]), caption: [Bild])")
+    assert float(re.search(r"width=([\d.]+)pt", text)[1]) > 100  # type: ignore[index]
+    text, out = tex('#set document(title: "Mein Titel")\n#title[Mein #highlight[Titel]]\nText')
+    assert r"\title{Mein Titel}" in text
 
 
 def test_page_numbers_are_reported():
@@ -433,3 +471,18 @@ def test_contents_without_notes():
     _, out = word("#outline()\n= Titel #footnote[Fußnote]")
     contents = re.findall(r'<w:pStyle w:val="TOC1" />.*?</w:p>', parts(out["data"])["word/document.xml"], re.DOTALL)
     assert len(contents) == 1 and "Titel" in contents[0] and "Fußnote" not in contents[0]
+
+
+@pytest.mark.parametrize("kind", ["docx", "tex"])
+def test_contents_with_citations_as_notes(kind):
+    main = """#set heading(numbering: "1.")
+#outline()
+#outline(target: figure)
+= Titel @kant <t>
+== Wie in @t und _kursiv @kant[]_ #footnote[Note mit @kant] Schluss
+#figure([Inhalt], caption: [Bild *fett @kant[]* siehe @t #highlight[gelb @noether]])
+#bibliography("refs.bib", style: "STYLE")
+"""
+    for style in ("chicago-notes", "apa"):
+        out = export(kind, main.replace("STYLE", style), [("refs.bib", BIB)])
+        assert out["issues"] == {} and out["missing"] == [], style
