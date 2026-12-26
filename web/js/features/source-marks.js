@@ -164,10 +164,11 @@ async function dropSourceMark(id, mark) {
 async function deleteSourceMark(id, mark) { // an own one comes back with Undo; nobody can write the one of somebody else again, so that asks
   const own = mark.username === user, project = docProject
   if (!own && !await ask(t(mark.note ? 'sources.deleteNoteAsk' : 'sources.deleteMarkAsk'), { noInput: true, ok: t('common.delete'), danger: true })) return
-  if (!await dropSourceMark(id, mark) || !own) return
+  if (!own) return dropSourceMark(id, mark)
   if (srcDoc?.id === id && !srcFile.hidden) srcDoc.panes.focus({ preventScroll: true })
   const { quote, spots, label, note, quoted } = mark, url = srcUrl(id, '/marks')
-  srcRemoved(project, { title: t(note ? 'sources.noteDeleted' : 'sources.markDeleted') }, () => api('POST', url, { quote, spots, label, note, quoted }))
+  const work = dropSourceMark(id, mark).then(done => done || Promise.reject(new Error('kept'))) // it has said why
+  await srcUndoable(project, { title: t(note ? 'sources.noteDeleted' : 'sources.markDeleted') }, work, () => api('POST', url, { quote, spots, label, note, quoted })).catch(() => {})
 }
 async function citeSourceMark(id, mark, words) { // words: the quote itself, else only its page
   if (srcDoc?.id !== id && !await openSourceTab(id)) return

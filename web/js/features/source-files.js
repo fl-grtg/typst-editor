@@ -97,20 +97,24 @@ async function fetchFoundPdf(paper, key) {
 }
 // Removing needs no question: a source goes to the trash, and Ctrl+Z or the button in the message brings it back at once.
 const srcGone = [] // the last removals: { project, back: brings it back, note: the message with the button }
-function srcRemoved(project, text, back) {
-  const gone = { project, back }
+async function srcUndoable(project, text, work, restore) { // counts from the first moment: Ctrl+Z may be faster than the server. False: already taken back
+  const gone = { project, back: () => work.then(restore, () => {}) }
   srcGone.push(gone)
+  try { await work } catch (e) { if (srcGone.includes(gone)) srcGone.splice(srcGone.indexOf(gone), 1); throw e }
+  if (!srcGone.includes(gone)) return false
   gone.note = toast({ duration: 8000, ...text, action: { label: t('sources.undo'), onClick: () => undoSourceRemoval(gone) } })
+  return true
 }
 async function removeSource(entry, pdf) { // the entry and its PDF with all notes, or only one of them
   const project = docProject, cited = entry && srcCited[entry.key], name = entry ? srcNameOf(entry) : srcTabName(pdf.id), stays = !entry && !!srcEntryOf(srcEntries || [], pdf.id)
   if (srcOn) srcList.focus({ preventScroll: true }) // the row goes; Ctrl+Z belongs to the list now
   try {
-    const { trash_id: id } = await api('POST', `/api/projects/${project}/source-pdfs/remove`, { path: entry?.path || '', key: entry?.key || '', source_id: pdf?.id || '', name: name.slice(0, 500) })
+    const text = { title: t(entry ? 'sources.removed' : 'sources.pdfRemoved'), description: cited ? t('sources.stillCited', { key: entry.key }) : stays ? t('sources.pdfOnly', { name }) : name }
+    const work = api('POST', `/api/projects/${project}/source-pdfs/remove`, { path: entry?.path || '', key: entry?.key || '', source_id: pdf?.id || '', name: name.slice(0, 500) })
+    if (!await srcUndoable(project, text, work, ({ trash_id: id }) => api('POST', `/api/trash/${id}/restore`))) return
     if (entry) srcEntries = srcEntries?.filter(e => e.key !== entry.key || e.path !== entry.path) || null
     if (pdf && srcPdfs) { srcPdfs = srcPdfs.filter(p => p.id !== pdf.id); srcPdfRev++ }
     paintSources(true)
-    srcRemoved(project, { title: t(entry ? 'sources.removed' : 'sources.pdfRemoved'), description: cited ? t('sources.stillCited', { key: entry.key }) : stays ? t('sources.pdfOnly', { name }) : name }, () => api('POST', `/api/trash/${id}/restore`))
     if (pdf) await closeTab('@source/' + pdf.id) // closing the last tab leaves the project
   } catch (e) { toast(srcPdfError(e)) }
   await srcAfterTrash(project)

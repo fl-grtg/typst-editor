@@ -513,6 +513,16 @@ def test_a_source_folds_gets_a_name_and_a_pdf(page):
     expect(bare).to_have_count(0)
     page.keyboard.press("Control+z")
     expect(bare.locator("b")).to_have_text("Handbook")
+    held = []
+    page.route("**/source-pdfs/remove", lambda route: held.append(route))
+    bare.click(button="right")
+    page.locator("#menu").get_by_text("Remove source").click()
+    wait_until(page, lambda: held)
+    page.keyboard.press("Control+z")  # faster than the server
+    with page.expect_response("**/api/trash/*/restore"):
+        held.pop().continue_()
+    page.unroute("**/source-pdfs/remove")
+    expect(bare.locator("b")).to_have_text("Handbook")
     page.locator('.sbRail [data-rail="ws"]').click()  # a tab renames in the list, which opens for it
     page.locator("#tabs").get_by_text(TAB).click(button="right")
     page.locator("#menu").get_by_text("Rename source").click()
