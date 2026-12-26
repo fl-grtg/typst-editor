@@ -42,7 +42,7 @@ RATE_DEFAULTS = {"login": (10, 60), "register": (20, 3600), "auth": (180, 60), "
                  "snapshots": (120, 60), "create": (60, 60), "duplicate": (30, 60),
                  "avatar": (20, 60), "folders": (60, 60), "keys": (60, 60), "mcp": (240, 60),
                  "rename": (60, 60), "delete": (60, 60), "restore": (60, 60),
-                 "move": (60, 60), "templates": (90, 60), "tplfolders": (60, 60), "zotero": (30, 60), "packages": (300, 60), "cite": (20, 60), "import": (10, 60), "talk": (300, 60)}
+                 "move": (60, 60), "templates": (90, 60), "tplfolders": (60, 60), "zotero": (30, 60), "packages": (300, 60), "cite": (20, 60), "import": (10, 60), "talk": (600, 60)}
 
 # Account validation (used by schemas and auth routes)
 NAME_RE = r"[A-Za-z0-9_-]{2,20}"

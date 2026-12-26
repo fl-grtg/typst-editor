@@ -61,6 +61,10 @@ def test_presenter_view_and_audience_stay_in_step(page):
     expect(page.locator("#presentNextSlide canvas")).to_have_attribute("data-page", "2")
     expect(page.locator("#presentNextSlide h2")).to_have_text("Next step")
 
+    popup.bring_to_front()
+    popup.keyboard.press("o")  # keys pressed over there open the overview here
+    popup.keyboard.press("Enter")
+    expect(page.locator("#presentGrid")).to_have_count(0)
     page.keyboard.press("PageDown")
     popup.wait_for_function(SHOWN, arg=2)
     expect(page.locator("#presentNotes")).to_have_text("Greet everyone")  # a step without its own note
@@ -114,6 +118,9 @@ def test_recompile_keeps_the_slide(page):
 def test_overview_help_and_blocked_window(page):
     pages = "\n#pagebreak()\n".join(f"= Page {i}" for i in range(1, 61))
     _deck(page, "e2e_talk3", "#set page(width: 320pt, height: 180pt)\n" + pages, 60)
+    box = page.locator("#presentBar").bounding_box()
+    page.mouse.move(box["x"] + box["width"] - 12, box["y"] + box["height"] / 2)
+    expect(page.locator("#presentBar")).to_have_class("near")  # the outer buttons are in reach, too
     page.keyboard.press("o")
     grid = page.locator("#presentGrid")
     expect(grid.locator("button")).to_have_count(60)

@@ -146,6 +146,7 @@ async function gridDraw(near) { // one after the other, only tiles near the visi
   finally { gridBusy = false }
 }
 function gridKey(e) { // arrows move the focus, Enter is the button's own click
+  if (e.key === 'Enter' && !e.isTrusted) { gridBox.querySelector(':focus')?.click(); return true } // pressed in the audience's window
   const all = [...gridBox.children], at = all.indexOf(document.activeElement), cols = all.filter(b => b.offsetTop === all[0]?.offsetTop).length
   const to = { ArrowRight: at + 1, ArrowLeft: at - 1, ArrowDown: at + cols, ArrowUp: at - cols, Home: 0, End: all.length - 1, PageDown: at + 3 * cols, PageUp: at - 3 * cols }[e.key]
   if (to === undefined) return e.key === 'Tab'

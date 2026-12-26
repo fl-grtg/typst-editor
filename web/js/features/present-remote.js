@@ -57,7 +57,7 @@ addEventListener('pagehide', remoteStop)
 function remotePush() { // several changes in a row are one message
   if (!remoteId) return
   clearTimeout(remoteT)
-  remoteT = setTimeout(remoteSend, 40)
+  remoteT = setTimeout(remoteSend, 80)
 }
 async function remotePicture(k) {
   if (k >= window.Present.pages()) return ''
@@ -89,7 +89,8 @@ async function remoteSend(start) {
       notes: P.notes().slice(0, 20_000), next: picture || '', next_step: at.step < at.steps, screen: P.blank(), clock_ms: Math.round(P.clock()), running: P.running() })
   } catch (e) {
     if (id === remoteId && e.status === 409) { remoteStop(); toast(t('presentation.remoteTaken')) }
-    else if (start === true) { remoteStop(); P.closeLayer(); toast(e.message) } // later ones: the next change or the beat tries again
+    else if (start === true) { remoteStop(); P.closeLayer(); toast(e.message) }
+    else if (id === remoteId) { clearTimeout(remoteT); remoteT = setTimeout(remoteSend, 2000) }
   } finally {
     remoteBusy = false
     if (remoteAgain) { remoteAgain = false; remotePush() }

@@ -75,7 +75,8 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
   function repaint() { // everything that shows the state of the talk
     if (!on) return
     const at = where()
-    if (count) {
+    if (count && count.dataset.at !== Object.values(at).join()) { // a repeated text would be read out again
+      count.dataset.at = Object.values(at).join()
       count.textContent = t('presentation.counter', { page: at.slide, pages: at.slides })
       if (at.steps > 1) { const s = document.createElement('small'); s.textContent = t('presentation.step', { n: at.step, all: at.steps }); count.append(s) }
     }
@@ -360,7 +361,7 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
     if (layer) { fullscreenOwned = false; closeLayer(); fit() } else exit() // Esc without the key lock above
   })
   document.addEventListener('visibilitychange', () => { if (on) stayAwake(true) }) // the browser drops it in a hidden tab
-  document.addEventListener('mousemove', e => { if (on && bar) bar.classList.toggle('near', e.clientY > innerHeight - uiPx(100) && Math.abs(e.clientX - innerWidth / 2) < uiPx(240)) })
+  document.addEventListener('mousemove', e => { if (on && bar) bar.classList.toggle('near', e.clientY > innerHeight - uiPx(100) && Math.abs(e.clientX - innerWidth / 2) < bar.offsetWidth / 2 + uiPx(80)) })
   let tx0 = null
   document.addEventListener('touchstart', e => { if (on && e.touches.length === 1) tx0 = e.touches[0].clientX }, { passive: true })
   document.addEventListener('touchend', e => { // swipe between pages (buttons stay for a11y)
