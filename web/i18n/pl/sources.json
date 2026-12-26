@@ -128,5 +128,8 @@
   "pdfRemoved": "Usunięto PDF „{name}”",
   "stillCited": "Tekst nadal cytuje @{key}.",
   "findIdle": "Znajdź prace",
-  "leastPh": "Co najmniej"
+  "leastPh": "Co najmniej",
+  "deleteMarkAsk": "Usunąć to wyróżnienie?",
+  "markDeleted": "Wyróżnienie usunięte",
+  "noteDeleted": "Notatka usunięta"
 }

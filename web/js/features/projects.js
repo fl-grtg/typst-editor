@@ -149,7 +149,7 @@ function sidebarInlineRename(host, label, value, opts = {}) { // rename in place
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false, true) }
     }
     input.onblur = () => finish(true)
-    setTimeout(() => { input.focus(); input.setSelectionRange(opts.stem ? nameStemStart(value) : 0, opts.stem ? nameStemEnd(value) : value.length) }, 0)
+    setTimeout(() => { input.focus(); input.setSelectionRange(opts.stem ? nameStemStart(value) : 0, opts.stem ? nameStemEnd(value) : value.length, 'backward'); input.scrollLeft = 0 }, 0) // a long name shows its start
   })
 }
 function sidebarInlineCreate(container, value = '', opts = {}) { // create in place in sidebar: Enter/blur saves, Esc cancels

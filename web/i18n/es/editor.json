@@ -42,7 +42,6 @@
   "invalidData": "No válido: {msg}",
   "emptyEntries": "Aún no hay entradas",
   "deleteEntry": "Eliminar entrada .bib",
-  "searchEntries": "Buscar entradas",
   "addField": "Añadir campo",
   "fieldNamePh": "p. ej., isbn",
   "fieldNameInvalid": "Usa solo letras, dígitos, - y _",

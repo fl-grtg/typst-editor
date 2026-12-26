@@ -203,7 +203,8 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(:is(#pop
   background: linear-gradient(var(--panel), transparent); opacity: var(--fade, 0); transition: opacity .12s linear;
 }
 .bibList .bibInlineAdd { width: auto; margin: 6px 8px 10px; }
-.bibList input[type=search] { width: 100%; min-width: 0; min-height: 32px; margin: 0; padding: 6px 9px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--field); }
+.bibList input[type=search] { width: 100%; min-width: 0; min-height: 32px; margin: 0; padding: 6px 9px; border: 1px solid transparent; border-radius: var(--r-sm); background: var(--hover); }
+.bibList input[type=search]:focus { border-color: var(--acc); background: var(--field); }
 .bibEntries { display: grid; grid-auto-rows: max-content; overflow: auto; gap: 2px; padding: 0 8px 10px; }
 .bibList button.bibEntry { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'key usage' 'title type'; column-gap: 8px; row-gap: 2px; width: 100%; margin: 0; padding: 8px 9px; border: 0; border-radius: var(--r-sm); color: var(--sub); background: transparent; box-shadow: none; text-align: left; }
 .bibList button.bibEntry:hover { background: var(--hover); }

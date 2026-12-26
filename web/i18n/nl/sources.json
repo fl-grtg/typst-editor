@@ -128,5 +128,8 @@
   "pdfRemoved": "PDF van ‘{name}’ verwijderd",
   "stillCited": "De tekst citeert @{key} nog.",
   "findIdle": "Artikelen vinden",
-  "leastPh": "Minstens"
+  "leastPh": "Minstens",
+  "deleteMarkAsk": "Deze markering verwijderen?",
+  "markDeleted": "Markering verwijderd",
+  "noteDeleted": "Notitie verwijderd"
 }

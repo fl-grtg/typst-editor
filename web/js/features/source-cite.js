@@ -59,11 +59,17 @@ async function srcUndo(done) { // switching tabs starts a new undo history, so t
   return true
 }
 async function srcCite(key, bibPath) {
-  const cited = await srcInsert(srcCiteText(key), bibPath)
+  const from = activeFile, cited = await srcInsert(srcCiteText(key), bibPath)
   if (!cited) return
+  const said = cited.gone ? t('sources.textGone', { file: cited.gone }) : t('sources.citedNow', { key })
+  if (isSourceTab(from) && !mobileLayout.matches) return srcKeepReading(from, cited, said)
   autoCloseDrawer()
   cm.focus()
-  toast(cited.gone ? t('sources.textGone', { file: cited.gone }) : t('sources.citedNow', { key }), null, null, 3500)
+  toast(said, null, null, 3500)
+}
+async function srcKeepReading(from, done, said, then = () => {}) { // back to the paper; the message leads to what was inserted
+  if (isSourceTab(from)) await switchTab(from)
+  toast(said, async () => { if (docId === done.doc && await switchTab(done.file)) { cm.focus(); cm.dispatch({ effects: EditorView.scrollIntoView(cm.state.selection.main.head, { y: 'center' }) }); then() } }, t('sources.goThere'), 6000)
 }
 async function quoteSource(d, quote, pages, noted = null) { // quote: '' for a citation without its words; noted: marks the passage as cited, returns how to take that back
   const doc = docId, from = activeFile, lang = srcTextLang(mainText())
@@ -81,8 +87,7 @@ async function quoteSource(d, quote, pages, noted = null) { // quote: '' for a c
       cm.dispatch({ selection: { anchor: at, head: done.from + text.lastIndexOf(page) + page.length } })
     }
     if (mobileLayout.matches) return undo() // a phone shows one thing: the text with the new quote
-    if (isSourceTab(from)) await switchTab(from) // keep reading
-    toast(said, async () => { if (docId === doc && await switchTab(done.file)) { cm.focus(); cm.dispatch({ effects: EditorView.scrollIntoView(cm.state.selection.main.head, { y: 'center' }) }); undo() } }, t('sources.goThere'), 6000)
+    await srcKeepReading(from, done, said, undo)
   } catch (e) { toast(e.message) }
 }
 

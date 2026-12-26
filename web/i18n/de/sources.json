@@ -128,5 +128,8 @@
   "pdfRemoved": "PDF von „{name}“ entfernt",
   "stillCited": "Der Text zitiert @{key} noch.",
   "findIdle": "Arbeiten finden",
-  "leastPh": "Mindestens"
+  "leastPh": "Mindestens",
+  "deleteMarkAsk": "Diese Markierung löschen?",
+  "markDeleted": "Markierung gelöscht",
+  "noteDeleted": "Notiz gelöscht"
 }

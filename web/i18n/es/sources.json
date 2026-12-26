@@ -128,5 +128,8 @@
   "pdfRemoved": "Se quitó el PDF de «{name}»",
   "stillCited": "El texto aún cita @{key}.",
   "findIdle": "Buscar artículos",
-  "leastPh": "Al menos"
+  "leastPh": "Al menos",
+  "deleteMarkAsk": "¿Eliminar este resaltado?",
+  "markDeleted": "Resaltado eliminado",
+  "noteDeleted": "Nota eliminada"
 }

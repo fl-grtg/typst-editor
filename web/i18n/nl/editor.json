@@ -42,7 +42,6 @@
   "invalidData": "Ongeldig: {msg}",
   "emptyEntries": "Nog geen items",
   "deleteEntry": ".bib-item verwijderen",
-  "searchEntries": "Items zoeken",
   "addField": "Veld toevoegen",
   "fieldNamePh": "bijv. isbn",
   "fieldNameInvalid": "Gebruik alleen letters, cijfers, - en _",

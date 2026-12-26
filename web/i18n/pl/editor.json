@@ -42,7 +42,6 @@
   "invalidData": "Nieprawidłowe dane: {msg}",
   "emptyEntries": "Nie ma jeszcze wpisów",
   "deleteEntry": "Usuń wpis .bib",
-  "searchEntries": "Szukaj wpisów",
   "addField": "Dodaj pole",
   "fieldNamePh": "np. isbn",
   "fieldNameInvalid": "Używaj tylko liter, cyfr oraz znaków - i _",

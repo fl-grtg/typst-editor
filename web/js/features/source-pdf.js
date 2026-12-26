@@ -50,9 +50,9 @@ async function openSourceDoc(info) {
   const zoom = z => setSourceZoom(d, z)
   out.onclick = () => zoom(d.zoom / 1.2); inn.onclick = () => zoom(d.zoom * 1.2); fit.onclick = () => zoom(1)
   page.onfocus = () => page.select()
-  page.onkeydown = e => { if (e.key === 'Enter') { goSourcePage(d, page.value); d.panes.focus({ preventScroll: true }) } }
+  page.onkeydown = e => { if (e.key === 'Enter') { goSourcePage(d, page.value) || parseInt(page.value, 10) > 0 && goSourcePage(d, d.labels.length); d.panes.focus({ preventScroll: true }) } }
   page.onblur = () => paintSourcePager(d, true)
-  more.onclick = e => { e.stopPropagation(); window.showMenuAt(more, sourceTabMenu(info.id), 'right') }
+  more.onclick = e => { e.stopPropagation(); window.showMenuAt(more, sourceTabMenu(info.id, true), 'right') }
   d.panes.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(d.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)) } }, { passive: false })
   d.panes.onscroll = () => { if (!srcFile.hidden) d.top = d.panes.scrollTop; paintSourcePager(d); hideSourceBar(); srcTipHide(); placeSourceCard() }
   try {
@@ -254,9 +254,9 @@ function srcTryJump() {
   else if (jump.label) goSourcePage(d, jump.label)
 }
 
-function sourceTabMenu(id) { // without icons, like the menus of other tabs
+function sourceTabMenu(id, icons = false) { // a tab has none, like the menus of other tabs
   const pdf = srcPdf(id), entry = srcEntries ? srcEntryOf(srcEntries, id) : srcDoc?.id === id && srcDoc.entry
-  return pdf ? srcMenuItems(entry || null, pdf).map(({ icon, ...item }) => item) : []
+  return pdf ? srcMenuItems(entry || null, pdf).map(({ icon, ...item }) => icons ? { icon, ...item } : item) : []
 }
 async function assignSourcePdf(pdf, entry) {
   try {

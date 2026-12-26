@@ -274,9 +274,12 @@ def test_a_reviewer_reads_but_does_not_quote(page, browser, base_url):
         card.get_by_role("button", name="Close").click()
         guest.locator(".srcMarkRow").get_by_role("button", name="Highlight actions").click()
         guest.get_by_role("menuitem", name="Delete").click()
-        guest.get_by_role("dialog").get_by_role("button", name="Delete").click()
         expect(guest.locator(".srcMarkRow")).to_have_count(0)
         expect(note).to_have_count(0)
+        guest.keyboard.press("Control+z")
+        expect(guest.locator(".srcMarkRow", has_text="Which roof?")).to_have_count(1)
+        expect(guest.get_by_role("button", name="Undo", exact=True)).to_have_count(0)  # its message goes too
+        expect(note).to_have_count(1)
 
 
 def test_notes_are_found_filtered_and_edited(page, browser, base_url):

@@ -128,5 +128,8 @@
   "pdfRemoved": "Removed the PDF of “{name}”",
   "stillCited": "The text still cites @{key}.",
   "findIdle": "Find papers",
-  "leastPh": "At least"
+  "leastPh": "At least",
+  "deleteMarkAsk": "Delete this highlight?",
+  "markDeleted": "Highlight deleted",
+  "noteDeleted": "Note deleted"
 }

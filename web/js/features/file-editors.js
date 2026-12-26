@@ -365,7 +365,7 @@ function paintBib() {
   const body = el('div', 'bibBody'), list = el('div', 'bibList'), form = el('div', 'bibForm')
   bibSelected = Math.min(bibSelected, Math.max(0, entries.length - 1))
   const searchWrap = el('div', 'bibListSearch'), search = el('input'), entryList = el('div', 'bibEntries'), noMatches = el('div', 'bibListEmpty', t('editor.noEntriesFound'))
-  search.type = 'search'; search.placeholder = t('editor.searchEntries'); search.setAttribute('aria-label', search.placeholder)
+  search.type = 'search'; search.placeholder = t('sources.filter'); search.setAttribute('aria-label', search.placeholder)
   search.value = bibQuery
   searchWrap.append(search); list.append(searchWrap, entryList, noMatches)
   entries.forEach((entry, i) => {

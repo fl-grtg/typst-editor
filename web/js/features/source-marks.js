@@ -75,7 +75,7 @@ function srcMarkOver(d, mark) {
   for (const box of d.panes.querySelectorAll('.srcMark')) box.classList.toggle('over', box.dataset.mark === mark?.id)
   if (srcTip.dataset.mark === mark?.id) return
   srcTipHide()
-  if (!mark || srcCard) return
+  if (!mark || srcCard || !mark.note && mark.username === user) return
   srcTip.dataset.mark = mark.id
   srcTipTimer = setTimeout(() => {
     const inks = srcInksOf(d, mark.id)
@@ -158,10 +158,16 @@ async function dropSourceMark(id, mark) {
     await api('DELETE', srcUrl(id, '/marks/' + mark.id))
     if (srcCard?.id === mark.id) closeSourceCard()
     srcMarksChanged(id, marks => marks.filter(m => m.id !== mark.id))
+    return true
   } catch (e) { toast(srcPdfError(e)) }
 }
-async function deleteSourceMark(id, mark) {
-  if (!mark.note || await ask(t('sources.deleteNoteAsk'), { noInput: true, ok: t('common.delete'), danger: true })) await dropSourceMark(id, mark)
+async function deleteSourceMark(id, mark) { // an own one comes back with Undo; nobody can write the one of somebody else again, so that asks
+  const own = mark.username === user, project = docProject
+  if (!own && !await ask(t(mark.note ? 'sources.deleteNoteAsk' : 'sources.deleteMarkAsk'), { noInput: true, ok: t('common.delete'), danger: true })) return
+  if (!await dropSourceMark(id, mark) || !own) return
+  if (srcDoc?.id === id && !srcFile.hidden) srcDoc.panes.focus({ preventScroll: true })
+  const { quote, spots, label, note, quoted } = mark, url = srcUrl(id, '/marks')
+  srcRemoved(project, { title: t(note ? 'sources.noteDeleted' : 'sources.markDeleted') }, () => api('POST', url, { quote, spots, label, note, quoted }))
 }
 async function citeSourceMark(id, mark, words) { // words: the quote itself, else only its page
   if (srcDoc?.id !== id && !await openSourceTab(id)) return
@@ -229,12 +235,16 @@ function paintSourceCard() {
     head.append(av, meta, tools); body.append(head)
   } else body.className = 'nw'
   if (mark?.note && !edit) body.append(el('div', 'tx srcNoteText', mark.note))
-  body.append(quote)
-  if (!mark || mark.username === user && (edit || !mark.note)) body.append(sourceNoteField(d, mark, picked, edit))
+  if (mark?.note && edit && mark.username === user) return showSourceCard(bar, body, sourceNoteField(d, mark, picked, edit), quote) // the field stands where the text was
+  if (!mark || mark.username === user && !mark.note) return showSourceCard(bar, body, quote, sourceNoteField(d, mark, picked, edit))
+  showSourceCard(bar, body, quote)
+}
+function showSourceCard(bar, body, ...rest) {
+  body.append(...rest)
   srcCardBox.replaceChildren(bar, body)
   placeSourceCard()
   const text = srcCardBox.querySelector('textarea')
-  if (text) { text.oninput(); if (edit) text.focus({ preventScroll: true }) }
+  if (text) { text.oninput(); if (srcCard.edit) text.focus({ preventScroll: true }) }
 }
 function sourceNoteField(d, mark, picked, edit) {
   const row = el('div', 'rr'), text = el('textarea', 'commentInput' + (edit ? ' asked' : '')), ok = icoBtn('ib', ICO_SEND)
@@ -265,7 +275,7 @@ function placeSourceCard() {
   srcPlaceAt(srcCardBox, srcCard.d, inks, gap, false)
   if (srcCard.wait && !srcCardBox.style.visibility) focusSourceCard()
 }
-srcCardBox.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); const d = srcCard?.d; closeSourceCard(); d?.panes.focus({ preventScroll: true }) } })
+srcCardBox.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (srcCardTyped()) return; const d = srcCard?.d; closeSourceCard(); d?.panes.focus({ preventScroll: true }) } })
 document.addEventListener('pointerdown', e => { // a press elsewhere closes the card, unless it holds text nobody has saved yet
   if (srcCard && !srcCardTyped() && !srcCardBox.contains(e.target) && !e.target.closest('#modal,#toast,#menu,#submenu')) closeSourceCard()
 }, true)

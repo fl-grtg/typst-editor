@@ -128,5 +128,8 @@
   "pdfRemoved": "PDF de « {name} » retiré",
   "stillCited": "Le texte cite encore @{key}.",
   "findIdle": "Trouver des articles",
-  "leastPh": "Au moins"
+  "leastPh": "Au moins",
+  "deleteMarkAsk": "Supprimer ce surlignage ?",
+  "markDeleted": "Surlignage supprimé",
+  "noteDeleted": "Note supprimée"
 }

@@ -42,7 +42,6 @@
   "invalidData": "Non valido: {msg}",
   "emptyEntries": "Ancora nessuna voce",
   "deleteEntry": "Elimina voce .bib",
-  "searchEntries": "Cerca voci",
   "addField": "Aggiungi campo",
   "fieldNamePh": "es. isbn",
   "fieldNameInvalid": "Usa solo lettere, cifre, - e _",
