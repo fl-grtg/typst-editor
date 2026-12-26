@@ -445,7 +445,7 @@ def _remote_compile(operation: str, *args) -> Any:
             if operation != "version":
                 _sync_compiler_assets()
             with (
-                httpx.Client(transport=transport, timeout=CONVERT_TIMEOUT if operation == "convert" else EXPORT_TIMEOUT + 5, trust_env=False) as client,
+                httpx.Client(transport=transport, timeout=CONVERT_TIMEOUT if operation in ("convert", "import_tex") else EXPORT_TIMEOUT + 5, trust_env=False) as client,
                 client.stream("POST", f"http://compiler/{operation}", content=msgpack.packb(args),
                               headers={"Content-Type": "application/octet-stream"}) as response,
             ):

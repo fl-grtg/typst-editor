@@ -28,6 +28,12 @@ local function store_image(name, data)
   return path
 end
 
+local function near(path)  -- as the document has to write it
+  local start = input.folder .. '/'
+  if input.folder == '' then return path end
+  return path:sub(1, #start) == start and path:sub(#start + 1) or '/' .. path
+end
+
 -- Path in the uploaded ZIP that a Markdown image names, as Typst has to write it.
 local function zip_image(src)
   local ref = src:gsub('[?#].*$', ''):gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end):gsub('\\', '/')
@@ -39,15 +45,15 @@ local function zip_image(src)
       parts[#parts] = nil
     elseif p ~= '.' then parts[#parts + 1] = p end
   end
-  local ok = input.files[table.concat(parts, '/')]
+  local path = table.concat(parts, '/')
+  local ok = input.files[path]
   if ok == nil then return nil, 'image_missing' end
   if not ok then return nil, 'image_format' end
-  local path, near = table.concat(parts, '/'), input.folder .. '/'
-  if input.folder == '' then return path end
-  return path:sub(1, #near) == near and path:sub(#near + 1) or '/' .. path
+  return near(path)
 end
 
 local function image_path(src)
+  if input.kind == 'latex' then return near(src) end  -- found and checked by backend/latex
   if src:match('^data:') then
     local ok, _, data = pcall(pandoc.mediabag.fetch, src)
     if ok and data then return store_image(src, data) end
@@ -77,7 +83,7 @@ local function image_call(i)
   local path, problem = image_path(i.src)
   local alt = i.attributes['x-alt'] or ''
   if path then
-    return 'image(' .. quoted(path) .. width(i.attributes) .. (alt ~= '' and ', alt: ' .. quoted(alt) or '') .. ')'
+    return 'image(' .. C.piece(quoted(path) .. width(i.attributes) .. (alt ~= '' and ', alt: ' .. quoted(alt) or ''), 'image', path) .. ')'
   end
   issue(problem)
   local name = i.src:match('^data:') and 'data' or i.src:match('([^/\\]*)$')

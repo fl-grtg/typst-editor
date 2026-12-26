@@ -90,7 +90,7 @@ function templateGallery(template, project, inp, yes) {
 
 function projectUploadPanel(inp, yes, setActive, focusTemplate) {
   const pane = el('div', 'galUpload'); pane.hidden = true
-  const pick = el('input'); pick.type = 'file'; pick.accept = '.zip,.typ' + (importReady ? ',.docx,.md,.markdown' : ''); pick.hidden = true
+  const pick = el('input'); pick.type = 'file'; pick.accept = '.zip,.typ' + (importReady ? ',.docx,.md,.markdown,.tex' : ''); pick.hidden = true
   const row = el('div', 'galFile')
   const drop = el('button', 'galDrop'), icon = el('span', 'galIco')
   const formats = importReady ? t('import.formats') : t('gallery.formats', { mb: PROJECT_ZIP_MB })
@@ -102,9 +102,9 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
   drop.append(icon, info, browse); row.append(drop, remove); pane.append(pick, row, status)
 
   const defaultName = inp.value
-  let suggested = defaultName, active = false, file = null, preview = null, converts = false
+  let suggested = defaultName, active = false, file = null, preview = null, converts = false, main = null
   function reset() {
-    preview = null; converts = false
+    preview = main = null; converts = false
     pane.querySelector('.zipDocs')?.remove()
     status.replaceChildren(); status.classList.remove('error')
     row.classList.toggle('has', !!file)
@@ -145,7 +145,7 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
       status.textContent = !valid ? t(importReady ? 'import.invalid' : 'gallery.invalid') : text ? t('import.tooLarge', { mb: IMPORT_MB }) : t('gallery.maxTyp')
       return
     }
-    const title = f.name.replace(/\.(zip|typ|docx|md|markdown)$/i, '').slice(0, 100)
+    const title = f.name.replace(/\.(zip|typ|docx|md|markdown|tex)$/i, '').slice(0, 100)
     if (!inp.value.trim() || inp.value === suggested) inp.value = title
     suggested = title
     if (zip) {
@@ -154,8 +154,9 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
         const result = await zipPreview(f)
         // A replacement or a closed dialog invalidates a pending preview.
         if (file !== f || !pane.isConnected) return
-        converts = !!result.text
-        if (converts) status.textContent = importNote(f, result.text)
+        converts = !!result.texts.length
+        if (result.texts.length > 1) { main = mainFileChoice(result.texts); pane.append(main.box) }
+        if (converts) status.textContent = importNote(f, result.texts[0])
         else { preview = result; status.replaceChildren(); pane.append(result.box) }
         if (result.count > 1) hint.textContent = t('gallery.zipSize', { n: result.count, size: fmtSize(f.size) })
       } catch (e) {
@@ -171,6 +172,7 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
     if (on && document.activeElement !== inp) $('mNo').focus() // a disabled button would lose the focus to the page
     $('mNo').onkeydown = on ? e => { if (e.repeat) e.preventDefault() } : null // Enter still held down on Import must not close it
     yes.disabled = row.inert = inp.readOnly = on
+    if (main) main.box.inert = on
     if (rail) rail.inert = on
     $('mNo').textContent = t(on ? 'common.close' : 'common.cancel') // closing does not stop the conversion
   }
@@ -184,7 +186,7 @@ function projectUploadPanel(inp, yes, setActive, focusTemplate) {
     wait.append(el('span', 'spin'), t('import.converting'))
     status.classList.remove('error'); status.replaceChildren(wait, t('import.wait'))
     let result
-    try { result = await importFile(f, title) } catch (e) {
+    try { result = await importFile(f, title, main?.value()) } catch (e) {
       if (!pane.isConnected) { if (user === who) toast({ title: t('import.notImported', { name: title }), description: e.message, type: 'error', duration: 15000 }); return }
       busy(false)
       status.classList.add('error'); status.textContent = e.message
