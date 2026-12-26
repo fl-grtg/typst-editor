@@ -37,6 +37,7 @@ function remoteCard() {
     remoteId = [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('')
     remoteBeatT = setInterval(remotePush, REMOTE_BEAT)
     remoteSend(true)
+    if (!sideES) watchSidebar() // its commands come over this stream
   }
   remotePaint()
   return card

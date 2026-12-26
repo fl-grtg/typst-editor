@@ -151,13 +151,13 @@ You can also paste the identifier or its link straight into the text of a `.typ`
 
 The play button at the preview starts the presentation: one page at a time, in full screen. Move the mouse to the bottom edge for the bar, or press **?** for all keys.
 
-- **Presenter view** (S) needs a second screen or a projector. This window shows the current and the next slide, your notes, the time of day and a timer; a second window shows the audience only the slide. In Chromium-based browsers the window can go to the other screen by itself after you allow it once. Otherwise drag it there and press F. Allow pop-ups for your server if the browser blocks the window.
+- **Presenter view** (S) needs a second screen or a projector. This window shows the current and the next slide, your notes, the time of day and a timer; a second window shows the audience only the slide. In Chromium-based browsers the window can go to the other screen by itself after you allow it once. Otherwise drag it there and click the button at its top, or press F. Allow pop-ups for your server if the browser blocks the window.
 - **All slides** (O or G) is an overview to jump to a slide.
 - **Laser pointer** (L) and **pen** (P): hold L, or press on the slide, to point only that long. U undoes a stroke, E clears the slide. Drawings belong to their slide, stay until you close or reload the tab and never go into the document.
 - **Black screen** (B) or white (W): the same key or the next slide ends it.
 - **Phone as remote**: scan the code on your phone and sign in with the same account. The phone shows your notes, the next slide and the timer, with large buttons to go on and back. The link itself gives access to nothing: only the account that presents can see and control the presentation, and only while it can read the document.
 
-When the document changes during the talk, the page stays.
+When the document changes during the talk, the page stays. In the presenter view, Esc ends the talk only when pressed twice. Start again within a minute and slide and timer go on where they stopped.
 
 ### Speaker notes
 

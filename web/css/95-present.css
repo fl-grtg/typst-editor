@@ -23,9 +23,9 @@ html:fullscreen body.pvwin.present #presentHint { display: none; }
 
 /* Bar: above the presenter view and the overview */
 #presentBar { left: var(--talk-x, 50%); z-index: calc(var(--z-modal) + 1); }
-#presentBar > i { width: 1px; height: 20px; margin: 0 4px; background: var(--line-2); }
+#presentBar > i { width: 1px; height: 18px; margin: 0 4px; background: var(--line-2); }
 #presentBar button[aria-pressed="true"], #presentBar button[aria-expanded="true"] { background: var(--active-bg); color: var(--active-fg); }
-#presentCount small { display: block; font-size: 11px; font-weight: 500; color: var(--sub); }
+#presentCount small { margin-left: 6px; font-size: 12px; font-weight: 500; color: var(--sub); }
 #presentPens { display: inline-flex; align-items: center; gap: 2px; }
 #presentPens[hidden] { display: none; }
 #presentBar #presentPens [data-color] { min-width: 30px; }
@@ -41,9 +41,10 @@ body.presenter { --pn-side: clamp(300px, 32vw, 560px); --talk-x: calc((100% - va
 .pnPlace { font-size: 13.5px; font-weight: 600; }
 .pnTitle { overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; font-weight: 600; }
 .pnTimes { grid-column: 3; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
-.pnDay { font-size: 13px; color: var(--sub); }
+.pnDay, .pnRun { font-size: 14px; line-height: 1; padding-bottom: 1px; } /* digits sit low in their line: level with the icons */
+.pnDay { color: var(--sub); }
 .pnTimer { display: flex; align-items: center; gap: 1px; padding: 2px; border-radius: var(--r-sm); background: var(--hover); }
-.pnRun { min-width: 46px; padding: 0 6px 0 8px; font-size: 15px; font-weight: 600; text-align: center; }
+.pnRun { min-width: 46px; padding-inline: 8px 6px; font-weight: 600; text-align: center; }
 .pnTop button { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--sub); }
 .pnTop button:hover { background: var(--hover); color: var(--text); }
 .pnTop button:active { background: var(--press); }
@@ -131,4 +132,4 @@ body.presenter #presentBar { opacity: 1; pointer-events: auto; }
 .rpFoot button:active { filter: brightness(.92); }
 .rpFoot .rpBlack[aria-pressed="true"] { background: #000; color: #fff; }
 
-@media (max-width: 720px) { #presentPresenter, #presentHelpBtn, #presentRemote, #presentLaser { display: none !important; } }
+@media (max-width: 720px) { body:not(.presenter) :is(#presentPresenter, #presentHelpBtn, #presentRemote, #presentLaser) { display: none !important; } }

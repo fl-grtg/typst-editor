@@ -41,7 +41,9 @@
       expand(null); open.focus()
     }
   })
+  let arranged = false // for a phone
   function arrange() {
+    arranged = mobileLayout.matches
     expand(null)
     if (mobileLayout.matches && window.pvWinDoc) pvWinClose()
     $('pvWinBtn').hidden = mobileLayout.matches
@@ -64,11 +66,14 @@
     }
   }
   if (mobileLayout.matches) arrange()
-  mobileLayout.addEventListener('change', () => {
+  function rearrange() {
+    if (window.Present?.isOn() || arranged === mobileLayout.matches) return // a talk keeps its windows, its end comes back here
     window.closeMenu(false)
     arrange()
     updScrim(); paintOwn(); paintShared(lastShared)
-  })
+  }
+  mobileLayout.addEventListener('change', rearrange)
+  addEventListener('present-exit', rearrange)
 
   // Only capture after a deliberate swipe. A normal tap still reaches the row,
   // and the browser owns vertical scrolling in the drawer and menu list.

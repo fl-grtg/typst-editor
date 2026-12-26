@@ -45,8 +45,9 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
 // NOTE: leading semicolon is load-bearing: the statement before may end without one.
 ;(function () {
   'use strict'
-  let on = false, idx = 0, seen = false, prevView = 'split', prevTop = 0, bar = null, count = null, guard = false, fullscreenOwned = false, exiting = false
+  let on = false, idx = 0, chosen = 0, first = 0, seen = false, prevView = 'split', prevTop = 0, bar = null, count = null, guard = false, fullscreenOwned = false, exiting = false
   let presenter = false, blank = '', clock = talkClock(0), marks = [], deck = deckRead([], 0), marksN = 0, warmN = 0, warmT = 0
+  let ended = null, escAt = 0 // ended: the last talk: document, slide, time, clock and where the preview was left
   let layer = null, stage = null, cover = null // layer: the open card or overview { box, close, button }
   const pages = () => {
     const pv = $('preview')
@@ -66,6 +67,7 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
     const n = Math.max(0, Math.min(ps.length - 1, i)), changed = !seen || n !== idx
     if (seen && changed && announce !== false) blank = '' // moving on brings the slide back
     idx = n; seen = true
+    if (announce !== false) chosen = n
     if (deck.of.length !== ps.length) deck = deckRead(marks, ps.length)
     ps.forEach((p, k) => { p.hidden = k !== n })
     fit(); repaint()
@@ -78,7 +80,7 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
     if (count && count.dataset.at !== Object.values(at).join()) { // a repeated text would be read out again
       count.dataset.at = Object.values(at).join()
       count.textContent = t('presentation.counter', { page: at.slide, pages: at.slides })
-      if (at.steps > 1) { const s = document.createElement('small'); s.textContent = t('presentation.step', { n: at.step, all: at.steps }); count.append(s) }
+      if (at.steps > 1) { const s = document.createElement('small'); s.textContent = at.step + '/' + at.steps; s.title = t('presentation.step', { n: at.step, all: at.steps }); s.setAttribute('role', 'img'); s.setAttribute('aria-label', s.title); count.append(s) }
     }
     if (bar) {
       for (const [id, active] of [['presentLaser', inkTool === 'laser'], ['presentPen', inkTool === 'pen'], ['presentBlack', !!blank], ['presentPresenter', presenter]]) bar.querySelector('#' + id)?.setAttribute('aria-pressed', String(active))
@@ -274,8 +276,10 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
     if (window.pvWinDoc) pvWinClose() // slides take over the main window
     prevView = document.body.classList.contains('read') ? 'read' : document.body.classList.contains('editonly') ? 'editor' : 'split'
     prevTop = $('preview') ? $('preview').scrollTop : 0
-    on = true; seen = false; idx = firstVisible()
-    blank = ''; clock = talkClock(Date.now()); marks = []; deck = deckRead([], pages().length)
+    on = true; seen = false; idx = ended?.doc === docId && ended.top === prevTop ? Math.min(ended.page, pages().length - 1) : firstVisible() // not scrolled since: the last slide cannot reach the top
+    first = idx; escAt = 0
+    blank = ''; clock = ended?.doc === docId && Date.now() - ended.at < 60_000 ? ended.clock : talkClock(Date.now()); // started again right away: the same talk goes on
+     marks = []; deck = deckRead([], pages().length)
     document.body.classList.add('present-switch', 'present')
     stage = inkStage(); stage.box.id = 'presentStage'
     cover = document.createElement('div'); cover.id = 'presentCover'
@@ -305,7 +309,10 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
       Promise.resolve(exitFs.call(document)).then(exit, exit)
       return true
     }
+    const page = idx === first ? null : pages()[idx] // the preview shows the slide the talk stopped at
+    ended = { doc: docId, page: idx, at: Date.now(), clock, top: -1 }
     on = false; seen = false; exiting = false
+    activeToasts.filter(x => x.replaceGroup() === 'talk').forEach(x => x.dismiss(true, false))
     clearTimeout(warmT); marksN++
     remoteStop(); stayAwake(false); navigator.keyboard?.unlock?.()
     document.body.classList.remove('present', 'presenter')
@@ -322,6 +329,8 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
     const b = $(id)
     if (b && !b.classList.contains('on')) b.click() // prior mode back via existing control (no sync logic here)
     if (typeof pvRelayout === 'function') { try { pvRelayout() } catch (e) {} }
+    if (page) $('preview').scrollTop += page.getBoundingClientRect().top - $('preview').getBoundingClientRect().top
+    ended.top = $('preview')?.scrollTop
     endSwitch()
     window.dispatchEvent(new CustomEvent('present-exit'))
     return true
@@ -332,7 +341,14 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
     // presentation while leaving the dialog open and Space would page behind the backdrop.
     if (['modal', 'helpOverlay', 'setPop'].some(id => { const n = $(id); return n && n.style.display !== 'none' }) || $('keySecret')) return
     const done = () => { e.preventDefault(); e.stopPropagation() }
-    if (e.key === 'Escape') { done(); if (!closeLayer()) exit(); return }
+    if (e.key === 'F5') { done(); return } // many clickers send it for "start"; a reload would end the talk
+    if (e.key === 'Escape') {
+      done()
+      if (e.repeat || closeLayer()) return
+      if (presenter && Date.now() - escAt > 3000) { escAt = Date.now(); toast({ message: t('presentation.escAgain'), replaceGroup: 'talk' }) } // a slip must not close the audience's window
+      else exit()
+      return
+    }
     const at = e.target, tag = (at && at.tagName) || ''
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z') { done(); inkUndo(); return }
@@ -383,7 +399,7 @@ async function deckAsk() { // slide marks and notes of the document as it is on 
       try {
         const ps = pages()
         if (!ps.length) exit()
-        else { deck = deckRead(marks, ps.length); show(Math.min(idx, ps.length - 1), false); gridPaint(); readDeck() }
+        else { deck = deckRead(marks, ps.length); show(chosen, false); gridPaint(); readDeck() }
       } finally { guard = false }
     }).observe(pv, { childList: true })
   }

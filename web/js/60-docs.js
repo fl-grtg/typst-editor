@@ -214,9 +214,10 @@ function watchSidebar() { // live sidebar: external list changes (MCP, other tab
     es.addEventListener('file', e => { if (e.data === docId) { filesDirty = true; queueRender(); queueSidebar() } })
     es.onerror = () => {
       if (es !== sideES) return // superseded stream: ignore
-      if (++sideESErr > 3) {
+      if (++sideESErr > 3 || es.readyState === 2) { // 2: the browser gave up at once, as after a 502
         es.close(); if (sideES === es) sideES = null
-        if (sideESRearms++ < 3) sideESTimer = setTimeout(watchSidebar, 15000 * (sideESRearms + 1)) // capped backoff re-arm: 15/30/45s
+        if (remoteId) sideESTimer = setTimeout(watchSidebar, 2000) // the phone steers a talk over it
+        else if (sideESRearms++ < 3) sideESTimer = setTimeout(watchSidebar, 15000 * (sideESRearms + 1)) // capped backoff re-arm: 15/30/45s
       }
     }
   } catch (e) { console.warn('watchSidebar', e) }

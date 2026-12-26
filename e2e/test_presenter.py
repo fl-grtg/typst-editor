@@ -23,6 +23,8 @@ DECK = """#set page(width: 320pt, height: 180pt, margin: 20pt)
 SHOWN = "n => { const p = [...document.querySelectorAll('#preview .pvPage')].filter(p => !p.hidden); return p.length === 1 && p[0].dataset.page === String(n) && !!p[0].dataset.done }"
 DARK = "() => getComputedStyle(document.getElementById('presentCover')).backgroundColor === 'rgb(0, 0, 0)' && document.getElementById('presentCover').offsetHeight > 0"
 
+REPLACE = "(el, s) => { const { view } = el.cmTile || el.cmView; view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: s } }) }"  # what a co-author does while the editor is hidden
+
 
 def _deck(page, user, source=DECK, pages=4):
     register(page, user)
@@ -104,6 +106,7 @@ def test_presenter_view_and_audience_stay_in_step(page):
         page.click("#presentAudience")
     again.value.wait_for_function(SHOWN, arg=3)
     with again.value.expect_event("close"):
+        page.keyboard.press("Escape")
         page.keyboard.press("Escape")
     expect(page.locator("#presenter")).to_have_count(0)
     expect(page.locator("#vSplit")).to_have_attribute("aria-pressed", "true")
@@ -256,13 +259,13 @@ def test_touch_swipes_and_points(browser, base_url):
         expect(phone.locator("#preview .pvPage")).to_have_count(4, timeout=60_000)
         phone.wait_for_function("window.__pvIdle()")
         phone.evaluate("window.Present.enter()")
-        expect(phone.locator("#presentCount")).to_have_text("1 of 3Step 1 of 2")
+        expect(phone.locator("#presentCount")).to_have_text("1 of 31/2")
         expect(phone.locator("#presentPresenter")).to_be_hidden()  # one screen, no second window
         assert phone.evaluate("document.getElementById('presentBar').getBoundingClientRect().width <= innerWidth")
         cdp = ctx.new_cdp_session(phone)
 
-        def touch(kind, x=None):
-            cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if x is None else [{"x": x, "y": 390}]})
+        def touch(kind, x=None, y=390):
+            cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if x is None else [{"x": x, "y": y}]})
 
         for kind, x in (("touchStart", 300), ("touchMove", 200), ("touchMove", 100), ("touchEnd", None)):
             touch(kind, x)
@@ -274,6 +277,9 @@ def test_touch_swipes_and_points(browser, base_url):
         touch("touchEnd")
         expect(dot).to_be_hidden()
         assert phone.evaluate("window.Present.page()") == 2, "pointing is no swipe"
+        for kind, x in (("touchStart", 300), ("touchMove", 200), ("touchMove", 100), ("touchEnd", None)):
+            touch(kind, x, 100)  # beside the slide, right after pointing
+        phone.wait_for_function(SHOWN, arg=3)
 
 
 def test_a_talk_that_ended_does_not_come_back_on_the_phone(page):
@@ -290,3 +296,62 @@ def test_a_talk_that_ended_does_not_come_back_on_the_phone(page):
     with page.expect_response(lambda r: r.request.method == "DELETE"):  # the late update is taken back
         held[0].continue_()
     assert page.request.get("/api/talk").status == 404
+
+
+def test_a_narrow_window_keeps_the_audience(page):
+    _deck(page, "e2e_talk8")
+    popup = _audience(page)
+    page.set_viewport_size({"width": 683, "height": 700})
+    page.keyboard.press("End")
+    popup.wait_for_function(SHOWN, arg=4)
+    expect(page.locator("#presentPresenter")).to_be_visible()
+    page.set_viewport_size({"width": 1280, "height": 720})
+    page.keyboard.press("Home")
+    popup.wait_for_function(SHOWN, arg=1)
+    page.set_viewport_size({"width": 683, "height": 700})
+    page.click("#presentExit")
+    expect(page.locator("#mobileDock #viewSeg")).to_be_attached()  # the phone layout waited for the end of the talk
+
+
+def test_an_accident_does_not_end_the_talk(page):
+    _deck(page, "e2e_talk9")
+    popup = _audience(page)
+    page.keyboard.press("End")
+    page.evaluate("() => { window.__same = true }")
+    page.keyboard.press("F5")  # what many clickers send for "start"
+    popup.keyboard.press("F5")
+    page.bring_to_front()
+    page.keyboard.press("Escape")
+    expect(page.locator("#toast")).to_contain_text("Esc again")
+    popup.wait_for_function(SHOWN, arg=4)
+    assert page.evaluate("window.__same") is True
+    page.keyboard.press("Escape")
+    expect(page.locator("#presentBar")).to_have_count(0)
+    page.click("#presentBtn")
+    page.wait_for_function(SHOWN, arg=4)  # goes on where it stopped
+
+
+def test_a_slide_missing_for_a_moment_comes_back(page):
+    _deck(page, "e2e_talk10")
+    page.keyboard.press("End")
+    page.wait_for_function(SHOWN, arg=4)
+    page.locator("#cm .cm-content").evaluate(REPLACE, DECK.split("#step(2, 0)")[0])
+    page.wait_for_function("() => window.Present.pages() < 4", timeout=60_000)
+    page.locator("#cm .cm-content").evaluate(REPLACE, DECK)
+    page.wait_for_function("() => window.Present.pages() === 4", timeout=60_000)
+    page.wait_for_function(SHOWN, arg=4)
+
+
+def test_remote_works_again_after_the_connection_broke(page):
+    _deck(page, "e2e_talk11")
+    with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/api/talk")) as put:
+        page.locator("#presentRemote").focus()
+        page.keyboard.press("Enter")
+    talk = put.value.request.post_data_json["id"]
+    page.route("**/api/events", lambda route: route.fulfill(status=502))
+    with page.expect_response("**/api/events"):
+        page.evaluate("dispatchEvent(new Event('online'))")  # connects anew
+    with page.expect_response(lambda r: r.url.endswith("/api/events") and r.ok):
+        page.unroute("**/api/events")
+    assert page.request.post("/api/talk/command", data={"id": talk, "command": "next"}).ok
+    page.wait_for_function(SHOWN, arg=2)

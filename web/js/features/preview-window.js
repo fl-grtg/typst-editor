@@ -88,7 +88,7 @@ function pvWinToEditor() { // a click in the preview window jumped to the source
 }
 function pvWinOpen(talk) { // talk: { x, y, w, h } of the audience's window; false: the browser blocked it
   if (pvWin) { pvWin.win.focus(); return true }
-  if (mobileLayout.matches || (!docId && !tplName) || (window.Present?.isOn() && !talk)) return false
+  if ((mobileLayout.matches && !talk) || (!docId && !tplName) || (window.Present?.isOn() && !talk)) return false
   const g = talk || pvWinPlace(), col = $('rightCol'), pv = $('preview'), top = pv.scrollTop
   const win = window.open('', '', 'popup,' + Object.entries({ width: g.w, height: g.h, left: g.x, top: g.y }).map(([k, v]) => k + '=' + Math.round(v)).join(','))
   if (!win) { if (!talk) toast(t('preview.windowBlocked')); return false }
