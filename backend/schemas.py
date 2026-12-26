@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from backend.constants import AUTO_SNAP_KEEP_RANGE, AUTO_SNAP_MINUTES_RANGE, MAX_TXT
+from backend.constants import AUTO_SNAP_KEEP_RANGE, AUTO_SNAP_MINUTES_RANGE, MAX_TXT, TITLE_MAX
 
 
 class Login(BaseModel):
@@ -205,3 +205,26 @@ class KeyUpdate(BaseModel):
     role: str | None = Field(default=None, max_length=20)
     mode: str | None = Field(default=None, pattern="^(auto|direct|propose)$")
     webhook: str | None = Field(default=None, max_length=2048)
+
+
+class TalkState(BaseModel):
+    """What the phone remote shows. The clock is a number of milliseconds, so the two devices' clocks never have to agree."""
+    id: str = Field(pattern=r"^[A-Za-z0-9]{8,32}$")
+    doc_id: str = Field(max_length=64)
+    start: bool = False
+    title: str = Field(default="", max_length=TITLE_MAX)
+    slide: int = Field(ge=1)
+    slides: int = Field(ge=1)
+    step: int = Field(default=1, ge=1)
+    steps: int = Field(default=1, ge=1)
+    notes: str = Field(default="", max_length=20_000)
+    next: str = Field(default="", max_length=400_000, pattern=r"^(data:image/jpeg;base64,[A-Za-z0-9+/=]+)?$")
+    next_step: bool = False
+    screen: str = Field(default="", pattern="^(black|white)?$")
+    clock_ms: int = Field(default=0, ge=0)
+    running: bool = False
+
+
+class TalkCommand(BaseModel):
+    id: str = Field(pattern=r"^[A-Za-z0-9]{8,32}$")
+    command: str = Field(pattern="^(hello|next|prev|black)$")
