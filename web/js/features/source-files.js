@@ -114,7 +114,7 @@ async function removeSource(entry, pdf) { // the entry and its PDF with all note
     const work = api('POST', `/api/projects/${project}/source-pdfs/remove`, { path: entry?.path || '', key: entry?.key || '', source_id: pdf?.id || '', name: name.slice(0, 500) })
     if (!await srcUndoable(project, text, work, ({ trash_id: id }) => api('POST', `/api/trash/${id}/restore`))) return
     if (entry) srcEntries = srcEntries?.filter(e => e.key !== entry.key || e.path !== entry.path) || null
-    if (pdf && srcPdfs) { srcPdfs = srcPdfs.filter(p => p.id !== pdf.id); srcPdfRev++ }
+    if (pdf && srcPdfs) { srcPdfs = srcPdfs.filter(p => p.id !== pdf.id); srcPdfSig = ''; srcPdfRev++ } // an undo brings back the very list from before
     paintSources(true)
     if (pdf) await closeTab('@source/' + pdf.id) // closing the last tab leaves the project
   } catch (e) { toast(srcPdfError(e)) }
