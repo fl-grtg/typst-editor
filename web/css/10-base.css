@@ -20,7 +20,7 @@ button:disabled:hover { background-color: inherit; filter: none; }
    clipped by scroll containers, for example the API key row. */
 :focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 input:not([type=checkbox]):not([type=radio]):focus-visible, select:focus-visible, textarea:focus-visible { outline: none; } /* border + inset ring already mark focus */
-input[type=checkbox] { accent-color: var(--ink); width: 15px; height: 15px; margin: 0; }
+input[type=checkbox] { accent-color: var(--ink); width: 15px; width: round(15px, 1PX); height: 15px; height: round(15px, 1PX); margin: 0; }
 svg { display: block; flex: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .skip { position: absolute; left: -9999px; top: 8px; z-index: var(--z-modal); background: var(--ink); color: var(--on-ink); padding: 8px 14px; border-radius: var(--r-sm); font-weight: 600; text-decoration: none; }

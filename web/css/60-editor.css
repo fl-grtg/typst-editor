@@ -5,7 +5,7 @@
 #cmWrap { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; background: var(--editor); --ed: 14PX; --lh: 23PX; padding: 0; }
 #cm { flex: 1; min-height: 0; overflow: hidden; padding: 8px 8px 0 0; }
 #sugBar { display: flex; align-items: center; gap: 8px; flex: none; min-height: 38px; padding: 6px 10px 6px 14px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--suggestion) 7%, var(--panel)); font-size: 12px; color: var(--sub); }
-#sugBar .sugDot { width: 6px; height: 6px; border-radius: 50%; background: var(--suggestion); flex: none; }
+#sugBar .sugDot { width: 6px; width: round(6px, 1PX); height: 6px; height: round(6px, 1PX); border-radius: 50%; background: var(--suggestion); flex: none; }
 #sugBar b { font-weight: 600; color: var(--text); white-space: nowrap; }
 #sugBar .sugCount { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--sub); }
 #sugBar .sugCount:not(:empty)::before { content: '·'; margin-right: 6px; color: var(--faint); }
@@ -21,7 +21,7 @@
 #cm .cm-editor { height: 100%; }
 #cm .cm-editor.cm-focused { outline: none; }
 /* Lengths in the text lines and their gutter are PX: they go with the editor font size, not with the interface size. */
-#cmWrap .cm-content { font: var(--ed)/var(--lh) var(--mono); color: var(--text); caret-color: var(--acc); }
+#cmWrap .cm-content { font: var(--ed)/var(--lh) var(--mono); color: var(--text); caret-color: var(--acc); padding: 12px 0; } /* in CSS, not the CM theme, so the top gap scales with the interface size */
 #cmWrap .cm-line { padding: 0 10PX 0 6PX; }
 #cmWrap .cm-cursor { border-left-color: var(--acc); border-left-width: 2PX; }
 #cmWrap .cm-selectionBackground { background: var(--acc-soft) !important; }
@@ -145,7 +145,7 @@ body:has(#split.drag, #sideSplit.drag, #wsSplit.drag, #vsplit.drag) :is(:is(#pop
 #cmWrap .peerEdge .av { width: 18px; height: 18px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; color: #fff; font: 700 7.5px/1 var(--ui); letter-spacing: -.02em; box-shadow: 0 0 0 2px var(--card); }
 /* Help: compact anchored popover with GitHub, issues and shortcut/agent links */
 #helpOverlay { position: fixed; z-index: var(--z-menu); display: none; }
-#helpCard { width: min(260px, calc(100vw - 24px)); padding: 8px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--sh-pop); }
+#helpCard { width: min(260px, calc(100vw - 24px)); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 8px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--sh-pop); }
 #helpCard .helpHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 6px 8px; }
 #helpCard .helpHead b { font-size: 13.5px; font-weight: 650; }
 #helpCard .helpHead button { min-width: 26px; min-height: 26px; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; color: var(--sub); }
@@ -313,7 +313,7 @@ aside .doc .package-accept-action { visibility: visible; }
 .editorDrop { position: absolute; inset: 0; z-index: 9; pointer-events: none; overflow: hidden; animation: dropIn .12s ease-out; }
 #editWrap:has(.editorDrop) :is(.cm-cursorLayer, .cm-tooltip, .foldMk) { visibility: hidden; }
 .editorDrop .edGuide { position: absolute; top: 0; right: 16px; height: 2px; margin-top: -1px; border-radius: 2px; background: linear-gradient(90deg, var(--acc) 0%, var(--acc) 60%, var(--acc-soft)); }
-.editorDrop .edGuide::before { content: ''; position: absolute; top: 50%; left: -16px; transform: translateY(-50%); width: 14px; height: 14px; border-radius: 50%; color: var(--card); background: linear-gradient(currentColor 0 0) center/8px 1.5px no-repeat, linear-gradient(currentColor 0 0) center/1.5px 8px no-repeat, var(--acc); }
+.editorDrop .edGuide::before { content: ''; position: absolute; top: 50%; left: -16px; transform: translateY(-50%); width: 14px; width: round(14px, 1PX); height: 14px; height: round(14px, 1PX); border-radius: 50%; color: var(--card); background: linear-gradient(currentColor 0 0) center/8px 1.5px no-repeat, linear-gradient(currentColor 0 0) center/1.5px 8px no-repeat, var(--acc); }
 .editorDrop.onLine .edGuide { margin: 0; background: linear-gradient(90deg, var(--acc-soft), transparent); }
 .editorDrop.onLine .edCaret { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--acc); box-shadow: 0 0 0 2px var(--acc-soft); transition: left .06s ease-out; }
 .editorDrop.onLine .edCaret::before, .editorDrop.onLine .edCaret::after { content: ''; position: absolute; left: -2px; width: 6px; height: 2px; background: var(--acc); border-radius: 2px; }

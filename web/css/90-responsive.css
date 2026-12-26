@@ -366,7 +366,7 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #setPop .setView .settingRow > label { flex: 1; font-size: 15px; color: var(--text); }
   #setPop .settingRow:has(.settingSwitch) label { display: flex; align-items: center; min-height: 44px; }
   #setPop .setView .settingRow > input.settingSwitch { flex: none; width: 44px; max-width: 44px; height: 26px; }
-  #setPop .setView .settingRow > input.settingSwitch::before { width: 20px; height: 20px; }
+  #setPop .setView .settingRow > input.settingSwitch::before { width: 20px; width: round(20px, 1PX); height: 20px; height: round(20px, 1PX); }
   #setPop .setView .settingRow > input.settingSwitch:checked::before { transform: translateX(18px); }
   #setPop .setView .settingRangeRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding-top: 6px; }
   #setPop .setView .settingRangeRow > label { min-width: 0; }
@@ -374,8 +374,8 @@ html.touch-input aside .has-proposal .fhd.project:not(.menu-open) > .mini:not(.p
   #setPop .settingRange .val { grid-area: 1 / 2; font-size: 14px; }
   #setPop .settingRangeRow .settingRange .settingRangeInput { width: 100%; height: 44px; min-width: 0; max-width: none; }
   #setPop .settingRange .settingReset { justify-self: center; }
-  #setPop .settingRange .settingRangeInput::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; }
-  #setPop .settingRange .settingRangeInput::-moz-range-thumb { width: 20px; height: 20px; }
+  #setPop .settingRange .settingRangeInput::-webkit-slider-thumb { width: 20px; width: round(20px, 1PX); height: 20px; height: round(20px, 1PX); margin-top: -8px; margin-top: round(-8px, 1PX); }
+  #setPop .settingRange .settingRangeInput::-moz-range-thumb { width: 20px; width: round(20px, 1PX); height: 20px; height: round(20px, 1PX); }
   #setPop .setSample {
     display: block; grid-column: 1 / -1; padding: 12px; margin-bottom: 8px; font: var(--ed)/1.5 var(--mono); background: var(--editor);
     border: 1px solid var(--line-2); border-radius: var(--r-sm); overflow-wrap: anywhere;

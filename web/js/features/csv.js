@@ -222,6 +222,7 @@ function paintCsv() {
   csvRender()
 }
 csvGrid.addEventListener('scroll', csvRender)
+addEventListener('resize', () => { csvWindow = ''; csvRender() }) // an interface size change resizes no pane, so the observer stays silent while the row scale moves
 new ResizeObserver(() => { csvWindow = ''; csvRender() }).observe(csvGrid)
 new MutationObserver(paintCsv).observe($('tabs'), { childList: true })
 new MutationObserver(paintCsv).observe($('title'), { childList: true })

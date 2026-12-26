@@ -41,7 +41,7 @@
 .toast.info .toastIco { color: var(--acc); }
 /* Messages without a type get a neutral mark, so all texts line up. */
 .toast:not(:has(.toastIco))::before {
-  content: "i"; content: "i" / ""; display: grid; place-items: center; width: 16px; height: 16px; margin: 1px;
+  content: "i"; content: "i" / ""; display: grid; place-items: center; width: 16px; width: round(16px, 1PX); height: 16px; height: round(16px, 1PX); margin: 1px;
   border-radius: 50%; background: var(--faint); color: var(--card); font: 700 11px/1 var(--ui);
 }
 .toastBody { grid-column: 2; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

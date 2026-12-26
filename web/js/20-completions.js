@@ -454,7 +454,7 @@ function commentHover(view, pos) { // full comment view + command docs below, cl
     const d = docNear(view, pos, a, b)
     if (d) {
       const s = document.createElement('div')
-      s.style.borderTop = '1px solid var(--line)'; s.style.marginTop = '.375rem'; s.style.paddingTop = '.375rem'; s.style.color = 'var(--sub)'
+      s.style.borderTop = uiPx(1) + 'px solid var(--line)'; s.style.marginTop = '.375rem'; s.style.paddingTop = '.375rem'; s.style.color = 'var(--sub)'
       s.textContent = d; div.appendChild(s)
     }
     div.style.cursor = 'pointer'; div.onclick = () => openThreadCard(view.state.doc.lineAt(a).number, list[0])

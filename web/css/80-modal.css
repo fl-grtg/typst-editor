@@ -220,7 +220,7 @@ body:has(form.vsCard) :is(#menu, #submenu) { z-index: calc(var(--z-modal) + 1); 
 .mTop .zoteroClose { display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--sub); box-shadow: none; min-height: 28px; width: 28px; padding: 0; }
 .mTop .zoteroClose:not(:disabled):hover { background: var(--hover); color: var(--text); }
 .zoteroErr { display: block; color: var(--danger); font-size: 12.5px; line-height: 1.45; }
-.zoteroErr::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 6px 1px 0; border-radius: 50%; background: currentColor; }
+.zoteroErr::before { content: ''; display: inline-block; width: 6px; width: round(6px, 1PX); height: 6px; height: round(6px, 1PX); margin: 0 6px 1px 0; border-radius: 50%; background: currentColor; }
 .zoteroErrRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; padding: 8px 0 0; border-top: 1px solid var(--line); }
 #mExtra .zoteroFix { flex: none; min-height: 28px; padding: 4px 10px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--card); box-shadow: none; color: var(--text); font-size: 12.5px; font-weight: 500; }
 #mExtra .zoteroFix:hover { background: var(--hover); }
