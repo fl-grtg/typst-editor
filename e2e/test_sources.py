@@ -286,6 +286,12 @@ def test_notes_are_found_filtered_and_edited(page, browser, base_url):
     page.keyboard.type(" or three")
     page.get_by_role("dialog", name="Note").get_by_role("button", name="Save").click()
     expect(rows.first).to_contain_text("Chapter two or three")
+    spot = {"page": 1, "start": 0, "end": 5, "text": "Green"}
+    first = page.request.post(f"/api/projects/{project}/source-pdfs/{source}/marks", data={"quote": "Green", "spots": [spot], "label": "1", "note": "Title"})
+    assert first.ok
+    expect(rows).to_contain_text(["Title", "Chapter two or three", "Too short"])  # in reading order, not by age
+    assert page.request.delete(f"/api/projects/{project}/source-pdfs/{source}/marks/{first.json()['id']}").ok
+    expect(rows).to_have_count(2)
 
     page.locator("#srcFilterBtn").click()
     menu = page.get_by_role("dialog", name="Filter sources")

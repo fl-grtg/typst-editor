@@ -79,7 +79,7 @@ async function goSourceMark(d, mark, edit = false) {
 function srcMarksChanged(id, change) { // shown at once; the server's list follows
   const pdf = srcPdf(id)
   if (!pdf) return
-  pdf.marks = change(pdf.marks).sort((a, b) => a.spots[0].page - b.spots[0].page || a.spots[0].start - b.spots[0].start)
+  pdf.marks = change(pdf.marks).sort(srcMarkOrder)
   srcPdfRev++; srcPdfSig = ''
   paintSourceMarks(); paintSources()
 }

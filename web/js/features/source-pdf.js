@@ -1,6 +1,6 @@
 // A source's PDF as a tab beside the text: pages with selectable text, zoom, and room for highlights (source-marks.js).
 let srcDoc = null // the open viewer: { id, version, pdf, pages, labels, zoom, ... }; it survives a look at another tab
-const srcSeen = new Map() // id -> { page, label, last, size }: where a paper was left, and its page field
+const srcSeen = new Map() // id -> { page, zoom, label, last, size }: where a paper was left, and its page field
 let srcJump = null // { id, label | mark } to go to once the pages are there
 
 function paintSourceFile(key) { // from updateFileView(): key of the source tab on screen, '' for any other tab
@@ -33,8 +33,8 @@ function closeSourceDoc(unlessOpen = false) { // a paper holds up to hundreds of
 
 async function openSourceDoc(info) {
   closeSourceDoc()
-  const d = srcDoc = { id: info.id, version: info.version, zoom: 1, pages: [], labels: [] }
-  const bar = el('div', 'srcBar'), page = el('input'), total = el('span'), out = icoBtn('ibtn', svgI('<path d="M3.5 8h9"/>')), fit = el('button', 'srcZoom', '100%'), inn = icoBtn('ibtn', ICO_PLUS)
+  const d = srcDoc = { id: info.id, version: info.version, zoom: srcSeen.get(info.id)?.zoom || 1, pages: [], labels: [] }
+  const bar = el('div', 'srcBar'), page = el('input'), total = el('span'), out = icoBtn('ibtn', svgI('<path d="M3.5 8h9"/>')), fit = el('button', 'srcZoom', Math.round(d.zoom * 100) + '%'), inn = icoBtn('ibtn', ICO_PLUS)
   const more = icoBtn('ibtn', ICO_MORE)
   d.panes = el('div', 'srcPages'); d.total = total; d.pageField = page; d.fit = fit
   page.type = 'text'; page.className = 'srcPageNo'; page.setAttribute('aria-label', t('sources.page'))
@@ -154,6 +154,7 @@ function setSourceZoom(d, z) {
   sizeSourcePages(d)
   d.panes.scrollTop = at * d.panes.scrollHeight
   d.fit.textContent = Math.round(d.zoom * 100) + '%'
+  paintSourcePager(d)
   for (const p of d.pages) if (p.near) renderSourcePage(d, p)
 }
 
@@ -215,7 +216,7 @@ function paintSourcePager(d, force) {
   const last = d.labels.at(-1)
   d.total.textContent = '/ ' + last; d.size ||= d.labels.reduce((n, l) => Math.max(n, l.length), 1); d.pageField.style.width = `calc(${d.size}ch + 2px)`
   const page = sourcePageAt(d)
-  srcSeen.set(d.id, { page, label: d.labels[page - 1], last, size: d.size })
+  srcSeen.set(d.id, { page, zoom: d.zoom, label: d.labels[page - 1], last, size: d.size })
 }
 function goSourcePage(d, wanted, offset = 0) { // wanted: a page as printed, or its number counted from 1; offset: a line on it
   const n = typeof wanted === 'number' ? wanted : srcPageOf(d.labels, wanted), p = d.pages[n - 1]

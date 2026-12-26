@@ -145,7 +145,9 @@ function srcRow(item) { // a click folds its notes; without any it opens the PDF
     icon.classList.add('srcIcon'); row.append(icon)
     if (!ways.length) icon.innerHTML = navIcons.citations
   }
-  top.append(el('b', null, item.name))
+  const [, who, year] = /^(.+)( \d{4})$/.exec(item.name) || [, item.name], name = el('b') // the year stays in sight behind a long name
+  name.append(el('span', null, who)); if (year) name.append(year)
+  top.append(name)
   if (marks.length) top.append(el('small', null, marks.length))
   row.append(top, el('div', 'srcSub', entry && srcBusy.has(entry.key) ? t('sources.pdfComing') : item.title))
   row.classList.toggle('on', !!pdf && activeFile === '@source/' + pdf.id)
@@ -229,6 +231,7 @@ async function renameSource(entry, pdf, inList) { // where it was asked for: in 
     }
   } catch (e) { toast(e.message) }
   paintSources(true)
+  if (inList) document.activeElement?.closest?.('.srcRow')?.scrollIntoView({ block: 'nearest' }) // its new name may sort it elsewhere
 }
 
 function paintSources(now = false) {

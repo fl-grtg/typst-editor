@@ -11,12 +11,14 @@ function isSourceTab(k) { return !!k && k.startsWith('@source/') }
 const srcPdf = k => (srcPdfs || []).find(p => p.id === String(k).replace('@source/', ''))
 const srcTabName = k => (srcNames[srcPdf(k)?.key] || srcPdf(k)?.key || srcPdf(k)?.title || t('sources.paper')).replace(/\//g, '_') + '.pdf'
 
+const srcMarkOrder = (a, b) => a.spots[0].page - b.spots[0].page || a.spots[0].start - b.spots[0].start // as one reads
 async function loadSourcePdfs() {
   if (!docProject || !srcProject) return
   const project = docProject, seq = ++srcPdfSeq
   const r = await api('GET', srcUrl())
   if (project !== docProject || seq !== srcPdfSeq) return
   srcPdfProject = project; srcPdfMax = r.max_bytes
+  for (const p of r.sources) p.marks.sort(srcMarkOrder)
   const sig = project + JSON.stringify([r.sources, r.names])
   if (sig === srcPdfSig && srcPdfs) return
   srcPdfSig = sig; srcPdfs = r.sources; srcNames = r.names || {}; srcPdfRev++
