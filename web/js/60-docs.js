@@ -207,14 +207,17 @@ function watchSidebar() { // live sidebar: external list changes (MCP, other tab
       if (e.data === docId) loadComments().catch(() => {})
       if (projects.find(p => p.id === wsLast)?.documents.some(d => d.id === e.data)) queueProjectComments()
     })
+    es.addEventListener('talk', () => { phoneLoad() }) // the phone remote of a presentation
+    es.addEventListener('remote', e => remoteCommand(e.data))
     es.addEventListener('notification', () => { if (user) loadInbox().catch(() => {}) })
     es.addEventListener('member', e => { if (e.data === docId) { loadMembers(); sidebar() } })
     es.addEventListener('file', e => { if (e.data === docId) { filesDirty = true; queueRender(); queueSidebar() } })
     es.onerror = () => {
       if (es !== sideES) return // superseded stream: ignore
-      if (++sideESErr > 3) {
+      if (++sideESErr > 3 || es.readyState === 2) { // 2: the browser gave up at once, as after a 502
         es.close(); if (sideES === es) sideES = null
-        if (sideESRearms++ < 3) sideESTimer = setTimeout(watchSidebar, 15000 * (sideESRearms + 1)) // capped backoff re-arm: 15/30/45s
+        if (remoteId) sideESTimer = setTimeout(watchSidebar, 2000) // the phone steers a talk over it
+        else if (sideESRearms++ < 3) sideESTimer = setTimeout(watchSidebar, 15000 * (sideESRearms + 1)) // capped backoff re-arm: 15/30/45s
       }
     }
   } catch (e) { console.warn('watchSidebar', e) }

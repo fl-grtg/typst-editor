@@ -147,6 +147,28 @@ You can also paste the identifier or its link straight into the text of a `.typ`
 - **Shared projects**: every member connects their own key. A linked file always syncs with the key of the member who linked it, whoever starts the sync, so every editor can sync it; with *Both ways*, every editor's edits reach that member's Zotero library.
 - Changes from Zotero go straight into the project files, so the Zotero actions are not available while you work on a proposal.
 
+## Presenting
+
+The play button at the preview starts the presentation: one page at a time, in full screen. Move the mouse to the bottom edge for the bar, or press **?** for all keys.
+
+- **Presenter view** (S) needs a second screen or a projector. This window shows the current and the next slide, your notes, the time of day and a timer; a second window shows the audience only the slide. In Chromium-based browsers the window can go to the other screen by itself after you allow it once. Otherwise drag it there and click the button at its top, or press F. Allow pop-ups for your server if the browser blocks the window.
+- **All slides** (O or G) is an overview to jump to a slide.
+- **Laser pointer** (L) and **pen** (P): hold L, or press on the slide, to point only that long. U undoes a stroke, E clears the slide. Drawings belong to their slide, stay until you close or reload the tab and never go into the document.
+- **Black screen** (B) or white (W): the same key or the next slide ends it.
+- **Phone as remote**: scan the code on your phone and sign in with the same account. The phone shows your notes, the next slide and the timer, with large buttons to go on and back. The link itself gives access to nothing: only the account that presents can see and control the presentation, and only while it can read the document.
+
+When the document changes during the talk, the page stays. In the presenter view, Esc ends the talk only when pressed twice. Start again within a minute and slide and timer go on where they stopped.
+
+### Speaker notes
+
+Notes of [Touying](https://typst.app/universe/package/touying) (`#speaker-note[...]`), [Polylux](https://typst.app/universe/package/polylux) and other packages that write notes for pdfpc appear by themselves. Without a package, write this anywhere on the slide:
+
+```typst
+#metadata[Greet everyone, then ask the first question.] <note>
+```
+
+It is not printed. With these packages, the animation steps of a slide count as one slide.
+
 ## Export
 
 - A single document as `.typ`, PDF, SVG or PNG.
