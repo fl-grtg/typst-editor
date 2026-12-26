@@ -332,7 +332,7 @@ test('fit zoom skips unchanged labels and only rounds width down on phones', () 
   const label = { get textContent() { return writes.at(-1) }, set textContent(s) { writes.push(s) } }
   const c = vm.createContext({
     $: id => id === 'preview' ? pv : label,
-    sizeCanvas() {}, paintSteps() {}, saveSet() {}, pvModePaint() {},
+    sizeCanvas() {}, paintSteps() {}, saveSet() {}, pvModePaint() {}, uiPx: n => n,
     pvPageSize: { width: 600, height: 800 }, pvZoomMode: 'page', pvZoom: 80, PV_MIN: 10, PV_MAX: 400,
   })
   vm.runInContext(cut(preview, 'function pvModeApply', 'function pvQueueRescale')

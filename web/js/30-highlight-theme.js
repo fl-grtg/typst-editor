@@ -228,7 +228,7 @@ function showLinkTip(url, x, y) {
     linkTip.style.position = 'fixed'; linkTip.style.zIndex = '500'; linkTip.style.pointerEvents = 'none'
     linkTip.style.background = 'var(--card)'; linkTip.style.border = '1px solid var(--line-2)'
     linkTip.style.borderRadius = 'var(--r-md)'; linkTip.style.boxShadow = 'var(--sh-pop)'
-    linkTip.style.maxWidth = '240px'; linkTip.style.padding = '4px 9px'; linkTip.style.fontSize = '12px'
+    linkTip.style.maxWidth = '15rem'; linkTip.style.padding = '.25rem .5625rem'; linkTip.style.fontSize = '.75rem'
     linkTip.style.whiteSpace = 'nowrap'; linkTip.style.overflow = 'hidden'; linkTip.style.textOverflow = 'ellipsis'
     document.body.appendChild(linkTip)
   }

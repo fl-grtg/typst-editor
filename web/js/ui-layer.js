@@ -340,7 +340,7 @@
     var top = r.top - 4
     if (top + h2 > vh - 8) top = Math.max(8, vh - h2 - 8)
     submenu.style.left = left + 'px'; submenu.style.top = top + 'px'
-    submenu.style.maxHeight = Math.max(120, vh - top - 8) + 'px'
+    submenu.style.maxHeight = Math.max(window.uiPx(120), vh - top - 8) + 'px'
   }
   function openSub(parent, button, d, focus) {
     var list = submenuList(d)
@@ -361,7 +361,7 @@
     submenu.hidden = false
     submenu.style.width = 'max-content'
     var natural = submenu.getBoundingClientRect().width
-    submenu.style.width = Math.ceil(natural + 10) + 'px' // each submenu gets 10px past its longest row
+    submenu.style.width = Math.ceil(natural + window.uiPx(10)) + 'px' // each submenu gets 10px past its longest row
     placeSub(button)
     button.setAttribute('aria-expanded', 'true')
     button.classList.add('sub-open')
@@ -560,7 +560,7 @@
       else if (r.top > vh - r.bottom) top = 8
     }
     menu.style.left = left + 'px'; menu.style.top = top + 'px'
-    menu.style.maxHeight = Math.max(120, vh - top - 8) + 'px'
+    menu.style.maxHeight = Math.max(window.uiPx(120), vh - top - 8) + 'px'
   }
   function show(anchor, list, name, align, opts) {
     var r = anchor.getBoundingClientRect() // before closing a parent popover: its child would otherwise measure 0x0

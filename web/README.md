@@ -8,7 +8,14 @@ python web/build.py          # writes ../index.html (make dev, make test and the
 
 The build is a plain concatenation (Python standard library only, no Node). Each line of the form
 `@@include css/00-tokens.css@@` in `index.shell.html` is replaced verbatim by that file's content.
-Output is byte-identical to a hand-written single file, so the served frontend is still one file.
+The served frontend is still one file.
+
+The one thing the build rewrites is lengths: `px` in the CSS and the `width`/`height` of icons become `rem`, so that
+the interface size (Settings > Appearance) only has to set the root font size.
+
+- In CSS, write `px` as usual. Write `PX` for a length that must not scale: document text and its gutter, printed pages, units inside an SVG.
+- In JS, a size of the interface is `uiPx(n)` or a `rem` string. Measured positions need no conversion.
+- Layout breakpoints in JS use `uiMatch(query)` instead of `matchMedia(query)`. Media queries in the CSS follow by themselves.
 
 ## Layout
 

@@ -427,8 +427,8 @@ async function versionSettings(project, draft = null) { // owner: rules for auto
     if (!body.isConnected) return removeEventListener('resize', fitLog)
     logList.style.maxHeight = ''
     const card = $('mCard'), over = card.scrollHeight - card.clientHeight
-    if (over > 0) logList.style.maxHeight = Math.max(LOG_MIN, logList.offsetHeight - over) + 'px'
-    logList.style.paddingRight = 16 - (logList.offsetWidth - logList.clientWidth) + 'px' // the bar takes its width from the margin, so the times stay put
+    if (over > 0) logList.style.maxHeight = Math.max(uiPx(LOG_MIN), logList.offsetHeight - over) + 'px'
+    logList.style.paddingRight = uiPx(16) - (logList.offsetWidth - logList.clientWidth) + 'px' // the bar takes its width from the margin, so the times stay put
     logList.tabIndex = logList.scrollHeight > logList.clientHeight + 1 ? 0 : -1
     logFade()
   }

@@ -54,7 +54,7 @@ CALL_ARG = re.compile(
     r"""(getElementById|querySelector(All)?|closest|matches|getAttribute|"""
     r"""hasAttribute|removeAttribute|setAttribute|createElement|"""
     r"""addEventListener|removeEventListener|appendChild|insertBefore|"""
-    r"""matchMedia|getPropertyValue)\s*\(\s*$"""
+    r"""matchMedia|uiMatch|getPropertyValue)\s*\(\s*$"""
 )
 # web/js/10-cm-setup.js is a Typst syntax reference (hover docs), not UI
 # prose: locale-independent by design, translating it would confuse.

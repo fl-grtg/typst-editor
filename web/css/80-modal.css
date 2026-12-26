@@ -277,7 +277,7 @@ body:has(form.vsCard) :is(#menu, #submenu) { z-index: calc(var(--z-modal) + 1); 
 .zoteroMark { stroke: var(--zotero); stroke-width: 1.7; }
 .doiMark { stroke: var(--acc); stroke-width: 1.35; }
 @keyframes zoteroSpin { to { transform: rotate(360deg); } }
-.fileTools button.spinning .zoteroSpin, .zoteroBadge.spinning .zoteroSpin { transform-origin: 8px 8px; animation: zoteroSpin 1s linear infinite; }
+.fileTools button.spinning .zoteroSpin, .zoteroBadge.spinning .zoteroSpin { transform-origin: 8PX 8PX; animation: zoteroSpin 1s linear infinite; }
 #nav .zoteroBadge.warn, #tools .fileTools button.warn { color: var(--danger); }
 .zoteroSyncStatus { display: flex; flex-direction: column; gap: 4px; margin: 0 0 14px; font-size: 13px; color: var(--sub); }
 #mExtra .zoteroSyncStatus + .vsSwitch { margin-bottom: 14px; }

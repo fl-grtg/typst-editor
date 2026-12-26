@@ -435,6 +435,10 @@ function closeSettingsMenu() {
 }
 let settingsMenuWait = null
 function renderLoadedSettings() { // data arrived in the background: never close the menu the user just opened
+  if ($('setPop').querySelector('input[type="range"]:active')) { // nor replace the slider under the pointer: the drag would be lost
+    for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => setTimeout(renderLoadedSettings), { once: true })
+    return
+  }
   if (!settingsMenuOpen()) return renderSettings()
   if (settingsMenuWait) return
   settingsMenuWait = new MutationObserver(() => {
@@ -444,7 +448,7 @@ function renderLoadedSettings() { // data arrived in the background: never close
   })
   settingsMenuWait.observe($('menu'), { attributes: true, attributeFilter: ['hidden', 'data-name'] })
 }
-function settingRange(labelKey, id, min, max, def, step, get, unit, set, stops) { // slider row: label, filled track, live value, reset
+function settingRange(labelKey, id, min, max, def, step, get, unit, set, stops, onRelease) { // slider row: label, filled track, live value, reset
   const row = el('div', 'row settingRow settingRangeRow')
   const label = el('label', null, t(labelKey)); label.htmlFor = id
   const box = el('div', 'settingRange')
@@ -453,8 +457,7 @@ function settingRange(labelKey, id, min, max, def, step, get, unit, set, stops) 
   const val = el('span', 'val')
   const reset = icoBtn('settingReset', ICO_UNDO); reset.type = 'button'
   reset.title = t('settings.resetDefault'); reset.setAttribute('aria-label', reset.title + ': ' + label.textContent)
-  const paint = () => { // no re-render while dragging: the row updates itself
-    const v = Math.round(+get())
+  const paint = (v = Math.round(+get())) => { // no re-render while dragging: the row updates itself
     const text = (stops ? stops[v] : v) + unit
     if (id === 'edSizeSet') row.style.setProperty('--ed', text)
     input.value = v; val.textContent = text
@@ -462,7 +465,10 @@ function settingRange(labelKey, id, min, max, def, step, get, unit, set, stops) 
     input.style.setProperty('--fill', ((v - min) / (max - min) * 100) + '%')
     reset.disabled = v === def
   }
-  input.oninput = () => { set(+input.value); paint() }
+  if (onRelease) { // the size slider scales itself: applied while dragging, it would run away from the pointer
+    input.oninput = () => paint(+input.value)
+    input.onchange = () => { set(+input.value); paint() }
+  } else input.oninput = () => { set(+input.value); paint() }
   reset.onclick = e => { e.stopPropagation(); set(def); paint(); input.focus() }
   paint(); box.append(input, val, reset); row.append(label, box)
   return row
@@ -718,7 +724,8 @@ function renderSettings() {
   const names = [t('settings.paletteDefault'), t('settings.palettePaper'), t('settings.paletteSage'), t('settings.paletteSlate'), t('settings.paletteTeal'), t('settings.paletteInk')]
   const paletteRow = appearanceChoices(t('settings.palette'), paletteMode(), ['default', ...PALETTES].map((name, i) => [name, names[i]]), setPaletteMode)
   put('appearance', grp(t('settings.preferences'), sec(lr)))
-  put('appearance', grp(t('menu.appearance'), sec(hr, paletteRow)))
+  const ur = settingRange('settings.uiSize', 'uiSizeSet', UI_MIN, UI_MAX, UI_DEF, UI_STEP, () => uiScale, ' %', setUi, null, true)
+  put('appearance', grp(t('menu.appearance'), sec(hr, paletteRow, ur)))
   const tr = settingRange('settings.tabWidth', 'tabWidthSet', 0, TAB_WIDTHS.length - 1, 0, 1, () => TAB_WIDTHS.indexOf(tabW), '', index => {
     tabW = TAB_WIDTHS[index]; lsSet('typst_tab', tabW)
     cm.dispatch({ effects: tabComp.reconfigure([EditorState.tabSize.of(tabW), indentUnit.of(' '.repeat(tabW))]) })
@@ -1147,8 +1154,8 @@ function updSplitAria() {
 }
 function verticalLimits() {
   const space = $('mid').clientHeight - $('vsplit').offsetHeight
-  const min = Math.min(Math.floor(space / 2), 100 + $('tabs').offsetHeight + $('toolBarWrap').offsetHeight)
-  return { min, max: Math.max(min, space - 120) }
+  const min = Math.min(Math.floor(space / 2), uiPx(100) + $('tabs').offsetHeight + $('toolBarWrap').offsetHeight)
+  return { min, max: Math.max(min, space - uiPx(120)) }
 }
 function updVsplitAria() {
   const split = $('vsplit')
@@ -1268,10 +1275,10 @@ function revealDrawerFile() {
   autoCloseDrawer()
   if (document.body.classList.contains('read')) setView('editor')
 }
-const sideW = () => parseFloat(getComputedStyle($('app')).getPropertyValue('--sideW')) || 300
+const sideW = () => parseFloat(getComputedStyle($('app')).getPropertyValue('--sideW')) * 16 || 300 // the variable is in rem: this width scales too
 function setSideW(w) { // rail + slot: all projects and the project panel share the width
   w = Math.max(SIDE_MIN, Math.min(SIDE_MAX, w))
-  $('app').style.setProperty('--sideW', w + 'px')
+  $('app').style.setProperty('--sideW', w / 16 + 'rem')
   $('sideSplit').setAttribute('aria-valuenow', Math.round(w))
 }
 try { const sw = +localStorage.getItem('typst_side'); if (sw >= SIDE_MIN && sw <= SIDE_MAX) setSideW(sw) } catch (e) {}
@@ -1281,7 +1288,7 @@ bindDrag($('sideSplit'), (ev, start, st) => {
     $('sideSplit').classList.add('drag')
     return { x0: ev.clientX, w0: sideW() }
   }
-  setSideW(st.w0 + ev.clientX - st.x0)
+  setSideW(st.w0 + (ev.clientX - st.x0) / uiPx(1))
 }, () => {
   $('sideSplit').classList.remove('drag')
   document.body.classList.remove('sideDrag')
@@ -1358,7 +1365,7 @@ $('vsplit').addEventListener('keydown', e => { // arrows: resize editor height
   e.preventDefault()
   resizeVertical($('leftCol').offsetHeight + (e.key === 'ArrowDown' ? 20 : -20))
 })
-const portraitTablet = matchMedia('(min-width:721px) and (max-width:1100px) and (orientation:portrait)')
+const portraitTablet = uiMatch('(min-width:721px) and (max-width:1100px) and (orientation:portrait)')
 portraitTablet.addEventListener('change', () => { $('leftCol').style.height = ''; $('leftCol').style.flex = '' })
 if (window.visualViewport) {
   let lastHeight = 0
@@ -1407,6 +1414,16 @@ for (const [id, m] of [['vSplit', 'split'], ['vRead', 'read']]) $(id).onclick = 
 // editor font + preview zoom (edSize/pvZoom declared above)
 function setEd(v) { edSize = Math.max(ED_MIN, Math.min(ED_MAX, Math.round(v))); applyEd(); saveSet() }
 window.editorFont = { min: ED_MIN, max: ED_MAX, step: ED_STEP, get: () => edSize, set: setEd } // the slider rows mirror the Settings value
+function applyUi(v) {
+  uiScale = uiClamp(v)
+  document.documentElement.style.fontSize = uiPx(16) + 'px'
+  window.uiFit(document)
+  if (window.pvWinDoc) window.uiFit(window.pvWinDoc)
+  uiQueries.forEach(follow => follow())
+  dispatchEvent(new Event('resize')) // to every layout the window is now smaller or larger
+}
+function setUi(v) { applyUi(v); lsSet('typst_ui', uiScale) }
+addEventListener('storage', e => { if (e.key === 'typst_ui') applyUi(+e.newValue || UI_DEF) }) // changed in another tab
 function setPv(v) { // explicit % leaves fit modes, slots follow at once (not via the zoomV observer only)
   if (pvZoomMode !== 'pct') pvModeSet('pct')
   pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.round(v)))

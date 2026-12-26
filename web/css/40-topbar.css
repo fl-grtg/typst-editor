@@ -60,13 +60,13 @@ header button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px
 #wsDot:not(.is-saving):not(:hover):not(:focus-visible).is-warn .iWarn { display: block; }
 #wsDot:not(.is-saving):is(:hover, :focus-visible) .iUp { display: block; }
 #wsDot.is-saving .iSync { display: block; }
-#wsDot .spin { transform-origin: 14.5px 14.5px; animation: sp 1s linear infinite; }
+#wsDot .spin { transform-origin: 14.5PX 14.5PX; animation: sp 1s linear infinite; }
 #cBadge, #eBadge { height: 28px; min-width: 0; padding: 0 9px; border-radius: var(--r-sm); font-size: 12px; white-space: nowrap; }
 #cBadge { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; padding: 0 4px; box-sizing: border-box; background: transparent; border: none; color: var(--sub); font-weight: 500; font-variant-numeric: tabular-nums; }
 #cBadge:hover, #cBadge:focus-visible { background: var(--hover); color: var(--text); }
 #cBadge svg { transform: translateY(1px); } /* center the bubble body in the button: the tail would otherwise lift it */
-#cBadge text { fill: currentColor; stroke: none; text-anchor: middle; dominant-baseline: central; font: 700 9px var(--ui); font-variant-numeric: tabular-nums; }
-#cBadge text.cWide { font-size: 7.5px; }
+#cBadge text { fill: currentColor; stroke: none; text-anchor: middle; dominant-baseline: central; font: 700 9PX var(--ui); font-variant-numeric: tabular-nums; }
+#cBadge text.cWide { font-size: 7.5PX; }
 #cBadge.done, #cBadge.done:hover { color: var(--faint); }
 #eBadge { background: var(--danger-soft); color: var(--danger); font-weight: 600; }
 #eBadge:hover { background: var(--danger-soft); color: var(--danger); filter: brightness(.95); }

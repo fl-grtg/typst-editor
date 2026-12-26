@@ -2010,7 +2010,7 @@ function showErrList() { // click badge: list errors, click row jumps to the exa
   })
   box.classList.add('errs')
   const hb = document.querySelector('header').getBoundingClientRect().bottom // always below the top bar, never over the title
-  if (eb) { const rc = eb.getBoundingClientRect(), w = Math.min(440, innerWidth - 32); box.style.setProperty('--eTop', Math.round(hb + 8) + 'px'); box.style.setProperty('--eLeft', Math.round(Math.max(16, Math.min(rc.left + rc.width / 2 - w / 2, innerWidth - w - 16))) + 'px') }
+  if (eb) { const rc = eb.getBoundingClientRect(), w = Math.min(uiPx(440), innerWidth - 32); box.style.setProperty('--eTop', Math.round(hb + 8) + 'px'); box.style.setProperty('--eLeft', Math.round(Math.max(16, Math.min(rc.left + rc.width / 2 - w / 2, innerWidth - w - 16))) + 'px') }
   box.style.display = 'block'; paintCardView()
 }
 document.addEventListener('pointerdown', e => { const p = $('pop'); if (p.classList.contains('errs') && p.style.display !== 'none' && !p.contains(e.target) && !e.target.closest('#eBadge')) closePop(true) }) // error list: x or outside click
@@ -2035,7 +2035,7 @@ function pvModeApply() { // width/page zoom follows layout (render + resize); % 
     const round = mobileLayout.matches ? Math.floor : Math.round // avoid horizontal overflow on phones
     if (avail > 0) pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, round(avail / pvPageSize.width * 100)))
   } else {
-    const avail = pv.clientHeight - 92, width = pv.clientWidth - 32 // page fills the space above the zoom pill
+    const avail = pv.clientHeight - 20 - uiPx(72), width = pv.clientWidth - 32 // page fills the space above the zoom pill
     if (avail > 0 && width > 0) pvZoom = Math.max(PV_MIN, Math.min(PV_MAX, Math.floor(Math.min(avail / pvPageSize.height, width / pvPageSize.width) * 100)))
   }
   if (pvZoom !== prev) { applyPv(); saveSet() }
