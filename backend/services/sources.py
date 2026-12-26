@@ -7,6 +7,7 @@ exports (which read the project_files table) never see them, while whatever remo
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -26,6 +27,7 @@ MAX_SOURCES = 2000  # per project
 MAX_MARKS = 500  # per person and PDF
 MAX_MARK_TEXT = 20_000  # characters of one highlight: its quote and the same text by page
 KEEP_UNKNOWN = 30 * 86400  # seconds: with an older database restored, the PDFs it does not know may still be wanted
+ORPHAN = ".orphan"
 COLORS = ("yellow", "green", "blue", "pink")
 
 
@@ -94,6 +96,8 @@ def adopt(project_id: str, user: str, tmp: Path, key: str, doi: str, title: str,
         old = _get(con, project_id, source_id) if source_id else same
         if old and same and same["id"] != old["id"]:
             raise HTTPException(409, "This entry already has a PDF")
+        if same and not source_id and same["doi"].lower() != doi.lower():  # two .bib files may use one key for different works
+            raise HTTPException(409, {"code": "key_taken", "key": key, "message": "Another entry with this key has a PDF"})
         if not old and con.execute("SELECT COUNT(*) FROM sources WHERE project_id=?", (project_id,)).fetchone()[0] >= MAX_SOURCES:
             raise HTTPException(409, "Too many PDFs in this project")
         quota.check_quota(owner, size - (old["size"] if old else 0), con)
@@ -148,7 +152,7 @@ def pdf_path(project_id: str, user: str, source_id: str) -> tuple[Path, str]:
 
 
 def reap_files() -> int:
-    """At startup: files that no row names. Interrupted uploads go at once, whole PDFs after a while."""
+    """At startup: files that no row names. Interrupted uploads go at once, whole PDFs a while after they were first found here."""
     con = db.connect()
     try:
         known = {(r["project_id"], Path(_name(r["id"], r["version"])).name) for r in con.execute("SELECT id,project_id,version FROM sources")}
@@ -156,9 +160,15 @@ def reap_files() -> int:
         con.close()
     count = 0
     for path in deps.get_files_dir().glob(f"p_*/{FOLDER}/*"):
-        if (path.parent.parent.name, path.name) not in known and (".tmp." in path.name or time.time() - path.stat().st_mtime > KEEP_UNKNOWN):
+        name = path.name.removesuffix(ORPHAN)
+        if (path.parent.parent.name, name) in known:
+            if name != path.name:
+                path.replace(path.with_name(name))  # the newer database is back
+        elif ".tmp." in name or name != path.name and time.time() - path.stat().st_mtime > KEEP_UNKNOWN:
             path.unlink(missing_ok=True)
             count += 1
+        elif name == path.name:
+            os.utime(path.replace(path.with_name(name + ORPHAN)))  # its time is now the start of the wait
     return count
 
 

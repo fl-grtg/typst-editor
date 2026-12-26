@@ -84,5 +84,8 @@
   "tooLong": "De selectie is te lang. Selecteer hoogstens 8.000 tekens.",
   "checkPage": "Citaat toegevoegd. Controleer het paginanummer.",
   "undo": "Ongedaan maken",
-  "undoLate": "Het citaat is intussen gewijzigd. Verwijder het met de hand."
+  "undoLate": "Het citaat is intussen gewijzigd. Verwijder het met de hand.",
+  "textGone": "{file} bestaat niet meer. Het is aan het hoofddocument toegevoegd.",
+  "noPage": "De gemarkeerde tekst staat niet in deze pdf. Citaat zonder pagina toegevoegd.",
+  "keyTaken": "Twee vermeldingen gebruiken de sleutel @{key}. De pdf hoort bij de andere."
 }

@@ -40,8 +40,9 @@ const srcFacts = e => ({ key: e.key, doi: zoteroNormDoi(e.doi) || (citeArxiv(e) 
 function srcPdfError(e) {
   const code = e.detail?.code
   return code === 'no_pdf' ? t('sources.noFreePdf') : code === 'not_pdf' ? t('sources.notPdf') : code === 'pdf_failed' ? t('sources.pdfSlow')
-    : code === 'too_large' ? t('sources.pdfTooLarge', { mb: Math.round(srcPdfMax / 1048576) }) : e.status === 413 ? t('sources.noSpace') : citeLookupError(e)
+    : code === 'too_large' ? t('sources.pdfTooLarge', { mb: Math.round(srcPdfMax / 1048576) }) : code === 'key_taken' ? t('sources.keyTaken', { key: e.detail.key }) : e.status === 413 ? t('sources.noSpace') : citeLookupError(e)
 }
+const srcKeyTaken = key => !!key && !!srcPdfs?.some(p => p.key === key) // asked for an entry without a PDF: another .bib file uses the key too
 async function srcWithBusy(key, work) {
   if (srcBusy.has(key)) return null
   srcBusy.add(key); paintSources(true)
@@ -50,7 +51,8 @@ async function srcWithBusy(key, work) {
 async function uploadSourcePdf(file, facts, entry = null) { // facts.source_id: the PDF to replace, which may still have an older key
   const old = facts.source_id || entry && [...matchSourcePdfs(await srcProjectEntries(), srcPdfs || []).map].find(([e]) => e.key === entry.key && e.path === entry.path)?.[1].id
   if (file.size > srcPdfMax) return toast(t('sources.pdfTooLarge', { mb: Math.round(srcPdfMax / 1048576) }))
-  if (!facts.source_id && (old || facts.key && srcPdfs?.some(p => p.key === facts.key)) && !await ask(t('sources.replaceAsk', { key: facts.key }), { noInput: true, ok: t('sources.replace') })) return
+  if (!old && srcKeyTaken(facts.key)) return toast(t('sources.keyTaken', { key: facts.key }))
+  if (!facts.source_id && old && !await ask(t('sources.replaceAsk', { key: facts.key }), { noInput: true, ok: t('sources.replace') })) return
   const saved = await srcWithBusy(facts.key, async () => {
     const r = await fetch(srcUrl() + '?' + new URLSearchParams({ ...facts, source_id: old || '' }), { method: 'PUT', body: file, headers: { 'Content-Type': 'application/pdf' } })
     const j = await r.json().catch(() => null)

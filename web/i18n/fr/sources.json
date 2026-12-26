@@ -84,5 +84,8 @@
   "tooLong": "La sélection est trop longue. Sélectionnez 8 000 caractères au plus.",
   "checkPage": "Citation ajoutée. Vérifiez le numéro de page.",
   "undo": "Annuler",
-  "undoLate": "La citation a été modifiée entre-temps. Supprimez-la à la main."
+  "undoLate": "La citation a été modifiée entre-temps. Supprimez-la à la main.",
+  "textGone": "{file} n’existe plus. L’ajout a été fait dans le document principal.",
+  "noPage": "Le texte surligné n’est pas dans ce PDF. Citation ajoutée sans page.",
+  "keyTaken": "Deux entrées utilisent la clé @{key}. Le PDF appartient à l’autre."
 }

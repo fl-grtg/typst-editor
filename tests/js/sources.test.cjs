@@ -45,7 +45,7 @@ function setupText() {
     slice(read('source-cite.js'), 'const srcPlainKey', 'const srcTouched') + slice(read('source-cite.js'), 'function srcCiteAt', 'function openCitedSource') +
     slice(read('source-marks.js'), 'const SRC_HYPHEN_FIRST', 'function srcPicked') + slice(read('source-pdf.js'), 'function srcPageLabels', 'function layoutSourcePages') +
     slice(read('source-files.js'), 'function matchSourcePdfs', 'const srcFacts') + slice(read('source-files.js'), 'function srcIdOfText', 'const srcPdfOptions') +
-    ';Object.assign(globalThis, { srcQuoteClean, srcTextLang })', c)
+    ';Object.assign(globalThis, { srcQuoteClean, srcTextLang, srcCountedLabels })', c)
   return c
 }
 
@@ -59,6 +59,17 @@ test('a quote names key and page the way the text language does', () => {
   assert.match(c.srcQuoteText('costs #3 [net] *now*', 'a1', ['4', '4'], ''), /^"costs \\#3 \\\[net\\\] \\\*now\\\*" @a1/)
   assert.match(c.srcQuoteText('“word” '.repeat(50).trim(), 'a1', ['4', '4'], ''), /^#quote\(block: true, attribution: \[@a1\[p\. 4\]\]\)\["word" /)
   assert.equal(c.srcTextLang('#set text(size: 11pt, lang: "de")'), 'de')
+})
+
+test('a quote never lands inside a citation or a quoted block', () => {
+  const c = setupText()
+  const at = (text, find) => c.srcOutside(text, text.indexOf(find))
+  const one = '"Alpha" @a[p. 1] and #cite(label("b/c"), supplement: [p. 2]) end', block = '#quote(block: true, attribution: [@a[p. 7]])[Long \\] text] end'
+  assert.equal(at(one, '1]'), one.indexOf(' and'))
+  assert.equal(at(one, '2]'), one.indexOf(' end'))
+  assert.equal(at(one, 'and'), one.indexOf('and'))
+  assert.equal(at(block, '7'), block.indexOf(' end'))
+  assert.equal(c.srcOutside(one, 16), 16) // right behind it is fine
 })
 
 test('line ends of a PDF become spaces and split words are mended', () => {
@@ -76,6 +87,14 @@ test('line ends of a PDF become spaces and split words are mended', () => {
   clean('co-/operate', 'cooperate')
   clean('co-/operate', 'co-operate', 'They co-operate here.') // the paper's own spelling wins
   clean('cross-/roads', 'crossroads', 'two crossroads')
+  clean('an x-/ray', 'an x-ray')
+  clean('two-/dimensional', 'two-dimensional')
+  clean('cis-/and trans', 'cis- and trans')
+  clean('Vor-/bis Nachmittag', 'Vor- bis Nachmittag')
+  clean('Kür-/bis', 'Kürbis', 'ein Kürbis')
+  clean('1990–/2000', '1990–2000')
+  clean('rain –/and snow', 'rain – and snow')
+  assert.equal(c.srcQuoteClean('at https://example.org/rain-\ngarden/\nplan now\nor 10.1234/ab-\ncd.\nThe end'), 'at https://example.org/rain-garden/plan now or 10.1234/ab-cd. The end')
 })
 
 test('a highlight finds its text again after the PDF was replaced', () => {
@@ -93,6 +112,8 @@ test('pages carry the numbers a reader would cite', () => {
   assert.equal(labels(3, ['i', 'ii', '1'], '5--7'), 'i,ii,1')
   assert.equal(labels(3, null, '101--103'), '101,102,103')
   assert.equal(c.srcPageLabels(3, ['1', '2', '3'], '101--120'), null)
+  assert.equal([...c.srcCountedLabels(12, -10)].join(), 'i,ii,iii,iv,v,vi,vii,viii,ix,x,1,2')
+  assert.equal(c.srcPageOf(c.srcCountedLabels(20, -10), '3'), 13)
   const pages = (...edges) => c.srcPrintedOffset(edges.map((edge, i) => ({ n: i + 1, edge })))
   assert.equal(pages(['Vol. 12', '101'], ['102 Hill and Moor', '2019'], ['2019', '103']), 100)
   assert.equal(pages(['3/9'], ['4/9'], ['5/9']), 2)

@@ -36,7 +36,7 @@ class Spot(BaseModel):
 
 class NewMark(BaseModel):
     quote: str = Field(min_length=1, max_length=10_000)
-    spots: list[Spot] = Field(min_length=1, max_length=20)
+    spots: list[Spot] = Field(min_length=1, max_length=100)
     color: Color = "yellow"
     note: str = Field("", max_length=5000)
     shared: bool = False

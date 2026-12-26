@@ -84,5 +84,8 @@
   "tooLong": "La selección es demasiado larga. Selecciona como máximo 8000 caracteres.",
   "checkPage": "Cita añadida. Comprueba el número de página.",
   "undo": "Deshacer",
-  "undoLate": "La cita ha cambiado desde entonces. Quítala a mano."
+  "undoLate": "La cita ha cambiado desde entonces. Quítala a mano.",
+  "textGone": "{file} ya no existe. Se añadió al documento principal.",
+  "noPage": "El texto resaltado no está en este PDF. Cita añadida sin página.",
+  "keyTaken": "Dos entradas usan la clave @{key}. El PDF pertenece a la otra."
 }

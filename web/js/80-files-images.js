@@ -147,6 +147,8 @@ function tabRemap(scope, fn) { // renamed or moved entries keep their tab: rewri
     try { localStorage.setItem(OPEN_TABS_KEY, JSON.stringify(all)) } catch (e) {}
     tabSig = ''
   }
+  const text = 'f:' + srcLastText, now = fn(text) // a quote still goes to the cursor in it
+  if (scope === docProject && now !== text) { tabState.set(now.slice(2), tabState.get(srcLastText)); srcLastText = now.slice(2) }
 }
 const tabRemapEntry = (scope, from, to) => tabRemap(scope, a => a === from ? to : a)
 function tabRemapPrefix(scope, from, to) { // folder rename: every tab below it follows

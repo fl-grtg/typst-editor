@@ -177,6 +177,7 @@ def test_quote_follows_the_cursor_in_a_chapter_and_can_be_undone(page):
     wait_until(page, lambda: page.request.delete(delete + _version(page, project, "ch.typ")).ok, "chapter deleted")
     _select(page, 1, "Each roof", "outlet")
     page.get_by_role("button", name="Quote in text").click()  # the chapter is gone: the document takes it
+    expect(page.locator("#toast")).to_contain_text("ch.typ is no longer there")
     page.get_by_role("button", name="Go there").click()
     expect(page.locator("#tabs .tabw.on")).to_contain_text("Paper")
     expect(text).to_contain_text("carries a gauge")
@@ -312,13 +313,16 @@ def test_phone_quotes_and_returns_to_the_text(page, browser, base_url):
         expect(phone.locator("#cm .cm-content")).to_contain_text('Rain gardens help. "Each roof carries a gauge at the outlet" @hill2019[p. 1]')
 
 
-def test_a_paper_without_page_numbers_and_a_selection_over_many_pages(page, browser):
-    _, project = _open(page, "src_plain")
+def _plain(browser, *words):  # one page without a number per word
     with browser.new_context() as context:
         maker = context.new_page()
-        maker.set_content("".join(f'<p style="break-after: page; margin-top: 300px">Rain on day {word} of the walk</p>' for word in
-                                  ("one", "two", "three", "four", "five", "six", "seven", "eight")))
-        plain = maker.pdf()
+        maker.set_content("".join(f'<p style="break-after: page; margin-top: 300px">Rain on day {word} of the walk</p>' for word in words))
+        return maker.pdf()
+
+
+def test_a_paper_without_page_numbers_and_a_selection_over_many_pages(page, browser):
+    _, project = _open(page, "src_plain")
+    plain = _plain(browser, "one", "two", "three", "four", "five", "six", "seven", "eight")
     assert page.request.put(f"/api/projects/{project}/source-pdfs?key=hill2019", data=plain).ok
     _open_paper(page)
     _select(page, 1, "Rain on day one", "walk")
@@ -339,3 +343,75 @@ def test_a_paper_without_page_numbers_and_a_selection_over_many_pages(page, brow
     expect(text).to_contain_text("Rain on day seven of the walk Rain")
     page.keyboard.type("41–48")
     expect(text).to_contain_text("@hill2019[pp. 41–48]")
+
+    page.locator("#tabs .tab", has_text="hill2019.pdf").click()  # the cursor stays in the page number
+    _select(page, 2, "Rain", "two")
+    page.get_by_role("button", name="Quote in text").click()
+    page.get_by_role("button", name="Go there").last.click()
+    expect(text).to_contain_text('@hill2019[pp. 41–48] "Rain on day two" @hill2019[p. 2]')
+
+
+def test_an_old_highlight_is_cited_where_its_text_is_now(page, browser):
+    _, project = _open(page, "src_moved")
+    url = f"/api/projects/{project}/source-pdfs"
+    source = page.request.put(f"{url}?key=hill2019", data=_plain(browser, "one", "two")).json()["id"]
+    _open_paper(page)
+    _select(page, 1, "Rain", "one")
+    page.get_by_role("button", name="Green", exact=True).click()
+    expect(page.locator(".srcMark i").first).to_be_visible()
+    text, card = page.locator("#cm .cm-content"), page.locator(".srcCard")
+    for words, cited in ((("cover", "zero", "one"), '"Rain on day one" @hill2019[p. 3]'), (("cover", "zero"), '"Rain on day one" @hill2019')):
+        assert page.request.put(f"{url}?key=hill2019&source_id={source}", data=_plain(browser, *words)).ok
+        page.reload()
+        wait_doc_sync(page)
+        _open_paper(page)
+        expect(card).to_be_visible()
+        card.get_by_role("button", name="Highlight actions").click()
+        page.get_by_role("menuitem", name="Quote in text").click()
+        if words[-1] == "zero":
+            expect(page.locator("#toast")).to_contain_text("Quote added without a page")
+        page.get_by_role("button", name="Go there").click()
+        expect(text).to_contain_text(cited)
+    assert text.inner_text().count("[p. ") == 1
+
+
+def test_go_there_does_nothing_in_another_document(page):
+    _, project = _open(page, "src_left")
+    _attach(page, project)
+    assert page.request.post("/api/docs/create", data={"title": "Other", "content": "= Other", "project_id": project}).ok
+    _open_paper(page)
+    page.locator('.sbRail [data-rail="ws"]').click()
+    _select(page, 1, "Each roof", "outlet")
+    page.get_by_role("button", name="Quote in text").click()
+    page.locator("#toast .toast").hover()  # keeps the message
+    page.locator("#wsFiles .doc .t", has_text="Other").first.dispatch_event("click")
+    expect(page.locator("#cm .cm-content")).to_have_text("= Other")
+    page.get_by_role("button", name="Go there").click()
+    expect(page.locator("#toast .toast")).to_have_count(0)
+    expect(page.locator("#cm .cm-content")).to_have_text("= Other")
+    expect(page.locator("#title")).to_have_text("Other")
+
+
+def test_one_key_in_two_files_keeps_the_pdf_of_its_own_entry(page):
+    _, project = _open(page, "src_twins")
+    _write(page, project, "refs.bib", _bib("same"))
+    assert put_file(page.request, project, "more.bib", _bib("same", "snow").replace("Green Roofs", "Snow Loads")).ok
+    assert page.request.put(f"/api/projects/{project}/source-pdfs?key=same&doi=10.1/rain", data=PDF).ok
+    page.locator('.sbRail [data-rail="sources"]').click()
+    expect(page.locator(".srcRow", has_text="Green Roofs")).to_contain_text("PDF")
+    other = page.locator(".srcRow", has_text="Snow Loads")
+    expect(other).not_to_contain_text("PDF")
+    other.locator(".srcMore").click()
+    expect(page.get_by_role("menuitem", name="Get free PDF")).to_be_disabled()
+    expect(page.get_by_role("menuitem", name="Upload PDF")).to_be_disabled()
+
+
+def test_the_paper_fits_at_a_large_interface_size(page):
+    page.add_init_script("localStorage.setItem('typst_ui', '150')")
+    _, project = _open(page, "src_large")
+    _attach(page, project)
+    _open_paper(page)
+    _select(page, 1, "Each roof", "outlet")
+    pane, bar = page.locator("#sourceFile").bounding_box(), page.locator(".srcMarkBar").bounding_box()
+    assert pane["x"] <= bar["x"] and bar["x"] + bar["width"] <= pane["x"] + pane["width"]
+    assert page.locator(".srcPages").evaluate("e => e.scrollWidth <= e.clientWidth")

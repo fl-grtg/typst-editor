@@ -84,5 +84,8 @@
   "tooLong": "This selection is too long. Select at most 8,000 characters.",
   "checkPage": "Quote added. Check the page number.",
   "undo": "Undo",
-  "undoLate": "The quote was changed since. Remove it by hand."
+  "undoLate": "The quote was changed since. Remove it by hand.",
+  "textGone": "{file} is no longer there. It was added to the main document.",
+  "noPage": "The highlighted text is not in this PDF. Quote added without a page.",
+  "keyTaken": "Two entries use the key @{key}. The PDF belongs to the other one."
 }

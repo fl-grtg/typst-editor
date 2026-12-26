@@ -97,4 +97,4 @@
 .touch-input .srcBar button { min-width: 40px; height: 40px; }
 .touch-input .srcMarkBar button { gap: 5px; padding: 0 9px; font-size: 13px; }
 .touch-input .srcMarkBar .srcDot { width: 38px; padding: 0; }
-@media (max-width: 480px) { .srcMarkBar { flex-wrap: wrap; width: max-content; max-width: calc(100% - 12px); } }
+.srcMarkBar { flex-wrap: wrap; width: max-content; max-width: calc(100% - 12px); }

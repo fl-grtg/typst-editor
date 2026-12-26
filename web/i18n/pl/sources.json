@@ -84,5 +84,8 @@
   "tooLong": "Zaznaczenie jest za długie. Zaznacz najwyżej 8000 znaków.",
   "checkPage": "Dodano cytat. Sprawdź numer strony.",
   "undo": "Cofnij",
-  "undoLate": "Cytat został w międzyczasie zmieniony. Usuń go ręcznie."
+  "undoLate": "Cytat został w międzyczasie zmieniony. Usuń go ręcznie.",
+  "textGone": "Pliku {file} już nie ma. Dodano do głównego dokumentu.",
+  "noPage": "Zaznaczonego tekstu nie ma w tym pliku PDF. Dodano cytat bez strony.",
+  "keyTaken": "Dwa wpisy używają klucza @{key}. PDF należy do drugiego."
 }

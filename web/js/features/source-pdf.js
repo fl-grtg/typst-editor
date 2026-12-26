@@ -61,11 +61,11 @@ async function openSourceDoc(info) {
     d.pdf = await d.task.promise
     const [first, stored, entries] = await Promise.all([d.pdf.getPage(1), d.pdf.getPageLabels().catch(() => null), srcProjectEntries().catch(() => [])])
     d.labels = srcPageLabels(d.pdf.numPages, stored, srcEntryOf(entries, info.id)?.pages)
-    d.sure = !!d.labels // else the number of a quote is only a guess
-    if (!d.sure) {
+    d.sure = () => true // is the number of this page certain, or only a guess?
+    if (!d.labels) {
       const offset = await readPrintedNumbers(d)
-      d.sure = offset !== null
-      d.labels = Array.from({ length: d.pdf.numPages }, (_, i) => String(i + 1 + (i + 1 + offset > 0 ? offset : 0)))
+      d.sure = n => offset !== null && n + offset > 0
+      d.labels = srcCountedLabels(d.pdf.numPages, offset)
     }
     if (d.closed) return
     layoutSourcePages(d, first.getViewport({ scale: 1 }))
@@ -82,6 +82,8 @@ function srcPageLabels(count, labels, range) {
   const m = /^\s*(\d+)\s*[-–—]+\s*(\d+)\s*$/.exec(range || '')
   return m && +m[2] - +m[1] + 1 === count ? Array.from({ length: count }, (_, i) => String(+m[1] + i)) : null
 }
+const srcRoman = n => [[100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']].reduce((s, [value, sign]) => { while (n >= value) { s += sign; n -= value } return s }, '')
+const srcCountedLabels = (count, offset) => Array.from({ length: count }, (_, i) => i + 1 + offset > 0 ? String(i + 1 + offset) : srcRoman(i + 1)) // the pages before page 1 as in a preface
 function srcPrintedOffset(pages) { // [{ n, edge: texts at the top and bottom }]: printed minus counted number when three pages or more agree, else null
   const hits = new Map()
   for (const { n, edge } of pages) {
@@ -137,7 +139,7 @@ function layoutSourcePages(d, size) {
   d.resize.observe(d.panes)
   paintSourcePager(d)
 }
-const srcScale = (d, p) => Math.min((Math.max(200, d.panes.clientWidth) - 24) / p.w, 2) * d.zoom
+const srcScale = (d, p) => Math.min((Math.max(200, d.panes.clientWidth) - uiPx(24)) / p.w, 2) * d.zoom
 function sizeSourcePages(d) {
   for (const p of d.pages) { const s = srcScale(d, p); p.scale = s; p.box.style.width = p.w * s + 'px'; p.box.style.height = p.h * s + 'px' }
 }

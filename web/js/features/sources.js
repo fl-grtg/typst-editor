@@ -120,7 +120,7 @@ function srcRowItems(entry) {
   if (!srcMayAttach()) return items
   items.push({ sep: true })
   if (pdf) items.push({ label: t('sources.replace') + ' …', run: () => pickSourcePdf({ ...facts, source_id: pdf.id }) }, { label: t('sources.removePdf'), danger: true, run: () => removeSourcePdf(pdf) })
-  else items.push({ label: t('sources.getFree'), icon: ICO_SHARE_IN, disabled: !facts.doi, run: () => fetchSourcePdf(facts.doi, facts) }, { label: t('sources.uploadPdf'), icon: ICO_LINK, run: () => pickSourcePdf(facts) })
+  else items.push({ label: t('sources.getFree'), icon: ICO_SHARE_IN, disabled: !facts.doi || srcKeyTaken(entry.key), run: () => fetchSourcePdf(facts.doi, facts) }, { label: t('sources.uploadPdf'), icon: ICO_LINK, disabled: srcKeyTaken(entry.key), run: () => pickSourcePdf(facts) })
   return items
 }
 
@@ -201,5 +201,6 @@ function srcShow(view, focus) {
 }
 
 function srcOfferPdf(paper, res) { // one click further: the free PDF of what was just added
-  toast(res.message, () => fetchSourcePdf(paper.id, { key: res.key, doi: paper.doi, title: paper.title.slice(0, 500) }), t('sources.getPdf'), 8000)
+  const project = docProject
+  toast(res.message, () => docProject === project && fetchSourcePdf(paper.id, { key: res.key, doi: paper.doi, title: paper.title.slice(0, 500) }), t('sources.getPdf'), 8000)
 }

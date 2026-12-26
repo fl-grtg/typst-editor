@@ -84,5 +84,8 @@
   "tooLong": "Die Auswahl ist zu lang. Wähle höchstens 8.000 Zeichen.",
   "checkPage": "Zitat eingefügt. Prüfe die Seitenzahl.",
   "undo": "Rückgängig",
-  "undoLate": "Das Zitat wurde inzwischen geändert. Entferne es von Hand."
+  "undoLate": "Das Zitat wurde inzwischen geändert. Entferne es von Hand.",
+  "textGone": "{file} gibt es nicht mehr. Eingefügt wurde im Hauptdokument.",
+  "noPage": "Der markierte Text steht nicht in diesem PDF. Zitat ohne Seitenzahl eingefügt.",
+  "keyTaken": "Zwei Einträge haben den Schlüssel @{key}. Das PDF gehört zum anderen."
 }

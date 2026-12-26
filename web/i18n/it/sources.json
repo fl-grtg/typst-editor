@@ -84,5 +84,8 @@
   "tooLong": "La selezione è troppo lunga. Seleziona al massimo 8000 caratteri.",
   "checkPage": "Citazione aggiunta. Controlla il numero di pagina.",
   "undo": "Annulla",
-  "undoLate": "La citazione è stata modificata nel frattempo. Rimuovila a mano."
+  "undoLate": "La citazione è stata modificata nel frattempo. Rimuovila a mano.",
+  "textGone": "{file} non esiste più. L’aggiunta è nel documento principale.",
+  "noPage": "Il testo evidenziato non è in questo PDF. Citazione aggiunta senza pagina.",
+  "keyTaken": "Due voci usano la chiave @{key}. Il PDF appartiene all’altra."
 }

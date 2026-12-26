@@ -56,7 +56,8 @@ def test_upload_read_replace_and_remove(c):
     assert c.get(f"/api/projects/{pid}/files").json()["files"] == []
     assert c.get(f"/api/projects/{pid}/files/.sources/{files(pid)[0]}").status_code in (400, 404)
 
-    again = put(c, pid, data=PDF + b"more").json()
+    assert put(c, pid, doi="10.1000/other").json()["detail"]["code"] == "key_taken"  # another work under the same key
+    again = put(c, pid, doi="10.1000/A", data=PDF + b"more").json()
     assert again["id"] == source["id"] and again["version"] != source["version"]
     listed = c.get(f"/api/projects/{pid}/source-pdfs").json()
     assert [(s["key"], s["size"], s["marks"]) for s in listed["sources"]] == [("a2020", len(PDF) + 4, 0)]
@@ -88,6 +89,8 @@ def test_highlights_are_limited_and_count_as_storage(c, monkeypatch):
     assert quota.user_bytes("own1c") - before > 107
     long = {"quote": "q" * 9000, "spots": [{**SPOT, "text": "q" * 9000}] * 2}
     assert c.post(url, json=long).status_code == 413
+    many = [{**SPOT, "page": n + 1} for n in range(100)]  # short pages, such as slides
+    assert c.delete(f"{url}/{c.post(url, json={'quote': 'slides', 'spots': many}).json()['id']}").status_code == 200
     monkeypatch.setattr(sources, "MAX_MARKS", 1)
     assert c.post(url, json={"quote": "q", "spots": [SPOT]}).status_code == 409
     monkeypatch.setattr(quota, "quota_cap", lambda: quota.user_bytes("own1c") + 50)
@@ -198,9 +201,15 @@ def test_trash_keeps_pdfs_and_deletion_removes_them(c):
     stray.write_bytes(b"x")
     unknown = stray.with_name("s_x.abc.pdf")  # uploaded after the backup this database came from
     unknown.write_bytes(PDF)
-    assert sources.reap_files() == 1 and len(files(pid)) == 2
-    os.utime(unknown, (time.time() - 31 * 86400,) * 2)
-    assert sources.reap_files() == 1 and len(files(pid)) == 1
+    known = next(p for p in unknown.parent.glob("s_*.pdf") if p != unknown)
+    old = (time.time() - 90 * 86400,) * 2  # uploaded long ago: the wait starts when the sweep first finds it
+    os.utime(unknown, old)
+    assert sources.reap_files() == 1 and sources.reap_files() == 0
+    assert files(pid) == sorted([known.name, "s_x.abc.pdf.orphan"])
+    known.rename(known.with_name(known.name + ".orphan"))  # the newer database is back
+    assert sources.reap_files() == 0 and known.exists()
+    os.utime(unknown.with_name(unknown.name + ".orphan"), (time.time() - 31 * 86400,) * 2)
+    assert sources.reap_files() == 1 and files(pid) == [known.name]
     c.post("/api/me/delete", json={"password": "pass1234", "confirm": "own8"})
     assert not (deps.get_files_dir() / pid).exists()
 

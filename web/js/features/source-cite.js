@@ -15,17 +15,24 @@ const srcTextLang = text => /#set\s+text\s*\([^)]*\blang:\s*"([a-z]{2,3})"/.exec
 function srcQuoteText(quote, key, labels, lang) { // short: "…" @key[p. 4]; long (over 40 words): a block quote
   const long = quote.split(/\s+/).length > 40
   const text = typstCellText(quote.replace(/‘‘|’’|''|["“”„‟«»]/g, '\u0001').replace(/'/g, '’')).replaceAll('\u0001', long ? '"' : "'") // Typst sets them for the language; single ones inside a quote in the text
-  const cite = srcCiteText(key, srcPageText(labels, lang))
+  const cite = srcCiteText(key, labels ? srcPageText(labels, lang) : '')
   return long ? `#quote(block: true, attribution: [${cite}])[${text}]` : `"${text}" ${cite}`
 }
 
+const SRC_CITE = /@([\w:.-]*[\w])(?:\[((?:[^[\]\\]|\\.|\[[^[\]]*\])*)\])?|#?cite\(\s*(?:<([^<>\s]+)>|label\("((?:[^"\\]|\\.)*)"\))\s*(?:,[^()]*?supplement:\s*(?:\[((?:[^[\]\\]|\\.)*)\]|"([^"]*)"))?[^()]*\)/g
+const SRC_BLOCK = /#quote\(block: true, attribution: \[.*?\]\)\[.*\]/g // as srcQuoteText writes it
+function srcOutside(all, at) { // never into a citation or a quoted block, for example where a page number was just corrected
+  for (const pattern of [SRC_CITE, SRC_BLOCK]) for (const m of all.matchAll(pattern)) if (m.index < at && at < m.index + m[0].length) at = m.index + m[0].length
+  return at
+}
 const srcTouched = new Set() // texts where a cursor was set
 for (const type of ['pointerdown', 'keydown']) $('cm').addEventListener(type, () => srcTouched.add(docId + '|' + activeFile), true)
 const srcTypOpen = () => /\.typ$/i.test(tabName(activeFile)) && !!docId
 // At the last cursor of the last open Typst text. The .bib joins the bibliography of the document when it is not there yet.
 async function srcInsert(text, bibPath, block = false) { // the inserted range, or null
   if (!lastFiles.some(f => f.path === bibPath)) { toast(t('sources.noEntry')); return null }
-  if (srcLastText && !srcLastText.startsWith('@') && !lastFiles.some(f => f.path === srcLastText)) srcLastText = '' // that chapter was deleted
+  const gone = srcLastText && !srcLastText.startsWith('@') && !lastFiles.some(f => f.path === srcLastText) ? srcLastText : ''
+  if (gone) srcLastText = '' // deleted, or renamed by a co-author: the document takes it, and the message says so
   if (!srcTypOpen() && !await switchTab(srcLastText)) return null
   if (!srcTypOpen() || !cm.state.facet(EditorView.editable)) { toast(t('projects.readonly')); return null }
   const listed = mainBibliography(bibPath)
@@ -33,6 +40,7 @@ async function srcInsert(text, bibPath, block = false) { // the inserted range, 
   const all = cm.state.doc.toString()
   let at = cm.state.selection.main.to
   if (!at && !srcTouched.has(docId + '|' + activeFile)) at = all.slice(0, /\n*#bibliography\([^\n]*\n*$/.exec(all)?.index ?? all.length).trimEnd().length // no cursor was ever set: the end of the text, not above its title
+  at = srcOutside(all, at)
   const before = all.slice(0, at), after = all.slice(at)
   const insert = block ? (!before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n') + text + (after.startsWith('\n\n') || !after.trim() ? '' : after.startsWith('\n') ? '\n' : '\n\n')
     : (/[\s([{]$/.test(before) || !before ? '' : ' ') + text + (!after || /^[\s.,;:!?)\]}]/.test(after) ? '' : ' ')
@@ -40,45 +48,46 @@ async function srcInsert(text, bibPath, block = false) { // the inserted range, 
   srcCitedAt = 0
   queueSources(1500) // counts the new citation once the text is saved
   const room = tabRoom(activeFile), from = at + insert.indexOf(text)
-  return { file: activeFile, at, insert, from, rel: room && room.ytext.length === cm.state.doc.length ? relPos(at, room.ytext) : null }
+  return { doc: docId, file: activeFile, gone, at, insert, from, rel: room && room.ytext.length === cm.state.doc.length ? relPos(at, room.ytext) : null }
 }
 async function srcUndo(done) { // switching tabs starts a new undo history, so the message offers this one step
-  if (!await switchTab(done.file)) return
+  if (docId !== done.doc || !await switchTab(done.file)) return
   const room = tabRoom(done.file), at = (done.rel && room ? absPos(done.rel, room.ydoc) : null) ?? done.at, to = at + done.insert.length
   if (cm.state.sliceDoc(at, to) !== done.insert || !cm.state.facet(EditorView.editable)) return toast(t('sources.undoLate'))
   cm.dispatch({ changes: { from: at, to }, selection: { anchor: at }, userEvent: 'delete' })
   cm.focus()
 }
 async function srcCite(key, bibPath, done = '') {
-  if (!await srcInsert(srcCiteText(key), bibPath)) return
+  const cited = await srcInsert(srcCiteText(key), bibPath)
+  if (!cited) return
   autoCloseDrawer()
   cm.focus()
-  toast(done || t('sources.citedNow', { key }), null, null, 3500)
+  toast(cited.gone ? t('sources.textGone', { file: cited.gone }) : done || t('sources.citedNow', { key }), null, null, 3500)
 }
-async function quoteSource(d, quote, spots) {
-  const from = activeFile, lang = srcTextLang(mainText())
+async function quoteSource(d, quote, pages) { // pages: null when the text is not in the PDF any more
+  const doc = docId, from = activeFile, lang = srcTextLang(mainText())
   getSelection().removeAllRanges()
   try {
     const [entries] = await Promise.all([srcProjectEntries(true), loadSourcePdfs()]), entry = srcEntryOf(entries, d.id) // as they are now: key and file may have changed since the paper was opened
+    if (docId !== doc) return
     if (!entry) return toast(t('sources.noEntry'))
-    const labels = [spots[0], spots.at(-1)].map(s => d.labels[s.page - 1]), text = srcQuoteText(quote, entry.key, labels, lang)
+    const labels = pages && [pages[0], pages.at(-1)].map(n => d.labels[n - 1]), sure = !pages || pages.every(d.sure), text = srcQuoteText(quote, entry.key, labels, lang)
     const done = await srcInsert(text, entry.path, text.startsWith('#quote'))
     if (!done) { if (isSourceTab(from) && activeFile !== from) await switchTab(from); return }
-    const said = t(d.sure ? 'sources.quoted' : 'sources.checkPage'), undo = () => toast(said, () => srcUndo(done), t('sources.undo'), 8000)
-    if (!d.sure) { // the PDF does not say its page numbers: the number waits selected
+    const said = done.gone ? t('sources.textGone', { file: done.gone }) : t(!pages ? 'sources.noPage' : sure ? 'sources.quoted' : 'sources.checkPage'), undo = () => toast(said, () => srcUndo(done), t('sources.undo'), 8000)
+    if (!sure) { // the PDF does not say its page numbers: the number waits selected
       const page = srcPageText(labels, lang), at = done.from + text.lastIndexOf(page) + page.search(/\s/) + 1
       cm.dispatch({ selection: { anchor: at, head: done.from + text.lastIndexOf(page) + page.length } })
     }
     if (mobileLayout.matches) return undo() // a phone shows one thing: the text with the new quote
     if (isSourceTab(from)) await switchTab(from) // keep reading
-    toast(said, async () => { if (await switchTab(done.file)) { cm.focus(); cm.dispatch({ effects: EditorView.scrollIntoView(cm.state.selection.main.head, { y: 'center' }) }); undo() } }, t('sources.goThere'), 6000)
+    toast(said, async () => { if (docId === doc && await switchTab(done.file)) { cm.focus(); cm.dispatch({ effects: EditorView.scrollIntoView(cm.state.selection.main.head, { y: 'center' }) }); undo() } }, t('sources.goThere'), 6000)
   } catch (e) { toast(e.message) }
 }
 
 // --- Ctrl+click on a citation ---
 function srcCiteAt(line, col) { // { key, page } of the citation under a column
-  const label = /@([\w:.-]*[\w])(?:\[((?:[^[\]\\]|\\.)*)\])?|#?cite\(\s*(?:<([^<>\s]+)>|label\("((?:[^"\\]|\\.)*)"\))\s*(?:,[^()]*?supplement:\s*(?:\[((?:[^[\]\\]|\\.)*)\]|"([^"]*)"))?[^()]*\)/g
-  for (const m of line.matchAll(label)) {
+  for (const m of line.matchAll(SRC_CITE)) {
     if (col < m.index || col > m.index + m[0].length) continue
     const extra = m[2] || m[5] || m[6] || '', page = /(?:^|[^\p{L}])(?:pp?|S|s|Seiten?|pages?)\.?\s*(\d+|[ivxlc]+\b)/u.exec(extra) || /(\d+|\b[ivxlc]+\b)/i.exec(extra)
     return { key: m[1] || m[3] || m[4].replace(/\\(.)/g, '$1'), page: page ? page[1] : '' }
