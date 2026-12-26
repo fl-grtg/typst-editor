@@ -87,8 +87,14 @@ def test_package_functions_get_completion_signature_and_hover(page):
     page.keyboard.type("2")
     page.keyboard.press("Escape")
     expect(signature).to_have_count(0)
-    editor.get_by_text("circle", exact=True).hover()
-    tip = page.locator(".navSymbol")
+    name, tip = editor.get_by_text("circle", exact=True), page.locator(".navSymbol")
+    for shift in range(20):  # CodeMirror drops a hover whose word is drawn anew under a resting mouse; a hand moves on
+        name.hover(position={"x": 2 + shift % 3 * 4, "y": 6})  # first the edge of the word: not the help of the built-in circle
+        try:
+            expect(tip).to_be_visible(timeout=1500)
+            break
+        except AssertionError:
+            continue
     expect(tip).to_contain_text("circle(..points, name: none)")
     expect(tip).to_contain_text("Draws a circle, see the manual.")
     expect(tip).to_contain_text("<img src=x onerror=alert(1)>")  # package text is never markup
