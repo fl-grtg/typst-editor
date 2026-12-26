@@ -110,6 +110,7 @@ def user_bytes(user: str, con: sqlite3.Connection | None = None) -> int:
         total += int(ps["n"] or 0)
         total += int(con.execute("SELECT COALESCE(SUM(LENGTH(content)),0) FROM trash_entries WHERE owner=?", (user,)).fetchone()[0])
         total += int(con.execute("SELECT COALESCE(SUM(LENGTH(CAST(s.files AS BLOB))),0) FROM suggestion_packages s JOIN projects p ON p.id=s.project_id WHERE p.owner=?", (user,)).fetchone()[0])
+        total += int(con.execute("SELECT COALESCE(SUM(s.size),0) FROM sources s JOIN projects p ON p.id=s.project_id WHERE p.owner=?", (user,)).fetchone()[0])
         a = con.execute("SELECT avatar FROM users WHERE name=?", (user,)).fetchone()
         if a and a["avatar"]:
             total += len(a["avatar"].encode("utf-8"))

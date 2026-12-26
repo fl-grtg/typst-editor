@@ -44,6 +44,7 @@ Single Sign-On settings (`OIDC_*` and `DISABLE_PASSWORD_LOGIN`) have their own p
 | `MAX_DOCS_PER_USER` | `100` | Maximum number of documents per user. |
 | `MAX_BYTES_PER_USER` | `2147483648` | Maximum storage per user in bytes (2 GB). |
 | `MAX_FILES_PER_DOC` | `1000` | Maximum number of files per project. The name is kept for older configs. |
+| `MAX_SOURCE_PDF_BYTES` | `52428800` | Maximum size of one PDF attached to a source (50 MB). These PDFs count towards the storage of the project owner. Range: 1 MB to 500 MB. A reverse proxy must allow request bodies of this size. |
 
 Fixed limits: document text can be up to 1 MB, a single binary file up to 10 MB and a project ZIP up to 100 MB both before and after extraction. The request body limit is 32 MB, except for ZIP preview and import, which allow 101 MB including multipart overhead. An imported Word or Markdown file can be up to 32 MB, a Word file also up to 100 MB unpacked, with at most 20 MB per XML part, and its conversion may take 20 seconds and 512 MB of memory. Each user can have one import running or waiting, the server converts one file at a time. A `@preview` package can be up to 64 MB, and the package cache holds up to 1 GB before it drops the packages not used for longest.
 

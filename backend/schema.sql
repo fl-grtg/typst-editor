@@ -340,3 +340,32 @@ CREATE TABLE IF NOT EXISTS zotero_links (
  PRIMARY KEY(project_id, path)
 );
 CREATE INDEX IF NOT EXISTS idx_zotero_links_project ON zotero_links(project_id);
+
+-- sources: PDFs of a project's sources (bytes in <files>/<project>/.sources/). The entries themselves stay in the .bib files.
+CREATE TABLE IF NOT EXISTS sources (
+ id TEXT PRIMARY KEY,
+ project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+ key TEXT NOT NULL DEFAULT '',      -- citation key of its entry, '' = none yet
+ doi TEXT NOT NULL DEFAULT '',      -- finds the entry again after its key was renamed
+ title TEXT NOT NULL DEFAULT '',
+ size INTEGER NOT NULL,
+ version TEXT NOT NULL,             -- part of the file name, new for every replacement
+ added_by TEXT NOT NULL,
+ created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sources_key ON sources(project_id, key) WHERE key<>'';
+
+-- source_marks: highlights and notes in a source PDF, private to their author unless shared.
+CREATE TABLE IF NOT EXISTS source_marks (
+ id TEXT PRIMARY KEY,
+ source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+ username TEXT NOT NULL,
+ page INTEGER NOT NULL,
+ quote TEXT NOT NULL,
+ spots TEXT NOT NULL,               -- JSON [{page, start, end, text}]: offsets into the text of the page
+ color TEXT NOT NULL DEFAULT 'yellow',
+ note TEXT NOT NULL DEFAULT '',
+ shared INTEGER NOT NULL DEFAULT 0,
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_source_marks ON source_marks(source_id, username);

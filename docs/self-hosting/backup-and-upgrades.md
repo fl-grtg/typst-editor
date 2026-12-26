@@ -9,7 +9,7 @@ Everything lives in `DATA_DIR` (`/app/data` in the container):
 | Path | Content |
 |---|---|
 | `app.db` | SQLite database: accounts, projects, documents, comments, versions, API keys. |
-| `files/` | Uploaded project files (images, bibliographies, fonts, modules). |
+| `files/` | Uploaded project files (images, bibliographies, fonts, modules) and the PDFs of sources. |
 | `git/` | Git repositories of projects that save their versions with Git. |
 | `.secret_key` | Key that encrypts the Git access tokens in `app.db`. Kept out of the backup archive on purpose; without it, project owners enter their tokens again. |
 | `.invite_token` | Generated invite code, if you did not set `REGISTRATION_INVITE_TOKEN`. |
