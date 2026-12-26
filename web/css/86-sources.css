@@ -53,7 +53,7 @@ aside .srcRow .renameInput { height: 22px; min-height: 22px; margin: -2px 0; lin
 .paperHead .navIcon { display: grid; color: var(--faint); }
 .paperHead .navIcon svg { width: 18px; height: 18px; }
 .paperHead input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; color: var(--text); font-size: 17px; }
-.paperHead input:is(:focus, :focus-visible) { box-shadow: none; outline: none; }
+.zoteroOverlay .paperPane .paperHead input[type="search"]:focus { box-shadow: none; outline: none; }
 .paperHead input::-webkit-search-cancel-button { display: none; }
 .paperHead .srcAct { flex: none; width: 30px; height: 30px; }
 .paperHead input:placeholder-shown + .srcAct { visibility: hidden; }
