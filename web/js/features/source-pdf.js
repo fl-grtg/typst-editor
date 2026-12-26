@@ -21,8 +21,8 @@ function paintSourceFile(key) { // from updateFileView(): key of the source tab 
   openSourceDoc(pdf)
 }
 
-function closeSourceDoc() {
-  if (!srcDoc) return
+function closeSourceDoc(unlessOpen = false) { // a paper holds up to hundreds of MB
+  if (!srcDoc || unlessOpen && openTabs.includes('s:' + srcDoc.id)) return
   srcDoc.closed = true
   srcDoc.observer?.disconnect(); srcDoc.resize?.disconnect()
   srcDoc.task?.destroy()
@@ -59,11 +59,15 @@ async function openSourceDoc(info) {
   try {
     d.task = pdfjsLib.getDocument({ ...srcPdfOptions, url: srcUrl(info.id, '/pdf') })
     d.pdf = await d.task.promise
-    const [first, labels, entries] = await Promise.all([d.pdf.getPage(1), d.pdf.getPageLabels().catch(() => null), srcProjectEntries().catch(() => [])])
+    const [first, stored, entries] = await Promise.all([d.pdf.getPage(1), d.pdf.getPageLabels().catch(() => null), srcProjectEntries().catch(() => [])])
+    d.labels = srcPageLabels(d.pdf.numPages, stored, srcEntryOf(entries, info.id)?.pages)
+    d.sure = !!d.labels // else the number of a quote is only a guess
+    if (!d.sure) {
+      const offset = await readPrintedNumbers(d)
+      d.sure = offset !== null
+      d.labels = Array.from({ length: d.pdf.numPages }, (_, i) => String(i + 1 + (i + 1 + offset > 0 ? offset : 0)))
+    }
     if (d.closed) return
-    const entry = matchSourcePdfs(entries, srcPdfs || []), own = entries.find(e => entry.map.get(e)?.id === info.id)
-    d.entry = own || null
-    d.labels = srcPageLabels(d.pdf.numPages, labels, own?.pages)
     layoutSourcePages(d, first.getViewport({ scale: 1 }))
     await loadSourceMarks(d)
     if (!d.closed) srcTryJump()
@@ -72,12 +76,29 @@ async function openSourceDoc(info) {
   }
 }
 
-// What a reader would cite: the numbers stored in the PDF, else the ones of the entry when its page range fits the length, else 1, 2, 3.
+// What a reader would cite: the numbers stored in the PDF, else the ones of the entry when its page range fits the length, else null.
 function srcPageLabels(count, labels, range) {
-  const plain = Array.from({ length: count }, (_, i) => String(i + 1))
-  if (labels?.length === count && labels.every(Boolean) && labels.some((l, i) => l !== plain[i])) return labels
+  if (labels?.length === count && labels.every(Boolean) && labels.some((l, i) => l !== String(i + 1))) return labels
   const m = /^\s*(\d+)\s*[-–—]+\s*(\d+)\s*$/.exec(range || '')
-  return m && +m[2] - +m[1] + 1 === count ? plain.map((_, i) => String(+m[1] + i)) : plain
+  return m && +m[2] - +m[1] + 1 === count ? Array.from({ length: count }, (_, i) => String(+m[1] + i)) : null
+}
+function srcPrintedOffset(pages) { // [{ n, edge: texts at the top and bottom }]: printed minus counted number when three pages or more agree, else null
+  const hits = new Map()
+  for (const { n, edge } of pages) {
+    const found = edge.flatMap(s => [/^\D?(\d{1,5})(?!\d)/.exec(s)?.[1], /(?<!\d)(\d{1,5})\D?$/.exec(s)?.[1]]).filter(Boolean)
+    for (const offset of new Set(found.map(x => x - n))) hits.set(offset, (hits.get(offset) || 0) + 1)
+  }
+  const [best, next] = [...hits].sort((a, b) => b[1] - a[1])
+  return best?.[1] >= 3 && best[1] > (next?.[1] || 0) ? best[0] : null
+}
+async function readPrintedNumbers(d) { // twelve pages from the middle: a cover or preface has none or others
+  const count = d.pdf.numPages, from = Math.max(1, Math.min(count - 11, Math.floor(count / 2) - 5)), pages = []
+  for (let n = from; n <= Math.min(count, from + 11) && !d.closed; n++) {
+    const page = await d.pdf.getPage(n), [, bottom, , top] = page.view, margin = (top - bottom) * .12
+    const { items } = await page.getTextContent()
+    pages.push({ n, edge: items.filter(i => i.str?.trim() && (i.transform[5] < bottom + margin || i.transform[5] > top - margin)).map(i => i.str.trim()) })
+  }
+  return srcPrintedOffset(pages)
 }
 function srcPageOf(labels, wanted) { // page number (1-based) of what a citation or the page field says
   const text = String(wanted || '').trim()
@@ -95,8 +116,8 @@ function layoutSourcePages(d, size) {
       const p = d.pages[target.dataset.page - 1]
       p.near = isIntersecting
       if (isIntersecting) renderSourcePage(d, p)
-      else dropSourcePage(p)
     }
+    for (const p of d.pages) if (!p.near && p.drawn && !srcSelected(p)) dropSourcePage(p)
   }, { root: d.panes, rootMargin: '700px 0px' })
   for (let n = 1; n <= d.pdf.numPages; n++) {
     const box = el('section', 'srcPage')
@@ -120,6 +141,7 @@ const srcScale = (d, p) => Math.min((Math.max(200, d.panes.clientWidth) - 24) / 
 function sizeSourcePages(d) {
   for (const p of d.pages) { const s = srcScale(d, p); p.scale = s; p.box.style.width = p.w * s + 'px'; p.box.style.height = p.h * s + 'px' }
 }
+const srcSelected = p => { const sel = getSelection(); return !sel.isCollapsed && sel.getRangeAt(0).intersectsNode(p.box) } // its text must stay while it is being picked
 function dropSourcePage(p) { p.render?.cancel(); p.text?.cancel(); p.render = p.text = p.drawn = null; p.divs = null; delete p.box.dataset.ready; p.box.replaceChildren() }
 function setSourceZoom(d, z) {
   if (!d.pages.length) return
@@ -138,6 +160,7 @@ async function sourcePageText(d, p) { // the page's text pieces; offsets of high
     p.content = await page.getTextContent()
     p.items = p.content.items.filter(i => i.str !== undefined)
     p.starts = []
+    p.lines = p.items.map(i => i.str + (i.hasEOL ? '\n' : '')).join('')
     p.string = p.items.reduce((s, i) => { p.starts.push(s.length); return s + i.str }, '')
   })
   await p.reading
@@ -210,7 +233,7 @@ function sourceTabMenu(id) {
   if (!pdf) return []
   const items = [{ label: t('sources.download'), run: () => downloadSourcePdf(id) }]
   if (srcMayAttach()) items.push(
-    { label: t('sources.replace') + ' …', run: () => pickSourcePdf({ key: pdf.key, doi: pdf.doi, title: pdf.title }) },
+    { label: t('sources.replace') + ' …', run: () => pickSourcePdf({ key: pdf.key, doi: pdf.doi, title: pdf.title, source_id: id }) },
     { label: t('sources.moveTo'), run: async () => chooseSource(await srcProjectEntries(), e => assignSourcePdf(pdf, e)) },
     { label: t('sources.removePdf'), danger: true, run: () => removeSourcePdf(pdf) })
   return items
@@ -219,7 +242,6 @@ async function assignSourcePdf(pdf, entry) {
   try {
     await api('PATCH', srcUrl(pdf.id), srcFacts(entry))
     await loadSourcePdfs()
-    if (srcDoc?.id === pdf.id) srcDoc.entry = entry
     paintSources(true)
   } catch (e) { toast(e.status === 409 ? t('sources.hasPdf') : srcPdfError(e)) }
 }

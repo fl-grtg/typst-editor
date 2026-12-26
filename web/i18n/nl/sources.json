@@ -79,5 +79,10 @@
   "share": "Delen met project",
   "deleteAsk": "Deze markering en notitie verwijderen?",
   "quoted": "Citaat aan de tekst toegevoegd.",
-  "goThere": "Ga erheen"
+  "goThere": "Ga erheen",
+  "noEntry": "De vermelding staat niet in de .bib-bestanden.",
+  "tooLong": "De selectie is te lang. Selecteer hoogstens 8.000 tekens.",
+  "checkPage": "Citaat toegevoegd. Controleer het paginanummer.",
+  "undo": "Ongedaan maken",
+  "undoLate": "Het citaat is intussen gewijzigd. Verwijder het met de hand."
 }

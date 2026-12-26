@@ -54,7 +54,7 @@
 .srcBar span { white-space: nowrap; }
 .srcGap { flex: 1; }
 .srcBody { position: relative; flex: 1; min-height: 0; display: flex; }
-.srcPages { position: relative; flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 8px 12px; outline: none; }
+.srcPages { position: relative; flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 8px 12px; outline-offset: -2px; }
 .srcPage { position: relative; margin: 0 auto 10px; background: #fff; box-shadow: 0 1px 4px rgba(15, 17, 22, .18); }
 .srcPage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .srcNote { padding: 40px 20px; text-align: center; color: var(--sub); font-size: 13px; }

@@ -79,5 +79,10 @@
   "share": "Condividi con il progetto",
   "deleteAsk": "Eliminare l’evidenziazione e la nota?",
   "quoted": "Citazione aggiunta al testo.",
-  "goThere": "Vai lì"
+  "goThere": "Vai lì",
+  "noEntry": "La sua voce non è nei file .bib.",
+  "tooLong": "La selezione è troppo lunga. Seleziona al massimo 8000 caratteri.",
+  "checkPage": "Citazione aggiunta. Controlla il numero di pagina.",
+  "undo": "Annulla",
+  "undoLate": "La citazione è stata modificata nel frattempo. Rimuovila a mano."
 }

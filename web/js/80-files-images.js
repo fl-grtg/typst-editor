@@ -175,19 +175,19 @@ async function closeTab(k) { // closing only hides the tab; the file stays in th
     const i = items.indexOf(k), next = items[i - 1] ?? items[i + 1]
     if (next === undefined) { // last tab: back to the empty view
       if (!await flushTab() || !stashRooms()) return
-      openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; closeView(); return
+      openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; closeView(); closeSourceDoc(true); return
     }
     if (!await switchTab(next)) return
   }
-  openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; paintTabs(closingActive); paintErr()
+  openTabs = openTabs.filter(x => x !== a); tabStoreSave(); tabSig = ''; paintTabs(closingActive); paintErr(); closeSourceDoc(true)
 }
 async function closeOtherTabs(k) {
   if (k !== activeFile && !await switchTab(k)) return
-  openTabs = openTabs.filter(x => x === tabAbs(k)); tabStoreSave(); tabSig = ''; paintTabs(); paintErr()
+  openTabs = openTabs.filter(x => x === tabAbs(k)); tabStoreSave(); tabSig = ''; paintTabs(); paintErr(); closeSourceDoc(true)
 }
 async function closeAllTabs() {
   if (!await flushTab() || !stashRooms()) return
-  openTabs = []; tabStoreSave(); tabSig = ''; closeView()
+  openTabs = []; tabStoreSave(); tabSig = ''; closeView(); closeSourceDoc(true)
 }
 function tabRun(fn) { return () => Promise.resolve().then(fn).catch(e => toast(e.message)) }
 function tabMenuItems(k, name) {
@@ -311,11 +311,13 @@ async function cycleTab(d) {
   const nk = items[(i + d + items.length) % items.length]
   if (await switchTab(nk)) focusTab(activeFile)
 }
-function tabSaveState(k) { try { const s = cm.state.selection.main; tabState.set(k, { a: s.anchor, h: s.head, top: cm.scrollDOM.scrollTop, rel: !k && ytext && ytext.length === cm.state.doc.length ? relPos(s.head) : null }) } catch (e) {} }
+const tabRoom = k => k ? liveTab(k) ? fileLive : null : ytext && { ydoc, ytext }
+function tabSaveState(k) { try { const s = cm.state.selection.main, room = tabRoom(k); tabState.set(k, { a: s.anchor, h: s.head, top: cm.scrollDOM.scrollTop, text: cm.state.doc, rel: room && room.ytext.length === cm.state.doc.length ? relPos(s.head, room.ytext) : null }) } catch (e) {} }
 function tabRestoreState(k) {
   const s = tabState.get(k), n = cm.state.doc.length
   if (!s) { cm.scrollDOM.scrollTop = 0; pvSelfWrite(cm.scrollDOM); return }
-  const moved = !k && s.rel ? (absPos(s.rel) ?? s.h) - s.h : 0 // co-authors kept writing above the cursor meanwhile
+  const room = tabRoom(k), at = s.rel && room ? absPos(s.rel, room.ydoc) : null // co-authors kept writing above the cursor meanwhile
+  const moved = (at ?? (s.text.eq(cm.state.doc) ? s.h : diffMap(s.text.toString(), getT())(s.h))) - s.h
   cm.dispatch({ selection: { anchor: Math.max(0, Math.min(s.a + moved, n)), head: Math.max(0, Math.min(s.h + moved, n)) } })
   requestAnimationFrame(() => { cm.scrollDOM.scrollTop = s.top; pvSelfWrite(cm.scrollDOM) })
 }

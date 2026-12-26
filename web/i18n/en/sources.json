@@ -79,5 +79,10 @@
   "share": "Share with project",
   "deleteAsk": "Delete this highlight and its note?",
   "quoted": "Quote added to the text.",
-  "goThere": "Go there"
+  "goThere": "Go there",
+  "noEntry": "Its entry was not found in the .bib files.",
+  "tooLong": "This selection is too long. Select at most 8,000 characters.",
+  "checkPage": "Quote added. Check the page number.",
+  "undo": "Undo",
+  "undoLate": "The quote was changed since. Remove it by hand."
 }

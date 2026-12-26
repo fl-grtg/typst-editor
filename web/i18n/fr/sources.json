@@ -79,5 +79,10 @@
   "share": "Partager avec le projet",
   "deleteAsk": "Supprimer ce surlignage et sa note ?",
   "quoted": "Citation ajoutée au texte.",
-  "goThere": "Y aller"
+  "goThere": "Y aller",
+  "noEntry": "Son entrée est introuvable dans les fichiers .bib.",
+  "tooLong": "La sélection est trop longue. Sélectionnez 8 000 caractères au plus.",
+  "checkPage": "Citation ajoutée. Vérifiez le numéro de page.",
+  "undo": "Annuler",
+  "undoLate": "La citation a été modifiée entre-temps. Supprimez-la à la main."
 }

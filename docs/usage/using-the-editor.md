@@ -115,7 +115,7 @@ The book icon in the left bar opens **Sources** (on a phone: the menu).
 - **In project** lists the entries of all `.bib` files of the project, with a filter. It shows which entries have a PDF, how many highlights the PDF has, and which entries are not cited yet. The `.bib` files stay the only list of sources.
 - **Find** searches papers by topic. Limit the results with **Since year** and **Free PDF**. **Add** puts a paper into a `.bib` file, **Add and cite** also puts the citation at the cursor. The same search is a tab in **Insert citation**.
 - **PDFs**: drop a PDF onto a source, or use the menu of the source to upload one or to fetch the free PDF. For a PDF dropped beside the entries, the editor reads the DOI from it and suggests the entry. The PDF opens as a tab next to the text, and the preview stays visible.
-- **Highlight and quote**: select text in the PDF. **Quote in text** adds the quote with citation and page at the last cursor position, for example `"..." @key[p. 4]`; quotes of more than 40 words become a block quote. **Note** and the colors keep a highlight on the page.
+- **Highlight and quote**: select text in the PDF. **Quote in text** adds the quote with citation and page at the last cursor position, for example `"..." @key[p. 4]`; quotes of more than 40 words become a block quote. If the PDF does not show its page numbers, the number in the new quote is selected so that you can correct it. The message after **Go there** has an **Undo**. **Note** and the colors keep a highlight on the page.
 - Highlights and notes are private. **Share with project** shows one to everyone in the project. Reviewers can read the PDFs and highlight.
 - Ctrl+click (Cmd+click on a Mac) on a citation opens its PDF, at the cited page if there is one.
 

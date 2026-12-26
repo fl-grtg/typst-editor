@@ -79,5 +79,10 @@
   "share": "Udostępnij w projekcie",
   "deleteAsk": "Usunąć zaznaczenie i notatkę?",
   "quoted": "Dodano cytat do tekstu.",
-  "goThere": "Przejdź"
+  "goThere": "Przejdź",
+  "noEntry": "Nie znaleziono wpisu w plikach .bib.",
+  "tooLong": "Zaznaczenie jest za długie. Zaznacz najwyżej 8000 znaków.",
+  "checkPage": "Dodano cytat. Sprawdź numer strony.",
+  "undo": "Cofnij",
+  "undoLate": "Cytat został w międzyczasie zmieniony. Usuń go ręcznie."
 }

@@ -3,7 +3,17 @@ import re
 from pathlib import Path
 
 import pytest
-from helpers import cite_server, doc_project, file_text, open_project, put_file, register, register_api, wait_doc_sync
+from helpers import (
+    cite_server,
+    doc_project,
+    file_text,
+    open_project,
+    put_file,
+    register,
+    register_api,
+    wait_doc_sync,
+    wait_until,
+)
 from playwright.sync_api import expect
 
 TEXT = '= City water\n\nRain gardens help.\n\n#bibliography("refs.bib")\n'
@@ -123,6 +133,90 @@ def test_highlight_note_and_quote_from_the_paper(page):
     expect(card).to_have_count(2)
 
 
+def _open_paper(page):
+    page.locator('.sbRail [data-rail="sources"]').click()
+    page.locator(".srcRow", has_text="PDF").click()
+    expect(page.locator('.srcPage[data-page="1"][data-ready]')).to_be_visible()
+
+
+def _write(page, project, path, text):  # over the file that is there, like a co-author
+    response = page.request.put(f"/api/projects/{project}/files/{path}?force=true", data=text)
+    assert response.ok, response.text()
+
+
+def _version(page, project, path):
+    return page.request.get(f"/api/projects/{project}/files/{path}").headers["x-file-version"]
+
+
+def _bib(key, name="rain"):
+    return f"@article{{{key},\n  title = {{Green Roofs at Work}},\n  doi = {{10.1/{name}}},\n}}\n"
+
+
+def test_quote_follows_the_cursor_in_a_chapter_and_can_be_undone(page):
+    _, project = _open(page, "src_chapter")
+    _attach(page, project)
+    chapter = "Rain falls on the city.\n\nThe end.\n"
+    assert put_file(page.request, project, "ch.typ", chapter).ok
+    page.locator("aside .doc .t", has_text="ch.typ").first.click()
+    text = page.locator("#cm .cm-content")
+    text.locator(".cm-line", has_text="Rain falls").click()
+    page.keyboard.press("End")
+    _open_paper(page)
+    _write(page, project, "ch.typ", "A line from a co-author.\n" + chapter)
+    _select(page, 1, "Each roof", "outlet")
+    page.get_by_role("button", name="Quote in text").click()
+    page.get_by_role("button", name="Go there").click()
+    line = text.locator(".cm-line", has_text="Rain falls")
+    expect(line).to_have_text('Rain falls on the city. "Each roof carries a gauge at the outlet" @hill2019[p. 1]')
+    page.get_by_role("button", name="Undo", exact=True).click()
+    expect(line).to_have_text("Rain falls on the city.")
+    expect(text).to_contain_text("A line from a co-author.")
+
+    page.locator("#tabs .tab", has_text="hill2019.pdf").click()
+    delete = f"/api/projects/{project}/files/ch.typ?version="  # the undo may still be on its way into the file
+    wait_until(page, lambda: page.request.delete(delete + _version(page, project, "ch.typ")).ok, "chapter deleted")
+    _select(page, 1, "Each roof", "outlet")
+    page.get_by_role("button", name="Quote in text").click()  # the chapter is gone: the document takes it
+    page.get_by_role("button", name="Go there").click()
+    expect(page.locator("#tabs .tabw.on")).to_contain_text("Paper")
+    expect(text).to_contain_text("carries a gauge")
+
+
+def test_quote_uses_the_key_and_file_of_now(page):
+    _, project = _open(page, "src_renamed")
+    _write(page, project, "refs.bib", _bib("old1"))
+    response = page.request.put(f"/api/projects/{project}/source-pdfs?key=old1&doi=10.1/rain", data=PDF)
+    assert response.ok
+    _open_paper(page)
+    page.locator('.sbRail [data-rail="ws"]').click()  # the panel is closed: nothing repaints the list
+    expect(page.locator("#srcSide")).to_be_hidden()
+    _write(page, project, "refs.bib", _bib("new1"))
+    moved = page.request.post(f"/api/projects/{project}/files-move", data={
+        "path": "refs.bib", "target": "lit.bib", "version": _version(page, project, "refs.bib"), "fix_refs": True})
+    assert moved.ok, moved.text()
+    _select(page, 1, "Each roof", "outlet")
+    page.get_by_role("button", name="Quote in text").click()
+    page.get_by_role("button", name="Go there").click()
+    text = page.locator("#cm .cm-content")
+    expect(text).to_contain_text('at the outlet" @new1[p. 1]')
+    expect(text).to_contain_text('#bibliography("lit.bib")')
+
+
+def test_replace_keeps_the_highlights_of_a_renamed_entry(page):
+    _, project = _open(page, "src_replace")
+    _write(page, project, "refs.bib", _bib("new1"))
+    source = page.request.put(f"/api/projects/{project}/source-pdfs?key=old1&doi=10.1/rain", data=PDF).json()["id"]
+    page.locator('.sbRail [data-rail="sources"]').click()
+    page.locator(".srcRow", has_text="PDF").locator(".srcMore").click()
+    with page.expect_file_chooser() as chooser:
+        page.get_by_role("menuitem", name="Replace PDF").click()
+    with page.expect_response(lambda r: r.request.method == "PUT" and "source-pdfs" in r.url) as stored:
+        chooser.value.set_files({"name": "new.pdf", "mimeType": "application/pdf", "buffer": PDF})
+    assert (stored.value.json()["id"], stored.value.json()["key"]) == (source, "new1")
+    expect(page.locator(".srcRow", has_text="PDF")).to_have_count(1)
+    expect(page.locator("#tabs .tabw.on")).to_contain_text("new1.pdf")
+
+
 def test_highlights_are_private_until_shared(page, browser, base_url):
     _, project = _open(page, "src_owner")
     paper = _attach(page, project)
@@ -216,3 +310,32 @@ def test_phone_quotes_and_returns_to_the_text(page, browser, base_url):
         phone.get_by_role("button", name="Quote in text").tap()
         expect(phone.locator("#sourceFile")).to_be_hidden()
         expect(phone.locator("#cm .cm-content")).to_contain_text('Rain gardens help. "Each roof carries a gauge at the outlet" @hill2019[p. 1]')
+
+
+def test_a_paper_without_page_numbers_and_a_selection_over_many_pages(page, browser):
+    _, project = _open(page, "src_plain")
+    with browser.new_context() as context:
+        maker = context.new_page()
+        maker.set_content("".join(f'<p style="break-after: page; margin-top: 300px">Rain on day {word} of the walk</p>' for word in
+                                  ("one", "two", "three", "four", "five", "six", "seven", "eight")))
+        plain = maker.pdf()
+    assert page.request.put(f"/api/projects/{project}/source-pdfs?key=hill2019", data=plain).ok
+    _open_paper(page)
+    _select(page, 1, "Rain on day one", "walk")
+    page.locator('.srcPage[data-page="8"]').scroll_into_view_if_needed()
+    expect(page.locator('.srcPage[data-page="8"][data-ready]')).to_be_visible()
+    expect(page.locator('.srcPage[data-page="3"][data-ready]')).to_have_count(0)  # far away and dropped
+    expect(page.locator('.srcPage[data-page="1"][data-ready]')).to_have_count(1)  # holds the start of the selection
+    page.evaluate("""() => {
+      const text = document.querySelector('.srcPage[data-page="8"] .textLayer span').firstChild
+      getSelection().extend(text, 4)
+    }""")
+    expect(page.locator(".srcMarkBar")).to_be_visible()
+    page.get_by_role("button", name="Quote in text").click()
+    expect(page.locator("#toast")).to_contain_text("Check the page number")
+    page.get_by_role("button", name="Go there").click()
+    text = page.locator("#cm .cm-content")
+    expect(text).to_contain_text("Rain on day one of the walk Rain on day two of the walk")
+    expect(text).to_contain_text("Rain on day seven of the walk Rain")
+    page.keyboard.type("41–48")
+    expect(text).to_contain_text("@hill2019[pp. 41–48]")

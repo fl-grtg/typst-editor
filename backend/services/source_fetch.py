@@ -45,7 +45,7 @@ def _public(address: str) -> bool:
         inner = ip.ipv4_mapped or ip.sixtofour or (ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF) if ip in _NAT64 else None)
         if inner:
             return _public(str(inner))
-    return ip.is_global and not (ip.is_multicast or ip.is_reserved or ip.is_unspecified)
+    return ip.is_global and not (ip.is_multicast or ip.is_reserved or ip.is_unspecified or getattr(ip, "is_site_local", False))
 
 
 def _resolve(url: str) -> tuple[httpx.URL, str]:
@@ -107,7 +107,7 @@ async def download(q: str, dest: Path, limit: int) -> None:
     kind, ident = cite_lookup.identify(q)
     too_large = False
     try:
-        async with _slots, asyncio.timeout(DEADLINE):
+        async with asyncio.timeout(DEADLINE), _slots:
             for url in await _candidates(kind, ident):
                 try:
                     for _ in range(MAX_REDIRECTS + 1):

@@ -218,7 +218,7 @@ test('folder tree preflight catches nested entries that would exceed the depth c
 
 function tabsCtx(extra = {}) {
   const store = {}
-  const c = vm.createContext({ isSourceTab: k => k.startsWith('@source/'), wsShown: '', docId: 'd', docProject: 'p', activeFile: '', lastFiles: [], localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v } },
+  const c = vm.createContext({ isSourceTab: k => k.startsWith('@source/'), closeSourceDoc() {}, wsShown: '', docId: 'd', docProject: 'p', activeFile: '', lastFiles: [], localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v } },
     tabName: k => k, projectEntries: p => p.entries, tabSig: 'x', window: {}, paintTabs: () => {}, ...extra })
   vm.runInContext(tabsCode, c)
   return c

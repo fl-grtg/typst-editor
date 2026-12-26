@@ -10,6 +10,7 @@ import json
 import re
 import secrets
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,9 @@ from backend.services.sidebar import notify_sidebar
 
 FOLDER = ".sources"
 MAX_SOURCES = 2000  # per project
-MAX_MARKS = 2000  # per person and PDF
+MAX_MARKS = 500  # per person and PDF
+MAX_MARK_TEXT = 20_000  # characters of one highlight: its quote and the same text by page
+KEEP_UNKNOWN = 30 * 86400  # seconds: with an older database restored, the PDFs it does not know may still be wanted
 COLORS = ("yellow", "green", "blue", "pink")
 
 
@@ -45,6 +48,10 @@ def _get(con: sqlite3.Connection, project_id: str, source_id: str) -> sqlite3.Ro
     if not row:
         raise HTTPException(404, "PDF not found")
     return row
+
+
+def _owner(con: sqlite3.Connection, project_id: str) -> str:
+    return str(con.execute("SELECT owner FROM projects WHERE id=?", (project_id,)).fetchone()[0])
 
 
 def _payload(row: sqlite3.Row) -> dict[str, Any]:
@@ -76,19 +83,23 @@ def new_tmp(project_id: str) -> Path:
     return tmp
 
 
-def adopt(project_id: str, user: str, tmp: Path, key: str, doi: str, title: str) -> dict[str, Any]:
-    """Turn a complete, checked PDF in tmp into the PDF of the entry `key`, replacing the one it had. Its highlights stay: they find their text again."""
+def adopt(project_id: str, user: str, tmp: Path, key: str, doi: str, title: str, source_id: str = "") -> dict[str, Any]:
+    """Turn a complete, checked PDF in tmp into the PDF of the entry `key`, replacing source_id or else the one the key had.
+    The highlights stay: they find their text again."""
     size, version, old = tmp.stat().st_size, secrets.token_hex(6), None
     with db.tx() as con:
         projects.require(con, project_id, user, edit=True, note=False)
-        owner = con.execute("SELECT owner FROM projects WHERE id=?", (project_id,)).fetchone()[0]
-        old = con.execute("SELECT * FROM sources WHERE project_id=? AND key=?", (project_id, key)).fetchone() if key else None
+        owner = _owner(con, project_id)
+        same = con.execute("SELECT * FROM sources WHERE project_id=? AND key=?", (project_id, key)).fetchone() if key else None
+        old = _get(con, project_id, source_id) if source_id else same
+        if old and same and same["id"] != old["id"]:
+            raise HTTPException(409, "This entry already has a PDF")
         if not old and con.execute("SELECT COUNT(*) FROM sources WHERE project_id=?", (project_id,)).fetchone()[0] >= MAX_SOURCES:
             raise HTTPException(409, "Too many PDFs in this project")
         quota.check_quota(owner, size - (old["size"] if old else 0), con)
         source_id = old["id"] if old else db.new_id("s_")
         con.execute("INSERT INTO sources (id,project_id,key,doi,title,size,version,added_by,created_at) VALUES (?,?,?,?,?,?,?,?,?) "
-                    "ON CONFLICT(id) DO UPDATE SET doi=excluded.doi, title=excluded.title, size=excluded.size, version=excluded.version, "
+                    "ON CONFLICT(id) DO UPDATE SET key=excluded.key, doi=excluded.doi, title=excluded.title, size=excluded.size, version=excluded.version, "
                     "added_by=excluded.added_by, created_at=excluded.created_at",
                     (source_id, project_id, key, doi, title, size, version, user, db.now_iso()))
         store.publish(tmp, project_id, _name(source_id, version))
@@ -116,7 +127,7 @@ def remove(project_id: str, user: str, source_id: str) -> None:
     with db.tx() as con:
         projects.require(con, project_id, user, edit=True, note=False)
         row = _get(con, project_id, source_id)
-        owner = con.execute("SELECT owner FROM projects WHERE id=?", (project_id,)).fetchone()[0]
+        owner = _owner(con, project_id)
         con.execute("DELETE FROM sources WHERE id=?", (source_id,))  # its marks go with it
         _wake(con, project_id)
     store.delete(project_id, _name(row["id"], row["version"]))
@@ -137,7 +148,7 @@ def pdf_path(project_id: str, user: str, source_id: str) -> tuple[Path, str]:
 
 
 def reap_files() -> int:
-    """At startup: files of interrupted uploads and replacements that no row names."""
+    """At startup: files that no row names. Interrupted uploads go at once, whole PDFs after a while."""
     con = db.connect()
     try:
         known = {(r["project_id"], Path(_name(r["id"], r["version"])).name) for r in con.execute("SELECT id,project_id,version FROM sources")}
@@ -145,7 +156,7 @@ def reap_files() -> int:
         con.close()
     count = 0
     for path in deps.get_files_dir().glob(f"p_*/{FOLDER}/*"):
-        if (path.parent.parent.name, path.name) not in known:
+        if (path.parent.parent.name, path.name) not in known and (".tmp." in path.name or time.time() - path.stat().st_mtime > KEEP_UNKNOWN):
             path.unlink(missing_ok=True)
             count += 1
     return count
@@ -173,11 +184,13 @@ def add_mark(project_id: str, user: str, source_id: str, quote: str, spots: list
     with db.tx() as con:
         projects.require(con, project_id, user)
         _get(con, project_id, source_id)
+        stored = json.dumps(spots, ensure_ascii=False)
+        quota.check_quota(_owner(con, project_id), len((quote + stored + note).encode()), con)
         if con.execute("SELECT COUNT(*) FROM source_marks WHERE source_id=? AND username=?", (source_id, user)).fetchone()[0] >= MAX_MARKS:
             raise HTTPException(409, "Too many highlights in this PDF")
         mark_id = db.new_id("m_")
         con.execute("INSERT INTO source_marks (id,source_id,username,page,quote,spots,color,note,shared,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    (mark_id, source_id, user, spots[0]["page"], quote, json.dumps(spots, ensure_ascii=False), color, note, int(shared), db.now_iso()))
+                    (mark_id, source_id, user, spots[0]["page"], quote, stored, color, note, int(shared), db.now_iso()))
         if shared:
             _wake(con, project_id)
         return _mark(con.execute("SELECT * FROM source_marks WHERE id=?", (mark_id,)).fetchone(), user)
@@ -198,6 +211,7 @@ def update_mark(project_id: str, user: str, source_id: str, mark_id: str, change
         if row["username"] != user:
             raise HTTPException(403, "Only its author can change a highlight")
         new = {"color": row["color"], "note": row["note"], "shared": row["shared"], **changes}
+        quota.check_quota(_owner(con, project_id), len(new["note"].encode()) - len(row["note"].encode()), con)
         con.execute("UPDATE source_marks SET color=?, note=?, shared=? WHERE id=?", (new["color"], new["note"], int(new["shared"]), mark_id))
         if new["shared"] or row["shared"]:
             _wake(con, project_id)

@@ -1,6 +1,15 @@
 // Highlights, notes and quotes in a source's PDF. A highlight is anchored to the text of its page, never to coordinates.
 const SRC_COLORS = { yellow: 'sources.yellow', green: 'sources.green', blue: 'sources.blue', pink: 'sources.pink' }
-const srcQuoteClean = raw => raw.replace(/\u00ad\s*\n?/g, '').replace(/(\p{L})[-\u2010]\s*\n\s*(?=\p{Ll})/gu, '$1').replace(/\s+/g, ' ').trim() // lines joined, words split at a line end mended
+const SRC_HYPHEN_FIRST = /^(self|well|near|high|low|long|short|large|small|cross|real|half|full|state|end|fine)$/
+function srcQuoteClean(raw, paper = '') { // lines joined, words split at a line end mended; paper: its text by lines, to see how it writes a word elsewhere
+  const has = (a, b) => new RegExp(`(?<![\\p{L}\\p{N}])${a}${b}(?![\\p{L}\\p{N}])`, 'iu').test(paper)
+  return raw.replace(/\u00ad\s*\n?/g, '')
+    .replace(/((?:[\p{L}\p{N}]+[-\u2010])*?)([\p{L}\p{N}]+)[-\u2010][^\S\n]*\n\s*(?=([\p{L}\p{N}]+)([-\u2010](?!\s))?)/gu, (_, start, a, b, more) => {
+      if (/^(und|oder|bzw|sowie|and|or|et|ou|e|y|o|i|lub)$/.test(b)) return start + a + '- '
+      const keep = /^[\p{Lu}\p{N}]/u.test(b) || more || /\p{N}$/u.test(a) || has(a, '[-\u2010]' + b) || !has(a, b) && (start || SRC_HYPHEN_FIRST.test(a.toLowerCase()))
+      return start + a + (keep ? '-' : '')
+    }).replace(/\s+/g, ' ').trim()
+}
 function srcLocate(string, spot) { // where the text stands now: a replaced PDF may have shifted it
   if (string.slice(spot.start, spot.end) === spot.text) return [spot.start, spot.end]
   let best = -1
@@ -12,10 +21,13 @@ function srcPicked(d) { // the selection as page spots plus readable text
   if (!sel.rangeCount || sel.isCollapsed) return null
   const range = sel.getRangeAt(0)
   if (!d.panes.contains(range.startContainer) || !d.panes.contains(range.endContainer)) return null
-  const spots = []
+  const spots = [], shown = d.pages.filter(p => range.intersectsNode(p.box))
   let raw = ''
-  for (const p of d.pages) {
-    if (!p.divs || !range.intersectsNode(p.box)) continue
+  for (const p of shown) {
+    if (!p.divs) { // passed over too fast to be drawn: it is selected as a whole
+      if (p.string) { spots.push({ page: p.n, start: 0, end: p.string.length, text: p.string }); raw += p.lines + '\n' }
+      continue
+    }
     let start = -1, end = -1
     p.divs.forEach((div, i) => {
       const node = div.firstChild, { str, hasEOL } = p.items[i]
@@ -29,8 +41,8 @@ function srcPicked(d) { // the selection as page spots plus readable text
     })
     if (start >= 0) { spots.push({ page: p.n, start, end, text: p.string.slice(start, end) }); raw += '\n' }
   }
-  const quote = srcQuoteClean(raw)
-  return quote && quote.length <= 8000 && spots.length <= 20 ? { spots, quote } : null
+  const quote = raw.length > 8000 ? '' : srcQuoteClean(raw, d.pages.map(p => p.lines || '').join('\n'))
+  return { spots, quote, long: raw.length > 8000 }
 }
 
 // --- The bar at the selection ---
@@ -60,13 +72,16 @@ srcMarkBar.onpointerdown = srcMarkBar.onmousedown = e => e.preventDefault() // k
   }
 }
 function hideSourceBar() { srcMarkBar.hidden = true }
-function showSourceBar() {
-  const d = srcDoc
-  if (!d || srcFile.hidden) return hideSourceBar()
+async function showSourceBar() {
+  const d = srcDoc, sel = getSelection()
+  if (!d || srcFile.hidden || sel.isCollapsed) return hideSourceBar()
+  const unread = d.pages.filter(p => !p.divs && !p.string && sel.getRangeAt(0).intersectsNode(p.box))
+  if (unread.length && unread.length < 20) { await Promise.all(unread.map(p => sourcePageText(d, p))); if (d.closed || srcFile.hidden) return }
   d.picked = srcPicked(d)
-  if (!d.picked) return hideSourceBar()
+  if (d.picked?.long || unread.length >= 20) toast(t('sources.tooLong'))
+  if (!d.picked?.quote || unread.length >= 20) return hideSourceBar()
   if (srcMarkBar.parentNode !== srcFile) srcFile.append(srcMarkBar)
-  $('srcQuote').hidden = !srcMayCite() || !d.entry
+  $('srcQuote').hidden = !srcMayCite()
   srcMarkBar.hidden = false
   const host = srcFile.getBoundingClientRect(), view = d.panes.getBoundingClientRect(), rects = [...getSelection().getRangeAt(0).getClientRects()].filter(r => r.width && r.bottom > view.top && r.top < view.bottom)
   if (!rects.length) return hideSourceBar()
@@ -109,7 +124,7 @@ function paintSourceMarks(d) {
 }
 function paintPageMarks(d, p) {
   if (!p.ink) return
-  const page = p.box.getBoundingClientRect(), range = document.createRange()
+  const page = p.box.getBoundingClientRect(), range = document.createRange(), boxes = document.createDocumentFragment() // measured first, added at once: 300 highlights would lay out the page 300 times
   p.ink.replaceChildren()
   for (const mark of d.marks) for (const spot of mark.spots) {
     if (spot.page !== p.n) continue
@@ -127,12 +142,13 @@ function paintPageMarks(d, p) {
         box.append(ink)
       }
     })
-    p.ink.append(box)
+    boxes.append(box)
   }
+  p.ink.append(boxes)
 }
-function sourceMarkAt(d, x, y) {
-  for (const ink of d.panes.querySelectorAll('.srcMark i')) { const r = ink.getBoundingClientRect(); if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return ink.parentNode.dataset.mark }
-  return null
+function sourceMarkAt(d, x, y) { // the shortest one there: a long highlight must not hide one inside it
+  const hits = new Set([...d.panes.querySelectorAll('.srcMark i')].filter(ink => { const r = ink.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom }).map(ink => ink.parentNode.dataset.mark))
+  return d.marks.filter(m => hits.has(m.id)).sort((a, b) => a.quote.length - b.quote.length)[0]?.id || null
 }
 function selectSourceMark(d, id) {
   d.hot = id
@@ -173,11 +189,11 @@ async function addSourceMark(d, picked, color, note = false) {
     paintSourceMarks(d)
     d.side.querySelector('textarea')?.focus()
     sourceMarkCount(d)
-  } catch (e) { toast(e.message) }
+  } catch (e) { toast(srcPdfError(e)) }
 }
 function sourceMarkCount(d) { const pdf = srcPdf(d.id); if (pdf) { pdf.marks = d.marks.length; paintSources(true) } }
 async function changeSourceMark(d, mark, changes) {
-  try { Object.assign(mark, await api('PATCH', srcUrl(d.id, '/marks/' + mark.id), changes)); return true } catch (e) { toast(e.message); return false } finally { if (!d.closed) paintSourceMarks(d) }
+  try { Object.assign(mark, await api('PATCH', srcUrl(d.id, '/marks/' + mark.id), changes)); return true } catch (e) { toast(srcPdfError(e)); return false } finally { if (!d.closed) paintSourceMarks(d) }
 }
 async function deleteSourceMark(d, mark) {
   if (mark.note && !await ask(t('sources.deleteAsk'), { noInput: true, ok: t('common.delete'), danger: true })) return
@@ -185,7 +201,7 @@ async function deleteSourceMark(d, mark) {
     await api('DELETE', srcUrl(d.id, '/marks/' + mark.id))
     d.marks = d.marks.filter(m => m.id !== mark.id)
     if (!d.closed) { paintSourceMarks(d); sourceMarkCount(d) }
-  } catch (e) { toast(e.message) }
+  } catch (e) { toast(srcPdfError(e)) }
 }
 
 // --- The list beside the page ---
@@ -230,7 +246,7 @@ function markCard(d, mark) {
 }
 function markMenu(d, mark) {
   const items = []
-  if (srcMayCite() && d.entry) items.push({ label: t('sources.quote'), run: () => quoteSource(d, mark.quote, mark.spots) })
+  if (srcMayCite()) items.push({ label: t('sources.quote'), run: () => quoteSource(d, mark.quote, mark.spots) })
   if (mark.mine) {
     items.push({ label: t(mark.note ? 'sources.editNote' : 'sources.note'), run: () => { d.editing = mark.id; paintMarkList(d); d.side.querySelector('textarea')?.focus() } })
     for (const [color, key] of Object.entries(SRC_COLORS)) items.push({ label: t(key), checked: color === mark.color, run: () => changeSourceMark(d, mark, { color }) })

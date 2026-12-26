@@ -79,5 +79,10 @@
   "share": "Compartir con el proyecto",
   "deleteAsk": "¿Eliminar este resaltado y su nota?",
   "quoted": "Cita añadida al texto.",
-  "goThere": "Ir allí"
+  "goThere": "Ir allí",
+  "noEntry": "Su entrada no está en los archivos .bib.",
+  "tooLong": "La selección es demasiado larga. Selecciona como máximo 8000 caracteres.",
+  "checkPage": "Cita añadida. Comprueba el número de página.",
+  "undo": "Deshacer",
+  "undoLate": "La cita ha cambiado desde entonces. Quítala a mano."
 }

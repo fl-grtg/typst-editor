@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import socket
+import time
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +63,36 @@ def test_upload_read_replace_and_remove(c):
     assert len(files(pid)) == 1
     assert c.delete(f"/api/projects/{pid}/source-pdfs/{source['id']}").status_code == 200
     assert files(pid) == [] and quota.user_bytes("own1") == before
+
+
+def test_replace_names_the_pdf_whatever_its_key(c):
+    pid = setup_project(c, "own1b")
+    url = f"/api/projects/{pid}/source-pdfs"
+    old, loose, other = (put(c, pid, key=key).json()["id"] for key in ("old1", "", "other"))
+    assert c.post(f"{url}/{old}/marks", json={"quote": "a quote", "spots": [SPOT]}).status_code == 200
+    new = put(c, pid, key="new1", source_id=old, data=PDF + b"2").json()
+    assert (new["id"], new["key"], new["size"]) == (old, "new1", len(PDF) + 1)
+    assert put(c, pid, key="", source_id=loose).json()["id"] == loose
+    assert put(c, pid, key="other", source_id=old).status_code == 409
+    assert put(c, pid, key="z", source_id="s_none").status_code == 404
+    listed = c.get(url).json()["sources"]
+    assert {s["id"]: s["marks"] for s in listed} == {old: 1, loose: 0, other: 0} and len(files(pid)) == 3
+
+
+def test_highlights_are_limited_and_count_as_storage(c, monkeypatch):
+    pid = setup_project(c, "own1c")
+    sid = put(c, pid).json()["id"]
+    url = f"/api/projects/{pid}/source-pdfs/{sid}/marks"
+    before = quota.user_bytes("own1c")
+    mark = c.post(url, json={"quote": "a quote", "spots": [SPOT], "note": "n" * 100}).json()
+    assert quota.user_bytes("own1c") - before > 107
+    long = {"quote": "q" * 9000, "spots": [{**SPOT, "text": "q" * 9000}] * 2}
+    assert c.post(url, json=long).status_code == 413
+    monkeypatch.setattr(sources, "MAX_MARKS", 1)
+    assert c.post(url, json={"quote": "q", "spots": [SPOT]}).status_code == 409
+    monkeypatch.setattr(quota, "quota_cap", lambda: quota.user_bytes("own1c") + 50)
+    assert c.patch(f"{url}/{mark['id']}", json={"note": "n" * 200}).status_code == 413
+    assert c.patch(f"{url}/{mark['id']}", json={"note": ""}).status_code == 200
 
 
 def test_only_pdfs_up_to_the_limit_and_quota(c, monkeypatch):
@@ -164,6 +196,10 @@ def test_trash_keeps_pdfs_and_deletion_removes_them(c):
     assert len(files(pid)) == 1
     stray = deps.get_files_dir() / pid / sources.FOLDER / "new.pdf.tmp.1"
     stray.write_bytes(b"x")
+    unknown = stray.with_name("s_x.abc.pdf")  # uploaded after the backup this database came from
+    unknown.write_bytes(PDF)
+    assert sources.reap_files() == 1 and len(files(pid)) == 2
+    os.utime(unknown, (time.time() - 31 * 86400,) * 2)
     assert sources.reap_files() == 1 and len(files(pid)) == 1
     c.post("/api/me/delete", json={"password": "pass1234", "confirm": "own8"})
     assert not (deps.get_files_dir() / pid).exists()
@@ -171,7 +207,7 @@ def test_trash_keeps_pdfs_and_deletion_removes_them(c):
 
 # --- free download ---
 
-@pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.5", "169.254.169.254", "192.168.1.1", "0.0.0.0", "100.64.0.1", "224.0.0.1", "::1", "fd00::1", "fe80::1%eth0",
+@pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.5", "169.254.169.254", "192.168.1.1", "0.0.0.0", "100.64.0.1", "224.0.0.1", "::1", "fd00::1", "fe80::1%eth0", "fec0::1",
                                      "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::"])
 def test_private_addresses_are_refused(monkeypatch, address):
     monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("93.184.216.34", 443)), (2, 1, 6, "", (address, 443))])

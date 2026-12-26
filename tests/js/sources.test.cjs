@@ -42,8 +42,8 @@ test('a found paper is recognised in the project by DOI, arXiv ID, or title and 
 function setupText() {
   const c = vm.createContext({ zoteroNorm: s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), zoteroNormDoi: s => String(s || '').toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, ''), srcPlain: s => String(s || '') })
   vm.runInContext(slice(read('paste-table.js'), 'function typstCellText', '\n}') + '\n}\n' + slice(read('cite-lookup.js'), 'const citeArxiv', 'async function citeProjectTexts') +
-    slice(read('source-cite.js'), 'const srcPlainKey', 'const srcTypOpen') + slice(read('source-cite.js'), 'function srcCiteAt', 'function openCitedSource') +
-    slice(read('source-marks.js'), 'const srcQuoteClean', 'function srcPicked') + slice(read('source-pdf.js'), 'function srcPageLabels', 'function layoutSourcePages') +
+    slice(read('source-cite.js'), 'const srcPlainKey', 'const srcTouched') + slice(read('source-cite.js'), 'function srcCiteAt', 'function openCitedSource') +
+    slice(read('source-marks.js'), 'const SRC_HYPHEN_FIRST', 'function srcPicked') + slice(read('source-pdf.js'), 'function srcPageLabels', 'function layoutSourcePages') +
     slice(read('source-files.js'), 'function matchSourcePdfs', 'const srcFacts') + slice(read('source-files.js'), 'function srcIdOfText', 'const srcPdfOptions') +
     ';Object.assign(globalThis, { srcQuoteClean, srcTextLang })', c)
   return c
@@ -64,7 +64,18 @@ test('a quote names key and page the way the text language does', () => {
 test('line ends of a PDF become spaces and split words are mended', () => {
   const c = setupText()
   assert.equal(c.srcQuoteClean('the plan-\nted roof\nslows  rain'), 'the planted roof slows rain')
-  assert.equal(c.srcQuoteClean('Baden-\nWürttemberg'), 'Baden- Württemberg')
+  const clean = (text, wanted, paper) => assert.equal(c.srcQuoteClean(text.replace('/', '\n'), paper), wanted)
+  clean('a well-/known roof', 'a well-known roof')
+  clean('state-/of-the-art', 'state-of-the-art')
+  clean('state-of-the-/art', 'state-of-the-art')
+  clean('Vor-/und Nachteile', 'Vor- und Nachteile')
+  clean('per E-/Mail', 'per E-Mail')
+  clean('COVID-/19', 'COVID-19')
+  clean('Regen-/wasser', 'Regenwasser')
+  clean('near-/universal', 'near-universal')
+  clean('co-/operate', 'cooperate')
+  clean('co-/operate', 'co-operate', 'They co-operate here.') // the paper's own spelling wins
+  clean('cross-/roads', 'crossroads', 'two crossroads')
 })
 
 test('a highlight finds its text again after the PDF was replaced', () => {
@@ -78,10 +89,15 @@ test('a highlight finds its text again after the PDF was replaced', () => {
 test('pages carry the numbers a reader would cite', () => {
   const c = setupText()
   const labels = (...args) => [...c.srcPageLabels(...args)].join()
-  assert.equal(labels(3, null, ''), '1,2,3')
+  assert.equal(c.srcPageLabels(3, null, ''), null)
   assert.equal(labels(3, ['i', 'ii', '1'], '5--7'), 'i,ii,1')
   assert.equal(labels(3, null, '101--103'), '101,102,103')
-  assert.equal(labels(3, null, '101--120'), '1,2,3')
+  assert.equal(c.srcPageLabels(3, ['1', '2', '3'], '101--120'), null)
+  const pages = (...edges) => c.srcPrintedOffset(edges.map((edge, i) => ({ n: i + 1, edge })))
+  assert.equal(pages(['Vol. 12', '101'], ['102 Hill and Moor', '2019'], ['2019', '103']), 100)
+  assert.equal(pages(['3/9'], ['4/9'], ['5/9']), 2)
+  assert.equal(pages(['101'], ['102'], ['none']), null)
+  assert.equal(pages(['2019'], ['2019'], ['2019']), null)
   assert.equal(c.srcPageOf(['101', '102'], '102'), 2)
   assert.equal(c.srcPageOf(['101', '102'], '2'), 2)
   assert.equal(c.srcPageOf(['101', '102'], '9'), 0)
@@ -96,6 +112,7 @@ test('the citation under a click gives key and page', () => {
   assert.equal(at(line, 'cite(<d'), 'd|7')
   assert.equal(at(line, 'e/f'), 'e/f|')
   assert.equal(at(line, 'End'), null)
+  assert.equal(at('@a[chap. 3, p. 12]', 'a'), 'a|12')
 })
 
 test('a PDF follows its key, then its DOI, and an unknown PDF names its entry', () => {
@@ -104,6 +121,9 @@ test('a PDF follows its key, then its DOI, and an unknown PDF names its entry', 
   const pdfs = [{ id: 1, key: 'a', doi: '' }, { id: 2, key: 'b', doi: '10.1/b' }, { id: 3, key: '', doi: '' }]
   const { map, rest } = c.matchSourcePdfs([a, b, d], pdfs)
   assert.equal([map.get(a)?.id, map.get(b)?.id, map.get(d)?.id, rest.map(p => p.id)].join(), '1,2,,3')
+  const twins = [{ key: 'x', doi: '10.1/1', title: 'Fog' }, { key: 'x', doi: '10.1/2', title: 'Dew' }] // one key in two .bib files
+  assert.equal(c.matchSourcePdfs(twins, [{ id: 4, key: 'x', doi: '10.1/2' }]).map.get(twins[1])?.id, 4)
+  assert.equal(c.matchSourcePdfs(twins, [{ id: 4, key: 'x', doi: '', title: 'Dew' }]).map.size, 1)
   assert.equal(c.srcIdOfText('Journal 3 (2019). https://doi.org/10.1234/ab.c(5). Received'), '10.1234/ab.c(5)')
   assert.equal(c.srcIdOfText('arXiv:1706.03762v5 [cs.CL]'), '10.48550/arXiv.1706.03762')
   assert.equal(c.srcGuess([a, b, d], '10.1/b', '')?.key, 'b2')

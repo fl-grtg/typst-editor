@@ -6,9 +6,9 @@ const srcTexts = new Map() // path -> { version, text }
 let srcView = '', srcEntries = null, srcCited = {}, srcCitedAt = 0, srcTimer = 0, srcSeq = 0, srcSig = '', srcMatches = { map: new Map(), rest: [] }
 
 
-async function srcProjectEntries() { // of every .bib file as it is now; an open one counts with its unsaved text
+async function srcProjectEntries(fresh = false) { // of every .bib file as it is now; an open one counts with its unsaved text
   if (!docId || !docProject) return []
-  await loadProjectFiles()
+  await loadProjectFiles(fresh)
   const paths = lastFiles.filter(f => /\.bib$/i.test(f.path))
   const texts = await Promise.all(paths.map(async f => {
     if (f.path === activeFile) return getT()
@@ -23,6 +23,7 @@ async function srcProjectEntries() { // of every .bib file as it is now; an open
 }
 
 function syncSources(project, on) { // from syncWs(): the member's open project, and whether the panel is on screen
+  if (project !== srcProject) srcLastText = ''
   if (docId && !tplName && /\.typ$/i.test(tabName(activeFile))) srcLastText = activeFile
   if (project !== srcProject) {
     forgetSourcePdfs()
@@ -118,7 +119,7 @@ function srcRowItems(entry) {
     { label: t('sources.showEntry'), icon: ICO_EDIT, run: () => openSourceEntry(entry) })
   if (!srcMayAttach()) return items
   items.push({ sep: true })
-  if (pdf) items.push({ label: t('sources.replace') + ' …', run: () => pickSourcePdf(facts) }, { label: t('sources.removePdf'), danger: true, run: () => removeSourcePdf(pdf) })
+  if (pdf) items.push({ label: t('sources.replace') + ' …', run: () => pickSourcePdf({ ...facts, source_id: pdf.id }) }, { label: t('sources.removePdf'), danger: true, run: () => removeSourcePdf(pdf) })
   else items.push({ label: t('sources.getFree'), icon: ICO_SHARE_IN, disabled: !facts.doi, run: () => fetchSourcePdf(facts.doi, facts) }, { label: t('sources.uploadPdf'), icon: ICO_LINK, run: () => pickSourcePdf(facts) })
   return items
 }
@@ -128,7 +129,6 @@ function paintSources(now = false) {
   const q = srcQuery.value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean)
   srcClear.hidden = !srcQuery.value
   srcMatches = matchSourcePdfs(srcEntries, srcPdfs || [])
-  if (srcDoc) srcDoc.entry = [...srcMatches.map].find(([, p]) => p.id === srcDoc.id)?.[0] || null
   const sig = JSON.stringify([q, srcEntries, srcCited, srcPdfs, [...srcBusy], langCur, srcMayAttach()])
   if (sig === srcSig && !now) return
   srcSig = sig
@@ -174,11 +174,13 @@ for (const [view, key] of [['list', 'sources.inProject'], ['find', 'sources.find
   srcTabs.append(tab)
 }
 srcTabs.setAttribute('role', 'tablist')
+srcTabs.onkeydown = e => { if (/^Arrow(Left|Right)$/.test(e.key)) { srcShow(srcView === 'list' ? 'find' : 'list'); srcTabs.querySelector('.on').focus() } }
+srcListPane.setAttribute('role', 'tabpanel'); srcFindPane.setAttribute('role', 'tabpanel')
 srcSide.append(srcTabs, srcListPane, srcFindPane)
 
 function srcShow(view, focus) {
   srcView = view
-  for (const tab of srcTabs.children) { tab.classList.toggle('on', tab.dataset.view === view); tab.setAttribute('aria-selected', String(tab.dataset.view === view)) }
+  for (const tab of srcTabs.children) { tab.classList.toggle('on', tab.dataset.view === view); tab.setAttribute('aria-selected', String(tab.dataset.view === view)); tab.tabIndex = tab.dataset.view === view ? 0 : -1 }
   srcListPane.hidden = view !== 'list'; srcFindPane.hidden = view !== 'find'
   if (view === 'list') return queueSources(0)
   const target = citeTargetSelect(srcFindState)

@@ -79,5 +79,10 @@
   "share": "Mit Projekt teilen",
   "deleteAsk": "Markierung und Notiz löschen?",
   "quoted": "Zitat im Text eingefügt.",
-  "goThere": "Hinspringen"
+  "goThere": "Hinspringen",
+  "noEntry": "Der Eintrag dazu fehlt in den .bib-Dateien.",
+  "tooLong": "Die Auswahl ist zu lang. Wähle höchstens 8.000 Zeichen.",
+  "checkPage": "Zitat eingefügt. Prüfe die Seitenzahl.",
+  "undo": "Rückgängig",
+  "undoLate": "Das Zitat wurde inzwischen geändert. Entferne es von Hand."
 }
